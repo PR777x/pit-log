@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails"]
         default: "sync-crew-copies"
 
 jobs:
@@ -51,3 +51,16 @@ jobs:
               console.log("crew links checked:", reqs.docs.length, "| updated:", fixed, "| fields refreshed:", fields);
             })().catch(e => { console.log("ERROR", e.message); process.exit(1); });
           '
+      # Daily backups of the database (kept 14 days) plus point-in-time recovery (any minute in the last 7 days).
+      - name: Enable database backups
+        if: ${{ inputs.task == 'enable-backups' }}
+        run: |
+          gcloud auth activate-service-account --key-file="$GOOGLE_APPLICATION_CREDENTIALS" --quiet
+          gcloud config set project pit-log --quiet
+          echo "== existing schedules"; gcloud firestore backups schedules list --database=pit-log || true
+          if ! gcloud firestore backups schedules list --database=pit-log --format="value(name)" 2>/dev/null | grep -q .; then
+            gcloud firestore backups schedules create --database=pit-log --recurrence=daily --retention=14d
+          fi
+          gcloud firestore databases update --database=pit-log --enable-pitr || echo "PITR could not be enabled"
+          echo "== now"; gcloud firestore backups schedules list --database=pit-log
+          gcloud firestore databases describe --database=pit-log --format="value(pointInTimeRecoveryEnablement,earliestVersionTime)"
