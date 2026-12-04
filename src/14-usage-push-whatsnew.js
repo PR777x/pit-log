@@ -1,0 +1,259 @@
+/* ---------- Usage counter (private) ----------
+   One ping when the app opens and one when it's put away: a random ID for this browser (not your account),
+   which screens were opened, the site that linked here, and phone or desktop. Only the site owner sees totals. */
+const HIT_URL = "https://us-central1-pit-log.cloudfunctions.net/hit";
+const TRK = { s: {}, opened: false, last: "" };
+function visitorId(){ try { let v = localStorage.getItem("pitlog.vid"); if (!v) { v = (rid() + rid()).replace(/[^\w]/g, ""); localStorage.setItem("pitlog.vid", v); } return v; } catch (_) { return TRK.vid || (TRK.vid = (rid() + rid()).replace(/[^\w]/g, "")); } }
+function hitSend(body){
+  if (!/^https:/.test(location.protocol) && !/^localhost$/.test(location.hostname)) return;
+  const b = JSON.stringify({ v: visitorId(), ...body });
+  try { if (navigator.sendBeacon && navigator.sendBeacon(HIT_URL, new Blob([b], { type: "text/plain" }))) return; } catch (_) {}
+  try { fetch(HIT_URL, { method: "POST", body: b, keepalive: true, headers: { "Content-Type": "text/plain" } }).catch(() => {}); } catch (_) {}
+}
+function trackOpen(signedIn, uid){
+  if (TRK.opened) { if (uid && TRK.who !== uid) { TRK.who = uid; hitSend({ t: "who", a: uid }); } return; } TRK.opened = true; TRK.who = uid || "";
+  let ref = ""; try { const r = document.referrer && new URL(document.referrer); if (r && r.hostname !== location.hostname) ref = r.hostname; } catch (_) {}
+  const pwa = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  hitSend({ t: "open", u: !!signedIn, ...(uid ? { a: uid } : {}), m: /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent), pwa, r: ref });
+}
+function trackScreen(name){ if (!name || name === TRK.last) return; TRK.last = name; TRK.s[name] = (TRK.s[name] || 0) + 1; }
+function flushScreens(){ if (!Object.keys(TRK.s).length) return; const s = TRK.s; TRK.s = {}; hitSend({ t: "screens", s }); }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushScreens(); });
+window.addEventListener("pagehide", flushScreens);
+
+onAuthStateChanged(auth, async user => {
+  trackOpen(!!user, user && user.uid); if (!user) trackScreen("landing");
+  let wasRedirect = false; try { wasRedirect = sessionStorage.getItem("pitlog.redirect") === "1"; sessionStorage.removeItem("pitlog.redirect"); } catch(_){}
+  if (!user) {
+    resetState(); showOnly("gate");
+    if (wasRedirect) $("#signinMsg").textContent = "Sign-in didn't finish. This browser blocked it. Open this page in Chrome (⋮ → Open in Chrome) or Safari and try again.";
+    return;
+  }
+  ME = user;
+  $("#signinMsg").textContent = "Signed in as " + (user.email || "you") + ". Opening your log…";
+  const cached = !wasRedirect && cachedProfile(user.uid);
+  if (cached) {
+    // Open straight away from the saved profile, then quietly swap in the server copy.
+    PROFILE = cached; enterApp();
+    getDoc(doc(fdb, "users", user.uid)).then(p => { if (p.exists() && p.data().handle && ME && ME.uid === user.uid) { PROFILE = { ...p.data() }; cacheProfile(); const a = $("#acct"); if (a) a.innerHTML = avatar(PROFILE.photoURL, PROFILE.name); } }).catch(() => {});
+    return;
+  }
+  if ($("#boot").hidden) showOnly("gate");
+  try {
+    const p = await Promise.race([
+      getDoc(doc(fdb, "users", user.uid)),
+      new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), 12000))
+    ]);
+    if (p.exists() && p.data().handle) { PROFILE = p.data(); cacheProfile(); enterApp(); }
+    else showSetup();
+  } catch (e) {
+    console.error(e); showSetup();
+    const why = e.code === "permission-denied" ? "Firestore rules aren't published yet (Firestore → Rules → paste → Publish)."
+      : e.code === "timeout" || e.code === "unavailable" || e.code === "failed-precondition" ? "Can't reach the database \"" + DB_ID + "\". Check it exists under Databases & Storage → Firestore and its Rules are published."
+      : e.code === "not-found" ? "No Firestore database yet: Databases & Storage → Firestore → Create database."
+      : "Database error: " + (e.code || e.message);
+    showOnly("gate"); $("#signinMsg").textContent = why; return;
+  }
+});
+
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+
+
+/* ---------- Phone notifications (web push via Firebase Cloud Messaging) ---------- */
+const VAPID = "BJz9SJHsKI4UKAejmHlehVPTEtzI0zudMDB7NACPDQeO8GSiRIZzGGvp7I6648B4a33L9P7IHo-u5-V8L27dK6w";
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const IS_STANDALONE = !!(window.navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
+const pushOnHere = () => { try { return !!localStorage.getItem("pitlog.pushTok") && Notification.permission === "granted"; } catch (_) { return false; } };
+function pushBlock(){
+  let state;
+  if (IS_IOS && !IS_STANDALONE) state = `<div class="ro">On iPhone, notifications only work from the home-screen app. In Safari tap <b>Share → Add to Home Screen</b>, open Pit Log from there, and turn them on in this spot.</div>`;
+  else if (!pushSupported()) state = `<div class="ro">This browser can't show notifications. Try Chrome on Android, or the home-screen app on iPhone.</div>`;
+  else if (Notification.permission === "denied") state = `<div class="ro">Notifications are blocked for Pit Log on this phone. Allow them in your phone's settings for this app, then come back here.</div>`;
+  else if (pushOnHere()) state = `<div class="pushon"><b>✓ On for this phone.</b> <button class="linkbtn" data-pushoff>Turn off here</button> · <button class="linkbtn" data-pushtest>Send a test</button></div>`;
+  else state = `<button class="btn red" data-pushon>Turn on notifications on this phone</button>`;
+  return `<div class="ro" style="margin:4px 0 10px">Alerts on this phone's lock screen, even when Pit Log is closed. Each phone is turned on separately. Pick what's worth a buzz below; everything else stays in email.</div>${state}<div style="height:10px"></div>`;
+}
+async function messagingMod(){ return await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js"); }
+async function enablePush(){
+  if (!pushSupported()) { toast("This browser can't show notifications"); return; }
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") { toast(perm === "denied" ? "Notifications are blocked. Allow them in your phone's settings." : "Notifications not turned on"); rerenderSettingsish(); return; }
+  try {
+    toast("Turning on notifications…", 4000);
+    const reg = await navigator.serviceWorker.register("./sw.js"); await navigator.serviceWorker.ready;
+    const { getMessaging, getToken } = await messagingMod();
+    const token = await getToken(getMessaging(app), { vapidKey: VAPID, serviceWorkerRegistration: reg });
+    if (!token) throw new Error("no token");
+    let h1 = 0x811c9dc5, h2 = 0x9e3779b9; for (let i = 0; i < token.length; i++) { const c = token.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2 ^ c, 2246822519); }
+    const id = (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0"); // one doc per phone token
+    await setDoc(doc(fdb, "users", ME.uid, "push", id), { token, ua: navigator.userAgent.slice(0, 160), at: serverTimestamp() });
+    await updateDoc(doc(fdb, "users", ME.uid), { pushOn: true });
+    try { localStorage.setItem("pitlog.pushTok", token); localStorage.setItem("pitlog.pushId", id); } catch (_) {}
+    toast("Notifications on 🤘", 2500);
+  } catch (e) { console.error("push", e); logError(String((e && e.message) || e), "enablePush"); toast("Couldn't turn on notifications. Try again in a minute.", 4000); }
+  rerenderSettingsish();
+}
+async function disablePush(){
+  let id = ""; try { id = localStorage.getItem("pitlog.pushId") || ""; localStorage.removeItem("pitlog.pushTok"); localStorage.removeItem("pitlog.pushId"); } catch (_) {}
+  try { const { getMessaging, deleteToken } = await messagingMod(); await deleteToken(getMessaging(app)); } catch (_) {}
+  if (id) try { await deleteDoc(doc(fdb, "users", ME.uid, "push", id)); } catch (_) {}
+  toast("Notifications off for this phone"); rerenderSettingsish();
+}
+async function testPush(){
+  try { const reg = await navigator.serviceWorker.ready; await reg.showNotification("Pit Log 🤘", { body: "This is what an alert looks like on this phone.", icon: "icons/icon-192.png", badge: "icons/favicon-64.png", tag: "test" }); }
+  catch (_) { toast("Couldn't show a test notification"); }
+}
+// Notification taps land on ?go=… (or arrive as a message when the app is already open).
+function goTo(url){
+  let q; try { q = new URL(url, location.href).searchParams; } catch (_) { return; }
+  const go = q.get("go"); if (!go || !ME || !PROFILE) return;
+  if (go === "tags" || go === "inbox") { S.tab = "inbox"; renderTab(); window.scrollTo(0, 0); }
+  else if (go === "crew" || go === "disc") { S.tab = go; renderTab(); }
+  else if (go === "showday") { S.tab = "showday"; renderTab(); window.scrollTo(0, 0); }
+  else if (go === "show") { const o = q.get("o"), id = q.get("s"); if (o === ME.uid && showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); return; } if (o === ME.uid) { if (S.shows.some(x => x.id === id)) { S.tab = "shows"; renderTab(); openSheet(id); } } else if (FR[o]) openFriendSheet(o, id); }
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.go) goTo(e.data.go); });
+const START_GO = (() => { try { const q = new URLSearchParams(location.search); if (!q.get("go")) return ""; const u = location.href; q.delete("go"); q.delete("o"); q.delete("s"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash); return u; } catch (_) { return ""; } })();
+function pushClick(t){
+  if (t.hasAttribute("data-pushon")) { enablePush(); return true; }
+  if (t.hasAttribute("data-pushoff")) { disablePush(); return true; }
+  if (t.hasAttribute("data-pushtest")) { testPush(); return true; }
+  return false;
+}
+
+/* ---------- What's new ----------
+   One line per change people would notice, newest first. A fix only gets a line when it ships on a later day
+   than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
+   Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
+const WHATS_NEW = [
+  { b: 85, date: "2026-12-04", icon: "🧭", t: "Bands and Past shows, tidied up", d: "Discover's Bands and Past shows views now match the cleaner Tours view: one search line and swipeable filters.", go: "disc:bands" },
+  { b: 85, date: "2026-12-04", icon: "⏳", t: "Crew request reminders", d: "If a crew request sits for a week, we'll send one friendly reminder so it doesn't get lost." },
+  { b: 85, date: "2026-12-04", icon: "📱", t: "Room to breathe", d: "The + button no longer covers the bottom of lists, and older photos now load faster in the Vault and feed." },
+  { b: 84, date: "2026-12-04", icon: "🎶", t: "Songs heard live", d: "Stats → Bands now shows your most-heard songs live, from your shows' setlists.", go: "stats" },
+  { b: 84, date: "2026-12-04", icon: "🙈", t: "What they've been playing", d: "Band pages can show a band's latest setlist and most-played songs. It stays hidden until you tap it, so no spoilers." },
+  { b: 83, date: "2026-12-04", icon: "🎤", t: "Setlists, smoother", d: "Get the setlist works on the first tap now. If anyone already pulled a show's setlist, yours fills in when you open it, and recent shows fill in on their own once the setlist is posted." },
+  { b: 82, date: "2026-12-04", icon: "🧭", t: "Cleaner Discover", d: "Search and a Filters button up top, one swipeable row of band filters, and tidier tour cards. Where, sort, genre and tour size are all in Filters.", go: "disc" },
+  { b: 82, date: "2026-12-04", icon: "📍", t: "Smarter \"venues you've been to\"", d: "Now checks the city and state too, so a Fillmore in another city no longer counts." },
+  { b: 81, date: "2026-12-04", hero: true, icon: "🎤", t: "Setlists are live!", d: "setlist.fm is connected. Get the full setlist for any past show, search old tours in Discover → Past shows, and import your setlist.fm history in Settings.", go: "disc:past" },
+  { b: 81, date: "2026-12-04", icon: "📝", t: "Missing setlists", d: "If a band's set isn't on setlist.fm yet, the show says so, links you to add it, and can check again later." },
+  { b: 79, date: "2026-11-24", icon: "🩹", t: "Crew names and photos fixed", d: "Crew members who changed their name, username or photo now show up correctly for everyone.", go: "crew" },
+  { b: 78, date: "2026-11-23", icon: "📊", t: "Stats: see it all", d: "A new All view shows every stat on one page, and Bands now counts the bands you've seen more than once.", go: "stats" },
+  { b: 78, date: "2026-11-23", icon: "📲", t: "Alerts and home screen tips", d: "Activity reminds you to turn on phone alerts and shows how to add Pit Log to your home screen." },
+  { b: 78, date: "2026-11-23", icon: "⚡", t: "Faster all around", d: "Quicker start-up, faster lists and screens, and smaller photo downloads." },
+  { b: 77, date: "2026-11-23", icon: "📍", t: "Tours near you", d: "Set your ZIP and how far you'll travel. Discover shows tours in that radius, with the distance on each date.", go: "disc" },
+  { b: 77, date: "2026-11-23", icon: "🤘", t: "Show day mode", d: "On the day of a show: start time, directions, your crew, and quick ratings for each band as the night goes." },
+  { b: 77, date: "2026-11-23", icon: "👥", t: "People you may know", d: "Crew suggestions on the Crew tab: friends of your crew and people who were at your shows.", go: "crew" },
+  { b: 77, date: "2026-11-23", icon: "🧹", t: "Clean up names", d: "Merge bands or venues spelled two ways in Settings → Band and venue names." },
+  { b: 76, date: "2026-11-23", icon: "🔔", t: "Activity inbox", d: "Tap the bell for crew requests, tags, comments and 🤘s in one place.", go: "inbox" },
+  { b: 76, date: "2026-11-23", icon: "✍️", t: "Shorter show forms", d: "Upcoming shows ask only for plans. Rating and memories wait until after the night." },
+  { b: 76, date: "2026-11-23", icon: "⚙️", t: "Settings has its own screen", d: "Open it from your account menu or the bottom of your profile." },
+  { b: 76, date: "2026-11-23", icon: "📊", t: "Lighter Stats", d: "Stats now split into Overview, Bands & crew, Spend and Patches." },
+  { b: 76, date: "2026-11-23", icon: "↩️", t: "Undo", d: "Deleted a show or removed a photo by mistake? Tap Undo on the message that pops up." },
+  { b: 75, date: "2026-11-23", icon: "📜", t: "Setlists are coming", d: "Setlist features show a coming-soon note until setlist.fm is connected. Privacy policy and terms were refreshed too." },
+  { b: 74, date: "2026-11-22", icon: "🗺️", t: "Tour names on show cards", d: "Your Shows list now shows each show's tour name when it has one.", go: "shows" },
+  { b: 73, date: "2026-11-22", icon: "📐", t: "Tidier show cards", d: "Names, ratings and tags on show cards now line up on clean rows." },
+  { b: 72, date: "2026-11-22", icon: "🏷️", t: "Tag crew in photos", d: "Tag friends in photos and videos (each one on its own when you add several). They can add them to their own log of the show." },
+  { b: 72, date: "2026-11-22", icon: "⭐", t: "How it rates", d: "See your rating next to everyone else's on a show, and how you rate compared with each crew member.", },
+  { b: 72, date: "2026-11-22", icon: "📷", t: "Photos on profiles", d: "Crew profiles have a Photos view with everything they've shared in one place.", go: "crew" },
+  { b: 72, date: "2026-11-22", icon: "🔃", t: "Rotate photos and videos", d: "Turn a sideways shot the right way from the photo viewer." },
+  { b: 72, date: "2026-11-22", icon: "↩️", t: "Back button works", d: "The phone's back button now steps back one screen at a time instead of closing everything." },
+  { b: 69, date: "2026-11-22", icon: "🎥", t: "Videos", d: "Add clips up to 60 seconds to any show's photos. They play in the Vault too.", go: "vault" },
+  { b: 68, date: "2026-11-22", icon: "🏅", t: "77 patches", d: "Level up ladders for shows, bands, venues, states and more, plus one-offs like Hell Week and Called It.", go: "stats:patches" },
+  { b: 67, date: "2026-11-22", icon: "🖼️", t: "Tour poster offers", d: "Logged a tour someone else has a poster for? Preview it and add it to your show in one tap." },
+  { b: 66, date: "2026-11-22", icon: "🎸", t: "Band pages", d: "Tap any band for their photo, bio, your history with them, your crew and upcoming dates. Browse them in Discover → Bands.", go: "disc:bands" },
+  { b: 66, date: "2026-11-22", icon: "⏳", t: "Countdown opens your show", d: "Tap \"Days until next show\" at the top to jump straight to it." },
+  { b: 65, date: "2026-11-22", icon: "🏠", t: "Opens on Home", d: "Pit Log now starts on your recap and Crew feed." },
+  { b: 64, date: "2026-11-22", icon: "🔔", t: "Phone notifications", d: "Tags, comments, crew requests, show day and tickets on sale. Turn them on in Settings → Phone notifications.", go: "me:push" },
+  { b: 63, date: "2026-11-22", icon: "🔄", t: "Pull to refresh on iPhone", d: "Pull down in the home-screen app to refresh. New versions now load on their own." },
+  { b: 62, date: "2026-11-22", icon: "🤘", t: "Horns up and comments", d: "Throw 🤘 and comment on your crew's shows, right from the feed." },
+  { b: 61, date: "2026-11-22", icon: "📰", t: "Crew feed", d: "Home now shows what your crew logged lately, with quick stats on top.", go: "home" },
+  { b: 60, date: "2026-11-22", icon: "🏷️", t: "Approve tags", d: "Confirm or decline when a friend tags you, and choose whether you show as First L. or @username.", go: "me" },
+  { b: 58, date: "2026-11-17", icon: "🌙", t: "Tonight shares", d: "Sharing a show on the day says \"We'll be there tonight!\"" },
+  { b: 57, date: "2026-11-17", icon: "📣", t: "Who you went with on shares", d: "Share images list up to 3 of your crew, plus how many more." },
+];
+const seenBuildOf = () => { const p = Number(PROFILE && PROFILE.seenBuild) || 0; let l = 0; try { l = Number(localStorage.getItem("pitlog.seenBuild." + (ME && ME.uid))) || 0; } catch (_) {} return Math.max(p, l); };
+async function markSeen(){
+  try { localStorage.setItem("pitlog.seenBuild." + ME.uid, String(MY_BUILD)); } catch (_) {}
+  if ((Number(PROFILE.seenBuild) || 0) >= MY_BUILD) return;
+  PROFILE.seenBuild = MY_BUILD; try { await updateDoc(doc(fdb, "users", ME.uid), { seenBuild: MY_BUILD }); } catch (_) {}
+}
+function showWhatsNew(all){
+  const since = seenBuildOf();
+  // People who've never been shown this get recent highlights, not the whole history.
+  let list = all ? WHATS_NEW : WHATS_NEW.filter(x => x.b > since && x.b <= MY_BUILD);
+  if (!all && !since) list = WHATS_NEW.slice(0, 6);
+  if (!list.length) { if (!all) markSeen(); return false; }
+  const more = !all && list.length > 6, shown = all ? list : list.slice(0, 6);
+  const root = $("#modalRoot");
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="What's new in Pit Log"><div class="mbox wnew">
+    <h3>What's new in Pit Log</h3>
+    ${!all ? `<div class="ro">Since you were last here:</div>` : ""}
+    <div class="wnlist">${shown.map((x, i) => `<${x.go ? `button data-wngo="${esc(x.go)}"` : "div"} class="wnitem${x.hero ? " hero" : ""}"><span class="wni">${x.icon}</span><span><b>${esc(x.t)}</b><span class="ro">${esc(x.d)}</span>${all ? `<span class="wnd">${esc(fmtDate(x.date))}</span>` : ""}</span>${x.go ? `<span class="chev">›</span>` : ""}</${x.go ? "button" : "div"}>`).join("")}</div>
+    ${more ? `<button class="linkbtn" data-wnall>See all ${list.length} updates</button>` : ""}
+    <a class="wnhist" href="version-history.html" target="_blank" rel="noopener">Full version history ›</a>
+    <div class="mbtns"><button class="btn red" data-wnok>Got it</button></div></div></div>`;
+  root.onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-wnall")) { showWhatsNew(true); return; }
+    if (b.hasAttribute("data-wnok")) { root.innerHTML = ""; root.onclick = null; markSeen(); return; }
+    if (b.dataset.wngo) { root.innerHTML = ""; root.onclick = null; markSeen(); whatsNewGo(b.dataset.wngo); }
+  };
+  return true;
+}
+function whatsNewGo(go){
+  const [tab, sub] = go.split(":");
+  if (tab === "disc") { S.disc.view = sub || "up"; }
+  if (tab === "vault" && S.vault) S.vault.type = "videos";
+  if (tab === "stats" && sub === "patches") S.statView = "patches";
+  if (tab === "me" && sub === "push") { S.tab = "settings"; S.setSec = "push"; renderTab(); window.scrollTo(0, 0); return; }
+  S.tab = tab; renderTab(); window.scrollTo(0, 0);
+}
+// Once per launch, after your log has loaded, if nothing else is open.
+let WN_DONE = false;
+function maybeWhatsNew(){
+  if (WN_DONE || !S.loaded || !PROFILE || !MY_BUILD) return; WN_DONE = true;
+  if (seenBuildOf() >= MY_BUILD) return;
+  if (S.open || $("#modalRoot").innerHTML || START_GO) { markSeen(); return; }
+  showWhatsNew(false);
+}
+
+/* ---------- Pull to refresh + update check ----------
+   iPhone home-screen apps have no pull-to-refresh, so draw our own: pull down from the very top, let go to reload.
+   Any installed copy also checks for a newer build when it comes back to the screen. */
+const STANDALONE = !!(window.navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
+const IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+if (STANDALONE && IOS) {
+  const ptr = document.createElement("div"); ptr.className = "ptr"; ptr.innerHTML = `<span class="ptr-i">🤘</span><span class="ptr-t">Pull to refresh</span>`;
+  document.body.appendChild(ptr);
+  let y0 = null, dy = 0;
+  const blocked = t => document.body.style.overflow === "hidden" || $("#modalRoot")?.innerHTML || $(".sharemodal") || $(".cropmodal") || (t && t.closest && t.closest("input,textarea,select,.cropview,.wimg"));
+  document.addEventListener("touchstart", e => { y0 = (window.scrollY <= 0 && e.touches.length === 1 && !blocked(e.target)) ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  document.addEventListener("touchmove", e => {
+    if (y0 === null) return; dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || window.scrollY > 0) { ptr.style.transform = ""; ptr.classList.remove("show", "ready"); return; }
+    const d = Math.min(dy * 0.5, 90); ptr.classList.add("show"); ptr.classList.toggle("ready", d >= 64);
+    ptr.style.transform = `translate(-50%, ${d}px)`; ptr.querySelector(".ptr-t").textContent = d >= 64 ? "Let go to refresh" : "Pull to refresh";
+    ptr.querySelector(".ptr-i").style.transform = `rotate(${d * 4}deg)`;
+  }, { passive: true });
+  document.addEventListener("touchend", () => {
+    if (y0 === null) return; const go = dy * 0.5 >= 64; y0 = null;
+    if (go) { ptr.classList.add("spin"); ptr.querySelector(".ptr-t").textContent = "Refreshing…"; setTimeout(() => location.reload(), 150); }
+    else { ptr.style.transform = ""; ptr.classList.remove("show", "ready"); }
+  }, { passive: true });
+}
+// Newer build on the server? Reload quietly if nothing is open, otherwise offer it.
+const MY_BUILD = Number(((document.querySelector('script[src*="app.min.js?v="], script[src*="app.js?v="]') || {}).src || "").split("v=")[1]) || 0;
+let lastCheck = 0;
+async function checkForUpdate(){
+  if (!MY_BUILD || Date.now() - lastCheck < 60000) return; lastCheck = Date.now();
+  try {
+    const html = await (await fetch("./?u=" + Date.now(), { cache: "no-store" })).text();
+    const v = Number((html.match(/app(?:\.min)?\.js\?v=(\d+)/) || [])[1]) || 0;
+    if (v <= MY_BUILD) return;
+    const busyNow = S.open || $("#modalRoot")?.innerHTML || $(".sharemodal") || $(".cropmodal") || document.activeElement?.matches?.("input,textarea");
+    if (!busyNow) { location.reload(); return; }
+    if (!$(".updbar")) { const b = document.createElement("button"); b.className = "updbar"; b.textContent = "A new version of Pit Log is ready. Tap to update."; b.onclick = () => location.reload(); document.body.appendChild(b); }
+  } catch (_) {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && STANDALONE) checkForUpdate(); });

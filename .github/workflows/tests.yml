@@ -1,0 +1,33 @@
+name: Tests
+
+# Runs on every push: the server (email/alerts/setlist) tests, then a phone-sized smoke test of every main screen.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Server tests
+        working-directory: functions
+        run: npm install --no-audit --no-fund && node test.js
+      - name: Install browser
+        working-directory: tests/browser
+        run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: Phone smoke test
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: node tests/browser/smoke.js
+      - name: Keep screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          retention-days: 7

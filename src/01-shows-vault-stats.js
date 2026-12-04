@@ -1,0 +1,370 @@
+/* ---------- Shows tab ---------- */
+function ticket(s, firsts, opts){
+  opts = opts || {};
+  const p = parse(s.date), up = isUpcoming(s), lu = lineup(s);
+  const sup = support(s), firstsHere = (firsts[s.id]||[]), rating = Number(s.rating)||0;
+  const media = [...items(s,"photos"), ...items(s,"merch")];
+  const vids = media.filter(m=>m.type==="video").length;
+  const thumbs = [pid(s.poster), ...media.filter(m=>m.type!=="video").map(m=>m.thumb || m.id)].filter(Boolean).slice(0,5);
+  return `<button class="ticket ${up?'upcoming':''}${opts.friend && S.tab!=="crew" ? " crewt" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(lu[0]||'show')}">
+    <div class="stub"><div class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</div><div class="dd num">${p.d||"?"}</div><div class="dw">${DAYS[p.dt.getDay()]}</div></div>
+    <div class="tbody">
+      <div class="head">${esc(headline(s)||"Untitled show")}</div>
+      ${sup.length ? `<div class="sup"><b>w/</b> ${esc(sup.join(" · "))}</div>` : ""}
+      ${s.tour ? `<div class="ttour">${esc(s.tour)}</div>` : ""}
+      <div class="venue">${esc([s.venue, s.city].filter(Boolean).join(" — ") || "Venue unknown")}</div>
+      <div class="chips">
+        ${up ? `<span class="chip up">Upcoming</span>` : ""}${s.endDate && s.endDate > s.date ? `<span class="chip">Festival · ${daysBetweenIso(s.date, s.endDate) + 1} days</span>` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
+        ${s.unsure ? `<span class="chip unsure">Unconfirmed</span>` : ""}
+        ${!up && rating ? `<span class="skulls" aria-label="${fmtRating(rating)} of 5">${[1,2,3,4,5].map(i=>SKULLV(rating, i)).join("")}</span>` : ""}
+        ${crew(s).map(c=>{ const tg = tagFor(s, c); const h = tg && FR[tg.uid] ? FR[tg.uid].handle : ""; return `<span class="chip crew${tg?" tg":""}"${h?` title="@${esc(h)}"`:""}>${esc(c)}</span>`; }).join("")}
+        ${firstsHere.length && firstsHere.length < lu.length ? `<span class="chip first">${firstsHere.length} new band${firstsHere.length>1?"s":""}</span>` : ""}
+        ${s.spot ? `<span class="chip">${esc(s.spot)}</span>` : ""}
+        ${togetherChips(s, opts)}
+        ${vids ? `<span class="chip vid">${vids} video${vids>1?"s":""}</span>` : ""}
+      </div>
+      ${thumbs.length ? `<div class="thumbs">${thumbs.map(id=>`<img src="${src(id)}" alt="" loading="lazy" onerror="this.remove()">`).join("")}</div>` : ""}
+    </div>
+  </button>`;
+}
+
+function statusBlock(){
+  let html = S.error ? `<div class="note">${esc(S.error)}</div>` : "";
+  if (!S.loaded) html += `<div class="empty"><h3>Summoning the setlist…</h3><div>Your shows load here. ${S.slow ? "The log can't be reached yet — check your connection." : ""}</div></div>`;
+  return html;
+}
+
+const SORTS = { newest: "Newest first", oldest: "Oldest first", rating: "Top rated", venue: "Venue A–Z", band: "Band A–Z" };
+const sortKey = s => String(s||"").replace(/^the\s+/i, "").toLowerCase();
+function sortShows(list){
+  const byDateDesc = (a,b) => (b.date||"").localeCompare(a.date||"");
+  const k = S.sort;
+  if (k === "oldest") return list.sort((a,b) => (a.date||"").localeCompare(b.date||""));
+  if (k === "rating") return list.sort((a,b) => (isUpcoming(a) - isUpcoming(b)) || ((Number(b.rating)||0) - (Number(a.rating)||0)) || byDateDesc(a,b));
+  if (k === "venue") return list.sort((a,b) => (!a.venue - !b.venue) || sortKey(a.venue).localeCompare(sortKey(b.venue)) || byDateDesc(a,b));
+  if (k === "band") return list.sort((a,b) => sortKey(lineup(a)[0]).localeCompare(sortKey(lineup(b)[0])) || byDateDesc(a,b));
+  return list.sort(byDateDesc);
+}
+function groupOf(s){
+  const k = S.sort, p = parse(s.date);
+  if (k === "rating") { if (isUpcoming(s)) return ["Upcoming", ""]; const r = Number(s.rating)||0; return r ? [`${fmtRating(r)} skull${r>1?"s":""}`, ""] : ["Unrated", ""]; }
+  if (k === "venue") return [s.venue || "Venue unknown", s.city || ""];
+  if (k === "band") { const c = sortKey(lineup(s)[0]).charAt(0).toUpperCase(); return [/[A-Z]/.test(c) ? c : "#", ""]; }
+  return [MONTHS[(p.m||1)-1], String(p.y||"")];
+}
+
+function renderShows(){
+  if (S.showView === "cal") return renderCal();
+  let list = [...S.shows, ...(S.crewOn ? crewOverlay() : [])].filter(inListYear);
+  if (S.filter === "attended") list = list.filter(s => !isUpcoming(s));
+  if (S.filter === "upcoming") list = list.filter(isUpcoming);
+  const q = S.q.trim().toLowerCase();
+  if (q) list = list.filter(s => [...lineup(s), s.venue, s.city, ...crew(s), s.tour, s._f && FR[s._f] ? "@" + FR[s._f].handle : ""].join(" ").toLowerCase().includes(q));
+  sortShows(list);
+  const firsts = firstSightings();
+  // One search box + a Filter panel (folded away) instead of four rows of controls; what's on shows as chips.
+  const active = [];
+  if (S.filter !== "all") active.push([S.filter === "attended" ? "Attended" : "Upcoming", "data-filter", "all"]);
+  if (S.crewOn) active.push(["Crew shows on", "data-crewtoggle", ""]);
+  if (S.sort !== "newest") active.push([`Sort: ${SORTS[S.sort]}`, "data-sortreset", ""]);
+  let html = `<div class="vrow">${viewSwitch()}</div>
+  <div class="fbar"><input class="search" id="q" type="search" placeholder="Search band, venue, crew…" value="${esc(S.q)}" aria-label="Search shows">
+    <button class="btn fbtn${S.fopen ? " on" : ""}" data-fpanel aria-expanded="${!!S.fopen}">Filter${active.length ? ` <b>${active.length}</b>` : ""}</button></div>
+  ${S.fopen ? `<div class="fpanel">
+    <div class="frow"><span class="lbl">Show</span><div class="seg" role="group" aria-label="Filter">${["all","attended","upcoming"].map(f=>`<button data-filter="${f}" aria-pressed="${S.filter===f}">${f}</button>`).join("")}</div></div>
+    ${friendList().length ? `<div class="frow"><span class="lbl">Crew</span>${crewToggle()}</div>` : ""}
+    <div class="frow"><span class="lbl">Sort</span><select id="sort" aria-label="Sort shows">${Object.entries(SORTS).map(([v,l])=>`<option value="${v}" ${S.sort===v?"selected":""}>${l}</option>`).join("")}</select></div>
+  </div>` : ""}
+  ${yearBar()}
+  ${active.length ? `<div class="tagrow fchips">${active.map(([l, a, v]) => `<button class="chip fchip" ${a}="${v}" aria-label="Remove filter ${esc(l)}">${esc(l)} ×</button>`).join("")}</div>` : ""}` + statusBlock();
+  const famN = S.shows.filter(familyPending).length;
+  if (famN) html += `<button class="fambanner" data-famreview><b>${famN} show${famN > 1 ? "s" : ""} added from your Crew Family's log.</b> Are they yours too? Tap to review.</button>`;
+  if (!S.loaded) {}
+  else if (!S.shows.length) html += `<div class="empty"><h3>No shows logged</h3><div>Tap <b>+ Add show</b> to log your first night in the pit.</div></div>`;
+  else if (!list.length) html += S.listYear !== "all" && !q && S.filter === "all" ? `<div class="empty"><h3>No shows in ${esc(S.listYear)}</h3><div>Pick another year above, or <button class="linkbtn" data-lyear="all">show all years</button>.</div></div>`
+    : `<div class="empty"><h3>Nothing matches</h3><div>Try another band, venue or name${S.listYear !== "all" ? `, or <button class="linkbtn" data-lyear="all">search all years</button>` : ""}.</div></div>`;
+  else {
+    const counts = {}; for (const s of list) { const g = groupOf(s).join("|"); counts[g] = (counts[g]||0) + 1; }
+    // Long lists draw 80 cards at a time; more load as you scroll to the end.
+    const lkey = [S.listYear, S.filter, S.sort, q, S.crewOn].join("|"); if (S.listKey !== lkey) { S.listKey = lkey; S.listN = 80; }
+    const shown = list.slice(0, S.listN || 80);
+    let lastKey = null; html += `<div class="list">`;
+    for (const s of shown) {
+      const [g, sub] = groupOf(s), key = g + "|" + sub;
+      if (key !== lastKey) { html += `<div class="month">${esc(g)} <span class="lbl" style="font-size:13px">${esc(sub)}${S.sort!=="newest"&&S.sort!=="oldest" ? `${sub?" · ":""}${counts[key]}` : ""}</span></div>`; lastKey = key; }
+      html += ticket(s, firsts, s._f ? { friend: s._f } : null);
+    }
+    html += `</div>`;
+    if (list.length > shown.length) html += `<button class="btn ghost dmore" data-listmore>Show more (${list.length - shown.length} left)</button>`;
+  }
+  $("#view").innerHTML = html;
+  const more = $("[data-listmore]"); if (more && "IntersectionObserver" in window) { const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); if (more.isConnected) more.click(); } }, { rootMargin: "600px" }); io.observe(more); }
+}
+
+/* ---------- Vault tab ---------- */
+// Every media entry, with the show it came from
+function allMedia(){
+  const out = [];
+  for (const s of sorted()) {
+    if (s.poster) out.push({ it: { id: pid(s.poster), url: pid(s.poster), path: s.poster.path, type: "image", bands: [] }, show: s, kind: "poster" });
+    for (const k of ["photos","merch"]) for (const it of items(s,k)) out.push({ it, show: s, kind: k });
+  }
+  return out;
+}
+const kindLabel = (e) => e.kind === "poster" ? "Poster" : e.kind === "merch" ? "Merch" : e.it.type === "video" ? "Video" : "Photo";
+const typeMatch = (e, t) => t === "all" || (t === "photos" && e.kind === "photos" && e.it.type !== "video") || (t === "videos" && e.it.type === "video") || (t === "merch" && e.kind === "merch") || (t === "posters" && e.kind === "poster");
+const ieq = (a,b) => String(a||"").toLowerCase() === String(b||"").toLowerCase();
+
+// Photos nobody tagged count toward the headliner, so band counts aren't stuck at 0.
+const bandsOf = e => (e.it.bands && e.it.bands.length) ? e.it.bands : e.kind === "poster" ? [] : [lineup(e.show)[0]].filter(Boolean);
+function vaultIndex(){
+  const media = allMedia(), shows = sorted().filter(s=>!isUpcoming(s) || allMedia().some(e=>e.show===s));
+  const map = new Map();
+  const bump = (name, field, extra) => { if (!name) return; const k = name.toLowerCase(); const r = map.get(k) || { name, shows: new Set(), media: 0, vids: 0 }; if (field === "show") r.shows.add(extra); else { r.media++; if (extra) r.vids++; } map.set(k, r); };
+  if (S.vault.by === "band") {
+    for (const s of shows) for (const b of lineup(s)) bump(b, "show", s.id);
+    for (const e of media) for (const b of bandsOf(e)) bump(b, "media", e.it.type==="video");
+  } else {
+    for (const s of shows) bump(s.venue, "show", s.id);
+    for (const e of media) bump(e.show.venue, "media", e.it.type==="video");
+  }
+  return [...map.values()].sort((a,b)=> b.media - a.media || b.shows.size - a.shows.size || a.name.localeCompare(b.name));
+}
+
+let VIEW_LIST = []; // entries currently shown in the vault grid, for lightbox paging
+
+function renderVault(){
+  const V = S.vault;
+  let html = `<div class="vault">${statusBlock()}`;
+  if (!S.loaded) { $("#view").innerHTML = html + `</div>`; return; }
+  if (!V.sel) {
+    const rows = vaultIndex();
+    const q = V.q.trim().toLowerCase();
+    const shown = q ? rows.filter(r=>r.name.toLowerCase().includes(q)) : rows;
+    const totalMedia = allMedia().length;
+    html += `<div class="filters" style="margin:0">
+      <div class="seg big" role="group" aria-label="Browse by">
+        <button data-vby="band" aria-pressed="${V.by==="band"}">By band</button>
+        <button data-vby="venue" aria-pressed="${V.by==="venue"}">By venue</button>
+      </div>
+      <input class="search" id="vq" type="search" placeholder="Find a ${V.by}…" value="${esc(V.q)}" aria-label="Find a ${V.by}">
+    </div>
+    <div class="ro">${totalMedia ? `${totalMedia} item${totalMedia>1?"s":""} in the vault. ${V.by==="band" ? "Untagged photos count toward the headliner." : "Venue counts include everything from shows there."}` : "The vault is empty. Open a show and add photos, merch or a poster — tag the band as you upload."}</div>`;
+    if (!shown.length) html += `<div class="empty"><h3>No ${V.by}s match</h3></div>`;
+    else html += `<div class="idx">${shown.map(r=>`<button data-vsel="${esc(r.name)}" class="${r.media?'':'none'}">
+        <span class="nm">${esc(r.name)}</span><span class="ct">${r.media}</span>
+        <span class="meta">${r.shows.size} show${r.shows.size!==1?"s":""}${r.vids?` · ${r.vids} video${r.vids>1?"s":""}`:""}</span></button>`).join("")}</div>`;
+    $("#view").innerHTML = html + `</div>`;
+    return;
+  }
+  // Detail: one band or venue
+  const isBand = V.by === "band";
+  const shows = sorted().filter(s => isBand ? lineup(s).some(b=>ieq(b,V.sel)) : ieq(s.venue, V.sel));
+  const media = allMedia().filter(e => (isBand ? bandsOf(e).some(b=>ieq(b,V.sel)) : ieq(e.show.venue, V.sel)));
+  const filtered = media.filter(e => typeMatch(e, V.type));
+  const vids = media.filter(e=>e.it.type==="video").length;
+  const types = isBand ? ["all","photos","merch"] : ["all","photos","merch","posters"];
+  VIEW_LIST = filtered;
+  const attended = shows.filter(s=>!isUpcoming(s)).length;
+  html += `<div class="vhead">
+      <button class="btn ghost back" data-vback>← All ${isBand?"bands":"venues"}</button>
+      <h2 class="vtitle">${esc(V.sel)}</h2>
+      <div class="vsum">${isBand ? `Seen live ${attended}×` : `${attended} show${attended!==1?"s":""} here`}${shows.length>attended?` · ${shows.length-attended} upcoming`:""} · ${media.length} item${media.length!==1?"s":""}${vids?` · ${vids} video${vids>1?"s":""}`:""}</div>
+    </div>
+    <div class="seg" role="group" aria-label="Media type">${types.map(t=>`<button data-vtype="${t}" aria-pressed="${V.type===t}">${t}</button>`).join("")}</div>`;
+  let i = 0;
+  for (const s of [...shows].reverse()) {
+    const here = filtered.filter(e=>e.show.id===s.id);
+    const other = isBand ? lineup(s).filter(b=>!ieq(b,V.sel)) : lineup(s);
+    html += `<section class="vgroup"><div class="vgh"><div style="min-width:0"><div class="d">${esc(fmtDate(s.date))}${isUpcoming(s)?` <span class="chip up">Upcoming</span>`:""}</div>
+      <div class="w">${isBand ? esc([s.venue, s.city].filter(Boolean).join(" · ") || "Venue unknown") + (other.length?` · w/ ${esc(other.join(", "))}`:"") : esc(other.join(" · "))}</div></div>
+      <button data-open="${esc(s.id)}">Open show →</button></div>
+      ${here.length ? `<div class="gal">${here.map(e=>{ const idx = VIEW_LIST.indexOf(e); i++;
+          const tag = isBand ? kindLabel(e) : ((e.it.bands||[]).join(", ") || (e.kind==="poster"?"Tour poster":""));
+          return tile(e.it, { i: idx, tag, kind: isBand ? "" : kindLabel(e) }); }).join("")}</div>`
+        : `<div class="vnone">${isUpcoming(s) ? "Hasn't happened yet." : media.length && V.type!=="all" ? "Nothing of this type from this night." : isBand ? "Nothing tagged with this band from this night yet." : "No media from this night yet."}</div>`}
+    </section>`;
+  }
+  $("#view").innerHTML = html + `</div>`;
+}
+
+/* ---------- Stats tab ---------- */
+function counts(arr){ const m = new Map(); for (const x of arr){ const k = String(x||"").trim(); if(!k) continue; const key = k.toLowerCase(); const cur = m.get(key) || {name:k,n:0}; cur.n++; m.set(key,cur);} return [...m.values()].sort((a,b)=>b.n-a.n||a.name.localeCompare(b.name)); }
+/* ---------- Settings (stored on users/{uid}.settings so they follow the account) ---------- */
+const LEVELS = [["public", "Public"], ["crew", "Crew only"], ["family", "Family only"], ["private", "Private"]];
+const LV = { private: 0, family: 1, crew: 2, public: 3 };
+const PRIVACY = [
+  ["ticketCost", "Ticket cost", "Order totals and price per ticket."],
+  ["merchCost", "Merch cost", "What you spent on merch."],
+  ["photos", "Photos and videos", "Show photos, videos and merch photos, including in the Vault."],
+  ["poster", "Tour posters", "Linked Crew Family shows always share their poster."],
+  ["ratings", "Ratings", "Skulls, pit intensity and best band of the night."],
+  ["notes", "Notes and setlists", "Notes, highlight moment and setlist notes."],
+  ["wentWith", "Who you went with", "Names under Went with. Anyone you tag still sees their own tag."],
+  ["spot", "Where you stood and miles", "Your spot in the crowd and miles driven."],
+  ["upcoming", "Upcoming shows", "Shows that haven't happened yet, so people can't see where you'll be."],
+  ["stats", "Profile stats", "Show, band and venue counts, and your spot in Crew standings."],
+  ["tagMe", "Who can tag me", "Who can tag you on their shows. People you block from tagging won't see you in their tag list."],
+  ["searchable", "Find me in search", "Public lets anyone on Pit Log find your profile by name or username. Anything else keeps you out of search."],
+  ["publicShows", "Shows on my public profile", "Public lets people outside your crew see your shows (date, bands, venue) on your profile and in band search. The settings above decide which extra details come with them."],
+];
+// Spending, notes and where you stood start at Crew; everything else Public. People can change any of it.
+const PRIVATE_BY_DEFAULT = { ticketCost: "crew", merchCost: "crew", notes: "crew", spot: "crew" };
+const SETTING_DEFAULTS = { ...Object.fromEntries(PRIVACY.map(([k]) => [k, PRIVATE_BY_DEFAULT[k] || "public"])),
+  defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
+  emailRequests: "on", emailTags: "on", emailDigest: "daily", emailReminders: "on", emailWeekly: "on",
+  pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on" };
+const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) || {}) });
+const MY = () => settingsOf(PROFILE);
+// Family sees what's "family" and up; the rest of the crew sees "crew" and up.
+const canSee = (set, key, f) => LV[set[key] || "public"] >= (f && f.family ? LV.family : LV.crew);
+const CUR = () => MY().currency;
+const KM = () => MY().distance === "km";
+const dist = mi => KM() ? mi * 1.609344 : mi;
+const distLbl = () => KM() ? "km" : "miles";
+const money = n => CUR() + Math.round(n).toLocaleString();
+const money2 = n => CUR() + Number(n).toFixed(2);
+// Per-ticket price: order total / tickets bought; falls back to an older single "ticket" value.
+function perTicket(s){
+  const q = Number(s.ticketQty), t = Number(s.ticketTotal);
+  if (t > 0 && q > 0) return t / q;
+  if (s.ticketTotal == null && Number(s.ticket) > 0) return Number(s.ticket);
+  return null;
+}
+// What the whole order cost (everyone's tickets plus fees).
+function orderSpend(s){
+  if (Number(s.ticketTotal) > 0) return Number(s.ticketTotal);
+  return Number(s.ticket) > 0 ? Number(s.ticket) * (Number(s.ticketQty) || 1) : 0;
+}
+
+/* ---------- Patches ----------
+   Ladders (each with tiers you climb, e.g. 5 → 10 → 20 → 50 shows) plus one-off patches for moments.
+   Always counted across your whole log, whatever year Stats is showing. */
+const LADDERS = [
+  { id: "shows", icon: "🎟️", t: "Shows", unit: "shows", tiers: [[1, "First Blood"], [5, "Regular"], [10, "Devoted"], [20, "Lifer"], [50, "Veteran"], [100, "Legend"], [250, "Immortal"], [500, "Pit Deity"]] },
+  { id: "bands", icon: "🎸", t: "Bands seen", unit: "bands", tiers: [[10, "Crate Digger"], [25, "Scene Kid"], [50, "Lineup Junkie"], [100, "Encyclopedia"], [250, "Walking Festival"], [500, "Everybody"]] },
+  { id: "venues", icon: "🏛️", t: "Venues", unit: "venues", tiers: [[3, "Wanderer"], [5, "Venue Hopper"], [10, "Room Collector"], [25, "Hall Crawler"], [50, "Every Stage"]] },
+  { id: "states", icon: "🗺️", t: "States", unit: "states", tiers: [[2, "Border Run"], [3, "Road Trip"], [5, "Interstate"], [10, "Coast to Coast"]] },
+  { id: "repeat", icon: "🔁", t: "Same band", unit: "times one band", tiers: [[2, "Repeat Offender"], [3, "Superfan"], [5, "Disciple"], [10, "Cult Member"]] },
+  { id: "regular", icon: "🏠", t: "Same venue", unit: "shows at one venue", tiers: [[3, "Familiar Face"], [5, "House Regular"], [10, "Furniture"], [25, "Owns the Place"]] },
+  { id: "year", icon: "📅", t: "Shows in a year", unit: "shows in one year", tiers: [[5, "Busy Year"], [10, "Packed Calendar"], [20, "Twenty Strong"], [30, "No Days Off"], [52, "Every Week"]] },
+  { id: "crew", icon: "🤘", t: "With the crew", unit: "shows with company", tiers: [[1, "Plus One"], [5, "Pack Mentality"], [10, "Wolf Pack"], [25, "Family Business"], [50, "Ride or Die"]] },
+  { id: "vault", icon: "📸", t: "Vault", unit: "photos, posters and merch", tiers: [[10, "Shutterbug"], [50, "Archivist"], [100, "Curator"], [250, "Museum"]] },
+  { id: "posters", icon: "🖼️", t: "Posters", unit: "tour posters", tiers: [[1, "First Print"], [5, "Wall Starter"], [10, "Gallery"], [25, "Poster Hoarder"]] },
+  { id: "songs", icon: "🎶", t: "Songs heard", unit: "songs from setlists", tiers: [[50, "Earful"], [250, "Ringing Ears"], [500, "Setlist Nerd"], [1000, "Human Jukebox"]] },
+  { id: "miles", icon: "🚐", t: "Miles driven", unit: "miles", tiers: [[250, "Road Dog"], [1000, "Highway Hound"], [5000, "Tour Van"]] },
+  { id: "rated5", icon: "💀", t: "Five-skull nights", unit: "5-skull shows", tiers: [[1, "Perfect Night"], [5, "Spoiled"], [10, "Connoisseur"]] },
+  { id: "fest", icon: "⛺", t: "Festivals", unit: "festivals", tiers: [[1, "Festival Survivor"], [3, "Mud Veteran"], [5, "Field General"]] },
+];
+function patchStats(){
+  const done = S.shows.filter(s => !isUpcoming(s) && s.date).sort((a, b) => a.date.localeCompare(b.date));
+  const bandN = counts(done.flatMap(lineup)), venueN = counts(done.map(s => s.venue || "")).filter(v => v.name);
+  const states = new Set(done.map(s => ((s.city || "").split(",")[1] || "").trim().toUpperCase()).filter(x => /^[A-Z]{2}$/.test(x)));
+  const perYear = counts(done.map(s => String(parse(s.date).y)));
+  const vault = done.reduce((n, s) => n + (s.poster ? 1 : 0) + items(s, "photos").length + items(s, "merch").length, 0);
+  const songs = done.reduce((n, s) => n + Object.values(s.songs || {}).reduce((a, l) => a + (Array.isArray(l) ? l.length : 0), 0), 0);
+  const v = { shows: done.length, bands: bandN.length, venues: venueN.length, states: states.size, repeat: bandN[0] ? bandN[0].n : 0, regular: venueN[0] ? venueN[0].n : 0,
+    year: perYear.length ? Math.max(...perYear.map(c => c.n)) : 0, crew: done.filter(s => companions(s).length).length, vault, posters: done.filter(s => s.poster).length, songs,
+    miles: Math.round(done.reduce((a, s) => a + (Number(s.miles) || 0), 0)), rated5: done.filter(s => Number(s.rating) >= 5).length, fest: done.filter(s => s.endDate && s.endDate > s.date).length };
+  const day = s => parse(s.date).dt.getTime() / 864e5, dates = done.map(day);
+  // Saw a band as support, then later headlining.
+  const firstSupport = new Map(); let climbed = "";
+  for (const s of done) { const lu = lineup(s); lu.slice(s.coHead ? 2 : 1).forEach(b => { const k = normBand(b); if (!firstSupport.has(k)) firstSupport.set(k, b); }); const h = normBand(lu[0] || ""); if (!climbed && firstSupport.has(h) && day(s) > 0) climbed = lu[0]; }
+  const single = [
+    { id: "b2b", icon: "🌙", t: "Back-to-Back", d: "Shows on consecutive nights", on: dates.some((d, i) => i && d - dates[i - 1] === 1) },
+    { id: "triple", icon: "🔥", t: "Hell Week", d: "3 shows in 7 days", on: dates.some((d, i) => i >= 2 && d - dates[i - 2] <= 6) },
+    { id: "halloween", icon: "🎃", t: "Hallowed Night", d: "A show on Halloween", on: done.some(s => s.date.slice(5) === "10-31") },
+    { id: "nye", icon: "🎆", t: "Countdown", d: "A show on New Year's Eve", on: done.some(s => s.date.slice(5) === "12-31") },
+    { id: "valentine", icon: "🖤", t: "Blood Valentine", d: "A show on Valentine's Day", on: done.some(s => s.date.slice(5) === "02-14") },
+    { id: "rail", icon: "🚧", t: "Barricade Bound", d: "Logged a show on the rail", on: done.some(s => s.spot === "Barricade") },
+    { id: "pit5", icon: "🌀", t: "Pit Rat", d: "Max pit intensity at a show", on: done.some(s => Number(s.pit) >= 5) },
+    { id: "arena", icon: "🏟️", t: "Arena Mass", d: "An arena or amphitheater show", on: done.some(s => /arena|pavilion|amphitheat|center|stadium/i.test(s.venue || "")) },
+    { id: "tiny", icon: "🕯️", t: "Basement Dweller", d: "A show at a bar, club or basement", on: done.some(s => /\b(bar|club|basement|tavern|pub|lounge|saloon)\b/i.test(s.venue || "")) },
+    { id: "far", icon: "🛣️", t: "Long Haul", d: "One show 200+ miles round trip", on: done.some(s => Number(s.miles) >= 200) },
+    { id: "climb", icon: "📈", t: "Called It", d: climbed ? `Saw ${climbed} open, then headline` : "Saw a band open, then later headline", on: !!climbed },
+    { id: "merch", icon: "👕", t: "Merch Table Raid", d: "$100+ on merch in one night", on: done.some(s => Number(s.merchSpend) >= 100) },
+    { id: "setlist", icon: "📝", t: "Setlist Keeper", d: "Setlists saved for 10 shows", on: done.filter(s => Object.keys(s.songs || {}).length).length >= 10 },
+    { id: "family", icon: "🩸", t: "Blood Bond", d: "Linked logs with Crew Family", on: friendList().some(f => f.family) },
+    { id: "pack", icon: "📣", t: "Pack Leader", d: "3 or more people in your crew", on: friendList().length >= 3 },
+  ];
+  const ladders = LADDERS.map(L => { const have = v[L.id] || 0; let tier = -1; L.tiers.forEach(([n], i) => { if (have >= n) tier = i; });
+    const next = L.tiers[tier + 1]; return { ...L, have, tier, name: tier >= 0 ? L.tiers[tier][1] : L.tiers[0][1], at: tier >= 0 ? L.tiers[tier][0] : 0, next: next ? next[0] : 0, nextName: next ? next[1] : "" }; });
+  return { ladders, single, earned: ladders.reduce((n, l) => n + l.tier + 1, 0) + single.filter(x => x.on).length, total: LADDERS.reduce((n, l) => n + l.tiers.length, 0) + single.length };
+}
+function patchesSection(){
+  const P = patchStats();
+  const lad = P.ladders.map(l => { const on = l.tier >= 0, pct = l.next ? Math.min(100, Math.round(l.have / l.next * 100)) : 100;
+    return `<div class="patch ladder${on ? " on" : ""}${!l.next && on ? " maxed" : ""}" title="${esc(l.t)}"><div class="pemb"><span class="pic">${l.icon}</span>${on ? `<span class="ptier">${roman(l.tier + 1)}</span>` : ""}</div>
+      <div class="pt"><div class="t">${esc(on ? l.name : l.t)}</div><div class="d">${on ? `${l.at.toLocaleString()} ${esc(l.unit)}` : `Locked · ${esc(l.unit)}`}</div>
+      ${l.next ? `<div class="pbar"><i style="width:${pct}%"></i></div><div class="d">${l.have.toLocaleString()} / ${l.next.toLocaleString()} to <b>${esc(l.nextName)}</b></div>` : `<div class="d">Top tier 🤘</div>`}</div></div>`; }).join("");
+  const one = P.single.slice().sort((a, b) => b.on - a.on).map(x => `<div class="patch one${x.on ? " on" : ""}"><div class="pemb"><span class="pic">${x.icon}</span></div><div class="pt"><div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div></div></div>`).join("");
+  return `<section id="patches"><h2>Patches <span class="lbl">${P.earned} of ${P.total}</span></h2><div class="ro" style="margin:-4px 0 10px">Counted across your whole log. Climb a ladder to level up its patch.</div>
+    <div class="patches">${lad}</div><h3 class="psub">One-offs</h3><div class="patches small">${one}</div></section>`;
+}
+const roman = n => ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][n] || String(n);
+// New patch since last time: celebrate once.
+function checkNewPatches(){
+  if (!S.loaded || !ME) return;
+  const P = patchStats(), now = [...P.ladders.filter(l => l.tier >= 0).map(l => l.id + ":" + l.tier), ...P.single.filter(x => x.on).map(x => x.id)];
+  const key = "pitlog.patches." + ME.uid; let prev = null; try { prev = JSON.parse(localStorage.getItem(key) || "null"); } catch (_) {}
+  try { localStorage.setItem(key, JSON.stringify(now)); } catch (_) {}
+  if (!prev) return; // first run: don't flood with everything already earned
+  const fresh = now.filter(x => !prev.includes(x)); if (!fresh.length) return;
+  const f = fresh[fresh.length - 1], [id, tier] = f.split(":"), L = P.ladders.find(l => l.id === id), one = P.single.find(x => x.id === id);
+  const name = L ? `${L.icon} ${L.tiers[Number(tier)][1]}` : one ? `${one.icon} ${one.t}` : "";
+  if (name) toast(`New patch: ${name}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ""}`, 4500);
+}
+function renderStats(){
+  const all = sorted().filter(inYear), done = all.filter(s=>!isUpcoming(s)), up = all.filter(isUpcoming);
+  if (!S.loaded || !all.length) { $("#view").innerHTML = `<div class="filters">${yearSeg()}${crewToggle()}</div><div class="empty" style="margin-top:16px"><h3>No stats yet</h3><div>Stats build up as shows are logged.</div></div>`; return; }
+  const bands = counts(done.flatMap(lineup)), venues = counts(done.map(s=>s.venue||"")), people = counts(done.flatMap(companions));
+  const miles = done.reduce((a,s)=>a+(Number(s.miles)||0),0), tix = done.reduce((a,s)=>a+orderSpend(s),0), share = done.reduce((a,s)=>a+(perTicket(s)||0),0), withQty = done.filter(s=>Number(s.ticketQty)>0&&Number(s.ticketTotal)>0), qtySum = withQty.reduce((a,s)=>a+Number(s.ticketQty),0), avgTix = qtySum ? withQty.reduce((a,s)=>a+Number(s.ticketTotal),0)/qtySum : 0, merch = done.reduce((a,s)=>a+(Number(s.merchSpend)||0),0);
+  const rated = done.filter(s=>Number(s.rating)>0);
+  const avg = rated.length ? (rated.reduce((a,s)=>a+Number(s.rating),0)/rated.length).toFixed(1) : "–";
+  const media = allMedia().filter(e=>inYear(e.show)), vids = media.filter(e=>e.it.type==="video").length;
+  const yr = S.year === "all" ? parse(todayISO).y : Number(S.year);
+  const byM = Array(12).fill(0), byMf = Array(12).fill(0);
+  for (const s of sorted()){ const p = parse(s.date); if (p.y!==yr) continue; (isUpcoming(s)?byMf:byM)[p.m-1]++; }
+  const maxM = Math.max(1, ...byM.map((v,i)=>v+byMf[i]));
+  const repeats = bands.filter(b=>b.n>1);
+  const dates = new Set(done.map(s=>s.date));
+  const backToBack = done.some(s=>{ const d = parse(s.date).dt; d.setDate(d.getDate()+1); const k = d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); return dates.has(k); });
+  const rank = (rows, max, band) => rows.length ? `<div class="rank">${rows.slice(0,8).map(r=>`<div class="row">${band ? `<button class="n bandlink" data-bandp="${esc(r.name)}">${esc(r.name)}</button>` : `<span class="n">${esc(r.name)}</span>`}<span class="num lbl" style="color:var(--bone)">${r.n}×</span><div class="track"><i style="width:${(r.n/max*100).toFixed(1)}%"></i></div></div>`).join("")}</div>` : `<div class="ro">Nothing logged yet.</div>`;
+  // Lighter Stats: one view at a time instead of everything in one long scroll.
+  const V = ["overview", "bands", "money", "patches", "all"].includes(S.statView) ? S.statView : "overview";
+  const seg = `<div class="seg big statseg" role="group" aria-label="Stats view">${[["overview", "Overview"], ["bands", "Bands"], ["money", "Spend"], ["patches", "Patches"], ["all", "All"]].map(([k, l]) => `<button data-statv="${k}" aria-pressed="${V === k}">${l}</button>`).join("")}</div>`;
+  const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
+  const songs = done.reduce((a, s) => a + Object.values(s.songs || {}).reduce((b, l) => b + (Array.isArray(l) ? l.length : 0), 0), 0);
+  const parts = {};
+  parts.overview = `
+    <button class="wrapbtn" data-wrapped><span class="lbl">Your ${S.year === "all" ? parse(todayISO).y : S.year}</span><b>Year in review</b><span>Your shows, top bands and pit crew as shareable cards ›</span></button>
+    ${S.crewOn ? crewStats() : ""}
+    <div class="tiles">${tile("Shows attended", done.length)}${tile("Still to come", up.length)}${tile("Bands seen", bands.length)}${tile("Avg rating", `${avg}<small>/5</small>`)}</div>
+    <section><h2>${yr} by month</h2>
+      <div class="bars">${byM.map((v,i)=>{const f=byMf[i]; const t=v+f; return `<div class="bar">${t?`<span>${t}</span>`:""}${f?`<i class="fut" style="height:${f/maxM*100}%"></i>`:""}<i style="height:${v/maxM*100}%"></i></div>`}).join("")}</div>
+      <div class="barx">${MONTHS.map(m=>`<span>${m[0]}</span>`).join("")}</div>
+      <div class="ro" style="margin-top:6px">Solid = attended · hatched = upcoming</div>
+    </section>`;
+  parts.bands = `
+    <div class="tiles">${tile("Bands seen", bands.length)}${tile("Seen 2+ times", repeats.length)}${tile("Venues", venues.filter(v=>v.name).length)}${tile("Vault items", `${media.length}${vids?`<small> · ${vids} vid</small>`:""}`)}${songs ? tile("Songs heard live", songs.toLocaleString()) : ""}</div>
+    <div class="two">
+      <section><h2>Repeat offenders</h2>${rank(repeats, repeats[0]?.n||1, true)}</section>
+      <section><h2>Venues</h2>${rank(venues.filter(v=>v.name), venues[0]?.n||1)}</section>
+    </div>
+    ${(() => { const br = new Map(); for (const s of done) for (const [b, v] of Object.entries(s.bandRatings || {})) { const e = br.get(b.toLowerCase()) || { name: b, sum: 0, n: 0 }; e.sum += Number(v) || 0; e.n++; br.set(b.toLowerCase(), e); }
+      const top = [...br.values()].filter(e => e.sum).map(e => ({ name: e.name, n: Math.round(e.sum / e.n * 2) / 2 })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 8);
+      return top.length ? `<section><h2>Top-rated bands</h2><div class="rank">${top.map(r => `<div class="row"><button class="n bandlink" data-bandp="${esc(r.name)}">${esc(r.name)}</button><span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r.n, i)).join("")}</span></div>`).join("")}</div></section>` : ""; })()}
+    ${(() => { const c = new Map(); for (const s of done) for (const [b, l] of Object.entries(s.songs || {})) for (const sg of new Set((Array.isArray(l) ? l : []).filter(x => !/\(tape\)$/.test(x)))) { const key = sg.toLowerCase() + "|" + normBand(b); const e = c.get(key) || { sg, b, n: 0 }; e.n++; c.set(key, e); }
+      if (!c.size) return `<section><h2>Songs heard live</h2><div class="ro">Pull setlists on your past shows (Get the setlist) and your most-heard songs show up here.</div></section>`;
+      const all = [...c.values()].sort((a, b) => b.n - a.n || a.sg.localeCompare(b.sg)), once = all.filter(x => x.n === 1).length, top = all.filter(x => x.n > 1).slice(0, 10);
+      return `<section><h2>Songs heard live</h2><div class="ro" style="margin-bottom:8px">${all.length.toLocaleString()} different songs across ${done.filter(s => s.songs && Object.keys(s.songs).length).length} shows with setlists${once ? ` · ${once} heard just once` : ""}</div>
+        ${top.length ? `<div class="rank">${top.map(x => `<div class="row"><span class="n">${esc(x.sg)} <span class="ro">· ${esc(x.b)}</span></span><span class="num lbl" style="color:var(--bone)">${x.n}×</span><div class="track"><i style="width:${(x.n / top[0].n * 100).toFixed(1)}%"></i></div></div>`).join("")}</div>` : `<div class="ro">No repeats yet: every song you've heard live, you've heard once.</div>`}</section>`; })()}
+    <section><h2>The crew</h2>${people.length ? rank(people, people[0].n) + `<div class="ro" style="margin-top:6px">Counts names in Went with, crew you tagged, and Crew Family shows that are in both your logs.</div>` : `<div class="ro">Add who you went with on each show and the crew leaderboard fills in.</div>`}</section>`;
+  parts.money = `
+    <div class="tiles">${tile("Ticket spend", tix?money(tix):"–")}${tile("Your seats", share?money(share):"–")}${tile("Avg per ticket", avgTix?money2(avgTix):"–")}${tile("Merch haul", merch?money(merch):"–")}${miles ? tile(`Est. ${distLbl()} driven`, Math.round(dist(miles)).toLocaleString()) : ""}${(() => { const n = done.filter(s => orderSpend(s) > 0 || Number(s.merchSpend) > 0).length; return n ? tile("Avg per show", money((tix + merch) / n)) : ""; })()}</div>
+    ${tix || merch ? "" : `<div class="ro" style="margin-top:10px">Add ticket totals and merch on your shows (under Spend and travel) and this fills in.</div>`}`;
+  const body = V === "all" ? [["Overview", parts.overview], ["Bands", parts.bands], ["Spend", parts.money], ["", patchesSection()]].map(([h, b], i) => `${i && h ? `<h2 class="stath">${h}</h2>` : ""}${b}`).join("")
+    : V === "patches" ? patchesSection() : parts[V];
+  $("#view").innerHTML = `<div class="filters">${yearSeg()}${crewToggle()}</div>${seg}<div class="stats" style="margin-top:0">${body}</div>`;
+}
+

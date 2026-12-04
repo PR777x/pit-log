@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=84";
+import { VENUES } from "./venues.js?v=85";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
@@ -2606,7 +2606,8 @@ function renderBand(){
   if (!DISC.months) loadDiscover().then(() => { if (S.tab === "band" && normBand(S.band) === k) renderBand(); });
 }
 // Discover → Bands: every band you know of, whether or not they're touring. Search any band to open its profile.
-const BANDQ = { q: "" };
+const BANDQ = { q: "", list: "all" };
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-blist]"); if (!b || S.tab !== "disc") return; BANDQ.list = b.dataset.blist; drawBands(); window.scrollTo({ top: 0, behavior: "smooth" }); });
 function bandDirectory(){
   const m = new Map(), add = (name, f) => { const k = normBand(name); if (!k) return; const e = m.get(k) || { name, k, seen: 0, up: 0, crew: new Set(), bucket: false, dates: 0 }; f(e); m.set(k, e); };
   for (const s of S.shows) for (const b of lineup(s)) add(b, e => isUpcoming(s) ? e.up++ : e.seen++);
@@ -2617,7 +2618,7 @@ function bandDirectory(){
 }
 function renderBands(){
   $("#view").innerHTML = `<div class="disc">${dviewSeg()}
-    <form id="bandForm" class="pastform" autocomplete="off"><input class="search" id="bq" value="${esc(BANDQ.q)}" placeholder="Any band, ex: Insomnium" autocapitalize="none" spellcheck="false" aria-label="Band"><button class="btn red" type="submit">Open</button></form>
+    <form id="bandForm" class="dsearch" autocomplete="off"><input class="search" id="bq" value="${esc(BANDQ.q)}" placeholder="Find any band" autocapitalize="none" spellcheck="false" aria-label="Band"><button class="dfbtn" type="submit" aria-label="Open band">Go ›</button></form>
     <div id="bres"></div></div>`;
   drawBands();
   if (!DISC.months) loadDiscover().then(() => { if (S.tab === "disc" && S.disc.view === "bands") drawBands(); });
@@ -2626,15 +2627,20 @@ function drawBands(){
   const box = $("#bres"); if (!box) return;
   const q = BANDQ.q.trim().toLowerCase(), all = bandDirectory().filter(e => !q || e.name.toLowerCase().includes(q));
   const card = e => `<button class="bandcard" data-bandp="${esc(e.name)}"><span class="bc-n">${esc(e.name)}</span><span class="bc-m">${[e.bucket ? `<span class="chip bkc">Bucket list</span>` : "", e.seen ? `<span class="chip">Seen ${e.seen}×</span>` : "", e.up ? `<span class="chip up">Going</span>` : "", e.dates ? `<span class="chip pvc">${e.dates} date${e.dates > 1 ? "s" : ""}</span>` : "", e.crew.size && !e.seen ? `<span class="chip tog">${e.crew.size} crew</span>` : ""].join("")}</span><span class="chev">›</span></button>`;
-  const sect = (title, list, note) => list.length ? `<section class="sect"><h3>${title} <span class="lbl">${list.length}</span></h3>${note ? `<div class="ro" style="margin-bottom:6px">${note}</div>` : ""}<div class="bandlist">${list.slice(0, q ? 60 : 12).map(card).join("")}</div>${!q && list.length > 12 ? `<div class="ro">+${list.length - 12} more. Search above to find them.</div>` : ""}</section>` : "";
+  const sect = (title, list, note, lim) => list.length ? `<section class="sect"><h3>${title} <span class="lbl">${list.length}</span></h3>${note ? `<div class="ro" style="margin-bottom:6px">${note}</div>` : ""}<div class="bandlist">${list.slice(0, lim || list.length).map(card).join("")}</div>${!q && list.length > 12 ? `<div class="ro">+${list.length - 12} more. Search above to find them.</div>` : ""}</section>` : "";
   const by = f => (a, b) => f(b) - f(a) || a.name.localeCompare(b.name);
   const bucket = all.filter(e => e.bucket).sort(by(e => e.dates * 10 + e.crew.size));
   const mine = all.filter(e => e.seen && !e.bucket).sort(by(e => e.seen * 100 + e.dates));
   const crewOnly = all.filter(e => !e.seen && !e.bucket && e.crew.size).sort(by(e => e.crew.size * 10 + e.dates));
   const touring = all.filter(e => e.dates && !e.seen && !e.bucket && !e.crew.size).sort(by(e => e.dates));
   const exact = q && !all.some(e => e.name.toLowerCase() === q) ? `<button class="bandcard any" data-bandp="${esc(BANDQ.q.trim())}"><span class="bc-n">${esc(BANDQ.q.trim())}</span><span class="bc-m ro">Open band profile</span><span class="chev">›</span></button>` : "";
-  box.innerHTML = exact + sect("Bucket list", bucket) + sect("Bands you've seen", mine) + sect("Your crew's bands", crewOnly, "Bands your crew has seen or is going to, that you haven't.") + sect("Touring near you", touring, "Bands with dates in PA, NJ, DE and NY you haven't seen yet.")
-    || `<div class="empty"><h3>No bands match</h3><div>Tap <b>Open</b> to look up "${esc(BANDQ.q)}" anyway.</div></div>`;
+  // One list at a time, picked from a swipeable row (All shows a few of each).
+  const lists = [["all", "All"], ["bucket", "Bucket list", bucket], ["seen", "Seen", mine], ["crew", "Crew's bands", crewOnly], ["touring", "Touring near you", touring]].filter(x => !x[2] || x[2].length);
+  const pick = lists.some(x => x[0] === BANDQ.list) ? BANDQ.list : "all";
+  const chips = q ? "" : `<div class="dchips" role="group" aria-label="Which bands">${lists.map(([k, l, arr]) => `<button class="dchip${pick === k ? " on" : ""}" data-blist="${k}" aria-pressed="${pick === k}">${l}${arr ? ` <span class="dcn">${arr.length}</span>` : ""}</button>`).join("")}</div>`;
+  const one = (title, list, note, k) => pick === "all" || q ? sect(title, list, note, q ? 60 : 4) + (!q && list.length > 4 ? `<button class="linkbtn seeall" data-blist="${k}">See all ${list.length} ›</button>` : "") : pick === k ? sect(title, list, note, 200) : "";
+  box.innerHTML = chips + exact + one("Bucket list", bucket, "", "bucket") + one("Bands you've seen", mine, "", "seen") + one("Your crew's bands", crewOnly, "Bands your crew has seen or is going to, that you haven't.", "crew") + one("Touring near you", touring, "Bands with upcoming dates near you that you haven't seen yet.", "touring")
+    || `<div class="empty"><h3>No bands match</h3><div>Tap <b>Go</b> to look up "${esc(BANDQ.q)}" anyway.</div></div>`;
 }
 document.addEventListener("input", e => { if (e.target.id === "bq") { BANDQ.q = e.target.value; clearTimeout(BANDQ.t); BANDQ.t = setTimeout(drawBands, 120); } });
 document.addEventListener("submit", e => { if (e.target.id === "bandForm") { e.preventDefault(); const v = ($("#bq").value || "").trim(); if (v) openBand(v); } });
@@ -3126,13 +3132,13 @@ function renderPast(){
   const quick = pastQuickBands();
   $("#view").innerHTML = `<div class="disc">${dviewSeg()}
     ${FEAT.setlist ? "" : `<div class="soon"><b>Coming soon:</b> past show search runs on setlist.fm, and we're finishing that connection. Until then you can add past shows by hand with <b>+</b>.</div>`}
-    <div class="ro">Find a show you went to: search a band, open the tour or venue, and add your night with the full bill and setlists.</div>
-    <form id="pastForm" class="pastform" autocomplete="off">
-      <input class="search" id="pq" value="${esc(PAST.q)}" placeholder="Band, ex: Varials" list="dl-pbands" autocapitalize="none" spellcheck="false" aria-label="Band">
-      <select id="pyear" aria-label="Year"><option value="">Any year</option>${yrs.map(y => `<option ${String(y) === PAST.year ? "selected" : ""}>${y}</option>`).join("")}</select>
-      <button class="btn red" type="submit">Search</button></form>
+    <form id="pastForm" class="dsearch pastsearch" autocomplete="off">
+      <input class="search" id="pq" value="${esc(PAST.q)}" placeholder="Band you saw, ex: Varials" list="dl-pbands" autocapitalize="none" spellcheck="false" aria-label="Band">
+      <select id="pyear" class="dyear" aria-label="Year"><option value="">Any year</option>${yrs.map(y => `<option ${String(y) === PAST.year ? "selected" : ""}>${y}</option>`).join("")}</select>
+      <button class="dfbtn" type="submit" aria-label="Search past shows">Go ›</button></form>
+    ${PAST.res ? "" : `<div class="ro ptip">Find a night you were at, then add it with the full bill and setlists.</div>`}
     <datalist id="dl-pbands">${counts(S.shows.flatMap(lineup)).slice(0, 300).map(b => `<option value="${esc(b.name)}">`).join("")}</datalist>
-    ${!PAST.res && quick.length ? `<div class="lbl" style="margin-top:6px">Your bands</div><div class="tagrow">${quick.map(b => `<button class="tagbtn" data-pquick="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : ""}
+    ${!PAST.res && quick.length ? `<div class="lbl" style="margin-top:14px">Your bands</div><div class="dchips" style="margin-top:6px">${quick.map(b => `<button class="dchip" data-pquick="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : ""}
     <div id="pres"></div></div>`;
   drawPast();
 }
@@ -3180,9 +3186,9 @@ function drawPast(){
     </article>`;
   }).join("");
   box.innerHTML = `<div class="pasthead"><div><div class="nm">${esc(r.artist)}</div><div class="ro">${r.total} show${r.total === 1 ? "" : "s"} on setlist.fm${PAST.year ? ` in ${esc(PAST.year)}` : ""} · showing ${r.shows.length}</div></div></div>
-    <input class="search" id="pf" value="${esc(PAST.filter)}" placeholder="Narrow by venue, city, state or year" aria-label="Narrow results">
-    <div class="seg" role="group" aria-label="Group by" style="margin-top:8px"><button data-pby="tour" aria-pressed="${PAST.by === "tour"}">By tour</button><button data-pby="venue" aria-pressed="${PAST.by === "venue"}">By venue</button><button data-pby="year" aria-pressed="${PAST.by === "year"}">By year</button></div>
-    <div class="ro dcount">${list.length} group${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} shows</div>${cards}
+    <input class="search" id="pf" value="${esc(PAST.filter)}" placeholder="Narrow by venue, city or year" aria-label="Narrow results">
+    <div class="dchips" role="group" aria-label="Group by">${[["tour", "By tour"], ["venue", "By venue"], ["year", "By year"]].map(([k, l]) => `<button class="dchip${PAST.by === k ? " on" : ""}" data-pby="${k}" aria-pressed="${PAST.by === k}">${l}</button>`).join("")}</div>
+    <div class="ro dcount" style="margin-top:10px">${list.length} group${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} shows</div>${cards}
     ${r.more ? `<button class="btn ghost dmore" data-pmore ${PAST.loading ? "disabled" : ""}>${PAST.loading ? "Loading…" : "Load older shows"}</button>` : ""}
     <div class="ro" style="margin-top:14px">Past shows come from <a href="https://www.setlist.fm" target="_blank" rel="noopener">setlist.fm</a>, built by fans. If your night is missing, add it by hand with + Add show.</div>`;
 }
@@ -4716,6 +4722,12 @@ $("#forgotBtn").addEventListener("click", async () => {
 });
 if (/; wv\)|FBAN|FBAV|Instagram|Line\/|GSA\//.test(navigator.userAgent) || (document.referrer && !document.referrer.includes(location.host) && window.matchMedia("(display-mode: browser)").matches && /Android/.test(navigator.userAgent) && !window.chrome)) $("#inapp").hidden = false;
 getRedirectResult(auth).catch(e => { if ($("#signinMsg")) $("#signinMsg").textContent = "Sign-in failed: " + (e.code || e.message); });
+/* The floating + button slides away while you scroll down a list (so it never sits on top of what you're
+   reading) and comes back as soon as you scroll up or stop near the top. */
+{ let lastY = window.scrollY, fabT = 0;
+  window.addEventListener("scroll", () => { const y = window.scrollY, b = document.querySelector("nav.tabs .add"); if (!b) return;
+    if (y > lastY + 6 && y > 160) b.classList.add("fabhide"); else if (y < lastY - 6 || y < 160) b.classList.remove("fabhide");
+    lastY = y; clearTimeout(fabT); fabT = setTimeout(() => b.classList.remove("fabhide"), 1400); }, { passive: true }); }
 /* ---------- Usage counter (private) ----------
    One ping when the app opens and one when it's put away: a random ID for this browser (not your account),
    which screens were opened, the site that linked here, and phone or desktop. Only the site owner sees totals. */
@@ -4845,6 +4857,9 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 85, date: "2026-12-04", icon: "🧭", t: "Bands and Past shows, tidied up", d: "Discover's Bands and Past shows views now match the cleaner Tours view: one search line and swipeable filters.", go: "disc:bands" },
+  { b: 85, date: "2026-12-04", icon: "⏳", t: "Crew request reminders", d: "If a crew request sits for a week, we'll send one friendly reminder so it doesn't get lost." },
+  { b: 85, date: "2026-12-04", icon: "📱", t: "Room to breathe", d: "The + button no longer covers the bottom of lists, and older photos now load faster in the Vault and feed." },
   { b: 84, date: "2026-12-04", icon: "🎶", t: "Songs heard live", d: "Stats → Bands now shows your most-heard songs live, from your shows' setlists.", go: "stats" },
   { b: 84, date: "2026-12-04", icon: "🙈", t: "What they've been playing", d: "Band pages can show a band's latest setlist and most-played songs. It stays hidden until you tap it, so no spoilers." },
   { b: 83, date: "2026-12-04", icon: "🎤", t: "Setlists, smoother", d: "Get the setlist works on the first tap now. If anyone already pulled a show's setlist, yours fills in when you open it, and recent shows fill in on their own once the setlist is posted." },

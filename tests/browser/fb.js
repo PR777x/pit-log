@@ -1,0 +1,30 @@
+// Minimal in-memory stand-in for the Firebase SDK, enough to render the app in tests.
+const S = window.__STORE || (window.__STORE = {}); const L = new Set();
+const clone = x => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
+const fire = () => setTimeout(() => L.forEach(f => f()), 0);
+export const initializeApp = () => ({});
+const user = { uid: "me", email: "me@test.com", emailVerified: true, displayName: "Pat", providerData: [{ providerId: "password" }], getIdToken: async () => "tok" };
+export const getAuth = () => ({ currentUser: user }); export class GoogleAuthProvider {}
+export const onAuthStateChanged = (a, cb) => setTimeout(() => cb(user), 0);
+export const signInWithPopup = async () => {}, signInWithRedirect = async () => {}, getRedirectResult = async () => null, signOut = async () => {}, createUserWithEmailAndPassword = async () => {}, signInWithEmailAndPassword = async () => {}, sendPasswordResetEmail = async () => {}, updateProfile = async () => {}, applyActionCode = async () => {};
+export const initializeFirestore = () => ({}), persistentLocalCache = () => ({}), persistentMultipleTabManager = () => ({});
+export const doc = (_, ...p) => ({ path: p.join("/"), id: p[p.length - 1] });
+export const collection = (_, ...p) => ({ coll: p.join("/") });
+export const where = (f, op, v) => ({ f, op, v }), orderBy = () => null, limit = () => null;
+export const query = (c, ...w) => ({ coll: c.coll, w: w.filter(Boolean) });
+const snap = (path) => ({ metadata: { fromCache: false, hasPendingWrites: false }, id: path.split("/").pop(), exists: () => S[path] !== undefined, data: () => clone(S[path]), ref: { path } });
+const getv = (o, f) => f.split(".").reduce((a, k) => a && a[k], o);
+const qdocs = q => Object.keys(S).filter(k => k.startsWith(q.coll + "/") && k.split("/").length === q.coll.split("/").length + 1)
+  .filter(k => (q.w || []).every(w => { const v = getv(S[k], w.f); return w.op === "==" ? v === w.v : w.op === "array-contains" ? (v || []).includes(w.v) : w.op === "in" ? w.v.includes(v) : w.op === ">=" ? v >= w.v : w.op === "<=" ? v <= w.v : true; })).map(snap);
+export const getDoc = async r => snap(r.path);
+export const getDocs = async q => { const docs = qdocs(q.coll ? q : { coll: q.coll }); return { docs, empty: !docs.length, size: docs.length, forEach: f => docs.forEach(f) }; };
+export const onSnapshot = (r, a1, a2) => { const cb = typeof a1 === "function" ? a1 : a2; const run = () => { try { if (r.path) cb({ ...snap(r.path), metadata: { fromCache: false, hasPendingWrites: false } }); else { const docs = qdocs(r); cb({ docs, empty: !docs.length, size: docs.length, forEach: f => docs.forEach(f), docChanges: () => [], metadata: { fromCache: false, hasPendingWrites: false } }); } } catch (e) { console.error(e); } }; L.add(run); setTimeout(run, 0); return () => L.delete(run); };
+const SENT = "__s"; export const serverTimestamp = () => ({ [SENT]: "ts" }), arrayUnion = (...a) => ({ [SENT]: "au", a });
+const apply = (cur, v) => { const o = cur ? clone(cur) : {}; for (const [k, x] of Object.entries(v)) { if (x && x[SENT] === "ts") o[k] = { seconds: Date.now() / 1000 }; else if (x && x[SENT] === "au") o[k] = [...new Set([...(o[k] || []), ...x.a])]; else o[k] = clone(x); } return o; };
+export const setDoc = async (r, v, o) => { S[r.path] = apply(o && o.merge ? S[r.path] : null, v); fire(); };
+export const updateDoc = async (r, v) => { if (S[r.path] === undefined) throw Object.assign(new Error("not-found"), { code: "not-found" }); S[r.path] = apply(S[r.path], v); fire(); };
+export const deleteDoc = async r => { delete S[r.path]; fire(); };
+export const addDoc = async (c, v) => { const id = "id" + Math.random().toString(36).slice(2, 8); S[c.coll + "/" + id] = apply(null, v); fire(); return { id }; };
+export const writeBatch = () => { const ops = []; return { set: (r, v, o) => ops.push(() => setDoc(r, v, o)), update: (r, v) => ops.push(() => updateDoc(r, v)), delete: r => ops.push(() => deleteDoc(r)), commit: async () => { for (const f of ops) await f(); } }; };
+export const getStorage = () => ({}), ref = (_, p) => ({ p }), uploadBytes = async () => ({}), uploadBytesResumable = () => ({ on: (e, a, b, c) => setTimeout(c, 0), snapshot: {} }), getDownloadURL = async r => "http://img.test/" + r.p, deleteObject = async () => {};
+export const getMessaging = () => ({}), getToken = async () => "t", deleteToken = async () => {};

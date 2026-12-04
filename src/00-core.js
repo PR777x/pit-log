@@ -1,0 +1,204 @@
+// Pit Log — Firebase edition
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { VENUES } from "./venues.js?v=85";
+import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBBbSi3h5wPsIMMZoj2kUoHBa3d-dTb4Ik",
+  authDomain: "pit-log.firebaseapp.com",
+  projectId: "pit-log",
+  storageBucket: "pit-log.firebasestorage.app",
+  messagingSenderId: "618514279256",
+  appId: "1:618514279256:web:f0956b9c672a00b488932d"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const DB_ID = "pit-log"; // Firestore database ID (created as "pit-log", not "(default)")
+let fdb;
+try { fdb = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }, DB_ID); }
+catch (_) { fdb = initializeFirestore(app, {}, DB_ID); }
+const storage = getStorage(app);
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const SPOTS = ["","Barricade","Pit","Floor","GA back","Balcony","Seated","Lawn","Bar"];
+const MAX_BYTES = 20 * 1024 * 1024;
+const todayISO = (() => { const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); })();
+
+const SKULL_D = "M12 2C6.9 2 3 5.7 3 10.5c0 2.6 1.2 4.6 3 5.9V19a1 1 0 0 0 1 1h1.5v-2h1.5v2h4v-2h1.5v2H17a1 1 0 0 0 1-1v-2.6c1.8-1.3 3-3.3 3-5.9C21 5.7 17.1 2 12 2Zm-3.5 7.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM12 13.6l1.2 2.2h-2.4L12 13.6Z";
+const SKULL = (on) => SKULLC(on?'var(--bone)':'var(--iron)');
+const SKULLC = (fill) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="${fill}" d="${SKULL_D}"/></svg>`;
+// Skull i of 5 for a rating that can land on halves: full, left half, or empty.
+const SKULLV = (rating, i) => rating >= i ? SKULL(true) : rating >= i - 0.5
+  ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--iron)" d="${SKULL_D}"/><path fill="var(--bone)" style="clip-path:inset(0 50% 0 0)" d="${SKULL_D}"/></svg>` : SKULL(false);
+const fmtRating = r => (Math.round(r * 2) / 2).toString();
+// Tap a step: full, tap it again for a half, again to clear.
+const stepRating = (cur, i) => cur === i ? i - 0.5 : cur === i - 0.5 ? 0 : i;
+
+let S = { shows: [], loaded: false, slow: false, error: "", tab: "home", filter: "all", q: "",
+  open: null, canWrite: true, year: "all", listYear: String(new Date().getFullYear()), sort: (()=>{ try { const v = localStorage.getItem("pitlog.sort"); return ["newest","oldest","rating","venue","band"].includes(v) ? v : "newest"; } catch(_) { return "newest"; } })(), vault: { by: "band", sel: null, type: "all", q: "" },
+  cal: { y: new Date().getFullYear(), m: new Date().getMonth() }, statView: (() => { try { return localStorage.getItem("pitlog.statView") || "overview"; } catch (_) { return "overview"; } })() };
+let db = null, assets = null;
+let ME = null, PROFILE = null;
+// Shows tab: list or calendar view (remembered on this device)
+const showViewPref = (() => { try { return localStorage.getItem("pitlog.showView") === "cal" ? "cal" : "list"; } catch (_) { return "list"; } })();
+const viewSwitch = () => `<div class="seg vswitch" role="group" aria-label="View">${[["list","List"],["cal","Calendar"]].map(([v,l]) => `<button data-sview="${v}" aria-pressed="${S.showView===v}">${l}</button>`).join("")}</div>`;
+const crewPref = (() => { try { return localStorage.getItem("pitlog.crewOn") === "1"; } catch (_) { return false; } })();
+S.crewOn = crewPref;
+S.showView = showViewPref;
+const FR = {}; // friend uid -> { uid, name, handle, photo, shows, err, unsub }
+let REQ = { in: [], out: [] };
+
+// Dates are parsed constantly while drawing lists, so each distinct date string is parsed once.
+// (Every caller still gets its own Date object, so changing it can't affect anyone else.)
+const PARSED = new Map();
+const parse = (iso) => { const k = iso || ""; let p = PARSED.get(k);
+  if (!p) { const [y,m,d] = k.split("-").map(Number); p = { y, m, d, t: new Date(y, (m||1)-1, d||1).getTime() }; if (PARSED.size > 6000) PARSED.clear(); PARSED.set(k, p); }
+  return { y: p.y, m: p.m, d: p.d, dt: new Date(p.t) }; };
+const fmtDate = iso => { const p = parse(iso); return p.y ? `${MONTHS[p.m-1]} ${p.d}, ${p.y}` : ""; };
+const isUpcoming = s => (s.date||"") > todayISO;
+const lineup = s => Array.isArray(s.lineup) ? s.lineup.filter(Boolean) : [];
+// Co-headliner: band #2 shares top billing ("A & B"); support starts at band #3.
+const isCoHead = s => !!(s && s.coHead) && lineup(s).length > 1;
+const headline = s => { const lu = lineup(s); return isCoHead(s) ? lu[0] + " & " + lu[1] : (lu[0] || ""); };
+const support = s => lineup(s).slice(isCoHead(s) ? 2 : 1);
+const crew = s => Array.isArray(s.wentWith) ? s.wentWith.filter(Boolean) : [];
+// A show your Crew Family added to your log that you haven't said you went to yet.
+const familyPending = s => !!(s && s.addedBy && ME && s.addedBy !== ME.uid && !s.familyOk && FR[s.addedBy] && FR[s.addedBy].family);
+async function familyAnswer(id, went){
+  const s = S.shows.find(x => x.id === id); if (!s) return;
+  try {
+    if (went) await updateDoc(myShow(id), { familyOk: true });
+    else { await deleteDoc(myShow(id)); if (S.open === id) closeSheet(); }
+    toast(went ? "Kept in your log" : "Removed from your log (theirs is untouched)");
+  } catch (e) { handleWriteErr(e); }
+}
+function familyReview(){
+  const list = S.shows.filter(familyPending).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  if (!list.length) { $("#modalRoot").innerHTML = ""; return; }
+  $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Are these yours too?"><div class="mbox famrev">
+    <h3>Are these yours too?</h3><div class="ro">These came from your Crew Family's log. Keep the shows you went to or are going to. "Not mine" removes it from your log only; theirs stays.</div>
+    <div class="famlist">${list.slice(0, 60).map(x => `<div class="famrow"><div><b>${esc(headline(x))}</b><div class="ro">${esc(fmtDate(x.date))}${x.venue ? " · " + esc(x.venue) : ""}</div></div>
+      <span class="tagrow"><button class="btn sm red" data-fy="${esc(x.id)}">Yes</button><button class="btn sm" data-fn="${esc(x.id)}">Not mine</button></span></div>`).join("")}</div>
+    <div class="mbtns"><button class="btn ghost" data-mclose>Later</button><button class="btn red" data-fyall>Yes to all ${list.length}</button></div></div></div>`;
+  const root = $("#modalRoot");
+  root.onclick = async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-mclose")) { root.innerHTML = ""; root.onclick = null; return; }
+    if (b.dataset.fy || b.dataset.fn) { b.closest(".famrow").remove(); await familyAnswer(b.dataset.fy || b.dataset.fn, !!b.dataset.fy); if (!root.querySelector(".famrow")) { root.innerHTML = ""; root.onclick = null; } return; }
+    if (b.hasAttribute("data-fyall")) { b.disabled = true; const ids = list.map(x => x.id);
+      for (let i = 0; i < ids.length; i += 400) { const bt = writeBatch(fdb); ids.slice(i, i + 400).forEach(id => bt.update(myShow(id), { familyOk: true })); try { await bt.commit(); } catch (err) { handleWriteErr(err); } }
+      root.innerHTML = ""; root.onclick = null; toast(`Kept ${ids.length} show${ids.length > 1 ? "s" : ""}`); }
+  };
+}
+// Who you went with, for Stats (Crew Family on a linked show counts unless they removed it as "not mine"): names typed in "Went with" (matched to crew members whatever the spelling:
+// first name, full name or @handle), crew you tagged, and Crew Family on linked shows that are still in
+// their log too. Each person counts once per show.
+function companions(s){
+  const out = new Map(), fl = friendList();
+  const add = (key, label) => { if (!out.has(key)) out.set(key, label); };
+  const asFriend = f => add("u:" + f.uid, personLabel(f.uid, f.name || "@" + f.handle));
+  const no = tagsOf(s).filter(t => tagDeclined(s, t.uid, ME.uid)), noNames = new Set(no.map(t => String(t.name).trim().toLowerCase())), noUids = new Set(no.map(t => t.uid));
+  for (const n of crew(s)) { if (noNames.has(n.trim().toLowerCase())) continue; const f = fl.find(x => nameMatches(x, n)); if (f) { if (!noUids.has(f.uid)) asFriend(f); } else add("n:" + n.trim().toLowerCase(), n.trim()); }
+  for (const t of tagsOf(s)) { if (noUids.has(t.uid)) continue; const f = fl.find(x => x.uid === t.uid); if (f) asFriend(f); else add("n:" + String(t.name).trim().toLowerCase(), t.name); }
+  // Crew Family: they added it to your log, or their copy is in their log and they've said they went.
+  if (s.linkId) for (const f of fl) if (f.family) {
+    if (s.addedBy === f.uid) { asFriend(f); continue; }
+    const p = (f.raw || f.shows || []).find(x => x.linkId === s.linkId);
+    if (p) asFriend(f); // in both logs: counts until they say "Not mine" (which removes their copy)
+  }
+  return [...out.values()];
+}
+// Crew tags: names in "Went with" linked to a friend's account. Stored on the show as
+// tagged: [{name, uid}] plus taggedUids: [uid] so friends can tell they were tagged.
+const tagsOf = s => Array.isArray(s && s.tagged) ? s.tagged.filter(t => t && t.uid && t.name) : [];
+const tagFor = (s, name) => tagsOf(s).find(t => String(t.name).toLowerCase() === String(name).toLowerCase());
+const firstName = f => String((f && (f.name || f.handle)) || "").trim().split(/\s+/)[0];
+// How someone appears in tags: their choice on their profile, "First L." (default) or "@username".
+const initialName = n => { const p = String(n || "").trim().split(/\s+/).filter(Boolean); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0].toUpperCase()}.` : (p[0] || ""); };
+function personLabel(uid, fallback){
+  const pr = ME && uid === ME.uid ? PROFILE : FR[uid];
+  if (!pr) return fallback || "";
+  const h = pr.handle ? "@" + pr.handle : "";
+  return pr.tagShow === "handle" ? (h || initialName(pr.name) || fallback) : (initialName(pr.name) || h || fallback);
+}
+// Someone said "Not me" to being tagged in photos/videos on this show (owner = whose show).
+const mediaDeclined = (uid, owner, showId) => { const pr = ME && uid === ME.uid ? PROFILE : FR[uid]; return !!(pr && Array.isArray(pr.mediaNo) && pr.mediaNo.includes(owner + "|" + showId)); };
+// Someone said "Not me" to a tag on this show (owner = whose log the show is in).
+const tagDeclined = (s, uid, owner) => { const pr = ME && uid === ME.uid ? PROFILE : FR[uid]; return !!(pr && Array.isArray(pr.tagNo) && pr.tagNo.includes(owner + "|" + s.id)); };
+function nameMatches(f, name){
+  const n = String(name || "").trim().toLowerCase().replace(/^@/, ""); if (!n || !f) return false;
+  const full = String(f.name || "").trim().toLowerCase();
+  return n === full || n === full.split(/\s+/)[0] || n === String(f.handle || "").toLowerCase();
+}
+const sorted = () => [...S.shows].sort((a,b) => (a.date||"").localeCompare(b.date||""));
+const inYear = s => S.year === "all" || parse(s.date).y === Number(S.year);
+const years = () => [...new Set([new Date().getFullYear(), ...S.shows.map(s=>parse(s.date).y).filter(Boolean)])].sort((a,b)=>b-a);
+const yearSeg = () => `<div class="seg" role="group" aria-label="Year"><button data-year="all" aria-pressed="${S.year==="all"}">All years</button>${years().map(y=>`<button data-year="${y}" aria-pressed="${String(S.year)===String(y)}">${y}</button>`).join("")}</div>`;
+// The Shows list has its own year (starts on this year) with the choices always in view.
+const inListYear = s => S.listYear === "all" || parse(s.date).y === Number(S.listYear);
+function yearBar(){
+  const yrs = years(), n = y => S.shows.filter(s => y === "all" || parse(s.date).y === y).length;
+  if (S.listYear !== "all" && !yrs.includes(Number(S.listYear))) yrs.unshift(Number(S.listYear));
+  return `<div class="yearbar" role="group" aria-label="Year">${yrs.map(y => `<button data-lyear="${y}" aria-pressed="${String(S.listYear) === String(y)}">${y}<span class="yn">${n(y)}</span></button>`).join("")}<button data-lyear="all" aria-pressed="${S.listYear === "all"}">All<span class="yn">${S.shows.length}</span></button></div>`;
+}
+const norm = x => typeof x === "string" ? { id: x, url: x, type: "image", bands: [] } : { type: "image", bands: [], ...x, id: x.url || x.id };
+const pid = p => p ? (p.url || p) : null;
+const items = (s, kind) => (Array.isArray(s?.[kind]) ? s[kind] : []).filter(Boolean).map(norm);
+const src = u => u || "";
+
+// Undo toasts: the change happens right away; the cleanup that can't be taken back (deleting files) waits
+// until the toast goes away. Undo puts everything back.
+const UNDO = { cur: null };
+function toastUndo(msg, undo, commit, ms){
+  flushUndo();
+  const r = $("#toastRoot"); clearTimeout(toast.t);
+  r.innerHTML = `<div class="toast undo" role="status"><span>${esc(msg)}</span><button type="button" data-undo>Undo</button></div>`;
+  const job = { done: false };
+  const fin = async undone => { if (job.done) return; job.done = true; clearTimeout(job.t); if (UNDO.cur === job) UNDO.cur = null; if (r.querySelector(".toast.undo")) r.innerHTML = "";
+    try { if (undone) await undo(); else if (commit) await commit(); } catch (e) { console.warn("undo", e); if (undone) toast("Couldn't undo that. Check your connection."); } };
+  job.fin = fin; job.t = setTimeout(() => fin(false), ms || 7000); UNDO.cur = job;
+  r.querySelector("[data-undo]").onclick = ev => { ev.stopPropagation(); fin(true); };
+}
+function flushUndo(){ if (UNDO.cur) UNDO.cur.fin(false); }
+window.addEventListener("pagehide", flushUndo);
+function toast(msg, ms){ if (UNDO.cur) flushUndo(); const r = $("#toastRoot"); r.innerHTML = `<div class="toast" role="status">${esc(msg)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(()=> r.innerHTML="", ms || 2400); }
+
+let FIRSTS = null;
+function firstSightings(){
+  if (FIRSTS && FIRSTS.src === S.shows) return FIRSTS.out;
+  const seen = new Set(), firsts = {};
+  for (const s of sorted()) { if (isUpcoming(s)) continue; const f = []; for (const b of lineup(s)) { const k = b.toLowerCase(); if (!seen.has(k)) { seen.add(k); f.push(b); } } firsts[s.id] = f; }
+  FIRSTS = { src: S.shows, out: firsts };
+  return firsts;
+}
+
+function tile(it, opts){
+  const tag = opts.tag ? `<span class="tag">${esc(opts.tag)}</span>` : "";
+  const kind = opts.kind ? `<span class="kind">${esc(opts.kind)}</span>` : "";
+  if (it.type === "video") return `<button class="mt vid" data-lbi="${opts.i}" aria-label="Play video">${it.thumb ? `<img src="${esc(src(it.thumb))}" alt="" loading="lazy"${it.rot ? ` style="transform:rotate(${Number(it.rot)}deg)"` : ""}>` : `<video src="${src(it.id)}#t=0.5" preload="metadata" muted playsinline${it.rot ? ` style="transform:rotate(${Number(it.rot)}deg)"` : ""}></video>`}${it.dur ? `<span class="vdur">${Math.floor(it.dur / 60)}:${String(it.dur % 60).padStart(2, "0")}</span>` : ""}${kind}${tag}</button>`;
+  return `<button class="mt" data-lbi="${opts.i}" aria-label="View image"><img src="${src(it.thumb || it.id)}" alt="" loading="lazy" decoding="async"${it.thumb ? ` onerror="this.onerror=null;this.src='${esc(src(it.id))}'"` : ""}>${kind}${tag}</button>`;
+}
+
+const openNext = id => { if (showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); window.scrollTo(0, 0); } else openSheet(id); };
+document.addEventListener("click", e => { const n = e.target.closest && e.target.closest("#next"); if (n && n.dataset.nextid && S.shows.some(x => x.id === n.dataset.nextid)) openNext(n.dataset.nextid); });
+document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.id === "next" && e.target.dataset.nextid) { e.preventDefault(); openNext(e.target.dataset.nextid); } });
+function renderNext(){
+  const ys = S.shows.map(s=>parse(s.date).y).filter(Boolean);
+  if (ys.length) $("#yearLabel").textContent = `EST. ${Math.min(...ys)} · ${S.shows.filter(s=>!isUpcoming(s)).length} SHOWS DEEP`;
+  const el = $("#next");
+  const nx = sorted().find(s => isUpcoming(s) || s.date === todayISO);
+  if (!nx) { el.hidden = true; return; }
+  const days = Math.round((parse(nx.date).dt - parse(todayISO).dt) / 86400000);
+  el.hidden = false; el.dataset.nextid = nx.id; el.setAttribute("role", "button"); el.tabIndex = 0; el.setAttribute("aria-label", "Open your next show");
+  el.innerHTML = `<div class="cd num">${days === 0 ? "!" : days}</div>
+    <div><div class="lbl">${days === 0 ? "Tonight" : days === 1 ? "Day until next show" : "Days until next show"}</div>
+    <div class="who">${esc([headline(nx), ...support(nx)].filter(Boolean).join(" · "))}</div>
+    <div class="where">${esc([nx.venue, nx.city].filter(Boolean).join(", ") || "Venue TBD")}${nx.unsure ? " · not locked in" : ""}</div></div>`;
+}
+

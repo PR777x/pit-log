@@ -1,0 +1,239 @@
+/* ---------- Band profile: photo + bio (MusicBrainz / Wikipedia), your history, crew, upcoming dates ---------- */
+const BANDINFO = new Map();
+function openBand(name){
+  if (!name) return;
+  if (S.open) { try { closeSheet(); } catch (_) {} }
+  if (S.tab !== "band") S.bandBack = S.tab;
+  S.band = name; S.tab = "band"; renderTab(); window.scrollTo(0, 0);
+}
+async function bandInfoFor(name){
+  const k = normBand(name); if (BANDINFO.has(k)) return BANDINFO.get(k);
+  const p = callAccount("bandInfo", { band: name }).catch(() => ({ found: false, name, err: true }));
+  BANDINFO.set(k, p); const v = await p; BANDINFO.set(k, v); return v;
+}
+/* Band page: "What they've been playing" stays closed until tapped (no spoilers, and no lookup unless asked). */
+const RECENT = { open: new Set(), data: new Map() };
+function recentBody(name){
+  const k = normBand(name), r = RECENT.data.get(k);
+  if (r === undefined) { RECENT.data.set(k, null); callAccount("recentSetlists", { band: name }).then(j => RECENT.data.set(k, j.recent || false)).catch(e => RECENT.data.set(k, { err: e.message })).finally(() => { if (S.tab === "band" && normBand(S.band || "") === k) { const box = document.querySelector(".brecent"); if (box) box.innerHTML = recentBody(name); } }); }
+  const cur = RECENT.data.get(k);
+  if (cur === null) return `<div class="ro">Checking setlist.fm…</div>`;
+  if (cur === false) return `<div class="ro">No recent setlists on setlist.fm for them yet.</div>`;
+  if (cur.err) return `<div class="ro">Couldn't reach setlist.fm. Close and open this again in a minute.</div>`;
+  const L = cur.last;
+  return `<div class="ro">Last show with a setlist: <b class="bone">${esc(fmtDate(L.date))}</b> · ${esc([L.venue, L.city].filter(Boolean).join(", "))}${L.tour ? ` · ${esc(L.tour)}` : ""}</div>
+    <ol class="setl">${L.songs.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+    ${cur.of > 1 ? `<div class="lbl" style="margin-top:12px">Most played, last ${cur.of} shows</div><div class="rank">${cur.top.slice(0, 8).map(([song, n]) => `<div class="row"><span class="n">${esc(song)}</span><span class="num lbl" style="color:var(--bone)">${n}/${cur.of}</span><div class="track"><i style="width:${(n / cur.of * 100).toFixed(0)}%"></i></div></div>`).join("")}</div>` : ""}
+    <div class="ro" style="margin-top:8px">From <a href="${esc(L.url || "https://www.setlist.fm")}" target="_blank" rel="noopener">setlist.fm</a></div>`;
+}
+document.addEventListener("toggle", e => { const d = e.target; if (!d || !d.dataset || d.dataset.brecent === undefined) return; const name = d.dataset.brecent, k = normBand(name);
+  if (d.open) { RECENT.open.add(k); const box = d.querySelector(".brecent"); if (box && !box.innerHTML.trim()) box.innerHTML = recentBody(name); } else RECENT.open.delete(k); }, true);
+function renderBand(){
+  const name = S.band || "", k = normBand(name);
+  const has = s => lineup(s).some(b => normBand(b) === k);
+  const mine = S.shows.filter(has).sort((a, b) => (b.date || "").localeCompare(a.date || "")), seen = mine.filter(s => !isUpcoming(s)), coming = mine.filter(isUpcoming);
+  const brs = seen.map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean);
+  const avgB = brs.length ? brs.reduce((a, b) => a + b, 0) / brs.length : 0;
+  const head = seen.filter(s => normBand(lineup(s)[0]) === k || (s.coHead && normBand(lineup(s)[1]) === k)).length;
+  const crewSeen = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && has(s)).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
+  const crewGoing = friendList().filter(f => (f.shows || []).some(s => isUpcoming(s) && has(s)));
+  const inBucket = (PROFILE.bucket || []).some(b => normBand(b) === k);
+  // Upcoming dates from the Discover catalog (Ticketmaster, PA/NJ/DE/NY).
+  const dates = []; for (const r of discRows()) if (r.d >= todayISO && (r.l || []).some(b => normBand(b) === k)) dates.push(r);
+  dates.sort((a, b) => a.d.localeCompare(b.d));
+  const tours = [...new Set(dates.map(r => r.t).filter(Boolean))];
+  const myV = myVenues();
+  const info = BANDINFO.get(k), ready = info && !(info instanceof Promise);
+  let I = ready ? info : null;
+  // No photo out there: use one of your own (a photo tagged with them, else a poster from a show they played).
+  if (I && !I.image) { const own = seen.flatMap(s => items(s, "photos").filter(m => m.type !== "video" && (m.bands || []).some(b => normBand(b) === k)).map(m => m.url || m.id))[0] || (seen.find(s => s.poster) && pid(seen.find(s => s.poster).poster));
+    if (own) I = { ...I, image: src(own), imageSmall: "", imageCredit: "your Vault" }; }
+  const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
+  const link = (u, l) => u ? `<a class="chip blink" href="${esc(u)}" target="_blank" rel="noopener">${l}</a>` : "";
+  $("#view").innerHTML = `<div class="bandp">
+    <button class="btn ghost" data-bandback style="justify-self:start">← Back</button>
+    <section class="bhero${I && I.image ? " hasimg" : ""}">${I && I.image ? `<div class="bimg"><img src="${esc(I.image)}" alt="${esc(name)}" referrerpolicy="no-referrer" data-alt="${esc(I.imageSmall || "")}" onerror="if(this.dataset.alt&&this.src!==this.dataset.alt){this.src=this.dataset.alt}else{this.closest('.bhero').classList.remove('hasimg');this.parentNode.remove()}"></div>` : ""}
+      <div class="bhead"><h2 class="bname">${esc((I && I.name) || name)}</h2>
+        <div class="bmeta">${I ? esc([I.origin, I.formed ? (I.ended ? `${I.formed}–${I.ended === "yes" ? "" : I.ended}` : `since ${I.formed}`) : ""].filter(Boolean).join(" · ")) : `<span class="ro">Looking them up…</span>`}</div>
+        ${I && I.genres && I.genres.length ? `<div class="tagrow">${I.genres.map(g => `<span class="chip dim">${esc(g)}</span>`).join("")}</div>` : ""}</div></section>
+    <div class="tagrow">${link(spotifyUrl(name) && (I && I.links && I.links.spotify || spotifyUrl(name)), "▶ Spotify")}${I && I.links ? link(I.links.site, "Website") + link(I.links.instagram, "Instagram") + link(I.links.bandcamp, "Bandcamp") + link(I.links.youtube, "YouTube") : ""}
+      <button class="chip${inBucket ? " bkc" : ""}" data-bandbucket>${inBucket ? "✓ On your bucket list" : "+ Bucket list"}</button></div>
+    ${I && I.about ? `<section class="sect"><h3>About</h3><p class="babout">${esc(I.about)}</p>${I.wiki ? `<div class="ro">From <a href="${esc(I.wiki)}" target="_blank" rel="noopener">Wikipedia</a>${I.image ? `, photo ${I.imageCredit === "your Vault" ? "from your Vault" : "via " + esc(I.imageCredit || "Wikimedia Commons")}` : ""}.</div>` : ""}</section>` : ready && !I.found ? `<div class="ro" style="margin-top:8px">No profile found for this band yet.</div>` : ""}
+    <section class="sect"><h3>You and ${esc((I && I.name) || name)}</h3>
+      ${seen.length || coming.length ? `<div class="tiles">${tile("Times seen", seen.length)}${tile("As headliner", head)}${tile("First seen", seen.length ? parse(seen[seen.length - 1].date).y : "–")}${tile("Your rating", avgB ? fmtRating(avgB) : "–")}</div>
+        <div class="plist">${coming.map(s => showRow(s, null, "Coming up")).join("")}${seen.slice(0, 6).map(s => showRow(s, null, "")).join("")}</div>${seen.length > 6 ? `<div class="ro">+${seen.length - 6} more in your log</div>` : ""}`
+        : `<div class="ro">Not in your log yet.${inBucket ? " They're on your bucket list." : ""}</div>`}</section>
+    ${crewSeen.length || crewGoing.length ? `<section class="sect"><h3>Your crew</h3>${crewGoing.length ? `<div class="ro">Going: <b class="bone">${crewGoing.map(f => esc(personLabel(f.uid, "@" + f.handle))).join(", ")}</b></div>` : ""}
+      ${crewSeen.length ? `<div class="ro">Seen them: ${crewSeen.slice(0, 6).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b> ${x.n}×`).join(" · ")}</div>` : ""}</section>` : ""}
+    <section class="sect"><h3>Upcoming dates <span class="lbl">${dates.length}</span></h3>
+      ${tours.length ? `<div class="ro" style="margin-bottom:6px">${esc(tours.slice(0, 2).join(" · "))}</div>` : ""}
+      ${dates.length ? `<div class="tdates">${dates.slice(0, 8).map((r, i) => { const p = parse(r.d), inLog = S.shows.some(o => sameShow(o, { date: r.d, venue: r.v, lineup: r.l }));
+        return `<div class="ddate${venueVisits(r.v, r.y, myV) ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}</span><div class="pt"><div class="dv">${esc(r.v)}</div><div class="ro">${esc(r.y)}${normBand(r.l[0]) !== k ? ` · with ${esc(r.l[0])}` : ""}</div>
+          <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : `${ticketLink(r.u)}<button class="chip catadd" data-bandadd="${i}">+ Add to my shows</button>`}</div></div></div>`; }).join("")}</div>${dates.length > 8 ? `<button class="btn ghost dmore" data-bandmore>See all ${dates.length} in Discover</button>` : ""}`
+        : `<div class="ro">${DISC.months ? "No upcoming dates in the areas Pit Log covers right now." : "Loading tour dates…"}</div>`}</section>
+    ${FEAT.setlist ? `<section class="sect"><details class="spoil" data-brecent="${esc(name)}" ${RECENT.open.has(k) ? "open" : ""}><summary><span class="fst"><h3>What they've been playing</h3><span class="ro">Hidden in case you'd rather be surprised. Tap to show their latest setlist.</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="brecent">${RECENT.open.has(k) ? recentBody(name) : ""}</div></details></section>` : ""}
+    <section class="sect"><h3>Past tours</h3><div class="ro" style="margin-bottom:8px">Find a night you were at, with the full bill and setlists.</div>${FEAT.setlist ? `<button class="btn" data-bandpast>Search past shows</button>` : `<div class="soon"><b>Coming soon:</b> past tours from setlist.fm.</div>`}</section>
+  </div>`;
+  S.bandDates = dates.slice(0, 8);
+  if (!info) bandInfoFor(name).then(() => { if (S.tab === "band" && normBand(S.band) === k) renderBand(); });
+  if (!DISC.months) loadDiscover().then(() => { if (S.tab === "band" && normBand(S.band) === k) renderBand(); });
+}
+// Discover → Bands: every band you know of, whether or not they're touring. Search any band to open its profile.
+const BANDQ = { q: "", list: "all" };
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-blist]"); if (!b || S.tab !== "disc") return; BANDQ.list = b.dataset.blist; drawBands(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+function bandDirectory(){
+  const m = new Map(), add = (name, f) => { const k = normBand(name); if (!k) return; const e = m.get(k) || { name, k, seen: 0, up: 0, crew: new Set(), bucket: false, dates: 0 }; f(e); m.set(k, e); };
+  for (const s of S.shows) for (const b of lineup(s)) add(b, e => isUpcoming(s) ? e.up++ : e.seen++);
+  for (const b of (PROFILE.bucket || [])) add(b, e => { e.bucket = true; });
+  for (const f of friendList()) for (const s of (f.shows || [])) for (const b of lineup(s)) add(b, e => e.crew.add(f.uid));
+  for (const r of discRows()) if (r.d >= todayISO) for (const b of (r.l || []).slice(0, 4)) add(b, e => { e.dates++; });
+  return [...m.values()];
+}
+function renderBands(){
+  $("#view").innerHTML = `<div class="disc">${dviewSeg()}
+    <form id="bandForm" class="dsearch" autocomplete="off"><input class="search" id="bq" value="${esc(BANDQ.q)}" placeholder="Find any band" autocapitalize="none" spellcheck="false" aria-label="Band"><button class="dfbtn" type="submit" aria-label="Open band">Go ›</button></form>
+    <div id="bres"></div></div>`;
+  drawBands();
+  if (!DISC.months) loadDiscover().then(() => { if (S.tab === "disc" && S.disc.view === "bands") drawBands(); });
+}
+function drawBands(){
+  const box = $("#bres"); if (!box) return;
+  const q = BANDQ.q.trim().toLowerCase(), all = bandDirectory().filter(e => !q || e.name.toLowerCase().includes(q));
+  const card = e => `<button class="bandcard" data-bandp="${esc(e.name)}"><span class="bc-n">${esc(e.name)}</span><span class="bc-m">${[e.bucket ? `<span class="chip bkc">Bucket list</span>` : "", e.seen ? `<span class="chip">Seen ${e.seen}×</span>` : "", e.up ? `<span class="chip up">Going</span>` : "", e.dates ? `<span class="chip pvc">${e.dates} date${e.dates > 1 ? "s" : ""}</span>` : "", e.crew.size && !e.seen ? `<span class="chip tog">${e.crew.size} crew</span>` : ""].join("")}</span><span class="chev">›</span></button>`;
+  const sect = (title, list, note, lim) => list.length ? `<section class="sect"><h3>${title} <span class="lbl">${list.length}</span></h3>${note ? `<div class="ro" style="margin-bottom:6px">${note}</div>` : ""}<div class="bandlist">${list.slice(0, lim || list.length).map(card).join("")}</div>${!q && list.length > 12 ? `<div class="ro">+${list.length - 12} more. Search above to find them.</div>` : ""}</section>` : "";
+  const by = f => (a, b) => f(b) - f(a) || a.name.localeCompare(b.name);
+  const bucket = all.filter(e => e.bucket).sort(by(e => e.dates * 10 + e.crew.size));
+  const mine = all.filter(e => e.seen && !e.bucket).sort(by(e => e.seen * 100 + e.dates));
+  const crewOnly = all.filter(e => !e.seen && !e.bucket && e.crew.size).sort(by(e => e.crew.size * 10 + e.dates));
+  const touring = all.filter(e => e.dates && !e.seen && !e.bucket && !e.crew.size).sort(by(e => e.dates));
+  const exact = q && !all.some(e => e.name.toLowerCase() === q) ? `<button class="bandcard any" data-bandp="${esc(BANDQ.q.trim())}"><span class="bc-n">${esc(BANDQ.q.trim())}</span><span class="bc-m ro">Open band profile</span><span class="chev">›</span></button>` : "";
+  // One list at a time, picked from a swipeable row (All shows a few of each).
+  const lists = [["all", "All"], ["bucket", "Bucket list", bucket], ["seen", "Seen", mine], ["crew", "Crew's bands", crewOnly], ["touring", "Touring near you", touring]].filter(x => !x[2] || x[2].length);
+  const pick = lists.some(x => x[0] === BANDQ.list) ? BANDQ.list : "all";
+  const chips = q ? "" : `<div class="dchips" role="group" aria-label="Which bands">${lists.map(([k, l, arr]) => `<button class="dchip${pick === k ? " on" : ""}" data-blist="${k}" aria-pressed="${pick === k}">${l}${arr ? ` <span class="dcn">${arr.length}</span>` : ""}</button>`).join("")}</div>`;
+  const one = (title, list, note, k) => pick === "all" || q ? sect(title, list, note, q ? 60 : 4) + (!q && list.length > 4 ? `<button class="linkbtn seeall" data-blist="${k}">See all ${list.length} ›</button>` : "") : pick === k ? sect(title, list, note, 200) : "";
+  box.innerHTML = chips + exact + one("Bucket list", bucket, "", "bucket") + one("Bands you've seen", mine, "", "seen") + one("Your crew's bands", crewOnly, "Bands your crew has seen or is going to, that you haven't.", "crew") + one("Touring near you", touring, "Bands with upcoming dates near you that you haven't seen yet.", "touring")
+    || `<div class="empty"><h3>No bands match</h3><div>Tap <b>Go</b> to look up "${esc(BANDQ.q)}" anyway.</div></div>`;
+}
+document.addEventListener("input", e => { if (e.target.id === "bq") { BANDQ.q = e.target.value; clearTimeout(BANDQ.t); BANDQ.t = setTimeout(drawBands, 120); } });
+document.addEventListener("submit", e => { if (e.target.id === "bandForm") { e.preventDefault(); const v = ($("#bq").value || "").trim(); if (v) openBand(v); } });
+function bandClick(t){
+  if (t.dataset.bandp) { openBand(t.dataset.bandp); return true; }
+  if (S.tab !== "band") return false;
+  if (t.hasAttribute("data-bandback")) { S.tab = S.bandBack && S.bandBack !== "band" ? S.bandBack : "home"; renderTab(); return true; }
+  if (t.hasAttribute("data-bandbucket")) { const k = normBand(S.band), list = PROFILE.bucket || []; const on = list.some(b => normBand(b) === k);
+    saveBucket(on ? list.filter(b => normBand(b) !== k) : [...list, S.band]).then(() => {}); setTimeout(renderBand, 30); toast(on ? "Off your bucket list" : "On your bucket list"); return true; }
+  if (t.dataset.bandadd !== undefined) { const r = (S.bandDates || [])[Number(t.dataset.bandadd)]; if (r) openSheetFrom({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t || "" }); return true; }
+  if (t.hasAttribute("data-bandmore")) { S.disc.view = "up"; S.disc.q = S.band; S.disc.mode = "all"; S.tab = "disc"; renderTab(); return true; }
+  if (t.hasAttribute("data-bandpast")) { S.disc.view = "past"; PAST.q = S.band; S.tab = "disc"; renderTab(); searchPast(false); return true; }
+  return false;
+}
+
+/* ---------- Tour poster offers ----------
+   When you save a show without a poster, look for the same tour logged by someone else (your crew, or anyone's
+   public shows): same headliner, plus the same tour name or a date within ~6 weeks. Offer their poster with a preview. */
+async function posterCandidates(s){
+  const head = normBand(lineup(s)[0] || ""); if (!head || !s.date) return [];
+  const tour = normBand(s.tour || ""), day = iso => parse(iso).dt.getTime() / 864e5;
+  const fits = o => { if (!o || !o.poster || !o.date) return false; const lu = lineup(o).map(normBand); if (!lu.includes(head)) return false;
+    const t2 = normBand(o.tour || ""), near = Math.abs(day(o.date) - day(s.date)) <= 45;
+    return tour && t2 ? (t2 === tour || t2.includes(tour) || tour.includes(t2)) && Math.abs(day(o.date) - day(s.date)) <= 400 : near; };
+  const out = [], seen = new Set((s.posterDeclined || []));
+  const push = (o, who) => { const u = pid(o.poster); if (!u || seen.has(u)) return; seen.add(u); out.push({ url: u, who, show: o }); };
+  for (const f of friendList()) for (const o of (f.shows || [])) if (fits(o)) push(o, f);
+  try { await fetchPublicBand(head); for (const o of (MATCH.pub.get("bandKeys:" + head) || [])) if (fits(o)) push(o, { uid: o.ownerUid, handle: o.ownerHandle || "someone" }); } catch (_) {}
+  return out.slice(0, 4);
+}
+async function offerPoster(s, afterSave){
+  if (!s || !s.id || s.poster || s.posterSkip) return;
+  const list = await posterCandidates(s); if (!list.length) return;
+  const cur = S.shows.find(x => x.id === s.id); if (!cur || cur.poster) return;
+  if (afterSave && $("#modalRoot").innerHTML) return;
+  let pick = 0;
+  const root = $("#modalRoot");
+  const draw = () => { root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Tour poster available"><div class="mbox posteroffer">
+    <h3>Tour poster available</h3>
+    <div class="ro">${list.length > 1 ? `${list.length} people logged this tour with a poster. Pick one for` : `@${esc(list[0].who.handle || "someone")} logged this tour with a poster. Use it for`} <b class="bone">${esc(headline(s))}</b> on ${esc(fmtDate(s.date))}?</div>
+    <div class="poprev"><img src="${esc(src(list[pick].url))}" alt="Tour poster from @${esc(list[pick].who.handle || "")}" onerror="this.alt='Preview unavailable'"></div>
+    <div class="ro" style="text-align:center">From @${esc(list[pick].who.handle || "someone")}'s ${esc(fmtDate(list[pick].show.date))} show${list[pick].show.venue ? " at " + esc(list[pick].show.venue) : ""}</div>
+    ${list.length > 1 ? `<div class="pothumbs">${list.map((c, i) => `<button class="pothumb${i === pick ? " on" : ""}" data-popick="${i}" aria-label="Poster ${i + 1}"><img src="${esc(src(c.url))}" alt=""></button>`).join("")}</div>` : ""}
+    <div class="mbtns"><button class="btn ghost" data-pono>No thanks</button><button class="btn red" data-poyes>Use this poster</button></div></div></div>`; };
+  draw();
+  root.onclick = async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.popick) { pick = Number(b.dataset.popick); draw(); return; }
+    if (b.hasAttribute("data-pono")) { root.innerHTML = ""; root.onclick = null; try { await updateDoc(myShow(s.id), { posterSkip: true }); } catch (_) {} return; }
+    if (b.hasAttribute("data-poyes")) {
+      const c = list[pick]; b.disabled = true; b.textContent = "Adding…";
+      try { const m = await copyMedia({ url: c.url, type: "image" }, s.id, "poster", c.who.uid);
+        await updateDoc(myShow(s.id), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) } });
+        toast("Poster added 🤘"); } catch (err) { handleWriteErr(err); }
+      root.innerHTML = ""; root.onclick = null;
+    }
+  };
+}
+
+/* ---------- Crew feed: what your crew added lately ---------- */
+const relTime = ms => { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return "just now"; if (m < 60) return m + "m ago"; const h = Math.round(m / 60); if (h < 24) return h + "h ago"; const d = Math.round(h / 24); return d < 7 ? d + "d ago" : fmtDate(new Date(ms).toISOString().slice(0, 10)); };
+function feedItems(){
+  const out = [];
+  for (const f of friendList()) for (const s of (f.shows || [])) {
+    if (ME && s.addedBy === ME.uid) continue; // shows you put in their log (Crew Family)
+    const at = Number(s.addedAt) || 0;
+    const near = Math.abs((parse(s.date).dt - parse(todayISO).dt) / 864e5) <= 60;
+    if (!at && !near) continue;
+    const same = out.find(x => sameShow(x.s, s));
+    if (same) { if (!same.who.some(w => w.uid === f.uid)) same.who.push(f); same.at = Math.max(same.at, at); continue; }
+    out.push({ s, f, who: [f], at });
+  }
+  const bySort = S.feedSort === "date" ? (a, b) => (b.s.date || "").localeCompare(a.s.date || "") : (a, b) => (b.at - a.at) || (b.s.date || "").localeCompare(a.s.date || "");
+  return out.sort(bySort);
+}
+const FEED_OPEN = new Set();
+function feedBlock(){
+  const fl = friendList();
+  if (!fl.length) return `<section class="feed"><h2 class="hh2 fh">Crew feed</h2><div class="empty"><h3>No crew yet</h3><div>Add friends on the Crew tab and the shows they log show up here.</div></div></section>`;
+  const all = feedItems(), n = S.feedN || 15, list = all.slice(0, n);
+  const skull = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
+  const rows = list.map(({ s, f, who, at }) => {
+    const up = isUpcoming(s) || s.date === todayISO, mine = sameAny(s, S.shows);
+    const tagged = Array.isArray(s.taggedUids) && ME && s.taggedUids.includes(ME.uid);
+    const names = who.map(w => esc(personLabel(w.uid, "@" + w.handle)));
+    const whoTxt = names.length > 2 ? `${names[0]}, ${names[1]} +${names.length - 2}` : names.join(" and ");
+    const verb = at ? (up ? (names.length > 1 ? "are going to" : "is going to") : "logged") : (up ? "going to" : "saw");
+    const thumb = s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
+    const chips = [];
+    if (mine) chips.push(`<span class="chip tog">${up ? "You're going too" : "You were there too"}</span>`);
+    else if (tagged) chips.push(`<span class="chip up">You're tagged</span>`);
+    if (up && !mine) chips.push(`<span class="chip up">${s.date === todayISO ? "Tonight" : "Upcoming"}</span>`);
+    return `<article class="fitem">${avatar(f.photo, f.name, "sm")}
+      <button class="fmain" data-fopen="${esc(f.uid)}|${esc(s.id)}" aria-label="Open ${esc(headline(s))}">
+        <div class="fwho"><b>${whoTxt}</b> ${verb}${at ? ` <span class="ro">· ${esc(relTime(at))}</span>` : ""}</div>
+        <div class="fshow">${esc(headline(s) || "A show")}</div>
+        <div class="ro">${esc([support(s).length ? "w/ " + support(s).slice(0, 3).join(", ") : "", s.venue, fmtDate(s.date)].filter(Boolean).join(" · "))}</div>
+        ${!up && Number(s.rating) ? `<div>${skull(Number(s.rating))}</div>` : ""}
+      </button>
+      ${thumb ? `<img class="fthumb" src="${esc(src(thumb))}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+      ${chips.length || (up && !mine) ? `<div class="tagrow fact">${chips.join("")}${up && !mine ? `<button class="chip catadd" data-feedadd="${esc(f.uid)}|${esc(s.id)}">+ Add to my shows</button>` : ""}</div>` : ""}
+      ${(() => { const key = f.uid + "__" + s.id, c = SOC.get(key), open = FEED_OPEN.has(key);
+        return `<div class="fsoc" data-soc="${esc(key)}">${hornsBtn(key, c)}<button class="fcm${open ? " on" : ""}" data-fcmt="${esc(key)}" aria-expanded="${open}"><span>💬</span><b>${c && c.comments.length || ""}</b></button><span class="likers ro">${c && c.likes.length ? "🤘 " + esc(likeNames(c)) : ""}</span></div>
+        ${open ? `<div class="fthread" data-thread="${esc(key)}"><div class="cmlist">${c ? commentHTML(key, c) : `<div class="ro">Loading…</div>`}</div><div class="cform"><input class="fin" data-fin="${esc(key)}" maxlength="500" placeholder="Say something…" aria-label="Write a comment"><button class="btn red" data-fpost="${esc(key)}">Post</button></div></div>` : ""}`; })()}
+    </article>`;
+  }).join("");
+  return `<section class="feed"><div class="fhead"><h2 class="hh2 fh">Crew feed</h2>
+      <div class="seg" role="group" aria-label="Sort feed"><button data-feedsort="added" aria-pressed="${S.feedSort !== "date"}">Newest</button><button data-feedsort="date" aria-pressed="${S.feedSort === "date"}">Show date</button></div></div>
+    ${list.length ? `<div class="flist">${rows}</div>` : `<div class="ro">Nothing new from your crew yet. Shows they add will land here.</div>`}
+    ${all.length > n ? `<button class="btn ghost dmore" data-feedmore>Show more</button>` : ""}</section>`;
+}
+async function fillHomeDiscover(){
+  await loadDiscover(S.home ? "near" : "");
+  const box = $("#hdisc"); if (!box || S.tab !== "home") return;
+  if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="ro">Tour dates load every morning.</div>`; return; }
+  const keep = S.disc; S.disc = { ...keep, mode: "foryou", q: "", st: S.home ? "near" : "", g: "", minDates: 1, sameTour: false, showHidden: false, sort: "soon" };
+  let res; try { res = buildGroups(); } finally { S.disc = keep; }
+  const list = res.shown, bk = list.filter(g => g.bk), fresh = list.filter(g => g.isNew), pv = list.filter(g => g.pv.length);
+  const nums = `<div class="hrow">${[[list.length, "tours for you"], [bk.length, "bucket list"], [fresh.length, "just announced"]].map(([n, l]) => `<div class="hnum"><b class="num">${n}</b><span>${l}</span></div>`).join("")}</div>`;
+  const top = [...bk, ...fresh, ...pv, ...list].filter((g, i, a) => a.indexOf(g) === i).slice(0, 3);
+  box.innerHTML = nums + (top.length ? top.map(g => `<div class="hdline"><span class="ro"><b class="bone">${esc(headline(g.show))}</b> · ${esc(rangeText(g))}</span>${g.bk ? `<span class="chip bkc">Bucket list</span>` : g.isNew ? `<span class="chip up">New</span>` : g.pv.length ? `<span class="chip pvc">Your venue</span>` : ""}</div>`).join("") : `<div class="ro">Nothing new for your bands yet. Add some to your bucket list.</div>`);
+}
+

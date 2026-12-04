@@ -55,8 +55,16 @@ listings in PA, NJ, DE and NY for the next 15 months from the Ticketmaster Disco
 
 ## Releasing a build
 
-The site loads `app.min.js`, a minified copy of `app.js`. Edit `app.js` only, then run:
+The app's code lives in `src/`, one file per area (core, shows, discover, crew, account, …), joined in name order.
+Edit files in `src/` only, then run:
 
     tools/release.sh <build number>
 
-That bumps the version strings in `index.html`, `app.js` and `sw.js` and rebuilds `app.min.js`. Commit both files.
+That bumps the version strings, joins `src/` into `app.js` (generated, readable, don't edit it by hand) and builds
+`app.min.js`, which is what the site loads. It refuses to run if `app.js` was edited directly. Commit everything.
+
+## Tests
+
+- `functions/test.js` covers the server (emails, alerts, crew links, setlists, traffic).
+- `tests/browser/smoke.js` opens the real app at phone size with a stand-in for Firebase (`fb.js`) and sample data (`fixtures.js`), and walks every main screen.
+- Both run automatically on every push (GitHub Actions → Tests). Screenshots are saved with each run.

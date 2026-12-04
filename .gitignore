@@ -1,2 +1,4 @@
 functions/node_modules/
 *.log
+tests/browser/node_modules/
+tests/browser/out/

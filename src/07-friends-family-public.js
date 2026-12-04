@@ -1,0 +1,340 @@
+/* ---------- Firebase helpers ---------- */
+const myShows = () => collection(fdb, "users", ME.uid, "shows");
+const myShow = id => doc(fdb, "users", ME.uid, "shows", id);
+const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+async function putImage(blob, showId, kind){
+  const ext = /png/.test(blob.type) ? "png" : /webp/.test(blob.type) ? "webp" : /gif/.test(blob.type) ? "gif" : "jpg";
+  const path = `users/${ME.uid}/shows/${showId}/${kind}-${rid()}.${ext}`;
+  const r = sref(storage, path);
+  await uploadBytes(r, blob, { contentType: blob.type || "image/jpeg", cacheControl: "public,max-age=31536000" });
+  return { path, url: await getDownloadURL(r) };
+}
+async function putVideo(file, showId, onPct){
+  const type = videoType(file), ext = /webm/.test(type) ? "webm" : /quicktime/.test(type) ? "mov" : "mp4";
+  const path = `users/${ME.uid}/shows/${showId}/video-${rid()}.${ext}`, r = sref(storage, path);
+  await new Promise((res, rej) => { const t = uploadBytesResumable(r, file, { contentType: type, cacheControl: "public,max-age=31536000" });
+    t.on("state_changed", s => onPct && onPct(Math.round(s.bytesTransferred / Math.max(1, s.totalBytes) * 100)), rej, res); });
+  return { path, url: await getDownloadURL(r) };
+}
+async function removeFile(path){ if (!path) return; try { await deleteObject(sref(storage, path)); } catch (_) {} }
+
+/* ---------- Friends: matching ---------- */
+const HANDLE_RE = /^[a-z0-9_]{3,20}$/;
+const friendList = () => Object.values(FR).sort((a,b) => (a.name||"").localeCompare(b.name||""));
+function sameShow(a, b){
+  if (!a.date || a.date !== b.date) return false;
+  if (a.venue && b.venue && ieq(a.venue, b.venue)) return true;
+  return lineup(a).some(x => lineup(b).some(y => ieq(x, y)));
+}
+// Friend shows indexed by date (rebuilt only when that friend's show list changes).
+const BYDATE = new WeakMap();
+function showsOn(list, date){ if (!Array.isArray(list)) return []; let m = BYDATE.get(list);
+  if (!m) { m = new Map(); for (const o of list) { if (!o || !o.date) continue; (m.get(o.date) || m.set(o.date, []).get(o.date)).push(o); } BYDATE.set(list, m); }
+  return m.get(date) || []; }
+const sameAny = (s, list) => showsOn(list, s.date).some(o => sameShow(s, o));
+const togetherWith = s => friendList().filter(f => sameAny(s, f.shows));
+function togetherChips(s, opts){
+  let h = "";
+  if (s.addedBy && ME && s.addedBy !== ME.uid && !(opts && opts.friend)) h += `<span class="chip fam">Added by @${esc((FR[s.addedBy] && FR[s.addedBy].handle) || "family")}</span>`;
+  if (opts && opts.friend) {
+    if (S.tab !== "crew" && FR[opts.friend]) h += `<span class="chip crewtag">@${esc(FR[opts.friend].handle)}</span>`;
+    return h + (sameAny(s, S.shows) ? `<span class="chip tog">You were there</span>` : "");
+  }
+  if (!S.crewOn && S.tab !== "crew") return h;
+  return h + togetherWith(s).filter(f => !f.family).map(f => `<span class="chip tog">w/ @${esc(f.handle)}</span>`).join("");
+}
+
+/* ---------- Crew overlay (toggle) ---------- */
+function crewToggle(){
+  if (!friendList().length) return "";
+  return `<button class="crewtog" data-crewtoggle aria-pressed="${!!S.crewOn}" title="Show your crew's shows">${SKULLC(S.crewOn ? "var(--moss)" : "var(--dim)")}<span>Crew shows: ${S.crewOn ? "On" : "Off"}</span></button>`;
+}
+// Friends' shows that aren't already in your log (tagged with _f = friend uid)
+function crewOverlay(){
+  const out = [];
+  for (const f of friendList()) for (const s of (f.shows || [])) {
+    if (sameAny(s, S.shows)) continue;
+    out.push({ ...s, _f: f.uid });
+  }
+  return out;
+}
+function crewStats(){
+  const inY = s => S.year === "all" || parse(s.date).y === Number(S.year);
+  const mine = S.shows.filter(s => inY(s) && !isUpcoming(s));
+  const rows = [{ name: "You", n: mine.length, t: null, me: true }].concat(friendList().filter(f => f.loaded && !f.err && !f.statsHidden).map(f => {
+    const theirs = (f.shows || []).filter(s => inY(s) && !isUpcoming(s));
+    return { name: "@" + f.handle, n: theirs.length, t: mine.filter(s => sameAny(s, theirs)).length, family: f.family };
+  })).sort((a, b) => b.n - a.n);
+  const max = Math.max(1, ...rows.map(r => r.n));
+  const top = rows.filter(r => !r.me && !r.family && r.t).sort((a, b) => b.t - a.t)[0];
+  return `<section class="crewstat"><h2>Crew standings</h2>
+    ${top ? `<div class="ro" style="margin-bottom:8px">Most shows together: <b style="color:var(--bone)">${esc(top.name)}</b> · ${top.t}</div>` : ""}
+    <div class="rank">${rows.map(r => `<div class="row"><span class="n">${esc(r.name)}${r.family ? ` <span class="chip fam">Family</span>` : ""}${r.t ? ` <span class="lbl" style="color:var(--moss)">${r.t} together</span>` : ""}</span><span class="num lbl" style="color:var(--bone)">${r.n}</span><div class="track"><i style="width:${(r.n / max * 100).toFixed(1)}%;${r.me ? "background:var(--bone)" : ""}"></i></div></div>`).join("")}</div></section>`;
+}
+
+/* ---------- Crew Family (linked logs) ---------- */
+const SHARED = ["date", "lineup", "venue", "city", "tour", "unsure", "coHead"];
+const reqWith = uid => REQ.in.concat(REQ.out).find(r => r.status === "accepted" && (r.from === uid || r.to === uid));
+async function setFamily(uid, state){
+  const r = reqWith(uid); if (!r) return;
+  const patch = { family: state, familyAt: serverTimestamp() };
+  if (state === "pending") patch.familyBy = ME.uid;
+  try {
+    await updateDoc(doc(fdb, "friendRequests", r.id), patch);
+    const h = (FR[uid] && FR[uid].handle) || "them";
+    toast(state === "pending" ? `Family invite sent to @${h}` : state === "active" ? `You and @${h} are Crew Family. Syncing your logs…` : "Crew Family turned off", 3500);
+  } catch (e) { handleWriteErr(e); }
+}
+let famTimer = null, famBusy = false, famAgain = false;
+function scheduleFamilySync(){ clearTimeout(famTimer); famTimer = setTimeout(familySync, 1500); }
+async function familySync(){
+  if (!ME || !S.loaded) return;
+  if (famBusy) { famAgain = true; return; }
+  famBusy = true; let made = 0;
+  try {
+    for (const f of friendList().filter(f => f.family && f.loaded && !f.err)) {
+      for (const s of S.shows) {
+        if (Array.isArray(s.familySynced) && s.familySynced.includes(f.uid)) continue; // already shared (or they removed their copy)
+        const all = f.raw || f.shows;
+        let p = s.linkId && all.find(x => x.linkId === s.linkId);
+        if (!p) p = all.find(x => sameShow(s, x));
+        const lid = s.linkId || (p && p.linkId) || ("L" + rid());
+        if (p) { if (p.linkId !== lid) await updateDoc(doc(fdb, "users", f.uid, "shows", p.id), { linkId: lid }); }
+        else {
+          const copy = { addedAt: Date.now(), linkId: lid, addedBy: ME.uid, wentWith: [], rating: 0, pit: 0, spot: "", best: "", highlight: "", setlist: "", notes: "", ticket: null, ticketQty: null, ticketTotal: null, merchSpend: null, miles: s.miles ?? null, poster: s.poster || null, photos: [], merch: [] };
+          for (const k of SHARED) copy[k] = s[k] ?? (k === "lineup" ? [] : k === "unsure" || k === "coHead" ? false : "");
+          await setDoc(doc(fdb, "users", f.uid, "shows", lid), copy); made++;
+        }
+        await updateDoc(myShow(s.id), { linkId: lid, familySynced: arrayUnion(f.uid) });
+      }
+    }
+    // Tour posters are shared across linked logs: fill in any linked copy that's missing yours.
+    for (const f of friendList().filter(f => f.family && f.loaded && !f.err)) for (const s of S.shows) {
+      if (!s.linkId || !s.poster) continue;
+      const p = (f.raw || f.shows).find(x => x.linkId === s.linkId);
+      if (p && !p.poster && !(Array.isArray(p.posterCleared) && p.posterCleared.includes(s.poster.url))) await updateDoc(doc(fdb, "users", f.uid, "shows", p.id), { poster: s.poster });
+    }
+    if (made) toast(`Shared ${made} show${made > 1 ? "s" : ""} with your Crew Family`, 3000);
+  } catch (e) { console.error("family sync", e); }
+  famBusy = false;
+  if (famAgain) { famAgain = false; scheduleFamilySync(); }
+}
+// Send a poster change (new, replaced or removed) to every linked copy of this show.
+async function pushPoster(show, poster){
+  if (!show || !show.linkId) return;
+  for (const f of friendList().filter(f => f.family)) {
+    const p = (f.raw || f.shows || []).find(x => x.linkId === show.linkId);
+    if (p) { try { await updateDoc(doc(fdb, "users", f.uid, "shows", p.id), { poster: poster || null }); } catch (e) { console.error("push poster", e); } }
+  }
+}
+async function pushShared(show){
+  if (!show || !show.linkId) return;
+  const patch = { syncedAt: serverTimestamp() }; for (const k of SHARED) patch[k] = show[k] ?? (k === "lineup" ? [] : k === "unsure" || k === "coHead" ? false : "");
+  for (const f of friendList().filter(f => f.family)) {
+    const p = (f.raw || f.shows || []).find(x => x.linkId === show.linkId);
+    if (p) { try { await updateDoc(doc(fdb, "users", f.uid, "shows", p.id), patch); } catch (e) { console.error("push shared", e); } }
+  }
+}
+
+function openFriendSheet(uid, id){
+  const f = FR[uid] || (ME && uid === ME.uid ? crewPreview() : null); const s = f && (f.shows||[]).find(x => x.id === id); if (!s) return;
+  closeLightbox();
+  S.open = id; S.openFriend = uid; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; S.editing = false;
+  renderSheet(true); document.body.style.overflow = "hidden";
+}
+
+/* ---------- Friends: data ---------- */
+let UNSUBS = [];
+function watchFriend(uid, info){
+  if (FR[uid]) { if (!FR[uid].live) Object.assign(FR[uid], info); return; }
+  const f = FR[uid] = { uid, shows: [], loaded: false, err: "", ...info };
+  f.unsub = onSnapshot(collection(fdb, "users", uid, "shows"), snap => {
+    f.raw = snap.docs.map(d => ({ id: d.id, ...d.data() })); applyPrivacy(f); f.loaded = true; f.err = "";
+    if (f.family) { applyPrivacy(f); scheduleFamilySync(); }
+    rerenderSoft();
+  }, err => { f.err = err.code === "permission-denied" ? "Their log isn't shared with you yet." : "Couldn't load their log."; f.loaded = true; rerenderSoft(); });
+  // Their live profile (name, username, photo, settings). If the live connection fails or is slow, fall back to a
+  // one-time read, retry, and report the error so it can be looked into.
+  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); applyPrivacy(f); rerenderSoft(); };
+  const oneRead = () => { if (FR[uid] !== f || f.live) return; getDoc(doc(fdb, "users", uid)).then(p => { if (p.exists() && FR[uid] === f && !f.live) applyProfile(p.data()); }).catch(e => logError("friend profile read: " + (e.code || e.message), "watchFriend")); };
+  const listen = tries => { f.unsubP = onSnapshot(doc(fdb, "users", uid), p => { if (p.exists()) applyProfile(p.data()); }, e => {
+    logError("friend profile listen: " + (e.code || e.message), "watchFriend"); oneRead();
+    if (tries < 3 && FR[uid] === f) setTimeout(() => { if (FR[uid] === f) listen(tries + 1); }, 4000 * (tries + 1)); }); };
+  listen(0); setTimeout(oneRead, 6000);
+}
+// Friends' privacy settings decide what this app shows of their log. f.raw keeps the full
+// docs for Crew Family syncing; everything you see goes through f.shows.
+function redactShow(s, set, f){
+  const ok = k => canSee(set, k, f), o = { ...s };
+  if (!ok("ticketCost")) { o.ticket = null; o.ticketQty = null; o.ticketTotal = null; }
+  if (!ok("merchCost")) o.merchSpend = null;
+  if (!ok("photos")) { o.photos = []; o.merch = []; }
+  if (!ok("poster") && !(f.family && s.linkId)) o.poster = null;
+  if (!ok("ratings")) { o.rating = 0; o.pit = 0; o.best = ""; }
+  if (!ok("notes")) { o.notes = ""; o.highlight = ""; o.setlist = ""; }
+  if (!ok("wentWith")) { o.tagged = tagsOf(s).filter(t => ME && t.uid === ME.uid); o.wentWith = o.tagged.map(t => t.name); }
+  if (!ok("spot")) { o.spot = ""; o.miles = null; }
+  return o;
+}
+function applyPrivacy(f){
+  if (!f.raw) return;
+  const set = settingsOf(f);
+  f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !isUpcoming(s)).map(s => redactShow(s, set, f));
+  f.statsHidden = !canSee(set, "stats", f);
+}
+function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubP && f.unsubP(); } catch(_){} delete FR[uid]; }
+
+function syncFriends(){
+  const keep = new Set();
+  for (const r of REQ.in.concat(REQ.out)) {
+    if (r.status !== "accepted") continue;
+    const other = r.from === ME.uid ? { uid: r.to, name: r.toName, handle: r.toHandle, photo: r.toPhoto } : { uid: r.from, name: r.fromName, handle: r.fromHandle, photo: r.fromPhoto };
+    keep.add(other.uid); watchFriend(other.uid, other);
+    FR[other.uid].family = r.family === "active"; FR[other.uid].famState = r.family || "off"; FR[other.uid].famBy = r.familyBy || "";
+    applyPrivacy(FR[other.uid]); // family vs crew changes what their settings let you see
+  }
+  for (const uid of Object.keys(FR)) if (!keep.has(uid)) dropFriend(uid);
+  rerenderSoft(); scheduleFamilySync();
+}
+function rerenderSoft(){ updateCrewBadge(); if (S.tab === "search") return; if (S.open || LB || $("#modalRoot").innerHTML) return; if (S.tab !== "vault") renderTab(); }
+
+async function sendRequest(raw){
+  const h = String(raw||"").trim().replace(/^@/, "").toLowerCase();
+  if (!HANDLE_RE.test(h)) { toast("Usernames are 3–20 letters, numbers or _"); return; }
+  if (h === PROFILE.handle) { toast("That's you"); return; }
+  try {
+    const hs = await getDoc(doc(fdb, "handles", h));
+    if (!hs.exists()) { toast(`No one is using @${h} yet`); return; }
+    const uid = hs.data().uid;
+    if (FR[uid]) { toast(`You're already connected with @${h}`); return; }
+    if (REQ.out.some(r => r.to === uid)) { toast(`Request to @${h} is already waiting`); return; }
+    const back = REQ.in.find(r => r.from === uid);
+    if (back) { await acceptRequest(back); return; }
+    const ps = await getDoc(doc(fdb, "users", uid)); const p = ps.exists() ? ps.data() : {};
+    await setDoc(doc(fdb, "friendRequests", ME.uid + "_" + uid), {
+      from: ME.uid, to: uid, status: "pending", createdAt: serverTimestamp(),
+      fromName: PROFILE.name || "", fromHandle: PROFILE.handle, fromPhoto: PROFILE.photoURL || "",
+      toName: p.name || "", toHandle: p.handle || h, toPhoto: p.photoURL || ""
+    });
+    S.crewAdd = ""; toast(`Request sent to @${h}`);
+  } catch (e) { handleWriteErr(e); }
+}
+async function acceptRequest(r){
+  try { await updateDoc(doc(fdb, "friendRequests", r.id), { status: "accepted", acceptedAt: serverTimestamp() }); toast(`You and @${(PEOPLE[r.from] && PEOPLE[r.from].handle) || r.fromHandle} are connected`); }
+  catch (e) { handleWriteErr(e); }
+}
+async function removeRequest(id, msg){ try { await deleteDoc(doc(fdb, "friendRequests", id)); if (msg) toast(msg); } catch (e) { handleWriteErr(e); } }
+
+/* ---------- Public layer: what people outside your crew can see ---------- */
+// Your full shows stay readable only by you and your crew. For people outside the crew, the app
+// writes a separate copy of each show to publicShows/{uid}_{showId} with ONLY the fields you set
+// to Public. The Firestore rules let any signed-in user read publicShows, so hidden fields never
+// leave your account.
+const normBand = b => String(b || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
+const STOPW = new Set(["the", "and", "tour", "world", "north", "american", "america", "with", "special", "guests", "2023", "2024", "2025", "2026", "2027", "2028"]);
+const tourWords = t => [...new Set(String(t || "").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !STOPW.has(w)))].slice(0, 10);
+const PUBLIC_FIELDS = { ticketCost: ["ticket", "ticketQty", "ticketTotal"], merchCost: ["merchSpend"], photos: ["photos", "merch"], poster: ["poster"],
+  ratings: ["rating", "pit", "best"], notes: ["notes", "highlight", "setlist"], wentWith: ["wentWith"], spot: ["spot", "miles"] };
+function publicPayload(sh, set){
+  const o = { ownerUid: ME.uid, ownerHandle: PROFILE.handle || "", ownerName: PROFILE.name || "", ownerPhoto: PROFILE.photoURL || "", showId: sh.id,
+    date: sh.date || "", lineup: lineup(sh), bandKeys: [...new Set(lineup(sh).map(normBand).filter(Boolean))], venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", tourWords: tourWords(sh.tour), unsure: !!sh.unsure, coHead: !!sh.coHead };
+  for (const [k, fields] of Object.entries(PUBLIC_FIELDS)) if (set[k] === "public") for (const fld of fields) {
+    let v = sh[fld]; if (v === undefined) v = null;
+    if (fld === "photos" || fld === "merch") v = items(sh, fld).map(m => ({ url: m.url, type: m.type || "image", bands: m.bands || [], ...(m.thumb && m.type !== "video" ? { thumb: m.thumb } : {}) }));
+    if (fld === "poster") v = sh.poster ? { url: pid(sh.poster) } : null;
+    o[fld] = v;
+  }
+  return o;
+}
+const stable = v => Array.isArray(v) ? "[" + v.map(stable).join(",") + "]" : v && typeof v === "object" ? "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + stable(v[k])).join(",") + "}" : JSON.stringify(v ?? null);
+let pubTimer = null, pubBusy = false, pubAgain = false, pubForce = false, PUBH = null;
+const PUBMEMO = new WeakMap();
+const fnv = str => { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + str.length.toString(36); };
+function schedulePublish(force){ if (force) pubForce = true; clearTimeout(pubTimer); pubTimer = setTimeout(publishAll, 2500); }
+async function publishAll(){
+  if (!ME || !PROFILE || !S.loaded) return;
+  if (pubBusy) { pubAgain = true; return; }
+  pubBusy = true;
+  try {
+    // What's already published is remembered (as small hashes) on this device, so an edit no longer
+    // re-reads every public show from the database; a full re-check happens at most once a week.
+    const set = MY(), sig = stable(set) + "|" + (PROFILE.handle || "") + "|" + (PROFILE.name || "") + "|" + (PROFILE.photoURL || "");
+    const want = new Map();
+    if (set.publicShows === "public") for (const sh of S.shows) {
+      if (isUpcoming(sh) && set.upcoming !== "public") continue;
+      let c = PUBMEMO.get(sh); if (!c || c.sig !== sig) { const data = publicPayload(sh, set); c = { sig, data, h: fnv(stable(data)) }; PUBMEMO.set(sh, c); }
+      want.set(ME.uid + "_" + sh.id, c);
+    }
+    if (!PUBH) { try { const c = JSON.parse(localStorage.getItem("pitlog.pub." + ME.uid) || "null"); if (c && c.h && Date.now() - c.at < 7 * 864e5) { PUBH = new Map(Object.entries(c.h)); PUBH.at = c.at; } } catch (_) {} }
+    if (!PUBH || pubForce) { const snap = await getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", ME.uid))); PUBH = new Map(snap.docs.map(d => [d.id, fnv(stable(d.data()))])); PUBH.at = Date.now(); }
+    const ops = [];
+    for (const [id, c] of want) if (pubForce || PUBH.get(id) !== c.h) ops.push(["set", id, c]);
+    for (const id of PUBH.keys()) if (!want.has(id)) ops.push(["del", id]);
+    for (let i = 0; i < ops.length; i += 400) {
+      const b = writeBatch(fdb), chunk = ops.slice(i, i + 400);
+      for (const [op, id, c] of chunk) op === "set" ? b.set(doc(fdb, "publicShows", id), c.data) : b.delete(doc(fdb, "publicShows", id));
+      await b.commit();
+      for (const [op, id, c] of chunk) op === "set" ? PUBH.set(id, c.h) : PUBH.delete(id);
+    }
+    try { localStorage.setItem("pitlog.pub." + ME.uid, JSON.stringify({ at: PUBH.at || Date.now(), h: Object.fromEntries(PUBH) })); } catch (_) {}
+    pubForce = false;
+  } catch (e) { console.warn("public profile sync", e.code || e); }
+  pubBusy = false;
+  if (pubAgain) { pubAgain = false; schedulePublish(); }
+}
+// Lowercased name on the profile doc so people can search by name.
+async function syncSearchFields(){
+  const nl = String(PROFILE.name || "").trim().toLowerCase();
+  if (PROFILE.nameLower === nl) return;
+  try { await updateDoc(doc(fdb, "users", ME.uid), { nameLower: nl }); PROFILE.nameLower = nl; } catch (_) {}
+}
+
+/* ---------- Error logging: app errors are saved (write-only) for a daily check by support ---------- */
+const ERR_SEEN = new Set();
+function logError(msg, where){
+  try {
+    msg = String(msg || "").slice(0, 590); if (!msg || ERR_SEEN.has(msg) || ERR_SEEN.size >= 5) return; ERR_SEEN.add(msg);
+    if (/ResizeObserver|Script error\.?$|network|Failed to fetch|Load failed|quota/i.test(msg)) return;
+    addDoc(collection(fdb, "errors"), { msg, where: String(where || "").slice(0, 290), build: (document.querySelector("#gate .ro[style*='opacity']")?.textContent || "").replace(/\D+/g, "") || "?", ua: navigator.userAgent.slice(0, 290), at: serverTimestamp(), ...(ME ? { uid: ME.uid } : {}) }).catch(() => {});
+  } catch (_) {}
+}
+window.addEventListener("error", e => logError(e.message, (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", e => logError((e.reason && (e.reason.stack || e.reason.message)) || e.reason, "promise"));
+
+/* ---------- Safety: block and report ---------- */
+const myBlocks = () => (PROFILE && Array.isArray(PROFILE.blocked) ? PROFILE.blocked : []);
+const isBlocked = u => !!u && (myBlocks().includes(u.uid) || (Array.isArray(u.blocked) && ME && u.blocked.includes(ME.uid)));
+const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}">${myBlocks().includes(uid) ? "Unblock" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
+async function blockUser(uid){
+  if (!S.blockConfirm || S.blockConfirm !== uid) { S.blockConfirm = uid; toast("Tap Block again to confirm. They'll be removed from your crew and can't find or add you.", 4000); return; }
+  S.blockConfirm = null;
+  const list = [...new Set([...myBlocks(), uid])].slice(-500);
+  try {
+    await updateDoc(doc(fdb, "users", ME.uid), { blocked: list }); PROFILE.blocked = list; cacheProfile();
+    for (const r of REQ.in.concat(REQ.out)) if (r.from === uid || r.to === uid) removeRequest(r.id);
+    S.crewSel = null; S.search.profile = null; toast("Blocked"); renderTab();
+  } catch (e) { handleWriteErr(e); }
+}
+async function unblockUser(uid){
+  const list = myBlocks().filter(x => x !== uid);
+  try { await updateDoc(doc(fdb, "users", ME.uid), { blocked: list }); PROFILE.blocked = list; cacheProfile(); toast("Unblocked"); renderTab(); } catch (e) { handleWriteErr(e); }
+}
+function reportUser(uid){
+  const reasons = ["Spam or fake account", "Harassment", "Inappropriate photos", "Pretending to be someone", "Something else"];
+  $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Report"><div class="mbox">
+    <h3>Report this account</h3><div class="ro">Reports go privately to Pit Log support. They won't know it was you.</div>
+    <div class="tagrow">${reasons.map((r, i) => `<button class="tagbtn" data-rr="${i}" aria-pressed="${i === 0}">${r}</button>`).join("")}</div>
+    <label class="field"><span class="lbl">Anything else? (optional)</span><textarea id="rnote" maxlength="1000"></textarea></label>
+    <div class="mbtns"><button class="btn ghost" data-mclose>Cancel</button><button class="btn red" data-rgo>Send report</button></div></div></div>`;
+  const root = $("#modalRoot"); let pick = 0;
+  root.onclick = async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.rr) { pick = Number(b.dataset.rr); root.querySelectorAll("[data-rr]").forEach(x => x.setAttribute("aria-pressed", x === b)); }
+    if (b.hasAttribute("data-mclose")) { root.innerHTML = ""; root.onclick = null; }
+    if (b.hasAttribute("data-rgo")) { b.disabled = true;
+      try { await addDoc(collection(fdb, "reports"), { by: ME.uid, target: uid, reason: reasons[pick], note: ($("#rnote")?.value || "").slice(0, 1000), at: serverTimestamp() }); root.innerHTML = ""; root.onclick = null; toast("Report sent. Thanks for flagging it."); }
+      catch (err) { b.disabled = false; handleWriteErr(err); } }
+  };
+}
+

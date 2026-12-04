@@ -1,0 +1,179 @@
+/* ---------- Show view (read-only; Edit button for your own) ---------- */
+const daysBetweenIso = (a, b) => Math.round((parse(b).dt - parse(a).dt) / 864e5);
+const spotifyUrl = b => SPOT.get(normBand(b)) || `https://open.spotify.com/search/${encodeURIComponent(b)}`;
+// Real artist pages: the server looks each band up (MusicBrainz → Spotify link) and caches it.
+const SPOT = new Map(), SPOT_ASKED = new Set();
+async function resolveSpotify(bands){
+  const need = bands.filter(b => b && !SPOT_ASKED.has(normBand(b))).slice(0, 8); if (!need.length || !ME) return;
+  need.forEach(b => SPOT_ASKED.add(normBand(b)));
+  try { const r = await callAccount("artistLinks", { bands: need }); let changed = false;
+    for (const [b, url] of Object.entries(r.links || {})) if (url) { SPOT.set(normBand(b), url); changed = true; }
+    if (changed) document.querySelectorAll("a.chip.spot[data-band]").forEach(a => { const u = SPOT.get(normBand(a.dataset.band)); if (u) { a.href = u; a.classList.add("exact"); } });
+  } catch (_) {}
+}
+const dateRange = d => { const a = parse(d.date), fmt = x => new Date(x.dt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  if (!d.endDate || d.endDate <= d.date) return d.date ? fmt(a) : ""; const b = parse(d.endDate);
+  return `${new Date(a.dt).toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${fmt(b)}`; };
+function renderShowView(fresh){
+  const d = draft, ro = !S.canWrite || !!S.openFriend, up = isUpcoming(d), owner = S.openFriend || (ME && ME.uid);
+  const scroll = $("#sheetRoot .sheet")?.scrollTop || 0;
+  SHEET_LIST = [];
+  if (d.poster) SHEET_LIST.push({ it: { id: pid(d.poster), url: pid(d.poster), path: d.poster.path, type: "image", bands: [] }, show: d, kind: "poster" });
+  const media = gallery("photos", "Show photos") + gallery("merch", "Merch haul") + (ro ? "" : crewGallery(d));
+  const r = Number(d.rating) || 0, pv = Number(d.pit) || 0, br = d.bandRatings || {}, lu = lineup(d), songs = d.songs || {};
+  const skulls = v => `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(v, i)).join("")}</span>`;
+  const bars = v => `<span class="vbars">${[1,2,3,4,5].map(i => `<i class="${v >= i ? "on" : v >= i - 0.5 ? "half" : ""}"></i>`).join("")}</span>`;
+  const tg = tagsOf(d), tgNames = new Set(tg.map(t => String(t.name).trim().toLowerCase()));
+  const people = [...crew(d).filter(n => !tgNames.has(n.trim().toLowerCase())).map(n => ({ n })), ...tg.map(t => ({ n: personLabel(t.uid, t.name), no: tagDeclined(d, t.uid, owner) }))];
+  const money = [perTicket(d) != null ? `${money2(perTicket(d))} a ticket${Number(d.ticketQty) > 1 ? ` (${d.ticketQty} tickets, ${money2(Number(d.ticketTotal))})` : ""}` : "", Number(d.merchSpend) ? `${money2(Number(d.merchSpend))} on merch` : "", Number(d.miles) ? `${Math.round(dist(Number(d.miles)))} ${distLbl()} round trip` : ""].filter(Boolean);
+  const pending = !ro && familyPending(d);
+  const allSongs = Object.values(songs).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+  $("#sheetRoot").innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Show details"><div class="panel sview">
+    <div class="ptop"><button class="btn ghost" data-close>← Back</button>
+      <span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend]?.name || "Friend") + "'s show")}</span>` : ""}<button class="btn" data-share aria-label="Share this show">Share</button>${ro ? "" : `<button class="btn red" data-editmode>Edit</button>`}</span></div>
+    ${pending ? `<div class="fampend">Added from @${esc(FR[d.addedBy]?.handle || "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(d.id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(d.id)}">Not mine, remove it</button></span></div>` : ""}
+    <div class="vhero${d.poster ? " hasposter" : ""}">
+      ${d.poster ? `<button class="vposter" data-lbi="0" aria-label="View poster"><img src="${src(pid(d.poster))}" alt="Tour poster"></button>` : ""}
+      <div class="vhead">
+        <div class="ptitle">${esc(headline(d) || "Show")}</div>
+        ${support(d).length ? `<div class="vsup">w/ ${esc(support(d).join(" · "))}</div>` : ""}
+        <div class="psub">${esc(dateRange(d))}</div>
+        <div class="psub">${esc([d.venue, d.city].filter(Boolean).join(" · ") || "Venue unknown")}</div>
+        ${d.tour ? `<div class="vtour">${esc(d.tour)}</div>` : ""}
+        <div class="tagrow">${up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
+      </div>
+    </div>
+    ${ro || d.id === "__new" ? "" : showNudges(d)}
+    ${!up && (r || pv || d.highlight) ? `<div class="sect vnight">
+      <div class="vstat">${r ? `<div><span class="lbl">The show</span>${skulls(r)} <b>${fmtRating(r)}</b></div>` : ""}${pv ? `<div><span class="lbl">The pit</span>${bars(pv)} <b>${fmtRating(pv)}</b></div>` : ""}</div>
+      ${d.highlight ? `<blockquote class="vquote">${esc(d.highlight)}</blockquote>` : ""}
+    </div>` : ""}
+    <div class="sect"><h3>The bill</h3><div class="vbands">${lu.map(b => `<div class="vband"><span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}</button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}</span>
+      <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify">▶ Listen</a></span></div>`).join("")}</div>
+      ${up && d.date ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button></div>` : ""}
+    </div>
+    ${allSongs ? `<div class="sect"><h3>Setlist <span class="lbl">${allSongs} songs</span></h3>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}</div><ol>${(list || []).map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>`).join("")}${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</div>`
+      : d.setlist ? `<div class="sect"><h3>Setlist notes</h3><div class="vtext">${esc(d.setlist)}</div></div>` : ""}
+    ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
+    ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
+    ${people.length ? `<div class="sect"><h3>Went with</h3><div class="tagrow">${people.map(p => `<span class="chip${p.no ? " tagno" : ""}"${p.no ? ` title="Said they weren't there"` : ""}>${esc(p.n)}${p.no ? " · not there" : ""}</span>`).join("")}</div></div>` : ""}
+    ${!up && d.id !== "__new" ? `<div id="rcmp"></div>` : ""}
+    ${money.length ? `<div class="sect"><h3>The damage</h3><div class="ro vmoney">${money.map(esc).join(" · ")}</div></div>` : ""}
+    ${!d.poster && !ro && !d.posterSkip ? `<div id="poOffer"></div>` : ""}
+    ${!d.poster && !ro ? `<div class="sect"><h3>Tour poster</h3><label class="btn">Upload poster<input class="vh" type="file" data-upkind="poster" accept="image/*,.heic,.heif" aria-label="Upload poster"></label></div>` : ""}
+    ${media}
+    <div class="sect"><h3>Comments</h3>${d.id !== "__new" ? `<div class="socrow" data-soc="${esc(owner + "__" + d.id)}">${hornsBtn(owner + "__" + d.id, SOC.get(owner + "__" + d.id))}<span class="likers ro"></span></div>` : ""}<div id="cmts"><div class="ro">Loading…</div></div>
+      <div class="cform"><input id="cin" maxlength="500" placeholder="${owner === (ME && ME.uid) ? "Add a note for your crew…" : "Say something…"}" aria-label="Write a comment"><button class="btn red" data-cpost>Post</button></div></div>
+  </div></div>`;
+  const sh = $("#sheetRoot .sheet"); if (sh && !fresh) sh.scrollTop = scroll;
+  loadComments(); resolveSpotify(lu);
+  if (!up && d.id !== "__new") fillRatingCompare(d, owner);
+  if (!d.poster && !ro && !d.posterSkip && d.id !== "__new") posterCandidates(d).then(list => { const box = $("#poOffer"); if (!box || !list.length || draft !== d) return;
+    box.innerHTML = `<button class="pobanner" data-poopen><img src="${esc(src(list[0].url))}" alt=""><span><b>Tour poster available</b><br><span class="ro">From @${esc(list[0].who.handle || "someone")}${list.length > 1 ? ` +${list.length - 1} more` : ""}. Tap to preview.</span></span></button>`; });
+}
+/* ---------- 🤘 likes + comments (show view and Crew feed) ----------
+   Likes: showLikes/{owner__showId}/u/{uid}. Comments: showComments/{owner__showId}/c. Cached per show here. */
+const SOC = new Map();
+async function loadSocial(key, force){
+  const c = SOC.get(key); if (c && c.loaded && !force) return c;
+  const out = { loaded: true, likes: [], comments: [] };
+  try { const [l, cm] = await Promise.all([getDocs(collection(fdb, "showLikes", key, "u")), getDocs(query(collection(fdb, "showComments", key, "c"), orderBy("at", "asc"), limit(100)))]);
+    out.likes = l.docs.map(x => x.data()); out.comments = cm.docs.map(x => ({ id: x.id, ...x.data() })); } catch (_) { out.err = true; }
+  SOC.set(key, out); return out;
+}
+const likedByMe = c => !!(c && ME && c.likes.some(l => l.uid === ME.uid));
+function hornsBtn(key, c){
+  const n = c ? c.likes.length : 0, on = likedByMe(c);
+  return `<button class="horns${on ? " on" : ""}" data-like="${esc(key)}" aria-pressed="${on}" aria-label="${on ? "Take back your horns" : "Horns up"}"><span class="hi">🤘</span><b>${n || ""}</b></button>`;
+}
+const likeNames = c => { if (!c || !c.likes.length) return ""; const n = c.likes.map(l => ME && l.uid === ME.uid ? "you" : personLabel(l.uid, l.handle ? "@" + l.handle : l.name)); return n.length > 3 ? `${n.slice(0, 3).join(", ")} +${n.length - 3}` : n.join(", "); };
+async function toggleLike(key){
+  const c = await loadSocial(key), on = likedByMe(c), ref = doc(fdb, "showLikes", key, "u", ME.uid);
+  if (on) c.likes = c.likes.filter(l => l.uid !== ME.uid); else c.likes.push({ uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "" });
+  paintSocial(key);
+  try { if (on) await deleteDoc(ref); else await setDoc(ref, { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "", at: serverTimestamp() }); }
+  catch (e) { await loadSocial(key, true); paintSocial(key); handleWriteErr(e); }
+}
+function commentHTML(key, c, mine){
+  const owner = key.split("__")[0];
+  return c.comments.length ? c.comments.map(x => `<div class="cmt"><b>${esc(personLabel(x.uid, "@" + (x.handle || x.name || "someone")))}</b> ${esc(x.text)}${x.uid === ME.uid || owner === ME.uid ? ` <button class="linkbtn" data-cdel2="${esc(key)}|${esc(x.id)}" aria-label="Delete comment">×</button>` : ""}</div>`).join("")
+    : `<div class="ro">No comments yet. Start the conversation.</div>`;
+}
+// Redraw every like button / comment count / open thread for this show that's on screen.
+function paintSocial(key){
+  const c = SOC.get(key); if (!c) return;
+  document.querySelectorAll(`[data-soc="${CSS.escape(key)}"]`).forEach(row => {
+    const hb = row.querySelector("[data-like]"); if (hb) hb.outerHTML = hornsBtn(key, c);
+    const cc = row.querySelector("[data-fcmt] b"); if (cc) cc.textContent = c.comments.length || "";
+    const nm = row.querySelector(".likers"); if (nm) nm.textContent = c.likes.length ? "🤘 " + likeNames(c) : "";
+  });
+  document.querySelectorAll(`[data-thread="${CSS.escape(key)}"] .cmlist`).forEach(el => { el.innerHTML = commentHTML(key, c); });
+  if (draft && cKey && $("#cmts") && cKey() === key) $("#cmts").innerHTML = commentHTML(key, c);
+}
+async function postComment2(key, inp){
+  const text = (inp && inp.value || "").trim(); if (!text) return;
+  inp.value = "";
+  try { await addDoc(collection(fdb, "showComments", key, "c"), { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "", text: text.slice(0, 500), at: serverTimestamp() });
+    await loadSocial(key, true); paintSocial(key); }
+  catch (e) { handleWriteErr(e); inp.value = text; }
+}
+async function deleteComment2(key, id){ try { await deleteDoc(doc(fdb, "showComments", key, "c", id)); await loadSocial(key, true); paintSocial(key); } catch (e) { handleWriteErr(e); } }
+// Comments live at showComments/{ownerUid}__{showId}/c. The owner's crew can read and write.
+const cKey = () => `${S.openFriend || ME.uid}__${draft.id}`;
+async function loadComments(){
+  if (!$("#cmts") || !draft || draft.id === "__new") return;
+  const key = cKey(), c = await loadSocial(key, true);
+  if (!$("#cmts") || cKey() !== key) return;
+  if (c.err) { $("#cmts").innerHTML = `<div class="ro">Comments are only for you and your crew.</div>`; return; }
+  $("#cmts").innerHTML = commentHTML(key, c); paintSocial(key);
+}
+const postComment = () => postComment2(cKey(), $("#cin"));
+const deleteComment = id => deleteComment2(cKey(), id);
+// setlist.fm: fetch the real setlist for each band on a past show (needs the server's setlist.fm key).
+// Bands on the bill with no setlist yet: say so (instead of leaving them out) and link to setlist.fm,
+// where anyone can add one. "Check again" looks up just those bands.
+const slSearch = b => `https://www.setlist.fm/search?query=${encodeURIComponent(b)}`;
+function slMissing(d, songs){
+  if (!d.setlistUrl && !Object.keys(songs || {}).length) return "";
+  const have = new Set(Object.keys(songs || {}).map(normBand)), miss = lineup(d).slice(0, 6).filter(b => !have.has(normBand(b)));
+  if (!miss.length) return "";
+  const mine = S.shows.some(x => x.id === d.id) && !S.openFriend;
+  return `<div class="slmiss">${miss.map(b => `<div class="slm"><span><b>${esc(b)}</b>: no setlist on setlist.fm yet.</span> <a href="${esc(slSearch(b))}" target="_blank" rel="noopener">Add it on setlist.fm ↗</a></div>`).join("")}
+    ${mine && FEAT.setlist ? `<button class="linkbtn" data-getsetlist>Check again</button><span class="ro" id="slmsg"></span>` : ""}</div>`;
+}
+// Someone else already pulled this night's setlist? Opening your copy of the show adds it right away
+// (from the shared cache only, so it never spends setlist.fm lookups).
+const SL_AUTO = new Set();
+async function autoSetlist(d){
+  if (!FEAT.setlist || !d || !d.id || d.id === "__new" || SL_AUTO.has(d.id) || isUpcoming(d) || (d.songs && Object.keys(d.songs).length) || !lineup(d).length) return;
+  if (!S.shows.some(x => x.id === d.id) || S.openFriend) return;
+  SL_AUTO.add(d.id);
+  try { const r = await callAccount("setlistNight", { date: d.date, bands: lineup(d).slice(0, 6), cacheOnly: true });
+    const songs = {}; let url = ""; for (const [b, x] of Object.entries(r.sets || {})) if (x && x.songs && x.songs.length) { songs[b] = x.songs; url = url || x.url || ""; }
+    if (!Object.keys(songs).length) return;
+    const cur = S.shows.find(x => x.id === d.id); if (!cur || (cur.songs && Object.keys(cur.songs).length)) return;
+    await updateDoc(myShow(d.id), { songs, setlistUrl: url });
+    if (draft && draft.id === d.id) { draft.songs = songs; draft.setlistUrl = url; if (S.open === d.id && !S.editing) renderSheet(); }
+    toast("Setlist added from setlist.fm");
+  } catch (_) {}
+}
+async function fetchSetlists(d){
+  const msg = $("#slmsg"); if (msg) msg.textContent = "Looking it up…";
+  const out = { ...(d.songs || {}) }; let url = d.setlistUrl || "";
+  const have = new Set(Object.keys(out).map(normBand)), want = lineup(d).slice(0, 6).filter(b => !have.has(normBand(b)));
+  // One request for the whole bill; the server spaces the setlist.fm calls and retries if it's busy.
+  let r = null;
+  for (let attempt = 0; attempt < 2 && !r; attempt++) {
+    try { r = await callAccount("setlistNight", { date: d.date, bands: want }); }
+    catch (e) { if (/connected/.test(e.message)) { if (msg) msg.textContent = "Setlist lookups aren't switched on yet."; return; }
+      if (attempt) { if (msg) msg.textContent = /busy/.test(e.message) ? e.message : "Couldn't reach setlist.fm. Try again in a minute."; return; }
+      if (msg) msg.textContent = "setlist.fm is slow right now, trying again…"; await new Promise(res => setTimeout(res, 2500)); }
+  }
+  for (const [b, x] of Object.entries(r.sets || {})) if (x && x.songs && x.songs.length) { out[b] = x.songs; url = url || x.url || ""; }
+  const missing = lineup(d).slice(0, 6).filter(b => !Object.keys(out).some(k => normBand(k) === normBand(b)));
+  if (!Object.keys(out).length) { if (msg) msg.innerHTML = `No setlists on setlist.fm for that date yet. ${missing.map(b => `<a href="${esc(slSearch(b))}" target="_blank" rel="noopener">Add ${esc(b)} ↗</a>`).join(" · ")}`; return; }
+  if (Object.keys(out).length === Object.keys(d.songs || {}).length) { if (msg) msg.textContent = "Still nothing new on setlist.fm."; return; }
+  try { await updateDoc(myShow(d.id), { songs: out, setlistUrl: url }); draft.songs = out; draft.setlistUrl = url; renderSheet();
+    toast(missing.length ? `Setlist added. ${missing.join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} on setlist.fm yet.` : "Setlist added", missing.length ? 4500 : 2500); } catch (e) { handleWriteErr(e); }
+}
+

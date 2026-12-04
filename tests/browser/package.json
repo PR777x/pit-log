@@ -1,0 +1,1 @@
+{ "name": "pitlog-browser-tests", "private": true, "description": "Phone-sized smoke tests for Pit Log", "dependencies": { "playwright": "1.49.1" } }

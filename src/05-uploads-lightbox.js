@@ -1,0 +1,270 @@
+/* ---------- Uploads ---------- */
+/* ---------- Photo compressor ----------
+   Every photo is re-encoded before upload: longest side capped, quality stepped down until
+   it fits the target size, WebP where the browser can write it (else JPEG). Re-encoding also
+   strips hidden metadata such as GPS location. iPhone HEIC photos are converted first. */
+const COMPRESS = { maxSide: 2048, posterSide: 2400, target: 900 * 1024, minQ: 0.55 };
+const fmtBytes = n => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+const isHeic = f => /image\/hei[cf]/i.test(f.type) || /\.(heic|heif)$/i.test(f.name || "");
+let webpOK = null;
+async function canWebp(){
+  if (webpOK !== null) return webpOK;
+  try { const c = document.createElement("canvas"); c.width = c.height = 2; const b = await new Promise(r => c.toBlob(r, "image/webp", 0.8)); webpOK = !!b && b.type === "image/webp"; }
+  catch (_) { webpOK = false; }
+  return webpOK;
+}
+function loadScript(src){ return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+async function decodeImage(blob){
+  if (window.createImageBitmap) { try { return await createImageBitmap(blob, { imageOrientation: "from-image" }); } catch (_) {} }
+  const url = URL.createObjectURL(blob);
+  try { return await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; }); }
+  finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+async function heicToJpeg(file){
+  if (!window.heic2any) await loadScript("https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js");
+  const out = await window.heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 });
+  return Array.isArray(out) ? out[0] : out;
+}
+async function compress(file, kind){
+  if (/image\/gif/.test(file.type)) return file; // keep animation
+  let src = file, img;
+  try { img = await decodeImage(src); }
+  catch (e) { if (!isHeic(file)) throw e; src = await heicToJpeg(file); img = await decodeImage(src); }
+  const w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
+  const side = kind === "poster" ? COMPRESS.posterSide : COMPRESS.maxSide;
+  const sc = Math.min(1, side / Math.max(w, h));
+  const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc));
+  const ctx = c.getContext("2d"); ctx.imageSmoothingQuality = "high"; ctx.drawImage(img, 0, 0, c.width, c.height);
+  if (img.close) img.close();
+  const type = (await canWebp()) ? "image/webp" : "image/jpeg";
+  let q = 0.86, blob = null;
+  for (;;) {
+    blob = await new Promise(r => c.toBlob(r, type, q));
+    if (!blob || blob.size <= COMPRESS.target || q <= COMPRESS.minQ) break;
+    q = Math.max(COMPRESS.minQ, q - 0.08);
+  }
+  if (!blob) return file;
+  // Only keep the original if it's already a small, metadata-free-safe format and smaller
+  return blob.size < file.size || isHeic(file) || file.size > COMPRESS.target ? blob : (file.type === "image/png" || file.type === "image/webp" || file.type === "image/jpeg" ? blob : file);
+}
+
+// A small copy (480 px) for grids and cards, so lists don't download full-size photos.
+async function makeThumb(blob, canvasIn){
+  let c = canvasIn;
+  if (!c) { const img = await decodeImage(blob); const w = img.width || img.naturalWidth, h = img.height || img.naturalHeight, sc = Math.min(1, 480 / Math.max(w, h));
+    c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc)); const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, c.width, c.height); if (img.close) img.close(); }
+  else if (Math.max(c.width, c.height) > 480) { const sc = 480 / Math.max(c.width, c.height), d = document.createElement("canvas"); d.width = Math.round(c.width * sc); d.height = Math.round(c.height * sc); const x = d.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(c, 0, 0, d.width, d.height); c = d; }
+  return await new Promise(r => c.toBlob(r, "image/webp", 0.72)) || await new Promise(r => c.toBlob(r, "image/jpeg", 0.72));
+}
+function isVideo(f){ return /^video\//.test(f.type) || /\.(mp4|m4v|mov|webm)$/i.test(f.name||""); }
+function videoType(f){ return f.type && /^video\//.test(f.type) ? f.type : /\.webm$/i.test(f.name||"") ? "video/webm" : /\.mov$/i.test(f.name||"") ? "video/quicktime" : "video/mp4"; }
+const MAX_VIDEO_SECS = 60, MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+// Read a video's length and grab a frame for its thumbnail (some formats can't be drawn on some phones: then no thumbnail).
+function videoMeta(file){
+  return new Promise(resolve => {
+    const v = document.createElement("video"), url = URL.createObjectURL(file); let done = false;
+    const finish = (dur, thumb) => { if (done) return; done = true; URL.revokeObjectURL(url); resolve({ dur, thumb }); };
+    v.preload = "metadata"; v.muted = true; v.playsInline = true; v.src = url;
+    v.onloadedmetadata = () => { const d = v.duration; if (!isFinite(d)) { finish(0, null); return; } try { v.currentTime = Math.min(1, d / 3); } catch (_) { finish(d, null); } };
+    v.onseeked = () => { try { const w = Math.min(640, v.videoWidth || 640), h = Math.round(w * ((v.videoHeight || 360) / (v.videoWidth || 640))); const c = document.createElement("canvas"); c.width = w; c.height = h;
+      c.getContext("2d").drawImage(v, 0, 0, w, h); c.toBlob(b => finish(v.duration, b && b.size > 2000 ? b : null), "image/jpeg", 0.8); } catch (_) { finish(v.duration, null); } };
+    v.onerror = () => finish(0, null);
+    setTimeout(() => finish(isFinite(v.duration) ? v.duration : 0, null), 8000);
+  });
+}
+const ACCEPT_MEDIA = "image/*,.heic,.heif,video/*,.mov,.mp4,.m4v,.webm";
+function handleFiles(kind, files){
+  if (!draft || !assets) return;
+  const vids = files.filter(isVideo).length;
+  if (kind !== "photos") files = files.filter(f => !isVideo(f));
+  if (!files.length) { toast(vids ? "Videos go in Show photos" : "Nothing selected", 3500); return; }
+  const nv = files.filter(isVideo).length, ni = files.length - nv;
+  toast([ni ? `${ni} photo${ni > 1 ? "s" : ""}` : "", nv ? `${nv} video${nv > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ") + " ready", 2500);
+  const lu = lineup(draft), crew = mediaCrew(draft);
+  if (kind === "poster" || (!lu.length && !crew.length)) return doUpload(kind, files, files.map(() => ({ bands: [], people: [] })));
+  tagModal(files, lu, crew, tags => doUpload(kind, files, tags));
+}
+// Crew you can tag in a photo: people already tagged on the show first, then the rest of your crew.
+function mediaCrew(d){
+  const on = new Set(tagsOf(d || {}).map(t => t.uid));
+  return friendList().filter(f => on.has(f.uid) || canSee(settingsOf(f), "tagMe", f)).sort((a, b) => on.has(b.uid) - on.has(a.uid) || String(a.name).localeCompare(String(b.name))).slice(0, 16);
+}
+
+// Tag bands and crew in new photos/videos. With several files, each one can be tagged on its own;
+// the "All" row tags every file at once. Any number of tags per file.
+function tagModal(files, lu, crew, onGo){
+  const one = lu.length === 1 ? [lu[0]] : [];
+  const T = files.map(() => ({ bands: new Set(one), people: new Set() }));
+  const urls = files.map(f => isVideo(f) ? "" : URL.createObjectURL(f));
+  const multi = files.length > 1;
+  const chips = (i, set, list, attr, label) => list.map(x => { const v = typeof x === "string" ? x : x.uid, l = typeof x === "string" ? x : personLabel(x.uid, "@" + x.handle);
+    const on = i === "all" ? T.every(t => t[set].has(v)) : T[i][set].has(v);
+    return `<button class="tagbtn${set === "people" ? " ptag" : ""}" data-${attr}="${i}|${esc(v)}" aria-pressed="${on}">${set === "people" ? "@ " : ""}${esc(l)}</button>`; }).join("");
+  const row = i => `${lu.length ? `<div class="tagrow">${chips(i, "bands", lu, "mtb", "")}</div>` : ""}${crew.length ? `<div class="tagrow">${chips(i, "people", crew, "mtp", "")}</div>` : ""}`;
+  const draw = () => {
+    const vids = files.filter(isVideo).length, imgs = files.length - vids;
+    $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Tag bands and crew"><div class="mbox tagmodal">
+      <h3>Who's in ${multi ? "these" : "this"}?</h3>
+      <div class="ro">${[imgs ? `${imgs} photo${imgs > 1 ? "s" : ""}` : "", vids ? `${vids} video${vids > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ")}. Tag the bands and crew in ${multi ? "each one" : "it"}. Crew you tag can add it to their own log of this show.</div>
+      ${multi ? `<div class="tmall"><div class="lbl">All ${files.length}</div>${row("all")}</div>` : ""}
+      <div class="tmlist">${files.map((f, i) => `<div class="tmrow">${multi ? `<div class="tmthumb">${urls[i] ? `<img src="${urls[i]}" alt="">` : `<span>▶</span>`}</div>` : ""}<div class="tmtags">${multi ? `<div class="lbl">${isVideo(f) ? "Video" : "Photo"} ${i + 1}</div>` : ""}${row(i)}</div></div>`).join("")}</div>
+      <div class="mbtns"><button class="btn ghost" data-mcancel>Cancel</button><button class="btn red" data-mgo>Upload</button></div>
+    </div></div>`;
+    const root = $("#modalRoot");
+    const toggle = (attr, set) => root.querySelectorAll(`[data-${attr}]`).forEach(btn => btn.onclick = () => {
+      const [i, v] = [btn.dataset[attr].slice(0, btn.dataset[attr].indexOf("|")), btn.dataset[attr].slice(btn.dataset[attr].indexOf("|") + 1)];
+      if (i === "all") { const all = T.every(t => t[set].has(v)); T.forEach(t => all ? t[set].delete(v) : t[set].add(v)); }
+      else { const t = T[Number(i)][set]; t.has(v) ? t.delete(v) : t.add(v); }
+      const st = root.querySelector(".tmlist").scrollTop; draw(); root.querySelector(".tmlist").scrollTop = st; });
+    toggle("mtb", "bands"); toggle("mtp", "people");
+    const done = () => urls.forEach(u => u && URL.revokeObjectURL(u));
+    root.querySelector("[data-mcancel]").onclick = () => { done(); root.innerHTML = ""; };
+    root.querySelector("[data-mgo]").onclick = () => { done(); root.innerHTML = "";
+      onGo(T.map(t => ({ bands: [...t.bands], people: [...t.people].map(uid => ({ uid, name: (FR[uid] && (FR[uid].name || FR[uid].handle)) || "" })) }))); };
+  };
+  draw();
+}
+
+async function doUpload(kind, files, tags){
+  const tagFor = i => (Array.isArray(tags) ? tags[i] : null) || { bands: Array.isArray(tags) && typeof tags[0] === "string" ? tags : [], people: [] };
+  const showId = draft && draft.id; if (!showId || showId === "__new") return;
+  const out = []; let skipped = 0, n = 0, before = 0, after = 0;
+  let tooLong = 0, tooBig = 0;
+  for (const f of files) {
+    n++;
+    const { bands, people } = tagFor(n - 1), ppl = people && people.length ? { people } : {};
+    if (isVideo(f)) {
+      try {
+        if (f.size > MAX_VIDEO_BYTES) { tooBig++; skipped++; continue; }
+        toast(`Checking video ${n} of ${files.length}…`, 60000);
+        const meta = await videoMeta(f);
+        if (meta.dur > MAX_VIDEO_SECS + 1) { tooLong++; skipped++; continue; }
+        const v = await putVideo(f, showId, pct => toast(`Uploading video ${n} of ${files.length}… ${pct}%`, 60000));
+        let thumb = null; if (meta.thumb) try { thumb = await putImage(meta.thumb, showId, "thumb"); } catch (_) {}
+        out.push({ url: v.url, path: v.path, type: "video", bands, ...ppl, dur: Math.round(meta.dur || 0), ...(thumb ? { thumb: thumb.url, thumbPath: thumb.path } : {}) });
+        before += f.size; after += f.size;
+      } catch (e) { skipped++; console.error(e); if (e?.code === "storage/unauthorized") { toast("Video upload blocked. Storage rules may still be updating; try again in a minute.", 5000); break; } }
+      continue;
+    }
+    toast(`Compressing & uploading ${n} of ${files.length}…`, 60000);
+    try {
+      const b = await compress(f, kind);
+      before += f.size; after += b.size;
+      if (b.size > MAX_BYTES) { skipped++; continue; }
+      const [r, th] = await Promise.all([putImage(b, showId, kind), kind === "poster" ? null : makeThumb(b).then(t => t && putImage(t, showId, "thumb")).catch(() => null)]);
+      out.push({ url: r.url, path: r.path, type: "image", bands, ...ppl, ...(th ? { thumb: th.url, thumbPath: th.path } : {}) });
+    } catch(e){
+      skipped++;
+      console.error(e);
+      if (e?.code === "storage/unauthorized") { toast("Upload blocked — check the Storage rules are published", 5000); break; }
+      if (e?.code === "storage/quota-exceeded") { toast("Storage quota reached", 4000); break; }
+    }
+  }
+  const why = [tooLong ? `${tooLong} video${tooLong > 1 ? "s" : ""} over ${MAX_VIDEO_SECS} seconds` : "", tooBig ? `${tooBig} video${tooBig > 1 ? "s" : ""} over 100 MB` : ""].filter(Boolean).join(", ");
+  if (!out.length) { toast(why ? `Nothing uploaded: ${why}. Trim it on your phone and try again.` : skipped ? "Nothing uploaded. Use photos under 20 MB, or videos up to 60 seconds." : "Nothing uploaded", 6000); return; }
+  const s = S.shows.find(x=>x.id===showId); if (!s) return;
+  const old = s.poster;
+  const patch = kind === "poster" ? { poster: { url: out[0].url, path: out[0].path } } : { [kind]: [...items(s,kind), ...out] };
+  try {
+    await updateDoc(myShow(s.id), patch); if (draft && draft.id === s.id) { Object.assign(draft, patch); renderSheet(); }
+    const saved = before > after ? ` · ${fmtBytes(before)} → ${fmtBytes(after)}` : "";
+    toast(skipped ? `Added ${out.length}${saved}. Skipped ${why || `${skipped} that couldn't upload`}.` : `Added ${out.length}${saved}`, skipped ? 6000 : 3500);
+    if (kind === "poster") { await pushPoster(s, patch.poster); if (old && old.path) await removeFile(old.path); }
+  } catch(e){ handleWriteErr(e); }
+}
+
+/* ---------- Lightbox ---------- */
+let LB = null; // { list, i, confirm }
+function closeLightbox(){ LB = null; $("#lbRoot").innerHTML = ""; }
+function openLightbox(list, i){ if (!list[i]) return; LB = { list, i, confirm: false }; drawLB(); }
+
+function drawLB(){
+  if (!LB) return;
+  const e = LB.list[LB.i]; if (!e) { closeLightbox(); return; }
+  const s = (S.openFriend ? null : S.shows.find(x=>x.id===e.show.id)) || e.show;
+  const canEdit = !!assets && S.canWrite && !S.openFriend && !e.owner;
+  const tagEditable = canEdit && e.kind !== "poster";
+  const lu = lineup(s), bands = e.it.bands || [], ppl = (e.it.people || []), owner = e.owner || (ME && ME.uid);
+  const rot = Number(e.it.rot) || 0, rs = rot ? ` style="transform:rotate(${rot}deg)" class="rot${rot}"` : "";
+  const media = e.it.type === "video"
+    ? `<video src="${src(e.it.id)}" controls playsinline preload="metadata"${e.it.thumb ? ` poster="${esc(src(e.it.thumb))}"` : ""}${rs}></video>`
+    : `<img src="${src(e.it.id)}" alt="">`;
+  const pplShown = ppl.filter(p => !mediaDeclined(p.uid, owner, s.id));
+  const crewRow = tagEditable ? mediaCrew(s) : [];
+  $("#lbRoot").innerHTML = `<div class="lightbox" role="dialog" aria-modal="true" aria-label="Media viewer">
+    <div class="lt"><button class="btn ghost" data-lbclose>Close</button>
+      <span class="lbl num">${LB.i+1} / ${LB.list.length}</span>
+      <span style="display:flex;gap:8px">${!S.open && (!e.owner || FR[e.owner]) ? `<button class="btn" data-lbshow>Open show</button>` : ""}
+      ${canEdit ? `<button class="btn" data-lbrot aria-label="Rotate 90 degrees">⟳ Rotate</button><button class="btn warn" data-lbdel>${LB.confirm?"Tap again to remove":"Remove"}</button>` : ""}</span></div>
+    <div class="lbimg">${media}
+      ${LB.i>0?`<button class="lbnav p" data-lbprev aria-label="Previous">‹</button>`:""}
+      ${LB.i<LB.list.length-1?`<button class="lbnav n" data-lbnext aria-label="Next">›</button>`:""}</div>
+    <div class="lbcap">
+      <div class="c1">${esc(e.kind==="poster" ? "Tour poster · " + (lu[0]||"") : bands.length ? bands.join(" · ") : (lu[0] || "Show"))}</div>
+      <div class="c2">${esc([kindLabel(e), fmtDate(s.date), s.venue, e.owner && FR[e.owner] ? "from " + personLabel(e.owner, "@" + FR[e.owner].handle) : ""].filter(Boolean).join(" · "))}</div>
+      ${pplShown.length && !tagEditable ? `<div class="c2">With ${pplShown.map(p => esc(personLabel(p.uid, p.name))).join(", ")}</div>` : ""}
+      ${tagEditable && lu.length ? `<div class="tagrow"><span class="lbl">Tag:</span>${lu.map(b=>`<button class="tagbtn" data-lbtag="${esc(b)}" aria-pressed="${bands.some(x=>ieq(x,b))}">${esc(b)}</button>`).join("")}</div>` : ""}
+      ${tagEditable && crewRow.length ? `<div class="tagrow"><span class="lbl">Crew:</span>${crewRow.map(f => `<button class="tagbtn ptag${mediaDeclined(f.uid, owner, s.id) && ppl.some(p => p.uid === f.uid) ? " tagno" : ""}" data-lbppl="${esc(f.uid)}" aria-pressed="${ppl.some(p => p.uid === f.uid)}">@ ${esc(personLabel(f.uid, "@" + f.handle))}</button>`).join("")}</div>` : ""}
+    </div></div>`;
+}
+
+async function retag(band){
+  const e = LB.list[LB.i]; const s = S.shows.find(x=>x.id===e.show.id); if (!s) return;
+  const cur = e.it.bands || [];
+  const next = cur.some(x=>ieq(x,band)) ? cur.filter(x=>!ieq(x,band)) : [...cur, band];
+  const arr = items(s, e.kind).map(m => m.id === e.it.id ? { ...m, bands: next } : m);
+  try { await updateDoc(myShow(s.id), { [e.kind]: arr }); e.it = { ...e.it, bands: next }; if (draft && draft.id === s.id) draft[e.kind] = arr; drawLB(); }
+  catch(err){ handleWriteErr(err); }
+}
+
+async function retagPerson(uid){
+  const e = LB.list[LB.i]; const s = S.shows.find(x => x.id === e.show.id); if (!s) return;
+  const cur = e.it.people || [], f = FR[uid];
+  const next = cur.some(p => p.uid === uid) ? cur.filter(p => p.uid !== uid) : [...cur, { uid, name: (f && (f.name || f.handle)) || "" }];
+  const arr = items(s, e.kind).map(m => m.id === e.it.id ? { ...m, people: next } : m);
+  try { await updateDoc(myShow(s.id), { [e.kind]: arr }); e.it = { ...e.it, people: next }; if (draft && draft.id === s.id) draft[e.kind] = arr; drawLB(); }
+  catch (err) { handleWriteErr(err); }
+}
+// Rotate 90° clockwise. Photos are redrawn and re-saved; videos keep a rotation setting applied when they play.
+async function rotateMedia(){
+  const e = LB.list[LB.i]; const s = S.shows.find(x => x.id === e.show.id); if (!s || LB.busy) return;
+  const field = e.kind === "poster" ? "poster" : e.kind;
+  const save = async upd => { const patch = field === "poster" ? { poster: { ...s.poster, ...upd } } : { [field]: items(s, field).map(m => m.id === e.it.id ? { ...m, ...upd } : m) };
+    await updateDoc(myShow(s.id), patch); if (draft && draft.id === s.id) Object.assign(draft, patch); };
+  LB.busy = true;
+  try {
+    if (e.it.type === "video") { const rot = ((Number(e.it.rot) || 0) + 90) % 360; await save({ rot }); e.it = { ...e.it, rot }; }
+    else {
+      toast("Rotating…", 8000);
+      const im = await canvasImg(src(e.it.id)); if (!im) throw new Error("couldn't load the photo");
+      const c = document.createElement("canvas"); c.width = im.height; c.height = im.width;
+      const x = c.getContext("2d"); x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(im, 0, 0);
+      const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
+      const put = await putImage(blob, s.id, e.kind === "poster" ? "poster" : e.kind);
+      let th = null; if (e.kind !== "poster") try { const tb = await makeThumb(null, c); th = tb && await putImage(tb, s.id, "thumb"); } catch (_) {}
+      const oldPath = e.it.path, oldThumb = e.it.thumbPath; await save({ url: put.url, path: put.path, ...(e.kind !== "poster" ? { thumb: th ? th.url : null, thumbPath: th ? th.path : null } : {}) });
+      e.it = { ...e.it, url: put.url, id: put.url, path: put.path, thumb: th ? th.url : null, thumbPath: th ? th.path : null }; if (oldPath) removeFile(oldPath); if (oldThumb) removeFile(oldThumb);
+      toast("Rotated");
+    }
+  } catch (err) { console.error(err); toast("Couldn't rotate that one. Try again.", 3500); }
+  LB.busy = false; drawLB();
+}
+async function lbRemove(){
+  const e = LB.list[LB.i]; const s = S.shows.find(x=>x.id===e.show.id); if (!s) return;
+  const before = e.kind === "poster" ? { poster: s.poster || null } : { [e.kind]: JSON.parse(JSON.stringify(items(s, e.kind))) };
+  const patch = e.kind === "poster" ? { poster: null } : { [e.kind]: items(s, e.kind).filter(m => m.id !== e.it.id) };
+  try {
+    await updateDoc(myShow(s.id), e.kind === "poster" && s.linkId && s.poster ? { ...patch, posterCleared: arrayUnion(s.poster.url) } : patch);
+    if (e.kind === "poster") await pushPoster(s, null);
+    if (draft && draft.id === s.id) Object.assign(draft, patch);
+    LB.list.splice(LB.i, 1); LB.confirm = false;
+    if (!LB.list.length) closeLightbox(); else { LB.i = Math.min(LB.i, LB.list.length-1); drawLB(); }
+    if (S.open) renderSheet();
+    const label = e.kind === "poster" ? "Poster" : e.it.type === "video" ? "Video" : e.kind === "merch" ? "Merch photo" : "Photo";
+    toastUndo(`${label} removed`, async () => {
+      await updateDoc(myShow(s.id), before); if (e.kind === "poster" && before.poster) await pushPoster(s, before.poster);
+      if (draft && draft.id === s.id) { Object.assign(draft, before); if (S.open) renderSheet(); } toast(`${label} is back`);
+    }, async () => { await removeFile(e.it.path); if (e.it.thumbPath) await removeFile(e.it.thumbPath); });
+  } catch(err){ handleWriteErr(err); }
+}
+

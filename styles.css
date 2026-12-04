@@ -1003,3 +1003,17 @@ details.spoil>summary::-webkit-details-marker{display:none}details.spoil>summary
 details.spoil .fst{display:grid;gap:2px}details.spoil[open]>summary .chev{transform:rotate(90deg)}
 .brecent{margin-top:10px}.brecent .setl{margin:8px 0 0;padding-left:22px;columns:2;column-gap:20px}
 @media (max-width:420px){.brecent .setl{columns:1}}
+/* ---------- Build 85 ---------- */
+nav.tabs .add{transition:transform .2s ease,opacity .2s ease}
+nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
+@media (max-width:600px){ #view{padding-bottom:130px} }
+.dsearch .dfbtn{white-space:nowrap}
+.pastsearch .dyear{flex:none;width:auto;max-width:104px;background:var(--crypt);border:1px solid var(--iron);color:var(--bone);padding:0 6px;font:inherit;font-size:14px}
+.ptip{margin-top:10px}
+.dcn{opacity:.75;font-weight:600;margin-left:2px}
+.seeall{display:block;margin:6px 0 4px;color:var(--ash);font-size:14px}
+.bandcard{padding:9px 12px}.bandcard .bc-n{font-size:21px}
+.disc #pf{margin-top:4px}
+.tact,.tact.quiet{min-height:40px}
+.recbtn,.rechead .btn{min-height:40px}
+.disc>*{min-width:0}#bres,#pres,#dres{min-width:0;max-width:100%}

@@ -1,0 +1,462 @@
+/* ---------- Discover: upcoming tours from the daily catalog ----------
+   Dates are grouped into one card per tour (by headliner; co-headliners in either order count as one).
+   A card is flagged when the tour plays a venue you've been to; expanding it lists the dates with
+   those venues first. Tours you already have a date for are hidden by default, and any tour can be
+   hidden for good ("Don't show this tour"), which is saved to your profile so it sticks after refreshes. */
+const DISC = { months: null, data: new Map(), meta: null, split: false, states: null, groups: [], open: new Set(), limit: 60 };
+S.disc = { mode: "foryou", q: "", st: "", g: "", sort: "listed", minDates: 1, sameTour: false, showHidden: false };
+const DMODES = [["all", "All bands"], ["foryou", "For you"], ["mine", "My bands"], ["seen", "Seen"], ["bucket", "Bucket list"]];
+try {
+  const m = localStorage.getItem("pitlog.discMode"); if (DMODES.some(x => x[0] === m)) S.disc.mode = m;
+  if (localStorage.getItem("pitlog.discView") === "past") S.disc.view = "past";
+  S.recapOpen = localStorage.getItem("pitlog.recapOpen") === "1"; S.feedSort = localStorage.getItem("pitlog.feedSort") === "date" ? "date" : "added";
+  const md = Number(localStorage.getItem("pitlog.discMin")); if (md > 1) S.disc.minDates = md;
+  const so = localStorage.getItem("pitlog.discSort"); if (so) S.disc.sort = so;
+  S.disc.sameTour = localStorage.getItem("pitlog.discTour") === "1";
+  const dst = localStorage.getItem("pitlog.discSt"); if (dst === "near" || dst === "" || /^[A-Z]{2}$/.test(dst || "")) { S.disc.st = dst; S.disc.stSet = true; }
+  const dg = localStorage.getItem("pitlog.discG"); if (["", "Metal", "Rock", "Alternative", "Punk"].includes(dg)) S.disc.g = dg;
+} catch (_) {}
+const DSORTS = [["listed", "Recently listed"], ["soon", "Earliest show date"], ["late", "Latest show date"], ["band", "Band A–Z"], ["tour", "Tour name A–Z"], ["genre", "Genre"]];
+// Load every month at once so each tour card has all its dates (a handful of small reads per visit).
+/* Catalog: "2026-12" docs hold the original region; "2026-12_PA" docs hold one state each (newer catalog).
+   Only the states the current filter needs are downloaded. */
+const NEIGHBORS = { AL:"FL GA MS TN", AZ:"CA CO NM NV UT", AR:"LA MO MS OK TN TX", CA:"AZ NV OR", CO:"AZ KS NE NM OK UT WY", CT:"MA NY RI", DE:"MD NJ PA", DC:"MD VA",
+  FL:"AL GA", GA:"AL FL NC SC TN", ID:"MT NV OR UT WA WY", IL:"IA IN KY MO WI", IN:"IL KY MI OH", IA:"IL MN MO NE SD WI", KS:"CO MO NE OK", KY:"IL IN MO OH TN VA WV",
+  LA:"AR MS TX", ME:"NH", MD:"DE PA VA WV DC", MA:"CT NH NY RI VT", MI:"IN OH WI", MN:"IA ND SD WI", MS:"AL AR LA TN", MO:"AR IA IL KS KY NE OK TN", MT:"ID ND SD WY",
+  NE:"CO IA KS MO SD WY", NV:"AZ CA ID OR UT", NH:"MA ME VT", NJ:"DE NY PA", NM:"AZ CO OK TX UT", NY:"CT MA NJ PA VT", NC:"GA SC TN VA", ND:"MN MT SD", OH:"IN KY MI PA WV",
+  OK:"AR CO KS MO NM TX", OR:"CA ID NV WA", PA:"DE MD NJ NY OH WV", RI:"CT MA", SC:"GA NC", SD:"IA MN MT ND NE WY", TN:"AL AR GA KY MO MS NC VA", TX:"AR LA NM OK",
+  UT:"AZ CO ID NM NV WY", VT:"MA NH NY", VA:"KY MD NC TN WV DC", WA:"ID OR", WV:"KY MD OH PA VA", WI:"IA IL MI MN", WY:"CO ID MT NE SD UT" };
+const nearStates = (st, miles) => [st, ...(Number(miles) >= 40 && NEIGHBORS[st] ? NEIGHBORS[st].split(" ") : [])];
+const BASE_STATES = ["PA", "NJ", "DE", "NY"];
+function discStates(st){
+  const avail = DISC.states && DISC.states.length ? DISC.states : BASE_STATES; st = st === undefined ? S.disc.st : st;
+  if (st === "near" && S.home && S.home.state) { const w = nearStates(S.home.state, S.home.radius); return avail.filter(x => w.includes(x)); }
+  if (st && st !== "near") return [st];
+  return avail;
+}
+function discKeys(st){
+  if (!DISC.split) return (DISC.months || []).map(x => x.m);
+  const want = discStates(st); return (DISC.months || []).flatMap(x => want.filter(w => x.st && x.st[w]).map(w => `${x.m}_${w}`));
+}
+const discRows = st => discKeys(st).flatMap(k => DISC.data.get(k) || []);
+function loadDiscover(st){
+  if (!DISC.meta) DISC.meta = (async () => {
+    const d = await getDoc(doc(fdb, "catalogMeta", "months"));
+    const list = d.exists() ? (d.data().list || []).filter(x => x.m >= todayISO.slice(0, 7)) : [];
+    DISC.split = list.some(x => x.st && Object.keys(x.st).length);
+    DISC.states = [...new Set(list.flatMap(x => Object.keys(x.st || {})))].filter(x => x !== "XX").sort();
+    DISC.months = list;
+  })().catch(e => { console.warn("discover", e); DISC.months = DISC.months || []; DISC.meta = null; });
+  return DISC.meta.then(() => Promise.all(discKeys(st).filter(k => !DISC.data.has(k)).map(async k => {
+    try { const md = await getDoc(doc(fdb, "catalogMonths", k)); DISC.data.set(k, md.exists() ? JSON.parse(md.data().data || "[]") : []); } catch (e) { console.warn(e); DISC.data.set(k, []); } })));
+}
+/* ---------- Discover area: where you live and how far you'll travel ----------
+   Saved to users/{uid}/prefs/home, which only you can read. A ZIP gives a town-centre point (not your address). */
+const RADII = [25, 50, 100, 150, 250];
+const radiusLabel = mi => KM() ? `${Math.round(Number(mi) * 1.609344)} km` : `${Math.round(Number(mi))} mi`;
+const homeKey = () => "pitlog.home." + (ME && ME.uid);
+async function loadHome(){
+  try { const c = JSON.parse(localStorage.getItem(homeKey()) || "null"); if (c && c.state) S.home = c; } catch (_) {}
+  try { const d = await getDoc(doc(fdb, "users", ME.uid, "prefs", "home")); S.home = d.exists() && d.data().state ? d.data() : null; try { localStorage.setItem(homeKey(), JSON.stringify(S.home)); } catch (_) {} } catch (e) { console.warn("home", e); }
+  if (S.home && !S.disc.stSet) S.disc.st = "near";
+  if (S.tab === "disc" && S.disc.view !== "past" && S.disc.view !== "bands") renderDiscover();
+}
+async function saveHome(h){
+  S.home = h; try { localStorage.setItem(homeKey(), JSON.stringify(h)); } catch (_) {}
+  try { if (h) await setDoc(doc(fdb, "users", ME.uid, "prefs", "home"), { ...h, at: new Date().toISOString() }); else await deleteDoc(doc(fdb, "users", ME.uid, "prefs", "home")); }
+  catch (e) { handleWriteErr(e); return; }
+  S.disc.st = h ? "near" : ""; S.disc.stSet = true; try { localStorage.setItem("pitlog.discSt", S.disc.st); } catch (_) {}
+  if (S.tab === "disc") renderDiscover(); else if (S.tab === "settings") renderSettings();
+}
+function homeAreaModal(){
+  const h = S.home || {}, root = $("#modalRoot"), states = Object.keys(NEIGHBORS).sort();
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Your area"><div class="mbox">
+    <h3>Your area</h3>
+    <div class="ro">Discover shows tours within the distance you'll travel. We only keep the rough location of your ZIP code, and only you can see it.</div>
+    <label class="field"><span class="lbl">ZIP code</span><input id="haZip" inputmode="numeric" maxlength="5" value="${esc(h.zip || "")}" placeholder="Ex: 19446" autocomplete="postal-code"></label>
+    <label class="field"><span class="lbl">How far will you go?</span><select id="haRad">${RADII.map(r => `<option value="${r}" ${Number(h.radius || 100) === r ? "selected" : ""}>${radiusLabel(r)}</option>`).join("")}</select></label>
+    <div class="ro" id="haMsg" role="status"></div>
+    <details class="hastate"><summary class="ro">No ZIP? Pick a state instead</summary><select id="haState" aria-label="State"><option value="">Choose a state</option>${states.map(x => `<option ${h.state === x && !h.zip ? "selected" : ""}>${x}</option>`).join("")}</select></details>
+    <div class="mbtns">${S.home ? `<button class="btn ghost" data-haclear>Clear</button>` : ""}<button class="btn ghost" data-hax>Cancel</button><button class="btn red" data-hasave>Save</button></div>
+  </div></div>`;
+  root.onclick = async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-hax")) { root.innerHTML = ""; root.onclick = null; }
+    else if (b.hasAttribute("data-haclear")) { root.innerHTML = ""; root.onclick = null; await saveHome(null); toast("Area cleared"); }
+    else if (b.hasAttribute("data-hasave")) {
+      const zip = $("#haZip").value.trim(), radius = Number($("#haRad").value), st = $("#haState").value, msg = $("#haMsg");
+      if (zip) {
+        if (!/^\d{5}$/.test(zip)) { msg.textContent = "Enter a 5-digit ZIP code."; return; }
+        b.disabled = true; msg.textContent = "Finding it…";
+        try { const g = await callAccount("geoZip", { zip }); if (!g.state) throw new Error("We couldn't find that ZIP code");
+          root.innerHTML = ""; root.onclick = null; await saveHome({ zip, lat: g.lat, lng: g.lng, state: g.state, place: g.place || "", radius }); toast(`Showing tours within ${radiusLabel(radius)} of ${g.place || zip}`, 3200); }
+        catch (err) { b.disabled = false; msg.textContent = (err && err.message) || "Couldn't look that up. Try again, or pick a state."; }
+      } else if (st) { root.innerHTML = ""; root.onclick = null; await saveHome({ state: st, radius: 0, lat: null, lng: null, zip: "", place: "" }); toast(`Showing tours in ${st}`); }
+      else msg.textContent = "Enter a ZIP code or pick a state.";
+    }
+  };
+  setTimeout(() => $("#haZip")?.focus(), 50);
+}
+// Distance in miles between two points (great-circle).
+function milesBetween(a1, o1, a2, o2){ const R = 3958.8, r = x => x * Math.PI / 180, da = r(a2 - a1), dn = r(o2 - o1);
+  const h = Math.sin(da / 2) ** 2 + Math.cos(r(a1)) * Math.cos(r(a2)) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); }
+const rowMiles = r => S.home && S.home.lat != null && r.a != null ? milesBetween(S.home.lat, S.home.lng, r.a, r.n) : null;
+function inRadius(r){
+  const h = S.home; if (!h) return true; const m = rowMiles(r);
+  if (m != null && h.radius) return m <= Number(h.radius);
+  return nearStates(h.state, h.radius).includes((String(r.y || "").match(/, ([A-Z]{2})$/) || [])[1]) && (!h.radius || (String(r.y || "").endsWith(", " + h.state)));
+}
+const tourGroupKey = (lu, co) => { const k = lu.map(normBand); return co && k[1] ? "c:" + [k[0], k[1]].sort().join("+") : "h:" + (k[0] || ""); };
+const hiddenTours = () => (PROFILE && Array.isArray(PROFILE.hiddenTours) ? PROFILE.hiddenTours : []);
+const venueKey = v => normV(String(v || "").replace(/\(.*?\)/g, ""));
+function discContext(){
+  const bucket = new Set(bucketOf(PROFILE).map(normBand)), past = S.shows.filter(s => !isUpcoming(s));
+  const mine = new Set(past.flatMap(lineup).map(normBand));
+  const venues = myVenues();
+  const crewSeen = new Map(), crewUp = [];
+  for (const f of friendList()) for (const sh of (f.shows || [])) { for (const b of lineup(sh)) if (!crewSeen.has(normBand(b))) crewSeen.set(normBand(b), f.handle); if (isUpcoming(sh)) crewUp.push({ sh, handle: f.handle }); }
+  const myUp = new Set(); for (const s of S.shows) if (isUpcoming(s) && lineup(s).length) myUp.add(tourGroupKey(lineup(s), s.coHead));
+  return { bucket, mine, venues, crewSeen, crewUp, myUp, hidden: new Set(hiddenTours().map(h => h.k)) };
+}
+/* "Venues you've been to" must match the place too, not just the name: there are Fillmores in Philadelphia,
+   San Francisco, Detroit and more. Same name (or one containing the other) AND the same city; when a city
+   is spelled differently, the same state with an exact name match also counts. */
+const placeOf = c => { const p = String(c || "").split(",").map(x => x.trim()).filter(Boolean);
+  const st = p.length > 1 && /^[A-Za-z]{2}$/.test(p[p.length - 1]) ? p[p.length - 1].toUpperCase() : "";
+  return { c: normV(p[0] || ""), st }; };
+let MYV = null;
+function myVenues(){
+  if (MYV && MYV.src === S.shows) return MYV.list;
+  const by = new Map();
+  for (const s of S.shows) { if (isUpcoming(s)) continue; const k = venueKey(s.venue); if (k.length < 3) continue; const pl = placeOf(s.city), id = k + "|" + pl.c + "|" + pl.st;
+    const e = by.get(id) || { k, ...pl, n: 0 }; e.n++; by.set(id, e); }
+  MYV = { src: S.shows, list: [...by.values()] }; return MYV.list;
+}
+function venueVisits(v, city, list){
+  const k = venueKey(v); if (k.length < 3) return 0; const pl = placeOf(city); let n = 0;
+  for (const e of list || myVenues()) {
+    const nameExact = e.k === k, nameLike = nameExact || (e.k.length >= 5 && k.length >= 5 && (e.k.includes(k) || k.includes(e.k)));
+    if (!nameLike) continue;
+    const place = !pl.c && !pl.st ? true
+      : !e.c && !e.st ? nameExact
+      : e.c && pl.c && (e.c === pl.c || e.c.includes(pl.c) || pl.c.includes(e.c)) ? true
+      : nameExact && e.st && pl.st && e.st === pl.st;
+    if (place) n += e.n;
+  }
+  return n;
+}
+const pastVenue = (C, v, city) => venueVisits(v, city, C.venues);
+function buildGroups(){
+  const C = discContext(), d = S.disc, q = d.q.trim().toLowerCase(), groups = new Map();
+  for (const r of discRows()) {
+    if (r.d < todayISO) continue;
+    const key = tourGroupKey(r.l, r.c);
+    const g = groups.get(key) || { key, dates: [], all: 0, tours: new Map(), genres: new Map() }; groups.set(key, g);
+    g.all++;
+    // Card title comes from the fullest listing of the whole tour, so filters don't change it.
+    if (!g.rep || r.l.length > g.rep.l.length || (r.l.length === g.rep.l.length && r.t && !g.rep.t)) g.rep = r;
+    if (r.t) g.tours.set(r.t, (g.tours.get(r.t) || 0) + 1);
+    if (r.g) g.genres.set(r.g, (g.genres.get(r.g) || 0) + 1);
+    if (d.st === "near") { if (!inRadius(r)) continue; }
+    else if (d.st && !(r.y || "").endsWith(", " + d.st)) continue;
+    if (d.g && r.g !== d.g) continue;
+    if (q && ![...r.l, r.v, r.y, r.t].join(" ").toLowerCase().includes(q)) continue;
+    const sh = catShow({ id: r.i, date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t, url: r.u, time: r.h, status: r.s });
+    sh.firstSeen = r.f || ""; sh.mi = rowMiles(r); sh.pv = pastVenue(C, r.v, r.y); sh.mine = haveShow(sh); sh.genre = r.g || ""; sh.onsale = r.o || "";
+    g.dates.push(sh);
+  }
+  const out = { shown: [], hiddenByMe: 0, hiddenGoing: 0, C };
+  for (const g of groups.values()) {
+    if (!g.dates.length) continue;
+    const top = mostCommon(g.tours), r0 = g.rep;
+    g.tour = top || ""; g.genre = mostCommon(g.genres) || ""; g.show = catShow({ id: r0.i, date: r0.d, lineup: r0.l, coHead: !!r0.c, venue: r0.v, city: r0.y, tour: g.tour, url: r0.u });
+    g.dates.sort((a, b) => a.date.localeCompare(b.date));
+    g.first = g.dates[0].date; g.last = g.dates[g.dates.length - 1].date;
+    g.listed = g.dates.reduce((m, x) => x.firstSeen > m ? x.firstSeen : m, "");
+    g.pv = g.dates.filter(x => x.pv); g.mine = g.dates.some(x => x.mine) || C.myUp.has(g.key);
+    const keys = new Set(g.dates.flatMap(x => lineup(x)).map(normBand));
+    g.bk = [...keys].some(k => C.bucket.has(k)); g.seen = [...keys].some(k => C.mine.has(k));
+    g.crewSeen = [...keys].map(k => C.crewSeen.get(k)).find(Boolean) || "";
+    g.crewGoing = [...new Set(C.crewUp.filter(x => g.dates.some(dt => dt.date === x.sh.date && lineup(x.sh).some(b => keys.has(normBand(b))))).map(x => x.handle))];
+    g.crewInt = friendList().filter(f => (f.interested || []).some(it => it && it.k === g.key)).map(f => f.handle);
+    g.interested = myInterested().some(it => it.k === g.key);
+    const nowIso = new Date().toISOString(); g.onsale = g.dates.map(x => x.onsale).filter(o => o && o > nowIso).sort()[0] || "";
+    g.isNew = g.listed && g.listed >= addDaysIso(todayISO, -7);
+    g.states = [...new Set(g.dates.map(x => (x.city.match(/, ([A-Z]{2})$/) || [])[1]).filter(Boolean))];
+    if (C.hidden.has(g.key) && !d.showHidden) { out.hiddenByMe++; continue; }
+    if (g.mine && !d.sameTour) { out.hiddenGoing++; continue; }
+    if (d.mode === "foryou" && !(g.bk || g.seen || g.crewSeen || g.crewGoing.length || g.pv.length || g.crewInt.length || g.interested)) continue;
+    if (d.mode === "mine" && !(g.bk || g.seen)) continue;
+    if (d.mode === "seen" && !g.seen) continue;
+    if (d.mode === "bucket" && !g.bk) continue;
+    // Tour size counts every date in the region, not just the ones left after the state/genre/search filters.
+    if (g.all < (d.minDates || 1)) { out.smallTours = (out.smallTours || 0) + 1; continue; }
+    out.shown.push(g);
+  }
+  const name = g => (lineup(g.show)[0] || "").replace(/^the\s+/i, "").toLowerCase();
+  const sorts = {
+    listed: (a, b) => (b.listed || "").localeCompare(a.listed || "") || a.first.localeCompare(b.first),
+    soon: (a, b) => a.first.localeCompare(b.first),
+    late: (a, b) => b.last.localeCompare(a.last),
+    band: (a, b) => name(a).localeCompare(name(b)) || a.first.localeCompare(b.first),
+    tour: (a, b) => (!a.tour - !b.tour) || a.tour.localeCompare(b.tour) || name(a).localeCompare(name(b)),
+    genre: (a, b) => (!a.genre - !b.genre) || a.genre.localeCompare(b.genre) || a.first.localeCompare(b.first),
+  };
+  // Within any sort, tours with a "for you" reason float up a little only in "Recently listed".
+  out.shown.sort(sorts[d.sort] || sorts.listed);
+  return out;
+}
+function mostCommon(map){ let best = "", n = 0; for (const [k, v] of map) if (v > n) { best = k; n = v; } return best; }
+const dviewSeg = () => `<div class="seg big dview" role="group" aria-label="What to browse"><button data-dview="up" aria-pressed="${!["past", "bands"].includes(S.disc.view)}">Tours</button><button data-dview="bands" aria-pressed="${S.disc.view === "bands"}">Bands</button><button data-dview="past" aria-pressed="${S.disc.view === "past"}">Past shows</button></div>`;
+function renderDiscover(){
+  const d = S.disc;
+  if (d.view === "past") return renderPast();
+  if (d.view === "bands") return renderBands();
+  // Clean layout: search + Filters on one line, one scrolling row of "which bands", and a one-line summary.
+  // Everything else (where, sort, dates, genre, hidden tours) lives in the Filters sheet.
+  $("#view").innerHTML = `<div class="disc">${dviewSeg()}
+    <div class="dsearch"><input class="search" id="dq" value="${esc(d.q)}" placeholder="Search band, tour, venue or city" autocapitalize="none" spellcheck="false" aria-label="Search tours">
+      <button class="dfbtn${discFilterCount() ? " on" : ""}" data-dfilters aria-label="Filters${discFilterCount() ? `, ${discFilterCount()} on` : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg><span>Filters</span>${discFilterCount() ? `<span class="badge-n">${discFilterCount()}</span>` : ""}</button></div>
+    <div class="dchips" role="group" aria-label="Which bands">${DMODES.map(([v, l]) => `<button class="dchip${d.mode === v ? " on" : ""}" data-dmode="${v}" aria-pressed="${d.mode === v}">${l}</button>`).join("")}</div>
+    <div id="dres"><div class="ro">Loading tours…</div></div></div>`;
+  loadDiscover().then(drawDiscover);
+}
+const discWhereLabel = () => { const st = S.disc.st; return st === "near" && S.home ? (S.home.radius ? `Within ${radiusLabel(S.home.radius)}` : `Near ${S.home.state}`) : st ? st : "All states"; };
+function discFilterCount(){ const d = S.disc; return [d.st !== (S.home ? "near" : ""), d.sort && d.sort !== "listed", Number(d.minDates || 1) > 1, !!d.g, !!d.sameTour, !!d.showHidden].filter(Boolean).length; }
+function discFilters(){
+  const d = S.disc, root = $("#modalRoot"), states = DISC.states && DISC.states.length ? DISC.states : BASE_STATES;
+  const chip = (attr, v, label, on) => `<button class="dchip${on ? " on" : ""}" data-${attr}="${esc(v)}" aria-pressed="${on}">${label}</button>`;
+  root.innerHTML = `<div class="modal dsheetwrap" role="dialog" aria-modal="true" aria-label="Filters"><div class="mbox dsheet">
+    <div class="dshead"><h3>Filters</h3><button class="linkbtn" data-freset>Reset</button></div>
+    <div class="fgrp"><div class="lbl">Where</div><div class="fchips">${S.home ? chip("fst", "near", `📍 ${esc(S.home.radius ? "Within " + radiusLabel(S.home.radius) : "Near " + S.home.state)}`, d.st === "near") : ""}${chip("fst", "", "All states", !d.st)}${states.map(x => chip("fst", x, x, d.st === x)).join("")}</div>
+      <button class="linkbtn" data-fhome>${S.home ? `Change your area (${esc(S.home.place || S.home.zip || S.home.state)})` : "📍 Set your area to see tours near you"}</button></div>
+    <div class="fgrp"><div class="lbl">Sort</div><div class="fchips">${DSORTS.map(([v, l]) => chip("fsort", v, esc(l), (d.sort || "listed") === v)).join("")}</div></div>
+    <div class="fgrp"><div class="lbl">Genre</div><div class="fchips">${[["", "All"], ["Metal", "Metal"], ["Rock", "Rock"], ["Alternative", "Alternative"], ["Punk", "Punk"]].map(([v, l]) => chip("fg", v, l, (d.g || "") === v)).join("")}</div></div>
+    <div class="fgrp"><div class="lbl">Tour size</div><div class="fchips">${[[1, "Any"], [2, "2+ dates"], [3, "3+"], [5, "5+"], [10, "10+"]].map(([v, l]) => chip("fmin", v, l, Number(d.minDates || 1) === v)).join("")}</div></div>
+    <div class="fgrp"><label class="ftog"><input type="checkbox" id="fsame" ${d.sameTour ? "checked" : ""}> Show tours I already have a date for</label>
+      <label class="ftog"><input type="checkbox" id="fhid" ${d.showHidden ? "checked" : ""}> Show tours I hid</label></div>
+    <div class="mbtns"><button class="btn red" data-fdone>Show tours</button></div></div></div>`;
+  const save = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
+  const refresh = () => { discFilters(); renderDiscover(); };
+  root.onclick = e => {
+    if (e.target === root.firstElementChild) { root.innerHTML = ""; root.onclick = null; return; }
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.fst !== undefined) { d.st = b.dataset.fst; d.stSet = true; save("pitlog.discSt", d.st); refresh(); }
+    else if (b.dataset.fsort) { d.sort = b.dataset.fsort; save("pitlog.discSort", d.sort); refresh(); }
+    else if (b.dataset.fg !== undefined) { d.g = b.dataset.fg; save("pitlog.discG", d.g); refresh(); }
+    else if (b.dataset.fmin) { d.minDates = Number(b.dataset.fmin) || 1; save("pitlog.discMin", String(d.minDates)); DISC.limit = 60; refresh(); }
+    else if (b.hasAttribute("data-freset")) { d.st = S.home ? "near" : ""; d.sort = "listed"; d.g = ""; d.minDates = 1; d.sameTour = false; d.showHidden = false; ["pitlog.discSort", "pitlog.discG", "pitlog.discMin", "pitlog.discTour"].forEach(k => save(k, "")); save("pitlog.discSt", d.st); refresh(); }
+    else if (b.hasAttribute("data-fhome")) { root.innerHTML = ""; root.onclick = null; homeAreaModal(); }
+    else if (b.hasAttribute("data-fdone")) { root.innerHTML = ""; root.onclick = null; }
+  };
+  root.onchange = e => {
+    if (e.target.id === "fsame") { d.sameTour = e.target.checked; save("pitlog.discTour", d.sameTour ? "1" : ""); renderDiscover(); }
+    if (e.target.id === "fhid") { d.showHidden = e.target.checked; renderDiscover(); }
+  };
+}
+const shortDate = iso => { const p = parse(iso); return `${MONTHS[p.m - 1]} ${p.d}`; };
+const rangeText = g => g.first === g.last ? fmtDate(g.first) : `${shortDate(g.first)} – ${shortDate(g.last)}${parse(g.first).y !== parse(g.last).y || parse(g.last).y !== parse(todayISO).y ? ", " + parse(g.last).y : ""}`;
+function dateRow(sh, gi, di){
+  const p = parse(sh.date);
+  return `<div class="ddate${sh.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}${sh.time ? " " + esc(fmtTime(sh.time)) : ""}</span>
+    <div class="pt"><div class="dv">${esc(sh.venue)}</div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
+      <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}</div></div></div>`;
+}
+function drawDiscover(){
+  const box = $("#dres"); if (!box || S.tab !== "disc") return;
+  if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="empty"><h3>No tours yet</h3><div>Upcoming shows from Ticketmaster load every morning. Check back after the next update.</div></div>`; return; }
+  const d = S.disc, res = buildGroups(), list = res.shown;
+  DISC.groups = list;
+  const notes = [];
+  if (false) notes.push(`<label class="dtour"><input type="checkbox" id="dtour" ${d.sameTour ? "checked" : ""}> Show tours you already have a date for${!d.sameTour ? ` <span class="ro">(${res.hiddenGoing})</span>` : ""}</label>`);
+  if (false) notes.push(`<label class="dtour"><input type="checkbox" id="dshowhid" ${d.showHidden ? "checked" : ""}> Show tours you hid${!d.showHidden ? ` <span class="ro">(${res.hiddenByMe})</span>` : ""}</label>`);
+  if (!list.length) {
+    const why = { foryou: "For you shows tours by bands on your bucket list, bands you or your crew have seen, and tours stopping at venues you've been to.",
+      mine: "My bands shows tours by bands you've seen or have on your bucket list.", seen: "Seen shows tours by bands you've logged before.",
+      bucket: "Bucket list shows tours by bands on your bucket list. Add bands on your profile." }[d.mode] || "";
+    box.innerHTML = notes.join("") + `<div class="empty"><h3>Nothing here${d.q || d.st || d.g || d.minDates > 1 ? " with those filters" : ""}</h3><div>${esc(why)} ${res.smallTours ? `${res.smallTours} tour${res.smallTours > 1 ? "s have" : " has"} fewer than ${d.minDates} dates. ` : ""}Try All bands or loosen a filter.</div></div>`;
+    return;
+  }
+  const hid = res.C.hidden;
+  const cards = list.slice(0, DISC.limit).map((g, gi) => {
+    const sh = g.show, sup = support(sh), open = DISC.open.has(g.key) || g.dates.length === 1;
+    const dates = g.dates.slice().sort((a, b) => (b.pv > 0) - (a.pv > 0) || a.date.localeCompare(b.date));
+    const tags = [];
+    if (g.bk) tags.push(`<span class="chip bkc">Bucket list</span>`);
+    if (g.pv.length) tags.push(`<span class="chip pvc">At ${g.pv.length === 1 ? esc(g.pv[0].venue) : g.pv.length + " venues"} you've been to</span>`);
+    if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => "@" + esc(h)).join(", ")} going</span>`);
+    if (g.seen) tags.push(`<span class="chip">You've seen them</span>`); else if (g.crewSeen) tags.push(`<span class="chip">@${esc(g.crewSeen)} has seen them</span>`);
+    if (g.isNew) tags.push(`<span class="chip up">Just announced</span>`);
+    if (g.mine) tags.push(`<span class="chip tog">In your log</span>`);
+    if (g.crewInt.length) tags.push(`<span class="chip tog">${g.crewInt.map(h => "@" + esc(h)).join(", ")} interested</span>`);
+    if (g.onsale) { const od = new Date(g.onsale); tags.push(`<span class="chip pvc">On sale ${esc(od.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))} ${esc(od.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</span>`); }
+    const more = tags.length > 3 ? tags.length - 3 : 0; tags.splice(3);
+    if (more) tags.push(`<span class="chip dim">+${more}</span>`);
+    const isHidden = hid.has(g.key);
+    return `<article class="tourcard${g.pv.length ? " haspv" : ""}${open ? " open" : ""}">
+      <button class="tourhead" ${g.dates.length > 1 ? `data-dtoggle="${gi}" aria-expanded="${open}"` : "tabindex=\"-1\""}>
+        <div class="th1"><div class="nm">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.slice(0, 4).join(" · "))}${sup.length > 4 ? " …" : ""}</div>` : ""}
+          ${g.tour ? `<div class="tn">${esc(g.tour)}</div>` : ""}
+          <div class="ro">${esc(rangeText(g))} · ${g.dates.length} date${g.dates.length > 1 ? "s" : ""}${g.dates.length < g.all ? ` (of ${g.all})` : ""}${g.states.length ? " · " + esc(g.states.join(", ")) : ""}</div></div>
+        ${g.dates.length > 1 ? `<span class="chev" aria-hidden="true">${open ? "−" : "+"}</span>` : ""}</button>
+      <div class="tagrow">${tags.join("")}</div>
+      ${open ? `<div class="tdates">${dates.map(x => dateRow(x, gi, g.dates.indexOf(x))).join("")}</div>` : ""}
+      <div class="tfoot"><button class="tact${g.interested ? " on" : ""}" data-dint="${gi}" aria-pressed="${g.interested}">${g.interested ? "★ Interested" : "☆ Interested"}</button>${isHidden ? `<button class="tact quiet" data-dunhide="${gi}">Unhide</button>` : `<button class="tact quiet" data-dhide="${gi}" aria-label="Hide this tour">Hide</button>`}</div>
+      ${g.onsale && g.interested ? `<div class="ro tnote">We'll remind you before tickets go on sale.</div>` : ""}
+    </article>`;
+  }).join("");
+  const extra = [res.hiddenGoing && !d.sameTour ? `${res.hiddenGoing} you have a date for` : "", res.hiddenByMe && !d.showHidden ? `${res.hiddenByMe} hidden` : ""].filter(Boolean);
+  box.innerHTML = `<div class="dsum"><button class="dwhere" data-dfilters>📍 ${esc(discWhereLabel())}</button><span class="ro">${list.length} tour${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} dates${extra.length ? ` · <button class="linkbtn" data-dfilters>${esc(extra.join(", "))} not shown</button>` : ""}</span></div>${cards}
+    ${list.length > DISC.limit ? `<button class="btn ghost dmore" data-dmore>Show more tours (${list.length - DISC.limit} left)</button>` : ""}
+    <div class="ro" style="margin-top:14px">Listings from Ticketmaster, updated every morning. Smaller venues that sell elsewhere won't appear. Missing a show? <a href="mailto:support@thepitlog.com?subject=Suggest%20a%20show&body=Band%3A%0ADate%3A%0AVenue%3A%0ATicket%20link%3A">Suggest it</a>.</div>`;
+}
+const addDaysIso = (iso, n) => { const p = parse(iso), d = new Date(Date.UTC(p.y, p.m - 1, p.d + n)); return d.toISOString().slice(0, 10); };
+const fmtTime = t => { const [h, m] = t.split(":").map(Number); if (isNaN(h)) return ""; return `${(h % 12) || 12}${m ? ":" + String(m).padStart(2, "0") : ""}${h < 12 ? "a" : "p"}`; };
+// "Interested": your crew sees it on the tour card, and we email you the day before tickets go on sale.
+const myInterested = () => (PROFILE && Array.isArray(PROFILE.interested) ? PROFILE.interested : []);
+async function toggleInterested(g){
+  let list = myInterested().filter(it => it.k !== g.key);
+  const on = !g.interested;
+  if (on) list = [{ k: g.key, n: headline(g.show) + (g.tour ? " — " + g.tour : ""), u: (g.dates[0] && g.dates[0].url) || "", o: g.onsale || "", d: g.first }, ...list].slice(0, 100);
+  PROFILE.interested = list; cacheProfile(); drawDiscover();
+  toast(on ? (g.onsale ? "Marked interested. We'll remind you before tickets go on sale." : "Marked interested. Your crew will see it.") : "Removed", 3000);
+  try { await updateDoc(doc(fdb, "users", ME.uid), { interested: list }); } catch (e) { handleWriteErr(e); }
+}
+async function setHiddenTour(g, hide){
+  let list = hiddenTours().filter(h => h.k !== g.key);
+  if (hide) list = [{ k: g.key, n: headline(g.show) + (g.tour ? " — " + g.tour : "") }, ...list].slice(0, 300);
+  PROFILE.hiddenTours = list; cacheProfile(); drawDiscover();
+  if (hide) toastUndo(`Hidden: ${headline(g.show)}`, () => setHiddenTour(g, false)); else toast("Tour is back in Discover", 3000);
+  try { await updateDoc(doc(fdb, "users", ME.uid), { hiddenTours: list }); } catch (e) { console.warn(e); toast("Couldn't save that. Check your connection."); }
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("[data-dfilters],[data-dmode],[data-dst],[data-homearea],[data-dmore],[data-dadd],[data-dtoggle],[data-dhide],[data-dunhide],[data-dint]"); if (!t || S.tab !== "disc") return;
+  if (t.hasAttribute("data-dfilters")) { discFilters(); return; }
+  if (t.dataset.dmode) { S.disc.mode = t.dataset.dmode; try { localStorage.setItem("pitlog.discMode", S.disc.mode); } catch (_) {} document.querySelectorAll("[data-dmode]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); DISC.limit = 60; drawDiscover(); }
+  else if (t.hasAttribute("data-homearea")) homeAreaModal();
+  else if (t.dataset.dst !== undefined) { S.disc.st = t.dataset.dst; S.disc.stSet = true; try { localStorage.setItem("pitlog.discSt", S.disc.st); } catch (_) {} document.querySelectorAll("[data-dst]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); const box = $("#dres"); if (box && discKeys().some(k => !DISC.data.has(k))) box.innerHTML = `<div class="ro">Loading tours…</div>`; loadDiscover().then(drawDiscover); }
+  else if (t.hasAttribute("data-dmore")) { DISC.limit += 60; drawDiscover(); }
+  else if (t.dataset.dtoggle !== undefined) { const g = DISC.groups[Number(t.dataset.dtoggle)]; if (!g) return; DISC.open.has(g.key) ? DISC.open.delete(g.key) : DISC.open.add(g.key); drawDiscover(); }
+  else if (t.dataset.dint !== undefined) { const g = DISC.groups[Number(t.dataset.dint)]; if (g) toggleInterested(g); }
+  else if (t.dataset.dhide !== undefined) { const g = DISC.groups[Number(t.dataset.dhide)]; if (g) setHiddenTour(g, true); }
+  else if (t.dataset.dunhide !== undefined) { const g = DISC.groups[Number(t.dataset.dunhide)]; if (g) setHiddenTour(g, false); }
+  else if (t.dataset.dadd) { const [gi, di] = t.dataset.dadd.split(":").map(Number); const sh = DISC.groups[gi] && DISC.groups[gi].dates[di]; if (sh) openSheetFrom(sh); }
+});
+document.addEventListener("input", e => { if (e.target.id === "dq") { S.disc.q = e.target.value; clearTimeout(DISC.t); DISC.t = setTimeout(drawDiscover, 150); } });
+document.addEventListener("change", e => {
+  if (S.tab !== "disc") return;
+  if (e.target.id === "dg") { S.disc.g = e.target.value; try { localStorage.setItem("pitlog.discG", S.disc.g); } catch (_) {} drawDiscover(); }
+  if (e.target.id === "dmin") { S.disc.minDates = Number(e.target.value) || 1; try { localStorage.setItem("pitlog.discMin", String(S.disc.minDates)); } catch (_) {} DISC.limit = 60; drawDiscover(); }
+  if (e.target.id === "dsort") { S.disc.sort = e.target.value; try { localStorage.setItem("pitlog.discSort", S.disc.sort); } catch (_) {} drawDiscover(); }
+  if (e.target.id === "dtour") { S.disc.sameTour = e.target.checked; try { localStorage.setItem("pitlog.discTour", S.disc.sameTour ? "1" : ""); } catch (_) {} drawDiscover(); }
+  if (e.target.id === "dshowhid") { S.disc.showHidden = e.target.checked; drawDiscover(); }
+});
+
+/* ---------- Discover: past shows finder ----------
+   Search a band's past concerts on setlist.fm, grouped by tour, venue or year, then add the night you were there
+   (with the full bill and setlists filled in). */
+const PAST = { q: "", year: "", by: "tour", filter: "", res: null, loading: false, err: "", open: new Set(), groups: [] };
+const vkey = v => String(v || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
+function pastQuickBands(){
+  const seen = counts(S.shows.filter(x => !isUpcoming(x)).flatMap(lineup)).map(b => b.name);
+  return [...new Set([...(Array.isArray(PROFILE && PROFILE.bucket) ? PROFILE.bucket : []), ...seen])].filter(Boolean).slice(0, 14);
+}
+function renderPast(){
+  const yrs = []; for (let y = parse(todayISO).y; y >= 1990; y--) yrs.push(y);
+  const quick = pastQuickBands();
+  $("#view").innerHTML = `<div class="disc">${dviewSeg()}
+    ${FEAT.setlist ? "" : `<div class="soon"><b>Coming soon:</b> past show search runs on setlist.fm, and we're finishing that connection. Until then you can add past shows by hand with <b>+</b>.</div>`}
+    <form id="pastForm" class="dsearch pastsearch" autocomplete="off">
+      <input class="search" id="pq" value="${esc(PAST.q)}" placeholder="Band you saw, ex: Varials" list="dl-pbands" autocapitalize="none" spellcheck="false" aria-label="Band">
+      <select id="pyear" class="dyear" aria-label="Year"><option value="">Any year</option>${yrs.map(y => `<option ${String(y) === PAST.year ? "selected" : ""}>${y}</option>`).join("")}</select>
+      <button class="dfbtn" type="submit" aria-label="Search past shows">Go ›</button></form>
+    ${PAST.res ? "" : `<div class="ro ptip">Find a night you were at, then add it with the full bill and setlists.</div>`}
+    <datalist id="dl-pbands">${counts(S.shows.flatMap(lineup)).slice(0, 300).map(b => `<option value="${esc(b.name)}">`).join("")}</datalist>
+    ${!PAST.res && quick.length ? `<div class="lbl" style="margin-top:14px">Your bands</div><div class="dchips" style="margin-top:6px">${quick.map(b => `<button class="dchip" data-pquick="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : ""}
+    <div id="pres"></div></div>`;
+  drawPast();
+}
+function pastGroups(){
+  const r = PAST.res; if (!r) return [];
+  const f = PAST.filter.trim().toLowerCase();
+  const myV = myVenues();
+  const shows = r.shows.filter(x => !f || [x.venue, x.city, x.tour, x.date.slice(0, 4)].join(" ").toLowerCase().includes(f)).map(x => ({ ...x,
+    pv: venueVisits(x.venue, x.city, myV), mine: S.shows.some(o => sameShow(o, { date: x.date, venue: x.venue, lineup: [x.artist] })) }));
+  const by = new Map();
+  for (const x of shows) {
+    const y = x.date.slice(0, 4);
+    const k = PAST.by === "venue" ? vkey(x.venue) + "|" + x.city : PAST.by === "year" ? y : (x.tour ? "t:" + x.tour.toLowerCase() : "n:" + y);
+    const g = by.get(k) || { key: k, name: PAST.by === "venue" ? x.venue : PAST.by === "year" ? y : (x.tour || `Shows in ${y}`), notour: PAST.by === "tour" && !x.tour, city: x.city, dates: [] };
+    g.dates.push(x); by.set(k, g);
+  }
+  const out = [...by.values()].map(g => { const ds = g.dates.map(x => x.date).sort(); const states = [...new Set(g.dates.map(x => (x.city.split(", ")[1] || "")).filter(Boolean))];
+    return { ...g, first: ds[0], last: ds[ds.length - 1], pv: g.dates.some(x => x.pv), mine: g.dates.some(x => x.mine), states,
+      dates: g.dates.sort((a, b) => (b.mine - a.mine) || ((b.pv > 0) - (a.pv > 0)) || b.date.localeCompare(a.date)) }; });
+  return out.sort((a, b) => PAST.by === "venue" ? (b.pv - a.pv) || b.dates.length - a.dates.length || b.last.localeCompare(a.last) : b.last.localeCompare(a.last));
+}
+function pastRow(x, gi, di){
+  const p = parse(x.date);
+  return `<div class="ddate${x.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} ${p.y}</span>
+    <div class="pt"><div class="dv">${esc(x.venue)}</div>${x.pv ? `<div class="pvline">★ You've been here${x.pv > 1 ? ` (${x.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(x.city)}${PAST.by !== "tour" && x.tour ? " · " + esc(x.tour) : ""}</div>
+      <div class="tagrow">${x.mine ? `<span class="chip tog">In your log</span>` : `<button class="chip catadd" data-padd="${gi}:${di}">+ Add to my shows</button>`}${x.url ? `<a class="chip" href="${esc(x.url)}" target="_blank" rel="noopener">setlist.fm ›</a>` : ""}</div></div></div>`;
+}
+function drawPast(){
+  const box = $("#pres"); if (!box || S.tab !== "disc" || S.disc.view !== "past") return;
+  if (PAST.loading && !PAST.res) { box.innerHTML = `<div class="wload" style="padding:30px 0"><div class="spin"></div><div class="ro">Digging through setlist.fm…</div></div>`; return; }
+  if (PAST.err) { box.innerHTML = `<div class="empty"><h3>Couldn't search past shows</h3><div>${esc(PAST.err)}${/connected/.test(PAST.err) ? ". Past show search runs on setlist.fm, which needs to be switched on for Pit Log." : ""}</div></div>`; return; }
+  const r = PAST.res; if (!r) { box.innerHTML = ""; return; }
+  if (!r.shows.length) { box.innerHTML = `<div class="empty"><h3>No past shows found</h3><div>setlist.fm has nothing for "${esc(PAST.q)}"${PAST.year ? ` in ${esc(PAST.year)}` : ""}. Check the spelling${PAST.year ? " or try Any year" : ""}.</div></div>`; return; }
+  const list = pastGroups(); PAST.groups = list;
+  const cards = list.map((g, gi) => {
+    const open = PAST.open.has(g.key) || g.dates.length === 1;
+    const tags = []; if (g.mine) tags.push(`<span class="chip tog">In your log</span>`); if (g.pv) tags.push(`<span class="chip pvc">At venues you've been to</span>`);
+    return `<article class="tourcard${g.pv ? " haspv" : ""}${open ? " open" : ""}">
+      <button class="tourhead" ${g.dates.length > 1 ? `data-ptoggle="${gi}" aria-expanded="${open}"` : `tabindex="-1"`}>
+        <div class="th1"><div class="nm">${esc(g.name)}</div>${PAST.by === "venue" ? `<div class="ro">${esc(g.city)}</div>` : ""}${g.notour ? `<div class="ro">No tour name on setlist.fm</div>` : ""}
+          <div class="ro">${esc(g.first === g.last ? fmtDate(g.first) : `${fmtDate(g.first)} – ${fmtDate(g.last)}`)} · ${g.dates.length} show${g.dates.length > 1 ? "s" : ""}${PAST.by !== "venue" && g.states.length ? " · " + esc(g.states.slice(0, 8).join(", ")) + (g.states.length > 8 ? "…" : "") : ""}</div></div>
+        ${g.dates.length > 1 ? `<span class="chev" aria-hidden="true">${open ? "−" : "+"}</span>` : ""}</button>
+      ${tags.length ? `<div class="tagrow">${tags.join("")}</div>` : ""}
+      ${open ? `<div class="tdates">${g.dates.map((x, di) => pastRow(x, gi, di)).join("")}</div>` : ""}
+    </article>`;
+  }).join("");
+  box.innerHTML = `<div class="pasthead"><div><div class="nm">${esc(r.artist)}</div><div class="ro">${r.total} show${r.total === 1 ? "" : "s"} on setlist.fm${PAST.year ? ` in ${esc(PAST.year)}` : ""} · showing ${r.shows.length}</div></div></div>
+    <input class="search" id="pf" value="${esc(PAST.filter)}" placeholder="Narrow by venue, city or year" aria-label="Narrow results">
+    <div class="dchips" role="group" aria-label="Group by">${[["tour", "By tour"], ["venue", "By venue"], ["year", "By year"]].map(([k, l]) => `<button class="dchip${PAST.by === k ? " on" : ""}" data-pby="${k}" aria-pressed="${PAST.by === k}">${l}</button>`).join("")}</div>
+    <div class="ro dcount" style="margin-top:10px">${list.length} group${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} shows</div>${cards}
+    ${r.more ? `<button class="btn ghost dmore" data-pmore ${PAST.loading ? "disabled" : ""}>${PAST.loading ? "Loading…" : "Load older shows"}</button>` : ""}
+    <div class="ro" style="margin-top:14px">Past shows come from <a href="https://www.setlist.fm" target="_blank" rel="noopener">setlist.fm</a>, built by fans. If your night is missing, add it by hand with + Add show.</div>`;
+}
+async function searchPast(more){
+  if (FEAT.setlist === false) { toast("Past show search is coming soon", 3000); return; }
+  if (!more) { PAST.q = ($("#pq") || {}).value || PAST.q; PAST.year = ($("#pyear") || {}).value || ""; }
+  const q = PAST.q.trim(); if (!q) { toast("Type a band name"); return; }
+  PAST.loading = true; PAST.err = ""; if (!more) { PAST.res = null; PAST.open = new Set(); PAST.filter = ""; }
+  drawPast();
+  try {
+    const prev = PAST.res;
+    const j = await callAccount("pastShows", more && prev ? { mbid: prev.mbid, artist: prev.artist, year: PAST.year, page: prev.page + 1 } : { artist: q, year: PAST.year, page: 1 });
+    PAST.res = more && prev ? { ...j, shows: [...prev.shows, ...j.shows] } : j;
+  } catch (e) { if (!more) PAST.err = e.message || "Something went wrong"; else toast(e.message || "Couldn't load more"); }
+  PAST.loading = false; drawPast();
+}
+async function addPast(x){
+  toast("Getting the full bill…", 2500);
+  let night = null; try { if (x.venueId) night = await callAccount("pastNight", { venueId: x.venueId, date: x.date }); } catch (_) {}
+  let bands = night && night.bands && night.bands.length ? night.bands.slice() : [x.artist];
+  if (!bands.some(b => normBand(b) === normBand(x.artist))) bands.push(x.artist);
+  openSheetFrom({ date: x.date, lineup: bands, venue: x.venue, city: x.city, tour: (night && night.tour) || x.tour || "" });
+  if (draft && night && night.songs && Object.keys(night.songs).length) { draft.songs = night.songs; if (night.url) draft.setlistUrl = night.url; renderSheet(); }
+}
+document.addEventListener("click", e => {
+  if (S.tab !== "disc") return;
+  const t = e.target.closest && e.target.closest("[data-dview],[data-pquick],[data-pby],[data-ptoggle],[data-padd],[data-pmore]"); if (!t) return;
+  if (t.dataset.dview) { S.disc.view = t.dataset.dview; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {} renderDiscover(); }
+  else if (t.dataset.pquick) { PAST.q = t.dataset.pquick; const i = $("#pq"); if (i) i.value = PAST.q; searchPast(false); }
+  else if (t.dataset.pby) { PAST.by = t.dataset.pby; PAST.open = new Set(); drawPast(); }
+  else if (t.dataset.ptoggle !== undefined) { const g = PAST.groups[Number(t.dataset.ptoggle)]; if (!g) return; PAST.open.has(g.key) ? PAST.open.delete(g.key) : PAST.open.add(g.key); drawPast(); }
+  else if (t.dataset.padd) { const [gi, di] = t.dataset.padd.split(":").map(Number); const x = PAST.groups[gi] && PAST.groups[gi].dates[di]; if (x) addPast(x); }
+  else if (t.hasAttribute("data-pmore")) searchPast(true);
+});
+document.addEventListener("submit", e => { if (e.target.id === "pastForm") { e.preventDefault(); searchPast(false); } });
+document.addEventListener("input", e => { if (e.target.id === "pf") { PAST.filter = e.target.value; clearTimeout(PAST.t); PAST.t = setTimeout(() => { drawPast(); const i = $("#pf"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 200); } });
+
