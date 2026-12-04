@@ -972,3 +972,29 @@ details.hastate{margin-top:4px}details.hastate select{margin-top:8px;width:100%}
 .slmiss .linkbtn{justify-self:start}
 .wnitem.hero{border:2px solid var(--blood);background:linear-gradient(135deg,rgba(181,18,27,.32),rgba(181,18,27,.06));padding:14px 12px}
 .wnitem.hero .wni{font-size:30px}.wnitem.hero b{font-family:var(--f-display);font-weight:400;font-size:28px;line-height:1.05;display:block;margin-bottom:2px}
+/* ---------- Discover, cleaner mobile layout (build 82) ---------- */
+.dview{margin-bottom:12px}.dview button{flex:1;white-space:nowrap;padding:11px 4px;font-size:15px}
+.dsearch{display:flex;gap:8px;align-items:stretch}.dsearch .search{flex:1;min-width:0;margin:0}
+.dfbtn{position:relative;display:flex;align-items:center;gap:6px;flex:none;padding:0 14px;background:var(--crypt);border:1px solid var(--iron);color:var(--bone);font-family:var(--f-label);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:14px}
+.dfbtn svg{width:18px;height:18px}.dfbtn.on{border-color:var(--blood)}.dfbtn .badge-n{position:absolute;top:-7px;right:-7px;margin:0}
+.dchips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:12px -16px 0;padding:0 16px 2px;-webkit-overflow-scrolling:touch}
+.dchips::-webkit-scrollbar{display:none}
+.dchip{flex:none;padding:8px 14px;border:1px solid var(--iron);border-radius:999px;background:transparent;color:var(--ash);font-family:var(--f-label);font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:13px;white-space:nowrap}
+.dchip.on{background:var(--blood);border-color:var(--blood);color:var(--bone)}
+.dsum{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 4px;font-size:14px}
+.dwhere{background:none;border:1px solid var(--iron);color:var(--bone);padding:5px 10px;border-radius:999px;font-size:13px;font-weight:600}
+.dsum .linkbtn{font-size:14px;color:var(--ash);text-decoration:underline}
+.tourcard{gap:6px}
+.tourcard .tagrow{gap:6px}.tourcard .tagrow .chip{font-size:11px;padding:3px 8px}
+.tfoot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px}
+.tact{background:none;border:1px solid var(--iron);color:var(--bone);padding:6px 12px;font-family:var(--f-label);font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:12px}
+.tact.on{border-color:var(--blood);color:var(--blood-hi)}.tact.quiet{border-color:transparent;color:var(--ash);padding-right:2px}
+.tnote{font-size:12px}
+/* Filters sheet: slides up from the bottom on phones */
+.dsheetwrap{place-items:end center;padding:0}
+.dsheet{width:100%;max-width:560px;max-height:85vh;overflow-y:auto;border-radius:14px 14px 0 0;display:grid;gap:14px;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+@media (min-width:700px){.dsheetwrap{place-items:center;padding:16px}.dsheet{border-radius:10px}}
+.dshead{display:flex;justify-content:space-between;align-items:center}.dshead h3{margin:0}
+.fgrp{display:grid;gap:8px}.fchips{display:flex;flex-wrap:wrap;gap:8px}
+.fgrp .linkbtn{justify-self:start;font-size:14px}
+.ftog{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--bone)}.ftog input{width:20px;height:20px;accent-color:var(--blood-hi)}

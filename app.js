@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=81";
+import { VENUES } from "./venues.js?v=82";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
@@ -2525,7 +2525,7 @@ function renderBand(){
   const dates = []; for (const r of discRows()) if (r.d >= todayISO && (r.l || []).some(b => normBand(b) === k)) dates.push(r);
   dates.sort((a, b) => a.d.localeCompare(b.d));
   const tours = [...new Set(dates.map(r => r.t).filter(Boolean))];
-  const myV = new Set(S.shows.map(x => vkey(x.venue)).filter(Boolean));
+  const myV = myVenues();
   const info = BANDINFO.get(k), ready = info && !(info instanceof Promise);
   let I = ready ? info : null;
   // No photo out there: use one of your own (a photo tagged with them, else a poster from a show they played).
@@ -2551,7 +2551,7 @@ function renderBand(){
     <section class="sect"><h3>Upcoming dates <span class="lbl">${dates.length}</span></h3>
       ${tours.length ? `<div class="ro" style="margin-bottom:6px">${esc(tours.slice(0, 2).join(" · "))}</div>` : ""}
       ${dates.length ? `<div class="tdates">${dates.slice(0, 8).map((r, i) => { const p = parse(r.d), inLog = S.shows.some(o => sameShow(o, { date: r.d, venue: r.v, lineup: r.l }));
-        return `<div class="ddate${myV.has(vkey(r.v)) ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}</span><div class="pt"><div class="dv">${esc(r.v)}</div><div class="ro">${esc(r.y)}${normBand(r.l[0]) !== k ? ` · with ${esc(r.l[0])}` : ""}</div>
+        return `<div class="ddate${venueVisits(r.v, r.y, myV) ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}</span><div class="pt"><div class="dv">${esc(r.v)}</div><div class="ro">${esc(r.y)}${normBand(r.l[0]) !== k ? ` · with ${esc(r.l[0])}` : ""}</div>
           <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : `${ticketLink(r.u)}<button class="chip catadd" data-bandadd="${i}">+ Add to my shows</button>`}</div></div></div>`; }).join("")}</div>${dates.length > 8 ? `<button class="btn ghost dmore" data-bandmore>See all ${dates.length} in Discover</button>` : ""}`
         : `<div class="ro">${DISC.months ? "No dates announced in PA, NJ, DE or NY right now." : "Loading tour dates…"}</div>`}</section>
     <section class="sect"><h3>Past tours</h3><div class="ro" style="margin-bottom:8px">Find a night you were at, with the full bill and setlists.</div>${FEAT.setlist ? `<button class="btn" data-bandpast>Search past shows</button>` : `<div class="soon"><b>Coming soon:</b> past tours from setlist.fm.</div>`}</section>
@@ -2827,14 +2827,40 @@ const venueKey = v => normV(String(v || "").replace(/\(.*?\)/g, ""));
 function discContext(){
   const bucket = new Set(bucketOf(PROFILE).map(normBand)), past = S.shows.filter(s => !isUpcoming(s));
   const mine = new Set(past.flatMap(lineup).map(normBand));
-  const venues = new Map(); for (const s of past) { const k = venueKey(s.venue); if (k.length >= 3) venues.set(k, (venues.get(k) || 0) + 1); }
+  const venues = myVenues();
   const crewSeen = new Map(), crewUp = [];
   for (const f of friendList()) for (const sh of (f.shows || [])) { for (const b of lineup(sh)) if (!crewSeen.has(normBand(b))) crewSeen.set(normBand(b), f.handle); if (isUpcoming(sh)) crewUp.push({ sh, handle: f.handle }); }
   const myUp = new Set(); for (const s of S.shows) if (isUpcoming(s) && lineup(s).length) myUp.add(tourGroupKey(lineup(s), s.coHead));
   return { bucket, mine, venues, crewSeen, crewUp, myUp, hidden: new Set(hiddenTours().map(h => h.k)) };
 }
-const pastVenue = (C, v) => { const k = venueKey(v); if (k.length < 3) return 0; if (C.venues.has(k)) return C.venues.get(k);
-  for (const [pk, n] of C.venues) if (pk.length >= 5 && (pk.includes(k) || k.includes(pk))) return n; return 0; };
+/* "Venues you've been to" must match the place too, not just the name: there are Fillmores in Philadelphia,
+   San Francisco, Detroit and more. Same name (or one containing the other) AND the same city; when a city
+   is spelled differently, the same state with an exact name match also counts. */
+const placeOf = c => { const p = String(c || "").split(",").map(x => x.trim()).filter(Boolean);
+  const st = p.length > 1 && /^[A-Za-z]{2}$/.test(p[p.length - 1]) ? p[p.length - 1].toUpperCase() : "";
+  return { c: normV(p[0] || ""), st }; };
+let MYV = null;
+function myVenues(){
+  if (MYV && MYV.src === S.shows) return MYV.list;
+  const by = new Map();
+  for (const s of S.shows) { if (isUpcoming(s)) continue; const k = venueKey(s.venue); if (k.length < 3) continue; const pl = placeOf(s.city), id = k + "|" + pl.c + "|" + pl.st;
+    const e = by.get(id) || { k, ...pl, n: 0 }; e.n++; by.set(id, e); }
+  MYV = { src: S.shows, list: [...by.values()] }; return MYV.list;
+}
+function venueVisits(v, city, list){
+  const k = venueKey(v); if (k.length < 3) return 0; const pl = placeOf(city); let n = 0;
+  for (const e of list || myVenues()) {
+    const nameExact = e.k === k, nameLike = nameExact || (e.k.length >= 5 && k.length >= 5 && (e.k.includes(k) || k.includes(e.k)));
+    if (!nameLike) continue;
+    const place = !pl.c && !pl.st ? true
+      : !e.c && !e.st ? nameExact
+      : e.c && pl.c && (e.c === pl.c || e.c.includes(pl.c) || pl.c.includes(e.c)) ? true
+      : nameExact && e.st && pl.st && e.st === pl.st;
+    if (place) n += e.n;
+  }
+  return n;
+}
+const pastVenue = (C, v, city) => venueVisits(v, city, C.venues);
 function buildGroups(){
   const C = discContext(), d = S.disc, q = d.q.trim().toLowerCase(), groups = new Map();
   for (const r of discRows()) {
@@ -2851,7 +2877,7 @@ function buildGroups(){
     if (d.g && r.g !== d.g) continue;
     if (q && ![...r.l, r.v, r.y, r.t].join(" ").toLowerCase().includes(q)) continue;
     const sh = catShow({ id: r.i, date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t, url: r.u, time: r.h, status: r.s });
-    sh.firstSeen = r.f || ""; sh.mi = rowMiles(r); sh.pv = pastVenue(C, r.v); sh.mine = haveShow(sh); sh.genre = r.g || ""; sh.onsale = r.o || "";
+    sh.firstSeen = r.f || ""; sh.mi = rowMiles(r); sh.pv = pastVenue(C, r.v, r.y); sh.mine = haveShow(sh); sh.genre = r.g || ""; sh.onsale = r.o || "";
     g.dates.push(sh);
   }
   const out = { shown: [], hiddenByMe: 0, hiddenGoing: 0, C };
@@ -2901,17 +2927,47 @@ function renderDiscover(){
   const d = S.disc;
   if (d.view === "past") return renderPast();
   if (d.view === "bands") return renderBands();
+  // Clean layout: search + Filters on one line, one scrolling row of "which bands", and a one-line summary.
+  // Everything else (where, sort, dates, genre, hidden tours) lives in the Filters sheet.
   $("#view").innerHTML = `<div class="disc">${dviewSeg()}
-    <div class="tagrow dmodes" role="group" aria-label="Which bands">${DMODES.map(([v, l]) => `<button class="tagbtn${d.mode === v ? " on" : ""}" data-dmode="${v}" aria-pressed="${d.mode === v}">${l}</button>`).join("")}</div>
-    <input class="search" id="dq" value="${esc(d.q)}" placeholder="Band, tour, venue or city" autocapitalize="none" spellcheck="false" aria-label="Filter tours">
-    <div class="tagrow" role="group" aria-label="Where">${S.home ? `<button class="tagbtn${d.st === "near" ? " on" : ""}" data-dst="near" aria-pressed="${d.st === "near"}">📍 ${S.home.radius ? `Within ${esc(radiusLabel(S.home.radius))}` : `Near ${esc(S.home.state)}`}</button>` : ""}${["", ...(DISC.states && DISC.states.length ? DISC.states : BASE_STATES)].map(x => `<button class="tagbtn${d.st === x ? " on" : ""}" data-dst="${x}" aria-pressed="${d.st === x}">${x || "All states"}</button>`).join("")}<button class="tagbtn ghostish" data-homearea>${S.home ? "Change area" : "📍 Set your area"}</button></div>
-    <div class="dfil">
-      <label class="dsel"><span class="lbl">Sort</span><select id="dsort">${DSORTS.map(([v, l]) => `<option value="${v}" ${d.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label class="dsel"><span class="lbl">Dates</span><select id="dmin">${[[1, "Any"], [2, "2+"], [3, "3+"], [5, "5+"], [10, "10+"]].map(([v, l]) => `<option value="${v}" ${Number(d.minDates || 1) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label class="dsel"><span class="lbl">Genre</span><select id="dg"><option value="">All</option>${["Metal", "Rock", "Alternative", "Punk"].map(g => `<option ${d.g === g ? "selected" : ""}>${g}</option>`).join("")}</select></label>
-    </div>
+    <div class="dsearch"><input class="search" id="dq" value="${esc(d.q)}" placeholder="Search band, tour, venue or city" autocapitalize="none" spellcheck="false" aria-label="Search tours">
+      <button class="dfbtn${discFilterCount() ? " on" : ""}" data-dfilters aria-label="Filters${discFilterCount() ? `, ${discFilterCount()} on` : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg><span>Filters</span>${discFilterCount() ? `<span class="badge-n">${discFilterCount()}</span>` : ""}</button></div>
+    <div class="dchips" role="group" aria-label="Which bands">${DMODES.map(([v, l]) => `<button class="dchip${d.mode === v ? " on" : ""}" data-dmode="${v}" aria-pressed="${d.mode === v}">${l}</button>`).join("")}</div>
     <div id="dres"><div class="ro">Loading tours…</div></div></div>`;
   loadDiscover().then(drawDiscover);
+}
+const discWhereLabel = () => { const st = S.disc.st; return st === "near" && S.home ? (S.home.radius ? `Within ${radiusLabel(S.home.radius)}` : `Near ${S.home.state}`) : st ? st : "All states"; };
+function discFilterCount(){ const d = S.disc; return [d.st !== (S.home ? "near" : ""), d.sort && d.sort !== "listed", Number(d.minDates || 1) > 1, !!d.g, !!d.sameTour, !!d.showHidden].filter(Boolean).length; }
+function discFilters(){
+  const d = S.disc, root = $("#modalRoot"), states = DISC.states && DISC.states.length ? DISC.states : BASE_STATES;
+  const chip = (attr, v, label, on) => `<button class="dchip${on ? " on" : ""}" data-${attr}="${esc(v)}" aria-pressed="${on}">${label}</button>`;
+  root.innerHTML = `<div class="modal dsheetwrap" role="dialog" aria-modal="true" aria-label="Filters"><div class="mbox dsheet">
+    <div class="dshead"><h3>Filters</h3><button class="linkbtn" data-freset>Reset</button></div>
+    <div class="fgrp"><div class="lbl">Where</div><div class="fchips">${S.home ? chip("fst", "near", `📍 ${esc(S.home.radius ? "Within " + radiusLabel(S.home.radius) : "Near " + S.home.state)}`, d.st === "near") : ""}${chip("fst", "", "All states", !d.st)}${states.map(x => chip("fst", x, x, d.st === x)).join("")}</div>
+      <button class="linkbtn" data-fhome>${S.home ? `Change your area (${esc(S.home.place || S.home.zip || S.home.state)})` : "📍 Set your area to see tours near you"}</button></div>
+    <div class="fgrp"><div class="lbl">Sort</div><div class="fchips">${DSORTS.map(([v, l]) => chip("fsort", v, esc(l), (d.sort || "listed") === v)).join("")}</div></div>
+    <div class="fgrp"><div class="lbl">Genre</div><div class="fchips">${[["", "All"], ["Metal", "Metal"], ["Rock", "Rock"], ["Alternative", "Alternative"], ["Punk", "Punk"]].map(([v, l]) => chip("fg", v, l, (d.g || "") === v)).join("")}</div></div>
+    <div class="fgrp"><div class="lbl">Tour size</div><div class="fchips">${[[1, "Any"], [2, "2+ dates"], [3, "3+"], [5, "5+"], [10, "10+"]].map(([v, l]) => chip("fmin", v, l, Number(d.minDates || 1) === v)).join("")}</div></div>
+    <div class="fgrp"><label class="ftog"><input type="checkbox" id="fsame" ${d.sameTour ? "checked" : ""}> Show tours I already have a date for</label>
+      <label class="ftog"><input type="checkbox" id="fhid" ${d.showHidden ? "checked" : ""}> Show tours I hid</label></div>
+    <div class="mbtns"><button class="btn red" data-fdone>Show tours</button></div></div></div>`;
+  const save = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
+  const refresh = () => { discFilters(); renderDiscover(); };
+  root.onclick = e => {
+    if (e.target === root.firstElementChild) { root.innerHTML = ""; root.onclick = null; return; }
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.fst !== undefined) { d.st = b.dataset.fst; d.stSet = true; save("pitlog.discSt", d.st); refresh(); }
+    else if (b.dataset.fsort) { d.sort = b.dataset.fsort; save("pitlog.discSort", d.sort); refresh(); }
+    else if (b.dataset.fg !== undefined) { d.g = b.dataset.fg; save("pitlog.discG", d.g); refresh(); }
+    else if (b.dataset.fmin) { d.minDates = Number(b.dataset.fmin) || 1; save("pitlog.discMin", String(d.minDates)); DISC.limit = 60; refresh(); }
+    else if (b.hasAttribute("data-freset")) { d.st = S.home ? "near" : ""; d.sort = "listed"; d.g = ""; d.minDates = 1; d.sameTour = false; d.showHidden = false; ["pitlog.discSort", "pitlog.discG", "pitlog.discMin", "pitlog.discTour"].forEach(k => save(k, "")); save("pitlog.discSt", d.st); refresh(); }
+    else if (b.hasAttribute("data-fhome")) { root.innerHTML = ""; root.onclick = null; homeAreaModal(); }
+    else if (b.hasAttribute("data-fdone")) { root.innerHTML = ""; root.onclick = null; }
+  };
+  root.onchange = e => {
+    if (e.target.id === "fsame") { d.sameTour = e.target.checked; save("pitlog.discTour", d.sameTour ? "1" : ""); renderDiscover(); }
+    if (e.target.id === "fhid") { d.showHidden = e.target.checked; renderDiscover(); }
+  };
 }
 const shortDate = iso => { const p = parse(iso); return `${MONTHS[p.m - 1]} ${p.d}`; };
 const rangeText = g => g.first === g.last ? fmtDate(g.first) : `${shortDate(g.first)} – ${shortDate(g.last)}${parse(g.first).y !== parse(g.last).y || parse(g.last).y !== parse(todayISO).y ? ", " + parse(g.last).y : ""}`;
@@ -2927,8 +2983,8 @@ function drawDiscover(){
   const d = S.disc, res = buildGroups(), list = res.shown;
   DISC.groups = list;
   const notes = [];
-  if (res.hiddenGoing || d.sameTour) notes.push(`<label class="dtour"><input type="checkbox" id="dtour" ${d.sameTour ? "checked" : ""}> Show tours you already have a date for${!d.sameTour ? ` <span class="ro">(${res.hiddenGoing})</span>` : ""}</label>`);
-  if (res.hiddenByMe || d.showHidden) notes.push(`<label class="dtour"><input type="checkbox" id="dshowhid" ${d.showHidden ? "checked" : ""}> Show tours you hid${!d.showHidden ? ` <span class="ro">(${res.hiddenByMe})</span>` : ""}</label>`);
+  if (false) notes.push(`<label class="dtour"><input type="checkbox" id="dtour" ${d.sameTour ? "checked" : ""}> Show tours you already have a date for${!d.sameTour ? ` <span class="ro">(${res.hiddenGoing})</span>` : ""}</label>`);
+  if (false) notes.push(`<label class="dtour"><input type="checkbox" id="dshowhid" ${d.showHidden ? "checked" : ""}> Show tours you hid${!d.showHidden ? ` <span class="ro">(${res.hiddenByMe})</span>` : ""}</label>`);
   if (!list.length) {
     const why = { foryou: "For you shows tours by bands on your bucket list, bands you or your crew have seen, and tours stopping at venues you've been to.",
       mine: "My bands shows tours by bands you've seen or have on your bucket list.", seen: "Seen shows tours by bands you've logged before.",
@@ -2949,7 +3005,8 @@ function drawDiscover(){
     if (g.mine) tags.push(`<span class="chip tog">In your log</span>`);
     if (g.crewInt.length) tags.push(`<span class="chip tog">${g.crewInt.map(h => "@" + esc(h)).join(", ")} interested</span>`);
     if (g.onsale) { const od = new Date(g.onsale); tags.push(`<span class="chip pvc">On sale ${esc(od.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))} ${esc(od.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</span>`); }
-    if (g.genre) tags.push(`<span class="chip dim">${esc(g.genre)}</span>`);
+    const more = tags.length > 3 ? tags.length - 3 : 0; tags.splice(3);
+    if (more) tags.push(`<span class="chip dim">+${more}</span>`);
     const isHidden = hid.has(g.key);
     return `<article class="tourcard${g.pv.length ? " haspv" : ""}${open ? " open" : ""}">
       <button class="tourhead" ${g.dates.length > 1 ? `data-dtoggle="${gi}" aria-expanded="${open}"` : "tabindex=\"-1\""}>
@@ -2959,10 +3016,12 @@ function drawDiscover(){
         ${g.dates.length > 1 ? `<span class="chev" aria-hidden="true">${open ? "−" : "+"}</span>` : ""}</button>
       <div class="tagrow">${tags.join("")}</div>
       ${open ? `<div class="tdates">${dates.map(x => dateRow(x, gi, g.dates.indexOf(x))).join("")}</div>` : ""}
-      <div class="tfoot"><button class="btn sm ${g.interested ? "red" : ""}" data-dint="${gi}" aria-pressed="${g.interested}">${g.interested ? "★ Interested" : "☆ Interested"}</button>${g.onsale && g.interested ? `<span class="ro">We'll email you the day before tickets go on sale.</span>` : ""}${isHidden ? `<button class="btn ghost sm" data-dunhide="${gi}">Show this tour again</button>` : `<button class="btn ghost sm" data-dhide="${gi}">Don't show this tour</button>`}</div>
+      <div class="tfoot"><button class="tact${g.interested ? " on" : ""}" data-dint="${gi}" aria-pressed="${g.interested}">${g.interested ? "★ Interested" : "☆ Interested"}</button>${isHidden ? `<button class="tact quiet" data-dunhide="${gi}">Unhide</button>` : `<button class="tact quiet" data-dhide="${gi}" aria-label="Hide this tour">Hide</button>`}</div>
+      ${g.onsale && g.interested ? `<div class="ro tnote">We'll remind you before tickets go on sale.</div>` : ""}
     </article>`;
   }).join("");
-  box.innerHTML = notes.join("") + `<div class="ro dcount">${list.length} tour${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} dates</div>${cards}
+  const extra = [res.hiddenGoing && !d.sameTour ? `${res.hiddenGoing} you have a date for` : "", res.hiddenByMe && !d.showHidden ? `${res.hiddenByMe} hidden` : ""].filter(Boolean);
+  box.innerHTML = `<div class="dsum"><button class="dwhere" data-dfilters>📍 ${esc(discWhereLabel())}</button><span class="ro">${list.length} tour${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} dates${extra.length ? ` · <button class="linkbtn" data-dfilters>${esc(extra.join(", "))} not shown</button>` : ""}</span></div>${cards}
     ${list.length > DISC.limit ? `<button class="btn ghost dmore" data-dmore>Show more tours (${list.length - DISC.limit} left)</button>` : ""}
     <div class="ro" style="margin-top:14px">Listings from Ticketmaster, updated every morning. Smaller venues that sell elsewhere won't appear. Missing a show? <a href="mailto:support@thepitlog.com?subject=Suggest%20a%20show&body=Band%3A%0ADate%3A%0AVenue%3A%0ATicket%20link%3A">Suggest it</a>.</div>`;
 }
@@ -2986,7 +3045,8 @@ async function setHiddenTour(g, hide){
   try { await updateDoc(doc(fdb, "users", ME.uid), { hiddenTours: list }); } catch (e) { console.warn(e); toast("Couldn't save that. Check your connection."); }
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest && e.target.closest("[data-dmode],[data-dst],[data-homearea],[data-dmore],[data-dadd],[data-dtoggle],[data-dhide],[data-dunhide],[data-dint]"); if (!t || S.tab !== "disc") return;
+  const t = e.target.closest && e.target.closest("[data-dfilters],[data-dmode],[data-dst],[data-homearea],[data-dmore],[data-dadd],[data-dtoggle],[data-dhide],[data-dunhide],[data-dint]"); if (!t || S.tab !== "disc") return;
+  if (t.hasAttribute("data-dfilters")) { discFilters(); return; }
   if (t.dataset.dmode) { S.disc.mode = t.dataset.dmode; try { localStorage.setItem("pitlog.discMode", S.disc.mode); } catch (_) {} document.querySelectorAll("[data-dmode]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); DISC.limit = 60; drawDiscover(); }
   else if (t.hasAttribute("data-homearea")) homeAreaModal();
   else if (t.dataset.dst !== undefined) { S.disc.st = t.dataset.dst; S.disc.stSet = true; try { localStorage.setItem("pitlog.discSt", S.disc.st); } catch (_) {} document.querySelectorAll("[data-dst]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); const box = $("#dres"); if (box && discKeys().some(k => !DISC.data.has(k))) box.innerHTML = `<div class="ro">Loading tours…</div>`; loadDiscover().then(drawDiscover); }
@@ -3034,9 +3094,9 @@ function renderPast(){
 function pastGroups(){
   const r = PAST.res; if (!r) return [];
   const f = PAST.filter.trim().toLowerCase();
-  const myV = new Map(); for (const x of S.shows) { const k = vkey(x.venue); if (k) myV.set(k, (myV.get(k) || 0) + 1); }
+  const myV = myVenues();
   const shows = r.shows.filter(x => !f || [x.venue, x.city, x.tour, x.date.slice(0, 4)].join(" ").toLowerCase().includes(f)).map(x => ({ ...x,
-    pv: myV.get(vkey(x.venue)) || 0, mine: S.shows.some(o => sameShow(o, { date: x.date, venue: x.venue, lineup: [x.artist] })) }));
+    pv: venueVisits(x.venue, x.city, myV), mine: S.shows.some(o => sameShow(o, { date: x.date, venue: x.venue, lineup: [x.artist] })) }));
   const by = new Map();
   for (const x of shows) {
     const y = x.date.slice(0, 4);
@@ -4739,6 +4799,8 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 82, date: "2026-12-04", icon: "🧭", t: "Cleaner Discover", d: "Search and a Filters button up top, one swipeable row of band filters, and tidier tour cards. Where, sort, genre and tour size are all in Filters.", go: "disc" },
+  { b: 82, date: "2026-12-04", icon: "📍", t: "Smarter \"venues you've been to\"", d: "Now checks the city and state too, so a Fillmore in another city no longer counts." },
   { b: 81, date: "2026-12-04", hero: true, icon: "🎤", t: "Setlists are live!", d: "setlist.fm is connected. Get the full setlist for any past show, search old tours in Discover → Past shows, and import your setlist.fm history in Settings.", go: "disc:past" },
   { b: 81, date: "2026-12-04", icon: "📝", t: "Missing setlists", d: "If a band's set isn't on setlist.fm yet, the show says so, links you to add it, and can check again later." },
   { b: 79, date: "2026-11-24", icon: "🩹", t: "Crew names and photos fixed", d: "Crew members who changed their name, username or photo now show up correctly for everyone.", go: "crew" },
