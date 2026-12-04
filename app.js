@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=80";
+import { VENUES } from "./venues.js?v=81";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
@@ -1005,7 +1005,7 @@ function renderShowView(fresh){
       <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify">▶ Listen</a></span></div>`).join("")}</div>
       ${up && d.date ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button></div>` : ""}
     </div>
-    ${allSongs ? `<div class="sect"><h3>Setlist <span class="lbl">${allSongs} songs</span></h3>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}</div><ol>${(list || []).map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>`).join("")}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</div>`
+    ${allSongs ? `<div class="sect"><h3>Setlist <span class="lbl">${allSongs} songs</span></h3>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}</div><ol>${(list || []).map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>`).join("")}${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</div>`
       : d.setlist ? `<div class="sect"><h3>Setlist notes</h3><div class="vtext">${esc(d.setlist)}</div></div>` : ""}
     ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
     ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
@@ -1083,15 +1083,30 @@ async function loadComments(){
 const postComment = () => postComment2(cKey(), $("#cin"));
 const deleteComment = id => deleteComment2(cKey(), id);
 // setlist.fm: fetch the real setlist for each band on a past show (needs the server's setlist.fm key).
+// Bands on the bill with no setlist yet: say so (instead of leaving them out) and link to setlist.fm,
+// where anyone can add one. "Check again" looks up just those bands.
+const slSearch = b => `https://www.setlist.fm/search?query=${encodeURIComponent(b)}`;
+function slMissing(d, songs){
+  if (!d.setlistUrl && !Object.keys(songs || {}).length) return "";
+  const have = new Set(Object.keys(songs || {}).map(normBand)), miss = lineup(d).slice(0, 6).filter(b => !have.has(normBand(b)));
+  if (!miss.length) return "";
+  const mine = S.shows.some(x => x.id === d.id) && !S.openFriend;
+  return `<div class="slmiss">${miss.map(b => `<div class="slm"><span><b>${esc(b)}</b>: no setlist on setlist.fm yet.</span> <a href="${esc(slSearch(b))}" target="_blank" rel="noopener">Add it on setlist.fm ↗</a></div>`).join("")}
+    ${mine && FEAT.setlist ? `<button class="linkbtn" data-getsetlist>Check again</button><span class="ro" id="slmsg"></span>` : ""}</div>`;
+}
 async function fetchSetlists(d){
   const msg = $("#slmsg"); if (msg) msg.textContent = "Looking it up…";
-  const out = {}; let url = "";
-  for (const b of lineup(d).slice(0, 6)) {
+  const out = { ...(d.songs || {}) }; let url = d.setlistUrl || "";
+  const have = new Set(Object.keys(out).map(normBand));
+  for (const b of lineup(d).slice(0, 6).filter(b => !have.has(normBand(b)))) {
     try { const r = await callAccount("setlist", { artist: b, date: d.date }); if (r.setlist && r.setlist.songs.length) { out[b] = r.setlist.songs; url = url || r.setlist.url; } }
     catch (e) { if (msg) msg.textContent = /connected/.test(e.message) ? "Setlist lookups aren't switched on yet." : "Couldn't reach setlist.fm. Try again later."; return; }
   }
-  if (!Object.keys(out).length) { if (msg) msg.textContent = "No setlist on setlist.fm for that date yet."; return; }
-  try { await updateDoc(myShow(d.id), { songs: out, setlistUrl: url }); draft.songs = out; draft.setlistUrl = url; renderSheet(); toast("Setlist added"); } catch (e) { handleWriteErr(e); }
+  const missing = lineup(d).slice(0, 6).filter(b => !Object.keys(out).some(k => normBand(k) === normBand(b)));
+  if (!Object.keys(out).length) { if (msg) msg.innerHTML = `No setlists on setlist.fm for that date yet. ${missing.map(b => `<a href="${esc(slSearch(b))}" target="_blank" rel="noopener">Add ${esc(b)} ↗</a>`).join(" · ")}`; return; }
+  if (Object.keys(out).length === Object.keys(d.songs || {}).length) { if (msg) msg.textContent = "Still nothing new on setlist.fm."; return; }
+  try { await updateDoc(myShow(d.id), { songs: out, setlistUrl: url }); draft.songs = out; draft.setlistUrl = url; renderSheet();
+    toast(missing.length ? `Setlist added. ${missing.join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} on setlist.fm yet.` : "Setlist added", missing.length ? 4500 : 2500); } catch (e) { handleWriteErr(e); }
 }
 
 /* ---------- Detail sheet ---------- */
@@ -4724,6 +4739,8 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 81, date: "2026-12-04", hero: true, icon: "🎤", t: "Setlists are live!", d: "setlist.fm is connected. Get the full setlist for any past show, search old tours in Discover → Past shows, and import your setlist.fm history in Settings.", go: "disc:past" },
+  { b: 81, date: "2026-12-04", icon: "📝", t: "Missing setlists", d: "If a band's set isn't on setlist.fm yet, the show says so, links you to add it, and can check again later." },
   { b: 79, date: "2026-11-24", icon: "🩹", t: "Crew names and photos fixed", d: "Crew members who changed their name, username or photo now show up correctly for everyone.", go: "crew" },
   { b: 78, date: "2026-11-23", icon: "📊", t: "Stats: see it all", d: "A new All view shows every stat on one page, and Bands now counts the bands you've seen more than once.", go: "stats" },
   { b: 78, date: "2026-11-23", icon: "📲", t: "Alerts and home screen tips", d: "Activity reminds you to turn on phone alerts and shows how to add Pit Log to your home screen." },
@@ -4776,7 +4793,7 @@ function showWhatsNew(all){
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="What's new in Pit Log"><div class="mbox wnew">
     <h3>What's new in Pit Log</h3>
     ${!all ? `<div class="ro">Since you were last here:</div>` : ""}
-    <div class="wnlist">${shown.map((x, i) => `<${x.go ? `button data-wngo="${esc(x.go)}"` : "div"} class="wnitem"><span class="wni">${x.icon}</span><span><b>${esc(x.t)}</b><span class="ro">${esc(x.d)}</span>${all ? `<span class="wnd">${esc(fmtDate(x.date))}</span>` : ""}</span>${x.go ? `<span class="chev">›</span>` : ""}</${x.go ? "button" : "div"}>`).join("")}</div>
+    <div class="wnlist">${shown.map((x, i) => `<${x.go ? `button data-wngo="${esc(x.go)}"` : "div"} class="wnitem${x.hero ? " hero" : ""}"><span class="wni">${x.icon}</span><span><b>${esc(x.t)}</b><span class="ro">${esc(x.d)}</span>${all ? `<span class="wnd">${esc(fmtDate(x.date))}</span>` : ""}</span>${x.go ? `<span class="chev">›</span>` : ""}</${x.go ? "button" : "div"}>`).join("")}</div>
     ${more ? `<button class="linkbtn" data-wnall>See all ${list.length} updates</button>` : ""}
     <a class="wnhist" href="version-history.html" target="_blank" rel="noopener">Full version history ›</a>
     <div class="mbtns"><button class="btn red" data-wnok>Got it</button></div></div></div>`;
