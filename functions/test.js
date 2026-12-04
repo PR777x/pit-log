@@ -550,5 +550,15 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.deepStrictEqual(store.get("users/slA/shows/x1").songs, { Gojira: ["Stranded"] }); assert.strictEqual(store.get("users/slA/shows/x1").setlistAuto, true);
     assert.deepStrictEqual(store.get("users/slB/shows/x2").songs, { Gojira: ["Kept"] }, "existing setlists are left alone"); assert.ok(fill.filled >= 1); }
 
+  // 28. Band page: recent setlists (latest set + how often songs come up), cached per band
+  { const SLm = require("./setlists"); let hits = 0;
+    const f = async () => { hits++; return { ok: true, status: 200, json: async () => ({ setlist: [
+      { id: "a", eventDate: "01-12-2026", artist: { name: "Gojira" }, venue: { name: "A", city: { name: "Boston", stateCode: "MA" } }, sets: { set: [{ song: [{ name: "Stranded" }, { name: "Amazonia" }, { name: "Intro", tape: true }] }] } },
+      { id: "b", eventDate: "03-12-2026", artist: { name: "Gojira" }, venue: { name: "B", city: { name: "NYC", stateCode: "NY" } }, sets: { set: [{ song: [{ name: "Stranded" }, { name: "Silvera" }] }] } },
+      { id: "c", eventDate: "02-12-2026", artist: { name: "Gojira Tribute" }, venue: { name: "C", city: {} }, sets: { set: [{ song: [{ name: "Stranded" }] }] } }] }) }; };
+    const r = await SLm.recentSetlists(fakeDb, "k", "Gojira", { fetchImpl: f, opts: { sleep: async () => {} } });
+    assert.strictEqual(r.last.date, "2026-12-03"); assert.strictEqual(r.of, 2); assert.deepStrictEqual(r.top[0], ["Stranded", 2]); assert.ok(!r.top.some(([s]) => /tape/.test(s)), "tapes left out of counts");
+    await SLm.recentSetlists(fakeDb, "k", "gojira", { fetchImpl: f, opts: { sleep: async () => {} } }); assert.strictEqual(hits, 1, "cached for a day"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

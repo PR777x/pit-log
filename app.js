@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=83";
+import { VENUES } from "./venues.js?v=84";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
@@ -558,6 +558,11 @@ function renderStats(){
     ${(() => { const br = new Map(); for (const s of done) for (const [b, v] of Object.entries(s.bandRatings || {})) { const e = br.get(b.toLowerCase()) || { name: b, sum: 0, n: 0 }; e.sum += Number(v) || 0; e.n++; br.set(b.toLowerCase(), e); }
       const top = [...br.values()].filter(e => e.sum).map(e => ({ name: e.name, n: Math.round(e.sum / e.n * 2) / 2 })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 8);
       return top.length ? `<section><h2>Top-rated bands</h2><div class="rank">${top.map(r => `<div class="row"><button class="n bandlink" data-bandp="${esc(r.name)}">${esc(r.name)}</button><span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r.n, i)).join("")}</span></div>`).join("")}</div></section>` : ""; })()}
+    ${(() => { const c = new Map(); for (const s of done) for (const [b, l] of Object.entries(s.songs || {})) for (const sg of new Set((Array.isArray(l) ? l : []).filter(x => !/\(tape\)$/.test(x)))) { const key = sg.toLowerCase() + "|" + normBand(b); const e = c.get(key) || { sg, b, n: 0 }; e.n++; c.set(key, e); }
+      if (!c.size) return `<section><h2>Songs heard live</h2><div class="ro">Pull setlists on your past shows (Get the setlist) and your most-heard songs show up here.</div></section>`;
+      const all = [...c.values()].sort((a, b) => b.n - a.n || a.sg.localeCompare(b.sg)), once = all.filter(x => x.n === 1).length, top = all.filter(x => x.n > 1).slice(0, 10);
+      return `<section><h2>Songs heard live</h2><div class="ro" style="margin-bottom:8px">${all.length.toLocaleString()} different songs across ${done.filter(s => s.songs && Object.keys(s.songs).length).length} shows with setlists${once ? ` · ${once} heard just once` : ""}</div>
+        ${top.length ? `<div class="rank">${top.map(x => `<div class="row"><span class="n">${esc(x.sg)} <span class="ro">· ${esc(x.b)}</span></span><span class="num lbl" style="color:var(--bone)">${x.n}×</span><div class="track"><i style="width:${(x.n / top[0].n * 100).toFixed(1)}%"></i></div></div>`).join("")}</div>` : `<div class="ro">No repeats yet: every song you've heard live, you've heard once.</div>`}</section>`; })()}
     <section><h2>The crew</h2>${people.length ? rank(people, people[0].n) + `<div class="ro" style="margin-top:6px">Counts names in Went with, crew you tagged, and Crew Family shows that are in both your logs.</div>` : `<div class="ro">Add who you went with on each show and the crew leaderboard fills in.</div>`}</section>`;
   parts.money = `
     <div class="tiles">${tile("Ticket spend", tix?money(tix):"–")}${tile("Your seats", share?money(share):"–")}${tile("Avg per ticket", avgTix?money2(avgTix):"–")}${tile("Merch haul", merch?money(merch):"–")}${miles ? tile(`Est. ${distLbl()} driven`, Math.round(dist(miles)).toLocaleString()) : ""}${(() => { const n = done.filter(s => orderSpend(s) > 0 || Number(s.merchSpend) > 0).length; return n ? tile("Avg per show", money((tix + merch) / n)) : ""; })()}</div>
@@ -2533,6 +2538,23 @@ async function bandInfoFor(name){
   const p = callAccount("bandInfo", { band: name }).catch(() => ({ found: false, name, err: true }));
   BANDINFO.set(k, p); const v = await p; BANDINFO.set(k, v); return v;
 }
+/* Band page: "What they've been playing" stays closed until tapped (no spoilers, and no lookup unless asked). */
+const RECENT = { open: new Set(), data: new Map() };
+function recentBody(name){
+  const k = normBand(name), r = RECENT.data.get(k);
+  if (r === undefined) { RECENT.data.set(k, null); callAccount("recentSetlists", { band: name }).then(j => RECENT.data.set(k, j.recent || false)).catch(e => RECENT.data.set(k, { err: e.message })).finally(() => { if (S.tab === "band" && normBand(S.band || "") === k) { const box = document.querySelector(".brecent"); if (box) box.innerHTML = recentBody(name); } }); }
+  const cur = RECENT.data.get(k);
+  if (cur === null) return `<div class="ro">Checking setlist.fm…</div>`;
+  if (cur === false) return `<div class="ro">No recent setlists on setlist.fm for them yet.</div>`;
+  if (cur.err) return `<div class="ro">Couldn't reach setlist.fm. Close and open this again in a minute.</div>`;
+  const L = cur.last;
+  return `<div class="ro">Last show with a setlist: <b class="bone">${esc(fmtDate(L.date))}</b> · ${esc([L.venue, L.city].filter(Boolean).join(", "))}${L.tour ? ` · ${esc(L.tour)}` : ""}</div>
+    <ol class="setl">${L.songs.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+    ${cur.of > 1 ? `<div class="lbl" style="margin-top:12px">Most played, last ${cur.of} shows</div><div class="rank">${cur.top.slice(0, 8).map(([song, n]) => `<div class="row"><span class="n">${esc(song)}</span><span class="num lbl" style="color:var(--bone)">${n}/${cur.of}</span><div class="track"><i style="width:${(n / cur.of * 100).toFixed(0)}%"></i></div></div>`).join("")}</div>` : ""}
+    <div class="ro" style="margin-top:8px">From <a href="${esc(L.url || "https://www.setlist.fm")}" target="_blank" rel="noopener">setlist.fm</a></div>`;
+}
+document.addEventListener("toggle", e => { const d = e.target; if (!d || !d.dataset || d.dataset.brecent === undefined) return; const name = d.dataset.brecent, k = normBand(name);
+  if (d.open) { RECENT.open.add(k); const box = d.querySelector(".brecent"); if (box && !box.innerHTML.trim()) box.innerHTML = recentBody(name); } else RECENT.open.delete(k); }, true);
 function renderBand(){
   const name = S.band || "", k = normBand(name);
   const has = s => lineup(s).some(b => normBand(b) === k);
@@ -2575,7 +2597,8 @@ function renderBand(){
       ${dates.length ? `<div class="tdates">${dates.slice(0, 8).map((r, i) => { const p = parse(r.d), inLog = S.shows.some(o => sameShow(o, { date: r.d, venue: r.v, lineup: r.l }));
         return `<div class="ddate${venueVisits(r.v, r.y, myV) ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}</span><div class="pt"><div class="dv">${esc(r.v)}</div><div class="ro">${esc(r.y)}${normBand(r.l[0]) !== k ? ` · with ${esc(r.l[0])}` : ""}</div>
           <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : `${ticketLink(r.u)}<button class="chip catadd" data-bandadd="${i}">+ Add to my shows</button>`}</div></div></div>`; }).join("")}</div>${dates.length > 8 ? `<button class="btn ghost dmore" data-bandmore>See all ${dates.length} in Discover</button>` : ""}`
-        : `<div class="ro">${DISC.months ? "No dates announced in PA, NJ, DE or NY right now." : "Loading tour dates…"}</div>`}</section>
+        : `<div class="ro">${DISC.months ? "No upcoming dates in the areas Pit Log covers right now." : "Loading tour dates…"}</div>`}</section>
+    ${FEAT.setlist ? `<section class="sect"><details class="spoil" data-brecent="${esc(name)}" ${RECENT.open.has(k) ? "open" : ""}><summary><span class="fst"><h3>What they've been playing</h3><span class="ro">Hidden in case you'd rather be surprised. Tap to show their latest setlist.</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="brecent">${RECENT.open.has(k) ? recentBody(name) : ""}</div></details></section>` : ""}
     <section class="sect"><h3>Past tours</h3><div class="ro" style="margin-bottom:8px">Find a night you were at, with the full bill and setlists.</div>${FEAT.setlist ? `<button class="btn" data-bandpast>Search past shows</button>` : `<div class="soon"><b>Coming soon:</b> past tours from setlist.fm.</div>`}</section>
   </div>`;
   S.bandDates = dates.slice(0, 8);
@@ -4821,6 +4844,8 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 84, date: "2026-12-04", icon: "🎶", t: "Songs heard live", d: "Stats → Bands now shows your most-heard songs live, from your shows' setlists.", go: "stats" },
+  { b: 84, date: "2026-12-04", icon: "🙈", t: "What they've been playing", d: "Band pages can show a band's latest setlist and most-played songs. It stays hidden until you tap it, so no spoilers." },
   { b: 83, date: "2026-12-04", icon: "🎤", t: "Setlists, smoother", d: "Get the setlist works on the first tap now. If anyone already pulled a show's setlist, yours fills in when you open it, and recent shows fill in on their own once the setlist is posted." },
   { b: 82, date: "2026-12-04", icon: "🧭", t: "Cleaner Discover", d: "Search and a Filters button up top, one swipeable row of band filters, and tidier tour cards. Where, sort, genre and tour size are all in Filters.", go: "disc" },
   { b: 82, date: "2026-12-04", icon: "📍", t: "Smarter \"venues you've been to\"", d: "Now checks the city and state too, so a Fillmore in another city no longer counts." },

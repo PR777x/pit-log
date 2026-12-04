@@ -675,6 +675,11 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     }
     return res.json({ sets, missing, unknown });
   }
+  if (action === "recentSetlists") {
+    const key = SETLISTFM_API_KEY.value(); if (!key || key === "none") return res.status(503).json({ error: "setlist.fm isn't connected yet" });
+    const band = String((req.body || {}).band || "").trim().slice(0, 120); if (!band) return res.status(400).json({ error: "need a band" });
+    try { return res.json({ recent: await S.recentSetlists(db, key, band) }); } catch (e) { logger.warn("setlist.fm recent", e.message); return res.status(e.status || 502).json({ error: e.message }); }
+  }
   if (action === "setlist" || action === "setlistImport" || action === "pastShows" || action === "pastNight") {
     const key = SETLISTFM_API_KEY.value();
     if (!key || key === "none") return res.status(503).json({ error: "setlist.fm isn't connected yet" });

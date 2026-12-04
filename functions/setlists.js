@@ -113,4 +113,18 @@ async function cachedSetlist(db, key, artist, date, { cacheOnly = false, fetchIm
   await ref.set({ setlist: r.setlist ? { songs: r.setlist.songs, url: r.setlist.url, artist: r.setlist.artist } : null, at: now, date, band: artist });
   return { setlist: r.setlist, cached: false };
 }
-module.exports = { cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
+/* A band's recent nights (for the band page, shown only when someone taps to reveal it): their latest
+   setlist and how often each song came up across their last several shows. Cached a day per band. */
+async function recentSetlists(db, key, band, { fetchImpl, opts, now = Date.now() } = {}){
+  const ref = db.doc(`setlistCache/recent__${normKey(band)}`), c = await ref.get();
+  if (c.exists && now - (c.data().at || 0) < 24 * 36e5) return c.data().data;
+  const j = await get(key, `/search/setlists?artistName=${encodeURIComponent(band)}&p=1&sort=relevance`, fetchImpl, opts);
+  const want = normKey(band);
+  const list = ((j && j.setlist) || []).map(mapSetlist).filter(x => normKey(x.artist) === want && x.songs.length).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10);
+  const count = new Map(); for (const x of list) for (const sg of new Set(x.songs.filter(s => !/\(tape\)$/.test(s)))) count.set(sg, (count.get(sg) || 0) + 1);
+  const data = list.length ? { last: { date: list[0].date, venue: list[0].venue, city: list[0].city, tour: list[0].tour, songs: list[0].songs, url: list[0].url },
+    top: [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12), of: list.length, since: list[list.length - 1].date } : null;
+  await ref.set({ data, at: now, band });
+  return data;
+}
+module.exports = { recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
