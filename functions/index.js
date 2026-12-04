@@ -659,13 +659,29 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     const bands = (Array.isArray(req.body && req.body.bands) ? req.body.bands : []).map(String).filter(Boolean).slice(0, 8);
     return res.json({ links: await artistLinks(bands) });
   }
+  // Every band on one night's bill in one request, spaced out for setlist.fm and shared through the cache.
+  // cacheOnly: answer from what anyone has already looked up, without calling setlist.fm.
+  if (action === "setlistNight") {
+    const key = SETLISTFM_API_KEY.value(), b = req.body || {};
+    if (!key || key === "none") return res.status(503).json({ error: "setlist.fm isn't connected yet" });
+    const date = String(b.date || ""), bands = (Array.isArray(b.bands) ? b.bands : []).map(x => String(x || "").trim()).filter(Boolean).slice(0, 8);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !bands.length) return res.status(400).json({ error: "need a date and bands" });
+    if (date > L.todayET(new Date())) return res.json({ sets: {}, missing: bands, upcoming: true });
+    const sets = {}, missing = [], unknown = [];
+    for (const band of bands) {
+      try { const r = await S.cachedSetlist(db, key, band, date, { cacheOnly: !!b.cacheOnly });
+        if (r.setlist && r.setlist.songs && r.setlist.songs.length) sets[band] = { songs: r.setlist.songs, url: r.setlist.url || "" }; else if (r.unknown) unknown.push(band); else missing.push(band); }
+      catch (e) { logger.warn("setlist.fm", band, e.message); if (!Object.keys(sets).length && e.status === 429) return res.status(429).json({ error: "setlist.fm is busy right now. Try again in a minute." }); unknown.push(band); }
+    }
+    return res.json({ sets, missing, unknown });
+  }
   if (action === "setlist" || action === "setlistImport" || action === "pastShows" || action === "pastNight") {
     const key = SETLISTFM_API_KEY.value();
     if (!key || key === "none") return res.status(503).json({ error: "setlist.fm isn't connected yet" });
     try {
       if (action === "pastShows") return res.json(await cachedPast(key, req.body || {}));
       if (action === "pastNight") return res.json(await S.pastNight(key, req.body || {}));
-      if (action === "setlist") return res.json(await S.findSetlist(key, String(req.body.artist || ""), String(req.body.date || "")));
+      if (action === "setlist") return res.json(await S.cachedSetlist(db, key, String(req.body.artist || ""), String(req.body.date || "")));
       return res.json(await S.attended(key, String(req.body.username || "")));
     } catch (e) { logger.warn("setlist.fm", e.message); return res.status(e.status || 502).json({ error: e.message }); }
   }
@@ -771,6 +787,33 @@ async function runOps(now = new Date()){
   if (problems.length) await mailSupport(`Pit Log daily check: ${errs.length} error${errs.length === 1 ? "" : "s"}${stale ? ", catalog stale" : ""}`, problems.join(""));
   return { errors: errs.length, stale };
 }
+/* ---------- Fill in setlists after the show ----------
+   Each morning, past shows from the last 14 days that have no setlist get one if it's been posted on
+   setlist.fm since (checked through the shared cache, so a night many people logged costs one lookup).
+   Capped well under setlist.fm's 1,440 calls a day. */
+async function runFillSetlists({ key, now = new Date(), budget = 250, fetchImpl, opts } = {}){
+  if (!key || key === "none") return { filled: 0 };
+  const today = L.todayET(now), from = L.addDays(today, -14);
+  const all = await db.collectionGroup("shows").get();
+  let filled = 0, calls = 0;
+  for (const d of all.docs) {
+    const x = d.data(); if (!x.date || x.date < from || x.date >= today || (x.songs && Object.keys(x.songs).length)) continue;
+    if (!/^users\/[^/]+\/shows\//.test(d.ref.path || "")) continue;
+    const songs = {}; let url = "";
+    for (const band of L.lineup(x).slice(0, 6)) {
+      const c = await S.cachedSetlist(db, key, band, x.date, { cacheOnly: calls >= budget, fetchImpl, opts }).catch(() => ({}));
+      if (c && !c.cached && !c.unknown) calls++;
+      if (c && c.setlist && c.setlist.songs && c.setlist.songs.length) { songs[band] = c.setlist.songs; url = url || c.setlist.url || ""; }
+    }
+    if (Object.keys(songs).length) { await d.ref.update({ songs, setlistUrl: url, setlistAuto: true }); filled++; }
+  }
+  return { filled, calls };
+}
+module.exports.runFillSetlists = runFillSetlists;
+exports.fillSetlists = onSchedule({ schedule: "23 9 * * *", timeZone: "America/New_York", secrets: [SETLISTFM_API_KEY], timeoutSeconds: 540 }, async () => {
+  const r = await runFillSetlists({ key: SETLISTFM_API_KEY.value() }); logger.info(`setlists filled on ${r.filled} show(s), ${r.calls || 0} setlist.fm call(s)`);
+});
+
 exports.opsReport = onSchedule({ schedule: "37 7 * * *", timeZone: "America/New_York", secrets: [RESEND_API_KEY] }, () => runOps());
 module.exports.runOps = runOps;
 module.exports.deleteAccount = deleteAccount;

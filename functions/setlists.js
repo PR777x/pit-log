@@ -1,11 +1,21 @@
 // setlist.fm: look up a show's real setlist, and import someone's "attended" list.
 // Needs a free API key (setlist.fm -> API) saved as the SETLISTFM_API_KEY secret.
 const API = "https://api.setlist.fm/rest/1.0";
-async function get(key, path, fetchImpl = fetch){
-  const r = await fetchImpl(API + path, { headers: { "x-api-key": key, Accept: "application/json", "Accept-Language": "en" } });
-  if (r.status === 404) return null;
-  if (!r.ok) { const e = new Error(r.status === 429 ? "setlist.fm is busy, try again in a minute" : `setlist.fm error ${r.status}`); e.status = r.status === 429 ? 429 : 502; throw e; }
-  return r.json();
+// setlist.fm allows about 2 requests a second. Calls from this server are spaced out, and a "too many
+// requests" answer is retried after a short wait instead of failing (that was the "works on the 2nd tap" bug).
+const SPACING = 600; let nextSlot = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function slot(){ const now = Date.now(), at = Math.max(now, nextSlot); nextSlot = at + SPACING; if (at > now) await sleep(at - now); }
+async function get(key, path, fetchImpl = fetch, opts = {}){
+  const wait = opts.sleep || sleep;
+  for (let attempt = 0; ; attempt++) {
+    if (!opts.sleep) await slot();
+    const r = await fetchImpl(API + path, { headers: { "x-api-key": key, Accept: "application/json", "Accept-Language": "en" } });
+    if (r.status === 404) return null;
+    if (r.status === 429 && attempt < 3) { await wait(1200 * (attempt + 1)); continue; }
+    if (!r.ok) { const e = new Error(r.status === 429 ? "setlist.fm is busy, try again in a minute" : `setlist.fm error ${r.status}`); e.status = r.status === 429 ? 429 : 502; throw e; }
+    return r.json();
+  }
 }
 const iso = d => { const [dd, mm, yy] = String(d || "").split("-"); return yy && mm && dd ? `${yy}-${mm}-${dd}` : ""; };
 const dmy = isoDate => { const [y, m, d] = String(isoDate).split("-"); return `${d}-${m}-${y}`; };
@@ -16,9 +26,9 @@ function mapSetlist(x){
   return { id: x.id, date: iso(x.eventDate), artist: (x.artist || {}).name || "", venue: v.name || "", city: [c.name, c.stateCode || (c.country || {}).code].filter(Boolean).join(", "),
     tour: (x.tour || {}).name || "", songs, url: x.url || "" };
 }
-async function findSetlist(key, artist, date, fetchImpl){
+async function findSetlist(key, artist, date, fetchImpl, opts){
   if (!artist || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { const e = new Error("need a band and a date"); e.status = 400; throw e; }
-  const j = await get(key, `/search/setlists?artistName=${encodeURIComponent(artist)}&date=${dmy(date)}&p=1`, fetchImpl);
+  const j = await get(key, `/search/setlists?artistName=${encodeURIComponent(artist)}&date=${dmy(date)}&p=1`, fetchImpl, opts);
   const list = ((j && j.setlist) || []).map(mapSetlist).filter(s => s.songs.length);
   return { setlist: list[0] || null };
 }
@@ -91,4 +101,16 @@ async function pastNight(key, { venueId, date }, fetchImpl){
   bands.sort((a, b) => (songs[b] || []).length - (songs[a] || []).length);
   return { bands, songs, tour, url: (sets.find(s => s.songs.length) || sets[0] || {}).url || "" };
 }
-module.exports = { findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
+/* Shared setlist cache (setlistCache/{date}__{band}): once anyone looks up a band's set for a night, everyone
+   who logged that show gets it without another call. Found sets are kept; "not posted yet" is re-checked
+   after 12 hours, since people add setlists in the days after a show. */
+const normKey = b => String(b || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "").slice(0, 80) || "x";
+async function cachedSetlist(db, key, artist, date, { cacheOnly = false, fetchImpl, opts, now = Date.now() } = {}){
+  const ref = db.doc(`setlistCache/${date}__${normKey(artist)}`), c = await ref.get();
+  if (c.exists) { const x = c.data(); if (x.setlist || now - (x.at || 0) < 12 * 36e5) return { setlist: x.setlist || null, cached: true }; }
+  if (cacheOnly) return { setlist: null, cached: false, unknown: true };
+  const r = await findSetlist(key, artist, date, fetchImpl, opts);
+  await ref.set({ setlist: r.setlist ? { songs: r.setlist.songs, url: r.setlist.url, artist: r.setlist.artist } : null, at: now, date, band: artist });
+  return { setlist: r.setlist, cached: false };
+}
+module.exports = { cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };

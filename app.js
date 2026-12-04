@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=82";
+import { VENUES } from "./venues.js?v=83";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
@@ -1094,14 +1094,35 @@ function slMissing(d, songs){
   return `<div class="slmiss">${miss.map(b => `<div class="slm"><span><b>${esc(b)}</b>: no setlist on setlist.fm yet.</span> <a href="${esc(slSearch(b))}" target="_blank" rel="noopener">Add it on setlist.fm ↗</a></div>`).join("")}
     ${mine && FEAT.setlist ? `<button class="linkbtn" data-getsetlist>Check again</button><span class="ro" id="slmsg"></span>` : ""}</div>`;
 }
+// Someone else already pulled this night's setlist? Opening your copy of the show adds it right away
+// (from the shared cache only, so it never spends setlist.fm lookups).
+const SL_AUTO = new Set();
+async function autoSetlist(d){
+  if (!FEAT.setlist || !d || !d.id || d.id === "__new" || SL_AUTO.has(d.id) || isUpcoming(d) || (d.songs && Object.keys(d.songs).length) || !lineup(d).length) return;
+  if (!S.shows.some(x => x.id === d.id) || S.openFriend) return;
+  SL_AUTO.add(d.id);
+  try { const r = await callAccount("setlistNight", { date: d.date, bands: lineup(d).slice(0, 6), cacheOnly: true });
+    const songs = {}; let url = ""; for (const [b, x] of Object.entries(r.sets || {})) if (x && x.songs && x.songs.length) { songs[b] = x.songs; url = url || x.url || ""; }
+    if (!Object.keys(songs).length) return;
+    const cur = S.shows.find(x => x.id === d.id); if (!cur || (cur.songs && Object.keys(cur.songs).length)) return;
+    await updateDoc(myShow(d.id), { songs, setlistUrl: url });
+    if (draft && draft.id === d.id) { draft.songs = songs; draft.setlistUrl = url; if (S.open === d.id && !S.editing) renderSheet(); }
+    toast("Setlist added from setlist.fm");
+  } catch (_) {}
+}
 async function fetchSetlists(d){
   const msg = $("#slmsg"); if (msg) msg.textContent = "Looking it up…";
   const out = { ...(d.songs || {}) }; let url = d.setlistUrl || "";
-  const have = new Set(Object.keys(out).map(normBand));
-  for (const b of lineup(d).slice(0, 6).filter(b => !have.has(normBand(b)))) {
-    try { const r = await callAccount("setlist", { artist: b, date: d.date }); if (r.setlist && r.setlist.songs.length) { out[b] = r.setlist.songs; url = url || r.setlist.url; } }
-    catch (e) { if (msg) msg.textContent = /connected/.test(e.message) ? "Setlist lookups aren't switched on yet." : "Couldn't reach setlist.fm. Try again later."; return; }
+  const have = new Set(Object.keys(out).map(normBand)), want = lineup(d).slice(0, 6).filter(b => !have.has(normBand(b)));
+  // One request for the whole bill; the server spaces the setlist.fm calls and retries if it's busy.
+  let r = null;
+  for (let attempt = 0; attempt < 2 && !r; attempt++) {
+    try { r = await callAccount("setlistNight", { date: d.date, bands: want }); }
+    catch (e) { if (/connected/.test(e.message)) { if (msg) msg.textContent = "Setlist lookups aren't switched on yet."; return; }
+      if (attempt) { if (msg) msg.textContent = /busy/.test(e.message) ? e.message : "Couldn't reach setlist.fm. Try again in a minute."; return; }
+      if (msg) msg.textContent = "setlist.fm is slow right now, trying again…"; await new Promise(res => setTimeout(res, 2500)); }
   }
+  for (const [b, x] of Object.entries(r.sets || {})) if (x && x.songs && x.songs.length) { out[b] = x.songs; url = url || x.url || ""; }
   const missing = lineup(d).slice(0, 6).filter(b => !Object.keys(out).some(k => normBand(k) === normBand(b)));
   if (!Object.keys(out).length) { if (msg) msg.innerHTML = `No setlists on setlist.fm for that date yet. ${missing.map(b => `<a href="${esc(slSearch(b))}" target="_blank" rel="noopener">Add ${esc(b)} ↗</a>`).join(" · ")}`; return; }
   if (Object.keys(out).length === Object.keys(d.songs || {}).length) { if (msg) msg.textContent = "Still nothing new on setlist.fm."; return; }
@@ -1121,6 +1142,7 @@ function openSheet(id){
   S.open = id; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; S.editing = id === "__new"; S.formOpen = new Map(); trackScreen(id === "__new" ? "add" : "show");
   renderSheet(true);
   document.body.style.overflow = "hidden";
+  if (id !== "__new") autoSetlist(s);
 }
 function closeSheet(){ S.open = null; S.openFriend = null; draft = null; $("#sheetRoot").innerHTML = ""; document.body.style.overflow = ""; renderTab(); }
 
@@ -4799,6 +4821,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 83, date: "2026-12-04", icon: "🎤", t: "Setlists, smoother", d: "Get the setlist works on the first tap now. If anyone already pulled a show's setlist, yours fills in when you open it, and recent shows fill in on their own once the setlist is posted." },
   { b: 82, date: "2026-12-04", icon: "🧭", t: "Cleaner Discover", d: "Search and a Filters button up top, one swipeable row of band filters, and tidier tour cards. Where, sort, genre and tour size are all in Filters.", go: "disc" },
   { b: 82, date: "2026-12-04", icon: "📍", t: "Smarter \"venues you've been to\"", d: "Now checks the city and state too, so a Fillmore in another city no longer counts." },
   { b: 81, date: "2026-12-04", hero: true, icon: "🎤", t: "Setlists are live!", d: "setlist.fm is connected. Get the full setlist for any past show, search old tours in Discover → Past shows, and import your setlist.fm history in Settings.", go: "disc:past" },

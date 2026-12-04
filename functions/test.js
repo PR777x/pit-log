@@ -532,5 +532,23 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     await F.onProfileChange({ params: { uid: "cpA" }, data: { before: { data: () => store.get("users/cpA") }, after: { data: () => ({ ...store.get("users/cpA"), bio: "new" }) } } });
     assert.strictEqual(store.get("friendRequests/cpP_cpA").toName, "stale"); }
 
+  // 27. setlist.fm: busy answers are retried, results are shared, and past shows fill in by themselves
+  { const SLm = require("./setlists"); let n = 0, calls = [];
+    const busyOnce = async url => { calls.push(url); if (n++ === 0) return { ok: false, status: 429, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({ setlist: url.includes("Gojira") ? [{ id: "1", eventDate: "05-10-2025", artist: { name: "Gojira" }, venue: { name: "X", city: { name: "Philadelphia", stateCode: "PA" } }, sets: { set: [{ song: [{ name: "Stranded" }] }] } }] : [] }) }; };
+    const nowait = { sleep: async () => {} };
+    const r1 = await SLm.cachedSetlist(fakeDb, "k", "Gojira", "2025-10-05", { fetchImpl: busyOnce, opts: nowait });
+    assert.deepStrictEqual(r1.setlist.songs, ["Stranded"], "a busy answer is retried, not shown as a failure"); assert.strictEqual(calls.length, 2);
+    const r2 = await SLm.cachedSetlist(fakeDb, "k", "gojira", "2025-10-05", { fetchImpl: busyOnce, opts: nowait });
+    assert.ok(r2.cached && r2.setlist.songs.length === 1 && calls.length === 2, "second person gets it from the shared cache");
+    const r3 = await SLm.cachedSetlist(fakeDb, "k", "Nobody", "2025-10-05", { cacheOnly: true });
+    assert.ok(r3.unknown && !r3.setlist, "cache-only lookups never call setlist.fm");
+    // nightly fill: a show from 3 days ago with no setlist gets one
+    const day = L.addDays(L.todayET(new Date()), -3); store.set("users/slA/shows/x1", { date: day, lineup: ["Gojira", "Nobody"], venue: "X" });
+    store.set("users/slB/shows/x2", { date: day, lineup: ["Gojira"], venue: "X", songs: { Gojira: ["Kept"] } });
+    const fill = await F.runFillSetlists({ key: "k", fetchImpl: busyOnce, opts: nowait });
+    assert.deepStrictEqual(store.get("users/slA/shows/x1").songs, { Gojira: ["Stranded"] }); assert.strictEqual(store.get("users/slA/shows/x1").setlistAuto, true);
+    assert.deepStrictEqual(store.get("users/slB/shows/x2").songs, { Gojira: ["Kept"] }, "existing setlists are left alone"); assert.ok(fill.filled >= 1); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });
