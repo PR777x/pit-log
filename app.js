@@ -3609,6 +3609,7 @@ function actLine(a){
   const who = `<b>@${esc(a.fromHandle || "someone")}</b>`, sh = a.show ? ` <span class="ro">${esc((a.show.lineup || [])[0] || a.show.headline || "a show")}${a.show.date ? " · " + esc(fmtDate(a.show.date)) : ""}</span>` : "";
   switch (a.type) {
     case "request": return ["👋", `${who} wants you in their crew`];
+    case "requestReminder": return ["⏳", `${who} is still waiting on your crew request`];
     case "accepted": return ["🤝", `${who} accepted your crew request`];
     case "familyInvite": return ["🔗", `${who} wants to link logs with you (Crew Family)`];
     case "familyApproved": return ["🔗", `${who} linked logs with you`];
@@ -3664,7 +3665,7 @@ async function markActRead(){
 }
 function actGo(id){
   const a = ACT.find(x => x.id === id); if (!a) return;
-  if (["request", "familyInvite"].includes(a.type)) { S.tab = "crew"; S.crewSel = null; renderTab(); return; }
+  if (["request", "familyInvite", "requestReminder"].includes(a.type)) { S.tab = "crew"; S.crewSel = null; renderTab(); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
   const sid = a.show && a.show.id; if (!sid) return;
   if (a.owner === ME.uid || ["comment", "like"].includes(a.type)) { if (S.shows.some(x => x.id === sid)) openSheet(sid); else toast("That show was deleted"); return; }

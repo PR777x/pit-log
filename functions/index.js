@@ -792,6 +792,28 @@ async function runOps(now = new Date()){
   if (problems.length) await mailSupport(`Pit Log daily check: ${errs.length} error${errs.length === 1 ? "" : "s"}${stale ? ", catalog stale" : ""}`, problems.join(""));
   return { errors: errs.length, stale };
 }
+/* ---------- Crew request reminders ----------
+   A request that's been waiting a week gets one gentle nudge to the person it was sent to: a line in their
+   activity (the bell) and a phone notification if they have crew-request alerts on. Only once per request. */
+async function runRequestReminders(now = new Date()){
+  const cutoff = now.getTime() - 7 * 864e5, pend = await db.collection("friendRequests").where("status", "==", "pending").get();
+  let sent = 0;
+  for (const d of pend.docs) {
+    const r = d.data(), made = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().getTime() : r.createdAt && r.createdAt.seconds ? r.createdAt.seconds * 1000 : 0;
+    if (!made || made > cutoff || r.reminded) continue;
+    const to = await userDoc(r.to), from = await userDoc(r.from); if (!to || !from) { await d.ref.update({ reminded: now.getTime() }); continue; }
+    if ((to.blocked || []).includes(r.from)) { await d.ref.update({ reminded: now.getTime() }); continue; }
+    await activity(r.to, `reqrem_${r.from}`, { type: "requestReminder", from: r.from, fromHandle: handleOf(from), fromName: nameOf(from) });
+    await pushTo(r.to, "requests", { title: "Crew request waiting", body: `@${handleOf(from)} asked to add you to their crew. Tap to answer.`, url: "./?go=inbox", tag: "reqrem-" + r.from }, to);
+    await d.ref.update({ reminded: now.getTime() }); sent++;
+  }
+  return { sent };
+}
+module.exports.runRequestReminders = runRequestReminders;
+exports.requestReminders = onSchedule({ schedule: "41 12 * * *", timeZone: "America/New_York", timeoutSeconds: 300 }, async () => {
+  const r = await runRequestReminders(); if (r.sent) logger.info(`crew request reminders sent: ${r.sent}`);
+});
+
 /* ---------- Fill in setlists after the show ----------
    Each morning, past shows from the last 14 days that have no setlist get one if it's been posted on
    setlist.fm since (checked through the shared cache, so a night many people logged costs one lookup).

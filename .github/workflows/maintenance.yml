@@ -64,3 +64,41 @@ jobs:
           gcloud firestore databases update --database=pit-log --enable-pitr || echo "PITR could not be enabled"
           echo "== now"; gcloud firestore backups schedules list --database=pit-log
           gcloud firestore databases describe --database=pit-log --format="value(pointInTimeRecoveryEnablement,earliestVersionTime)"
+      # Makes the small (480px) copy that lists and grids use, for photos uploaded before the app made them.
+      # Only adds thumb/thumbPath to photos that lack one; prints counts only.
+      - name: Make thumbnails for older photos
+        if: ${{ inputs.task == 'make-thumbnails' }}
+        working-directory: functions
+        run: |
+          npm install --no-save --no-audit --no-fund sharp@0.33.5 >/dev/null
+          node -e '
+            const { initializeApp } = require("firebase-admin/app"); const { getFirestore } = require("firebase-admin/firestore"); const { getStorage } = require("firebase-admin/storage");
+            const sharp = require("sharp"), crypto = require("crypto");
+            initializeApp({ storageBucket: "pit-log.firebasestorage.app" }); const db = getFirestore("pit-log"), bucket = getStorage().bucket();
+            (async () => {
+              const shows = await db.collectionGroup("shows").get(); let made = 0, skipped = 0, failed = 0, docs = 0;
+              for (const d of shows.docs) {
+                if (!/^users\/[^/]+\/shows\//.test(d.ref.path)) continue;
+                const x = d.data(), todo = [];
+                for (const kind of ["photos", "merch"]) for (const m of (Array.isArray(x[kind]) ? x[kind] : [])) if (m && m.path && !m.thumb && (m.type || "image") !== "video") todo.push([kind, m.path]);
+                if (!todo.length) continue;
+                const done = {};
+                for (const [kind, path] of todo) {
+                  try {
+                    const [buf] = await bucket.file(path).download();
+                    const out = await sharp(buf).rotate().resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true }).webp({ quality: 72 }).toBuffer();
+                    const tpath = path.replace(/\/([^/]+)$/, (m0, f) => "/thumb_" + f.replace(/\.[a-z0-9]+$/i, "") + ".webp"), token = crypto.randomUUID();
+                    await bucket.file(tpath).save(out, { contentType: "image/webp", metadata: { cacheControl: "public,max-age=31536000", metadata: { firebaseStorageDownloadTokens: token } } });
+                    done[path] = { thumb: "https://firebasestorage.googleapis.com/v0/b/" + bucket.name + "/o/" + encodeURIComponent(tpath) + "?alt=media&token=" + token, thumbPath: tpath };
+                  } catch (e) { failed++; }
+                }
+                if (!Object.keys(done).length) continue;
+                // Re-read just before writing, and only touch the photos we made copies for.
+                await db.runTransaction(async t => { const cur = (await t.get(d.ref)).data() || {}, patch = {};
+                  for (const kind of ["photos", "merch"]) if (Array.isArray(cur[kind]) && cur[kind].some(m => m && done[m.path] && !m.thumb)) patch[kind] = cur[kind].map(m => m && done[m.path] && !m.thumb ? { ...m, ...done[m.path] } : m);
+                  if (Object.keys(patch).length) t.update(d.ref, patch); });
+                made += Object.keys(done).length; docs++;
+              }
+              console.log("small copies made:", made, "| shows updated:", docs, "| failed:", failed);
+            })().catch(e => { console.log("ERROR", e.message); process.exit(1); });
+          '
