@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails"]
         default: "sync-crew-copies"
 
 jobs:
@@ -101,4 +101,17 @@ jobs:
               }
               console.log("small copies made:", made, "| shows updated:", docs, "| failed:", failed);
             })().catch(e => { console.log("ERROR", e.message); process.exit(1); });
+          '
+      - name: Check a few small copies load
+        if: ${{ inputs.task == 'check-thumbnails' }}
+        working-directory: functions
+        run: |
+          node -e '
+            const { initializeApp } = require("firebase-admin/app"); const { getFirestore } = require("firebase-admin/firestore");
+            initializeApp(); const db = getFirestore("pit-log");
+            (async () => { const shows = await db.collectionGroup("shows").get(); const urls = [];
+              for (const d of shows.docs) for (const k of ["photos", "merch"]) for (const m of (d.data()[k] || [])) if (m && m.thumb) urls.push(m.thumb);
+              console.log("photos with small copies:", urls.length);
+              for (const u of urls.sort(() => Math.random() - .5).slice(0, 5)) { const r = await fetch(u); const b = await r.arrayBuffer(); console.log("load:", r.status, r.headers.get("content-type"), b.byteLength, "bytes"); }
+            })();
           '
