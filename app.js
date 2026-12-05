@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=90";
+import { VENUES } from "./venues.js?v=91";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
@@ -4910,6 +4910,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 91, date: "2026-12-05", icon: "🗺️", t: "Venue map fixed", d: "The map in Stats now shows streets and cities behind your venue dots.", go: "stats:map" },
   { b: 86, date: "2026-12-04", icon: "🙋", t: "Who's in?", d: "Ask your crew who's going to a show, from Discover or any upcoming show. They answer Going, Maybe or Can't, and you see everyone's answer in one place.", go: "inbox", hero: true },
   { b: 86, date: "2026-12-04", icon: "📼", t: "On this day", d: "Home shows the shows you saw on today's date in past years, with an optional morning notification.", go: "home" },
   { b: 86, date: "2026-12-04", icon: "🗺️", t: "Venue map", d: "Stats has a map of every venue you've been to. Bigger dots mean more shows.", go: "stats:map" },
@@ -5231,8 +5232,9 @@ async function drawVenueMap(done){
   let Lf; try { Lf = await loadLeaflet(); } catch (_) { if (msg) msg.textContent = "The map couldn't load. Check your connection and try again."; return; }
   if (!document.body.contains(box)) return;
   const map = Lf.map(box, { scrollWheelZoom: false, tap: true });
-  Lf.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxZoom: 18, subdomains: "abcd",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>' }).addTo(map);
+  // OpenStreetMap's own tiles (free, no key), darkened with CSS to match the app.
+  Lf.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
   const layer = Lf.layerGroup().addTo(map), max = Math.max(...[...vs.values()].map(e => e.n));
   let fitted = 0;
   const paint = done => {

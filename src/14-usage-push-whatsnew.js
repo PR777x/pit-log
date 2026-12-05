@@ -127,6 +127,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 91, date: "2026-12-05", icon: "🗺️", t: "Venue map fixed", d: "The map in Stats now shows streets and cities behind your venue dots.", go: "stats:map" },
   { b: 86, date: "2026-12-04", icon: "🙋", t: "Who's in?", d: "Ask your crew who's going to a show, from Discover or any upcoming show. They answer Going, Maybe or Can't, and you see everyone's answer in one place.", go: "inbox", hero: true },
   { b: 86, date: "2026-12-04", icon: "📼", t: "On this day", d: "Home shows the shows you saw on today's date in past years, with an optional morning notification.", go: "home" },
   { b: 86, date: "2026-12-04", icon: "🗺️", t: "Venue map", d: "Stats has a map of every venue you've been to. Bigger dots mean more shows.", go: "stats:map" },

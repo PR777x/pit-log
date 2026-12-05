@@ -181,8 +181,9 @@ async function drawVenueMap(done){
   let Lf; try { Lf = await loadLeaflet(); } catch (_) { if (msg) msg.textContent = "The map couldn't load. Check your connection and try again."; return; }
   if (!document.body.contains(box)) return;
   const map = Lf.map(box, { scrollWheelZoom: false, tap: true });
-  Lf.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxZoom: 18, subdomains: "abcd",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>' }).addTo(map);
+  // OpenStreetMap's own tiles (free, no key), darkened with CSS to match the app.
+  Lf.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
   const layer = Lf.layerGroup().addTo(map), max = Math.max(...[...vs.values()].map(e => e.n));
   let fitted = 0;
   const paint = done => {
