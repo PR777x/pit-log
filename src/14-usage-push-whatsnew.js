@@ -141,7 +141,7 @@ const WHATS_NEW = [
   { b: 83, date: "2026-12-04", icon: "🎤", t: "Setlists, smoother", d: "Get the setlist works on the first tap now. If anyone already pulled a show's setlist, yours fills in when you open it, and recent shows fill in on their own once the setlist is posted." },
   { b: 82, date: "2026-12-04", icon: "🧭", t: "Cleaner Discover", d: "Search and a Filters button up top, one swipeable row of band filters, and tidier tour cards. Where, sort, genre and tour size are all in Filters.", go: "disc" },
   { b: 82, date: "2026-12-04", icon: "📍", t: "Smarter \"venues you've been to\"", d: "Now checks the city and state too, so a Fillmore in another city no longer counts." },
-  { b: 81, date: "2026-12-04", hero: true, icon: "🎤", t: "Setlists are live!", d: "setlist.fm is connected. Get the full setlist for any past show, search old tours in Discover → Past shows, and import your setlist.fm history in Settings.", go: "disc:past" },
+  { b: 81, date: "2026-12-04", hero: true, pin: true, icon: "🎤", t: "Setlists are live!", d: "setlist.fm is connected. Get the full setlist for any past show, search old tours in Discover → Past shows, and import your setlist.fm history in Settings.", go: "disc:past" },
   { b: 81, date: "2026-12-04", icon: "📝", t: "Missing setlists", d: "If a band's set isn't on setlist.fm yet, the show says so, links you to add it, and can check again later." },
   { b: 79, date: "2026-11-24", icon: "🩹", t: "Crew names and photos fixed", d: "Crew members who changed their name, username or photo now show up correctly for everyone.", go: "crew" },
   { b: 78, date: "2026-11-23", icon: "📊", t: "Stats: see it all", d: "A new All view shows every stat on one page, and Bands now counts the bands you've seen more than once.", go: "stats" },
@@ -189,6 +189,8 @@ function showWhatsNew(all){
   // People who've never been shown this get recent highlights, not the whole history.
   let list = all ? WHATS_NEW : WHATS_NEW.filter(x => x.b > since && x.b <= MY_BUILD);
   if (!all && !since) list = WHATS_NEW.slice(0, 6);
+  // Big launches (pin) go first for anyone who hasn't seen them yet, ahead of newer, smaller updates.
+  if (!all) { const pins = WHATS_NEW.filter(x => x.pin && x.b > since && x.b <= MY_BUILD); list = [...pins, ...list.filter(x => !pins.includes(x))]; }
   if (!list.length) { if (!all) markSeen(); return false; }
   const more = !all && list.length > 6, shown = all ? list : list.slice(0, 6);
   const root = $("#modalRoot");
