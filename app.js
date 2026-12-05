@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=92";
+import { VENUES } from "./venues.js?v=93";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
@@ -5320,17 +5320,22 @@ function youMightLike(){
       c.score += e.r + Math.min(shared.length, 5) * .5; c.why.push({ f, r: e.r, both: shared[0][1].name }); cand.set(k, c);
     }
   }
-  return [...cand.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 6);
+  return [...cand.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 12);
 }
 function likeSection(){
   const list = youMightLike(); if (!list.length) return "";
-  return `<section class="ylike"><h2 class="hh2">You might like</h2><div class="ro" style="margin-bottom:8px">Bands your crew loves, from people who love the same bands you do.</div>
-    ${list.map(c => { const w = c.why.sort((a, b) => b.r - a.r)[0], more = c.why.length - 1;
+  const many = list.length > 1;
+  return `<section class="ylike"><div class="ylhead"><h2 class="hh2">You might like</h2>${many ? `<span class="ylnav"><button type="button" class="ylarr" data-ylgo="-1" aria-label="Previous band" disabled>‹</button><span class="ro ylpos" aria-live="polite">1 / ${list.length}</span><button type="button" class="ylarr" data-ylgo="1" aria-label="Next band">›</button></span>` : ""}</div>
+    <div class="ylrow" id="ylrow">${list.map(c => { const w = c.why.sort((a, b) => b.r - a.r)[0], more = c.why.length - 1;
       return `<div class="ylc"><button type="button" class="ylname" data-bandp="${esc(c.name)}"><b>${esc(c.name)}</b>
-        <span class="ro">@${esc(w.f.handle)} rates them <span class="skulls">${[1,2,3,4,5].map(i => SKULLV(w.r, i)).join("")}</span>${more ? ` +${more} more` : ""}<br>You both love ${esc(w.both)}</span></button>
-        <button type="button" class="btn sm red" data-likebk="${esc(c.name)}" aria-label="Add ${esc(c.name)} to your bucket list">+ Bucket list</button>
-        <button type="button" class="ylx" data-likeno="${esc(c.name)}" aria-label="Don't suggest ${esc(c.name)} again">✕</button></div>`; }).join("")}</section>`;
+        <span class="ro">@${esc(w.f.handle)}${more ? ` +${more}` : ""} <span class="skulls">${[1,2,3,4,5].map(i => SKULLV(w.r, i)).join("")}</span> · you both love ${esc(w.both)}</span></button>
+        <span class="ylbtns"><button type="button" class="btn sm red" data-likebk="${esc(c.name)}" aria-label="Add ${esc(c.name)} to your bucket list">+ Bucket list</button>
+        <button type="button" class="ylx" data-likeno="${esc(c.name)}" aria-label="Don't suggest ${esc(c.name)} again">✕</button></span></div>`; }).join("")}</div></section>`;
 }
+// Carousel: arrows step one card; the counter follows swipes.
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-ylgo]"); if (!b) return; const r = $("#ylrow"); if (r) r.scrollBy({ left: Number(b.dataset.ylgo) * r.clientWidth, behavior: "smooth" }); });
+document.addEventListener("scroll", e => { const r = e.target; if (!r || r.id !== "ylrow") return; const n = r.children.length, i = Math.min(n, Math.round(r.scrollLeft / Math.max(1, r.clientWidth)) + 1), pos = $(".ylpos");
+  if (pos) pos.textContent = `${i} / ${n}`; r.closest(".ylike").querySelectorAll("[data-ylgo]").forEach(x => { x.disabled = Number(x.dataset.ylgo) < 0 ? i <= 1 : i >= n; }); }, true);
 async function likeHide(name){
   const old = (PROFILE.likeNo || []).slice(), list = [...old.filter(x => normBand(x) !== normBand(name)), name].slice(-300);
   PROFILE.likeNo = list; cacheProfile(); if (S.tab === "home") renderHome();

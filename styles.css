@@ -1058,8 +1058,11 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .vmap .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.4)}
 .vmap .leaflet-control-attribution{background:rgba(20,18,17,.8);color:var(--ash,#a2958d)}.vmap .leaflet-control-attribution a{color:var(--bone)}
 .vmap .leaflet-bar a{background:var(--crypt);color:var(--bone);border-color:var(--iron)}
-.ylike{margin:14px 0}.ylike .hh2{margin-bottom:4px}
-.ylc{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;background:var(--crypt);border:1px solid var(--iron);padding:10px;margin-bottom:8px;min-width:0}
-.ylname{background:none;border:0;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0}.ylname b{color:var(--bone);overflow-wrap:anywhere;font-size:17px}
-.ylname .ro{font-size:13px;line-height:1.4}.ylname .skulls{font-size:12px}
-.ylx{width:36px;height:36px;background:none;border:1px solid var(--iron);color:var(--ash,#a2958d);font-size:16px;cursor:pointer}.ylx:hover{color:var(--bone);border-color:var(--blood)}
+.ylike{margin:14px 0}.ylhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}.ylhead .hh2{margin:0}
+.ylnav{display:flex;align-items:center;gap:6px;flex:none}.ylarr{width:36px;height:36px;background:var(--crypt);border:1px solid var(--iron);color:var(--bone);font-size:22px;line-height:1;cursor:pointer}.ylarr:disabled{opacity:.35;cursor:default}.ylpos{min-width:44px;text-align:center;font-size:14px}
+.ylrow{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}.ylrow::-webkit-scrollbar{display:none}
+.ylc{flex:0 0 100%;scroll-snap-align:start;display:flex;flex-direction:column;gap:10px;background:var(--crypt);border:1px solid var(--iron);border-left:3px solid var(--blood);padding:12px;min-width:0;box-sizing:border-box}
+.ylname{background:none;border:0;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column;gap:4px;min-width:0}.ylname b{color:var(--bone);overflow-wrap:anywhere;font-size:19px}
+.ylname .ro{font-size:14px;line-height:1.4}.ylname .skulls{font-size:12px;white-space:nowrap}
+.ylbtns{display:flex;gap:8px;align-items:center}.ylbtns .btn{flex:1}
+.ylx{width:40px;height:36px;flex:none;background:none;border:1px solid var(--iron);color:var(--ash,#a2958d);font-size:16px;cursor:pointer}.ylx:hover{color:var(--bone);border-color:var(--blood)}
