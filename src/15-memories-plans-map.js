@@ -206,7 +206,7 @@ async function drawVenueMap(done){
 
 /* ---------- Clicks for the above ---------- */
 document.addEventListener("click", e => {
-  const t = e.target.closest && e.target.closest("[data-otd],[data-planans],[data-planadd],[data-planmore],[data-plandel],[data-whoshow],[data-dwho],[data-duptag],[data-dupno],[data-copyset]");
+  const t = e.target.closest && e.target.closest("[data-otd],[data-planans],[data-planadd],[data-planmore],[data-plandel],[data-whoshow],[data-dwho],[data-duptag],[data-dupno],[data-copyset],[data-slnear],[data-slnearoff]");
   if (!t || t.closest("#modalRoot")) return;
   if (t.dataset.otd) openSheet(t.dataset.otd);
   else if (t.dataset.planans) { const [id, k] = t.dataset.planans.split("|"); answerPlan(id, k); }
@@ -221,4 +221,6 @@ document.addEventListener("click", e => {
   else if (t.dataset.duptag) dupTag(t.dataset.duptag);
   else if (t.dataset.dupno) dupDismiss(t.dataset.dupno);
   else if (t.hasAttribute("data-copyset")) copySetlist(draft);
+  else if (t.dataset.slnear) slNearPick(t.dataset.slnear);
+  else if (t.dataset.slnearoff) slNearRemove(t.dataset.slnearoff);
 });

@@ -599,5 +599,16 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     const many = Array.from({ length: 10 }, (_, i) => ({ v: "Hall " + i, c: "X" })), r3 = await F.venueGeo(many, f);
     assert.ok(r3.pending >= 4 && Object.keys(r3.pts).length <= 6, "a few new lookups per call"); }
 
+  // 33. Missing setlist: closest other night on the same tour, within 60 days
+  { const SLm = require("./setlists"); let hits = 0;
+    const sl = (id, d, tour, artist = "Dying Wish", venue = "V" + id) => ({ id, eventDate: d, artist: { name: artist }, tour: { name: tour }, venue: { name: venue, city: { name: "C", stateCode: "NY" } }, sets: { set: [{ song: [{ name: "Song " + id }] }] } });
+    const f = async () => { hits++; return { ok: true, status: 200, json: async () => ({ setlist: [
+      sl("far", "01-06-2026", "Old Tour"), sl("other", "20-11-2026", "Fest Run"), sl("near", "16-11-2026", "Fall Tour"), sl("near2", "10-11-2026", "Fall Tour"),
+      sl("same", "18-11-2026", "Fall Tour", "Dying Wish"), sl("trib", "17-11-2026", "Fall Tour", "Dying Wish Tribute"), { ...sl("empty", "19-11-2026", "Fall Tour"), sets: { set: [] } }] }) }; };
+    store.set("users/x", {}); const r = await SLm.nearbySetlists(fakeDb, "k", "Dying Wish", "2026-11-18", { fetchImpl: f, opts: { sleep: async () => {} } });
+    const ds = r.picks.map(x => x.date);
+    assert.strictEqual(ds[0], "2026-11-16", "closest same-tour night first"); assert.ok(!ds.includes("2026-11-18") && !ds.includes("2026-06-01") && !ds.includes("2026-11-17") && !ds.includes("2026-11-19"), "not that night, too far, other artists, or empty sets");
+    const h = hits; await SLm.nearbySetlists(fakeDb, "k", "dying wish", "2026-11-18", { fetchImpl: f, opts: { sleep: async () => {} } }); assert.strictEqual(hits, h, "cached"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

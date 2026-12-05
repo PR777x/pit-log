@@ -127,4 +127,31 @@ async function recentSetlists(db, key, band, { fetchImpl, opts, now = Date.now()
   await ref.set({ data, at: now, band });
   return data;
 }
-module.exports = { recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
+
+/* No setlist for a band's night? Find the closest other night on the same run that has one.
+   Looks a few pages back through that year (newest first) for nights within 60 days, prefers the
+   same tour as the closest one, and returns the best pick plus a few others. Cached per band + date. */
+const dayGap = (a, b) => Math.abs((Date.parse(a) - Date.parse(b)) / 864e5);
+async function nearbySetlists(db, key, band, date, { fetchImpl, opts, now = Date.now() } = {}){
+  if (!band || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { const e = new Error("need a band and a date"); e.status = 400; throw e; }
+  const ref = db.doc(`setlistCache/near__${date}__${normKey(band)}`), c = await ref.get();
+  if (c.exists) { const x = c.data(); if (now - (x.at || 0) < (x.data ? 7 : 1) * 864e5) return x.data; }
+  const want = normKey(band), found = new Map(), years = [Number(date.slice(0, 4))];
+  if (date.slice(5) <= "02-28") years.push(years[0] - 1); if (date.slice(5) >= "11-01") years.push(years[0] + 1);
+  for (const y of years) for (let p = 1; p <= 3; p++) {
+    const j = await get(key, `/search/setlists?artistName=${encodeURIComponent(band)}&year=${y}&p=${p}`, fetchImpl, opts);
+    const list = ((j && j.setlist) || []).map(mapSetlist);
+    for (const x of list) if (normKey(x.artist) === want && x.songs.length && x.date !== date && dayGap(x.date, date) <= 60) found.set(x.id, x);
+    const dates = list.map(x => x.date).filter(Boolean).sort();
+    if (!list.length || list.length < 20 || (dates[0] && dates[0] < date && dayGap(dates[0], date) > 60)) break;
+  }
+  const all = [...found.values()].sort((a, b) => dayGap(a.date, date) - dayGap(b.date, date));
+  // The run this night most likely belonged to: the tour name that shows up most within three weeks of it.
+  const tc = new Map(); for (const x of all) if (x.tour && dayGap(x.date, date) <= 21) tc.set(x.tour, (tc.get(x.tour) || 0) + 1);
+  const tour = [...tc.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || (all[0] && all[0].tour), rank = x => dayGap(x.date, date) + (tour && x.tour !== tour ? 45 : 0);
+  const pick = all.sort((a, b) => rank(a) - rank(b)).slice(0, 4).map(x => ({ date: x.date, venue: x.venue, city: x.city, tour: x.tour, songs: x.songs, url: x.url }));
+  const data = pick.length ? { picks: pick } : null;
+  await ref.set({ data, at: now, band, date });
+  return data;
+}
+module.exports = { nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };

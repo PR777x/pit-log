@@ -1043,3 +1043,7 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 @media (max-width:520px){.vmap{height:300px}}
 .statseg{display:grid;grid-template-columns:repeat(6,1fr);overflow:visible}.statseg button{min-width:0;padding:9px 4px;font-size:13px;letter-spacing:.04em;white-space:nowrap}
 @media (max-width:560px){.statseg{grid-template-columns:repeat(3,1fr)}.statseg button{border-bottom:1px solid var(--iron)}}
+.slfrom{font-size:13px;margin:2px 0 6px;padding:6px 8px;border-left:3px solid var(--iron);background:var(--crypt)}.slfrom a{color:var(--blood-hi)}
+.slm .linkbtn{padding:0}
+.slpick{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--iron);min-width:0}.slpick>div{min-width:0;overflow-wrap:anywhere}
+.slpick details{margin-top:4px;font-size:14px}.slpick summary{cursor:pointer;color:var(--ash,#a2958d)}.slpick ol{margin:6px 0 0 18px;padding:0}

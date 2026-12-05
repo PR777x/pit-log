@@ -677,6 +677,11 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     }
     return res.json({ sets, missing, unknown });
   }
+  if (action === "setlistNearby") {
+    const key = SETLISTFM_API_KEY.value(); if (!key || key === "none") return res.status(503).json({ error: "setlist.fm isn't connected yet" });
+    const b = req.body || {}, band = String(b.band || "").trim().slice(0, 120), date = String(b.date || "");
+    try { return res.json({ near: await S.nearbySetlists(db, key, band, date) }); } catch (e) { logger.warn("setlist.fm nearby", e.message); return res.status(e.status || 502).json({ error: e.message }); }
+  }
   if (action === "recentSetlists") {
     const key = SETLISTFM_API_KEY.value(); if (!key || key === "none") return res.status(503).json({ error: "setlist.fm isn't connected yet" });
     const band = String((req.body || {}).band || "").trim().slice(0, 120); if (!band) return res.status(400).json({ error: "need a band" });

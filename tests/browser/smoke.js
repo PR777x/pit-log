@@ -15,6 +15,10 @@ require('./run.js')(async (p, shot) => {
   await step('went together', async () => { await p.click('[data-duptag="s0"]'); await p.waitForTimeout(500);
     assert.ok(await p.evaluate(() => (window.__STORE['users/me/shows/s0'].taggedUids || []).includes('fr1')), 'tagged'); assert.ok(!(await has('.dupoffer')), 'offer gone'); });
   await step('setlist', async () => { await p.click('[data-getsetlist]'); await p.waitForTimeout(2500); assert.ok(await p.evaluate(() => !!(window.__STORE['users/me/shows/s0'].songs || {}).Imminence), 'setlist saved'); assert.ok(await has('.vset a.song[href*="open.spotify.com/search"]'), 'songs link to Spotify'); assert.ok(await has('[data-copyset]')); });
+  await step('setlist from another night', async () => { await p.click('[data-slnear="Dying Wish"]'); await p.waitForTimeout(500); assert.ok(await has('#modalRoot [data-slnuse="0"]'));
+    await p.click('[data-slnuse="0"]'); await p.waitForTimeout(500); const sh = await p.evaluate(() => window.__STORE['users/me/shows/s0']);
+    assert.deepStrictEqual(sh.songs['Dying Wish'], ['Lost Ones', 'Until Mourning Comes']); assert.strictEqual(sh.slFrom['Dying Wish'].date, '2026-11-16'); assert.ok(await has('.slfrom'), 'marked as another night');
+    assert.ok(await has('.slmiss a[href*="setlist.fm"]'), 'still points to setlist.fm for the rest'); });
   await step('edit form', async () => { await p.click('[data-editmode]'); await p.waitForTimeout(400); assert.ok(await has('details.fsec')); await p.click('[data-close]').catch(() => p.goBack()); await p.waitForTimeout(400); });
   await step('discover tours', async () => { await p.click('#tab-disc'); await p.waitForTimeout(900); assert.ok(await has('.tourcard')); });
   await step('ask who', async () => { await p.evaluate(() => document.querySelector('[data-dtoggle]')?.click()); await p.waitForTimeout(300); await p.click('[data-dwho]'); await p.waitForTimeout(300);
