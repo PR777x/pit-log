@@ -569,5 +569,35 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.ok(!store.get("friendRequests/rqB_rqC").reminded, "newer requests left alone");
     const r2 = await F.runRequestReminders(); assert.ok(!Object.keys(store.get("users/rqB/activity/reqrem_rqA")).length || r2.sent === 0, "only once"); }
 
+  // 30. On this day: one 9 AM push for a show from this date in an earlier year
+  { const nine = new Date(); const lp = L.localParts("America/New_York", nine); nine.setTime(nine.getTime() + (9 - lp.hour) * 3600e3);
+    const d9 = L.localParts("America/New_York", nine).date, past = (Number(d9.slice(0, 4)) - 3) + d9.slice(4);
+    store.set("users/zoe/shows/old1", { date: past, lineup: ["Converge"], venue: "Union Transfer", city: "Philadelphia, PA" });
+    PUSHES.length = 0; await F.runPushHourly(nine);
+    assert.ok(PUSHES.some(m => /On this day/.test(m.data.title) && /3 years ago: Converge/.test(m.data.body)), "on this day push");
+    PUSHES.length = 0; await F.runPushHourly(nine); assert.ok(!PUSHES.some(m => /On this day/.test(m.data.title)), "once a day");
+    store.set("users/zoe", { ...store.get("users/zoe"), settings: { ...store.get("users/zoe").settings, pushMemories: "off" } });
+    assert.strictEqual(await F.pushTo("zoe", "memories", { title: "x" }), 0, "can be switched off"); }
+
+  // 31. Who's in?: only crew hear about it; answers go back to the asker; old asks are cleaned up
+  { store.set("users/plA", { name: "Ann", handle: "ann" }); store.set("users/plB", { name: "Bo", handle: "bo" }); store.set("users/plC", { name: "Cy", handle: "cy" });
+    store.set("friendRequests/plA_plB", { from: "plA", to: "plB", status: "accepted" });
+    const p0 = { by: "plA", date: "2099-05-01", lineup: ["Gojira"], venue: "The Met", city: "Philadelphia, PA", crew: ["plA", "plB", "plC"], answers: { plA: "going" } };
+    await F.onPlanWrite({ params: { id: "pl1" }, data: { before: { exists: false }, after: { exists: true, data: () => p0 } } });
+    assert.strictEqual(store.get("users/plB/activity/plan_pl1").type, "plan"); assert.ok(!store.has("users/plC/activity/plan_pl1"), "not in their crew: no notice");
+    const p1 = { ...p0, answers: { plA: "going", plB: "maybe" } };
+    await F.onPlanWrite({ params: { id: "pl1" }, data: { before: { exists: true, data: () => p0 }, after: { exists: true, data: () => p1 } } });
+    assert.strictEqual(store.get("users/plA/activity/planans_pl1_plB").answer, "maybe");
+    store.set("plans/old", { by: "plA", date: "2020-01-01", crew: ["plA"] }); store.set("plans/pl1", p1);
+    await F.runRequestReminders(); assert.ok(!store.has("plans/old") && store.has("plans/pl1"), "old asks cleared"); }
+
+  // 32. Venue map: cached lookups, city fallback, a few new places per call
+  { let calls = 0; const f = async q => { calls++; return /Nowhere Hall/.test(q) ? null : /^Smallville/.test(q) ? [40, -75] : [39.95, -75.16]; };
+    const r1 = await F.venueGeo([{ v: "Union Transfer", c: "Philadelphia, PA" }, { v: "Nowhere Hall", c: "Smallville, PA" }], f);
+    assert.deepStrictEqual(r1.pts["Union Transfer|Philadelphia, PA"], [39.95, -75.16, 0]); assert.deepStrictEqual(r1.pts["Nowhere Hall|Smallville, PA"], [40, -75, 1], "city fallback");
+    const c1 = calls; await F.venueGeo([{ v: "union transfer", c: "Philadelphia, PA" }], f); assert.strictEqual(calls, c1, "cached");
+    const many = Array.from({ length: 10 }, (_, i) => ({ v: "Hall " + i, c: "X" })), r3 = await F.venueGeo(many, f);
+    assert.ok(r3.pending >= 4 && Object.keys(r3.pts).length <= 6, "a few new lookups per call"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

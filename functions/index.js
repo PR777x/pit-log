@@ -186,7 +186,7 @@ const handleOf = u => (u && u.handle) || "someone";
 /* ---------- Phone notifications (web push through Firebase Cloud Messaging) ----------
    Each phone that turned notifications on has a token at users/{uid}/push/{id}. Every kind can be switched off
    in Settings; 🤘 likes start off. Tokens the phone has dropped are cleaned up when a send fails. */
-const PUSH_PREF = { requests: "pushRequests", tags: "pushTags", comments: "pushComments", likes: "pushLikes", reminders: "pushReminders", onsale: "pushOnsale", announce: "pushAnnounce" };
+const PUSH_PREF = { requests: "pushRequests", tags: "pushTags", comments: "pushComments", likes: "pushLikes", reminders: "pushReminders", onsale: "pushOnsale", announce: "pushAnnounce", plans: "pushPlans", memories: "pushMemories" };
 const PUSH_OFF_BY_DEFAULT = new Set(["pushLikes"]);
 let messaging = null;
 const pushPrefOn = (u, kind) => { const k = PUSH_PREF[kind], v = ((u && u.settings) || {})[k]; return v ? v === "on" : !PUSH_OFF_BY_DEFAULT.has(k); };
@@ -643,6 +643,8 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
       return res.json({ zip, lat: Math.round(Number(pl.latitude) * 100) / 100, lng: Math.round(Number(pl.longitude) * 100) / 100, state: pl["state abbreviation"] || "", place: pl["place name"] || "" });
     } catch (e) { logger.warn("geoZip", e.message); return res.status(502).json({ error: "Location lookup is down. Try again later." }); }
   }
+  // Venue map: coordinates for the venues someone has been to (cached; a few new lookups per call).
+  if (action === "venueGeo") return res.json(await venueGeo((req.body || {}).venues));
   // People you may know: friends of your crew, and people who logged the same shows as you.
   if (action === "suggestPeople") return res.json(await suggestPeople(uid));
   if (action === "features") { const k = SETLISTFM_API_KEY.value(); return res.json({ setlist: !!k && k !== "none", admin: isAdmin(au) }); }
@@ -758,6 +760,15 @@ async function runPushHourly(now = new Date()){
       }
       if (Object.keys(hit).length) patch.pushSale = { ...done, ...hit };
     }
+    // On this day: 9 AM, a past show from this date in an earlier year.
+    if (lp.hour === 9 && m.pushMemo !== lp.date && pushPrefOn(d, "memories")) {
+      const md = lp.date.slice(5), yr = Number(lp.date.slice(0, 4)), s = await db.collection(`users/${u.id}/shows`).get();
+      const hits = s.docs.map(x => ({ ...x.data(), id: x.id })).filter(x => typeof x.date === "string" && x.date.slice(5) === md && Number(x.date.slice(0, 4)) < yr)
+        .sort((a, b) => a.date.localeCompare(b.date));
+      if (hits.length) { const h = hits[0], n = yr - Number(h.date.slice(0, 4));
+        sent += await pushTo(u.id, "memories", { title: "On this day 📼", body: `${n} year${n > 1 ? "s" : ""} ago: ${L.showLine(L.showSummary(h, h.id))}${h.venue ? " at " + h.venue : ""}${hits.length > 1 ? ` (+${hits.length - 1} more)` : ""}`, url: `./?go=show&o=${u.id}&s=${h.id}`, tag: "otd" }, d); }
+      patch.pushMemo = lp.date;
+    }
     if (lp.hour === 10 && m.pushAnn !== lp.date && pushPrefOn(d, "announce") && Array.isArray(d.bucket) && d.bucket.length) {
       if (!recent) { const r = await db.doc("catalogMeta/recent").get(); recent = r.exists ? JSON.parse(r.data().data || "[]") : []; }
       const want = new Set(d.bucket.map(C.normBand)), today = lp.date;
@@ -807,7 +818,10 @@ async function runRequestReminders(now = new Date()){
     await pushTo(r.to, "requests", { title: "Crew request waiting", body: `@${handleOf(from)} asked to add you to their crew. Tap to answer.`, url: "./?go=inbox", tag: "reqrem-" + r.from }, to);
     await d.ref.update({ reminded: now.getTime() }); sent++;
   }
-  return { sent };
+  // Who's in? asks for shows more than two weeks gone are cleaned up.
+  const old = await db.collection("plans").where("date", "<", L.todayET(new Date(now.getTime() - 14 * 864e5))).limit(300).get();
+  if (old.docs.length) { const b = db.batch(); old.docs.forEach(x => b.delete(x.ref)); await b.commit(); }
+  return { sent, plansCleared: old.docs.length };
 }
 module.exports.runRequestReminders = runRequestReminders;
 exports.requestReminders = onSchedule({ schedule: "41 12 * * *", timeZone: "America/New_York", timeoutSeconds: 300 }, async () => {
@@ -858,3 +872,67 @@ exports.unsubscribe = onRequest({ cors: false }, async (req, res) => {
 });
 
 module.exports.runDigest = runDigest; // used by the tests
+
+/* ---------- Who's in? ----------
+   plans/{id}: one person asks some of their crew about a show; each person answers Going / Maybe / Can't.
+   Only people who are actually in the asker's crew hear about it. */
+const ANSWER_WORD = { going: "is in 🤘", maybe: "is a maybe", no: "can't make it" };
+exports.onPlanWrite = onDocumentWritten({ document: "plans/{id}", database: DB_ID }, async event => {
+  const before = event.data.before.exists ? event.data.before.data() : null, after = event.data.after.exists ? event.data.after.data() : null;
+  if (!after) return;
+  await planNotify(event.params.id, before, after);
+});
+async function planNotify(id, before, after){
+  const by = after.by, show = { id: "", date: after.date || "", lineup: (after.lineup || []).slice(0, 4), venue: after.venue || "", city: after.city || "" };
+  const line = `${L.showLine(show)} · ${L.placeLine(show)}`;
+  let sent = 0;
+  const was = new Set((before && before.crew) || []), fresh = (after.crew || []).filter(u => u !== by && !was.has(u));
+  if (fresh.length) { const bu = await userDoc(by);
+    for (const uid of fresh.slice(0, 30)) {
+      if (!(await relation(by, uid)).friends) continue;
+      const u = await userDoc(uid); if (!u || (u.blocked || []).includes(by)) continue;
+      await activity(uid, `plan_${id}`, { type: "plan", from: by, fromHandle: handleOf(bu), fromName: nameOf(bu), show, plan: id });
+      await pushTo(uid, "plans", { title: `Who's in? @${handleOf(bu)} is asking`, body: line, url: "./?go=inbox", tag: "plan-" + id }, u); sent++;
+    }
+  }
+  if (before) { const a0 = before.answers || {}, a1 = after.answers || {};
+    for (const [uid, ans] of Object.entries(a1)) {
+      if (uid === by || a0[uid] === ans || !ANSWER_WORD[ans]) continue;
+      const who = await userDoc(uid), bu = await userDoc(by); if (!bu) continue;
+      await activity(by, `planans_${id}_${uid}`, { type: "planAnswer", from: uid, fromHandle: handleOf(who), fromName: nameOf(who), show, plan: id, answer: ans });
+      await pushTo(by, "plans", { title: `@${handleOf(who)} ${ANSWER_WORD[ans]}`, body: line, url: "./?go=inbox", tag: "planans-" + id }, bu); sent++;
+    }
+  }
+  return sent;
+}
+module.exports.planNotify = planNotify;
+/* ---------- Venue coordinates for the map in Stats ----------
+   OpenStreetMap's Nominatim (1 request a second, so at most 6 new places per call). Cached in geoCache/{key};
+   places it can't find are re-tried after 30 days. If the venue itself isn't found, the city is used (approx). */
+const geoKey = (v, c) => crypto.createHash("sha1").update(A.norm(v) + "|" + A.norm(c)).digest("hex").slice(0, 32);
+let geoLast = 0;
+async function nominatim(q){
+  const wait = geoLast + 1100 - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait)); geoLast = Date.now();
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us,ca&q=${encodeURIComponent(q)}`, { headers: { "User-Agent": "PitLog/1.0 (https://thepitlog.com)", "Accept-Language": "en" } });
+  if (!r.ok) throw new Error("nominatim " + r.status);
+  const j = await r.json(), h = j && j[0]; return h ? [Math.round(Number(h.lat) * 1e4) / 1e4, Math.round(Number(h.lon) * 1e4) / 1e4] : null;
+}
+async function venueGeo(list, fetcher = nominatim){
+  const want = (Array.isArray(list) ? list : []).slice(0, 120).map(x => ({ v: String((x && x.v) || "").trim().slice(0, 100), c: String((x && x.c) || "").trim().slice(0, 80) })).filter(x => x.v || x.c);
+  const out = {}; let looked = 0, pending = 0;
+  const refs = want.map(x => db.doc(`geoCache/${geoKey(x.v, x.c)}`));
+  const snaps = refs.length ? await Promise.all(refs.map(r => r.get())) : [];
+  for (let i = 0; i < want.length; i++) {
+    const x = want[i], k = x.v + "|" + x.c, c = snaps[i];
+    if (c.exists && (c.data().p || Date.now() - c.data().at < 30 * 864e5)) { if (c.data().p) out[k] = [...c.data().p, c.data().approx ? 1 : 0]; continue; }
+    if (looked >= 6) { pending++; continue; }
+    try {
+      looked++; let p = x.v ? await fetcher(`${x.v}, ${x.c}`) : null, approx = false;
+      if (!p && x.c) { looked++; p = await fetcher(x.c); approx = !!p; }
+      await refs[i].set({ v: x.v, c: x.c, p: p || null, approx, at: Date.now() });
+      if (p) out[k] = [...p, approx ? 1 : 0];
+    } catch (e) { logger.warn("venueGeo", e.message); pending++; break; }
+  }
+  return { pts: out, pending };
+}
+module.exports.venueGeo = venueGeo;

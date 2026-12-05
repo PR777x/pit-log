@@ -5,6 +5,15 @@
   S["users/me/prefs/home"] = { zip: "19446", lat: 40.24, lng: -75.28, state: "PA", place: "Lansdale", radius: 100 };
   const shows = [["Imminence", "The Fillmore Philadelphia", "Philadelphia, PA", -17], ["Lacuna Coil", "Reverb", "Reading, PA", -60], ["Knocked Loose", "Union Transfer", "Philadelphia, PA", -120], ["Insomnium", "Reverb", "Reading, PA", 14]];
   shows.forEach(([b, v, c, n], i) => S["users/me/shows/s" + i] = { date: d(n), lineup: i === 0 ? [b, "Dying Wish", "Gaerea"] : [b], venue: v, city: c, rating: n < 0 ? 4 : 0, photos: [], merch: [], ...(n < 0 ? { songs: { [b]: ["Heaven's a Lie", "Swamped", "Intro (tape)", "Song " + i] } } : {}) });
+  // Build 86: a crew member (10th show = a feed milestone, same night as s0 = "went together" offer), a Who's in? ask, an On this day show
+  S["users/fr1"] = { name: "Dana Quill", handle: "djenty", settings: {} };
+  S["friendRequests/fr1_me"] = { from: "fr1", to: "me", status: "accepted", fromName: "Dana Quill", fromHandle: "djenty", toName: "Pat Reeves", toHandle: "patpit" };
+  for (let i = 1; i < 10; i++) S["users/fr1/shows/old" + i] = { date: d(-400 - i * 20), lineup: ["Band " + i], venue: "Somewhere", city: "Philadelphia, PA" };
+  S["users/fr1/shows/f0"] = { date: d(-17), lineup: ["Imminence", "Dying Wish"], venue: "The Fillmore Philadelphia", city: "Philadelphia, PA", rating: 5, addedAt: Date.now() - 3600e3 };
+  S["plans/p1"] = { by: "fr1", byHandle: "djenty", byName: "Dana Quill", date: d(21), venue: "Starland Ballroom", city: "Sayreville, NJ", lineup: ["Gojira"], tour: "", url: "", crew: ["fr1", "me"], answers: { fr1: "going" } };
+  const ago = new Date(); ago.setFullYear(ago.getFullYear() - 2);
+  const loc = x => x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
+  S["users/me/shows/s9"] = { date: loc(ago), lineup: ["Converge"], venue: "Union Transfer", city: "Philadelphia, PA", rating: 4.5, photos: [], merch: [] };
   const C = { "Philadelphia, PA": [39.95, -75.16], "Reading, PA": [40.33, -75.93], "New York, NY": [40.75, -73.99], "San Francisco, CA": [37.77, -122.42], "Newark, NJ": [40.73, -74.17] };
   const rows = []; const bands = [["Gojira", "Fortitude Tour"], ["Lacuna Coil", "Sleepless Empire"], ["Knocked Loose", ""], ["Spiritbox", "Tsunami Sea Tour"], ["Nu Metal Values Tribute Festival: Vote Durst", ""], ["Imminence", "Axis Mundi"]];
   bands.forEach(([b, t], i) => [["Reverb", "Reading, PA"], ["The Fillmore", "Philadelphia, PA"], ["Terminal 5", "New York, NY"], ["Prudential Center", "Newark, NJ"]].forEach(([v, y], j) => { if ((i + j) % 2) return; const c = C[y]; rows.push({ i: "e" + i + j, d: d(20 + i * 7 + j), h: "19:00", l: [b, "Support " + i], c: 0, v, y, t, u: "https://tix", g: i % 2 ? "Rock" : "Metal", s: "", f: i === 4 ? d(-1) : "", o: "", a: c[0], n: c[1] }); }));

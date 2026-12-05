@@ -208,7 +208,7 @@ function feedBlock(){
     if (up && !mine) chips.push(`<span class="chip up">${s.date === todayISO ? "Tonight" : "Upcoming"}</span>`);
     return `<article class="fitem">${avatar(f.photo, f.name, "sm")}
       <button class="fmain" data-fopen="${esc(f.uid)}|${esc(s.id)}" aria-label="Open ${esc(headline(s))}">
-        <div class="fwho"><b>${whoTxt}</b> ${verb}${at ? ` <span class="ro">· ${esc(relTime(at))}</span>` : ""}</div>
+        ${(m => m ? `<div class="fmile">${esc(m)}</div>` : "")(feedMilestone(f, s))}<div class="fwho"><b>${whoTxt}</b> ${verb}${at ? ` <span class="ro">· ${esc(relTime(at))}</span>` : ""}</div>
         <div class="fshow">${esc(headline(s) || "A show")}</div>
         <div class="ro">${esc([support(s).length ? "w/ " + support(s).slice(0, 3).join(", ") : "", s.venue, fmtDate(s.date)].filter(Boolean).join(" · "))}</div>
         ${!up && Number(s.rating) ? `<div>${skull(Number(s.rating))}</div>` : ""}

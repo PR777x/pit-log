@@ -3,13 +3,13 @@
    "Recent" is everything the server logged for you: comments, horns, accepts, tags. */
 let ACT = [];
 const actMs = x => { const a = x && x.at; return !a ? Date.now() : typeof a.toMillis === "function" ? a.toMillis() : a.seconds ? a.seconds * 1000 : Date.parse(a) || Date.now(); };
-const ACTIONABLE = new Set(["request", "familyInvite", "tagged", "photoTag"]);
+const ACTIONABLE = new Set(["request", "familyInvite", "tagged", "photoTag", "plan"]);
 function needsYou(){
   if (!ME) return { inc: [], fam: [], tags: [] };
   return { inc: REQ.in.filter(r => r.status === "pending"), fam: friendList().filter(f => f.famState === "pending" && f.famBy && f.famBy !== ME.uid), tags: S.loaded ? tagInbox() : [] };
 }
 function bellCount(){
-  const n = needsYou(); return n.inc.length + n.fam.length + n.tags.filter(x => x.stage === "ask").length + ACT.filter(a => !a.read && !ACTIONABLE.has(a.type)).length;
+  const n = needsYou(); return n.inc.length + n.fam.length + n.tags.filter(x => x.stage === "ask").length + plansWaiting().length + ACT.filter(a => !a.read && !ACTIONABLE.has(a.type)).length;
 }
 function updateBell(){
   const b = $("#bellBtn"); if (!b || b.hidden) return; const n = bellCount();
@@ -33,6 +33,8 @@ function actLine(a){
     case "photoTag": return ["📸", `${who} tagged you in a photo from${sh}`];
     case "comment": return ["💬", `${who} commented on${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
     case "like": return ["🤘", `${who} threw the horns on${sh}`];
+    case "plan": return ["🙋", `${who} asked who's in for${sh}`];
+    case "planAnswer": return ["🙋", `${who} ${a.answer === "going" ? "is in for" : a.answer === "maybe" ? "is a maybe for" : "can't make"}${sh}`];
     default: return ["•", `${who}${sh}`];
   }
 }
@@ -68,6 +70,7 @@ function renderInbox(){
       <div class="prow">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)} wants to link logs</div></div>
       <button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div>`).join("")}</div></section>`;
   if (tags.length) html += tagInboxBlock();
+  html += plansInbox() + dupInbox();
   const list = ACT.slice(0, 40);
   html += `<section class="sect"><h3>Recent</h3>${list.length ? `<div class="actlist">${list.map(a => { const [ic, txt] = actLine(a); return `<button class="actrow${a.read ? "" : " unread"}" data-actgo="${esc(a.id)}"><span class="actic" aria-hidden="true">${ic}</span><span class="actt">${txt}</span><span class="actago">${agoText(actMs(a))}</span></button>`; }).join("")}</div>`
     : `<div class="empty"><h3>All quiet</h3><div>Comments, 🤘s, tags and crew requests show up here.</div></div>`}</section></div>`;
@@ -81,6 +84,7 @@ async function markActRead(){
 }
 function actGo(id){
   const a = ACT.find(x => x.id === id); if (!a) return;
+  if (["plan", "planAnswer"].includes(a.type)) { S.tab = "inbox"; renderTab(); setTimeout(() => $(".sect.plans")?.scrollIntoView({ block: "start" }), 50); return; }
   if (["request", "familyInvite", "requestReminder"].includes(a.type)) { S.tab = "crew"; S.crewSel = null; renderTab(); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
   const sid = a.show && a.show.id; if (!sid) return;
@@ -365,7 +369,9 @@ function settingsBody(id){
       selectRow("pushLikes", "🤘 on your shows", "Each time someone throws you the horns.", [["on", "On"], ["off", "Off"]], set.pushLikes),
       selectRow("pushReminders", "Show day", "Around noon on the day of a show you're going to.", [["on", "On"], ["off", "Off"]], set.pushReminders),
       selectRow("pushOnsale", "Tickets on sale", "About an hour before tickets go on sale for tours you marked Interested.", [["on", "On"], ["off", "Off"]], set.pushOnsale),
-      selectRow("pushAnnounce", "New tour dates", "Around 10 AM when a bucket-list band announces dates near you.", [["on", "On"], ["off", "Off"]], set.pushAnnounce)].join("");
+      selectRow("pushAnnounce", "New tour dates", "Around 10 AM when a bucket-list band announces dates near you.", [["on", "On"], ["off", "Off"]], set.pushAnnounce),
+      selectRow("pushPlans", "Who's in?", "When your crew asks who's going to a show, and when people answer yours.", [["on", "On"], ["off", "Off"]], set.pushPlans),
+      selectRow("pushMemories", "On this day", "Around 9 AM when you saw a show on this date in an earlier year.", [["on", "On"], ["off", "Off"]], set.pushMemories)].join("");
   if (id === "notify") return `<div class="ro" style="margin:4px 0 10px">Emails come from alerts@thepitlog.com and go to ${esc((ME && ME.email) || "the address you sign in with")}.</div>` + [
       selectRow("emailDigest", "Daily digest", "One email around 6 PM, only on days something happened: crew requests, tags, shows your crew adds, and show reminders. Weekly sends it Sundays instead.", [["daily", "Daily"], ["weekly", "Weekly"], ["off", "Off"]], set.emailDigest),
       selectRow("emailRequests", "Include crew requests", "Crew requests, accepts and Crew Family invites, in the digest.", [["on", "Include"], ["off", "Leave out"]], set.emailRequests),

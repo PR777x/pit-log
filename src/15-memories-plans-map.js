@@ -1,0 +1,224 @@
+/* ---------- On this day: past shows from today's date in earlier years (Home) ---------- */
+function onThisDay(){
+  if (!S.loaded) return "";
+  const md = todayISO.slice(5), y = parse(todayISO).y;
+  const hits = S.shows.filter(s => s.date && s.date.slice(5) === md && parse(s.date).y < y).sort((a, b) => a.date.localeCompare(b.date));
+  if (!hits.length) return "";
+  return `<section class="otd"><h2 class="hh2">On this day</h2>${hits.slice(0, 3).map(s => {
+    const n = y - parse(s.date).y, r = Number(s.rating) || 0, ph = items(s, "photos").length;
+    const th = s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
+    return `<button type="button" class="otdc" data-otd="${esc(s.id)}">${th ? `<img src="${esc(src(th))}" alt="" loading="lazy" onerror="this.remove()">` : `<span class="otdy"><b class="num">${n}</b>yr${n > 1 ? "s" : ""}</span>`}
+      <span class="otdt"><span class="lbl">${n} year${n > 1 ? "s" : ""} ago · ${esc(fmtDate(s.date))}</span><b>${esc(headline(s) || "A show")}</b>
+      <span class="ro">${esc([s.venue, s.city].filter(Boolean).join(" · "))}</span>
+      <span class="otdm">${r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : ""}${ph ? `<span class="ro">${ph} photo${ph > 1 ? "s" : ""}</span>` : ""}</span></span></button>`; }).join("")}</section>`;
+}
+
+/* ---------- Who's in?: ask some of your crew about a show; they answer Going / Maybe / Can't ----------
+   plans/{id}: { by, byHandle, byName, date, venue, city, lineup, tour, url, crew: [uids incl. by], answers: {uid: going|maybe|no} } */
+let PLANS = [];
+function watchPlans(){
+  UNSUBS.push(onSnapshot(query(collection(fdb, "plans"), where("crew", "array-contains", ME.uid)), snap => {
+    PLANS = snap.docs.map(d => ({ id: d.id, ...d.data() })); updateBell();
+    if (S.open || LB || $("#modalRoot").innerHTML) return;
+    if (S.tab === "inbox") renderInbox(); else if (S.tab === "home") renderHome();
+  }, err => console.warn("plans", err)));
+}
+const activePlans = () => PLANS.filter(p => p.date && p.date >= todayISO && Array.isArray(p.crew)).sort((a, b) => a.date.localeCompare(b.date));
+const plansWaiting = () => ME ? activePlans().filter(p => p.by !== ME.uid && !(p.answers || {})[ME.uid]) : [];
+const planWho = (p, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (uid === p.by && p.byHandle) || "crew");
+function planCard(p){
+  const a = p.answers || {}, mine = a[ME.uid], inLog = sameAny(p, S.shows);
+  const grp = k => p.crew.filter(u => a[u] === k), wait = p.crew.filter(u => !a[u] && u !== ME.uid);
+  const line = (k, l) => grp(k).length ? `<div class="pans"><span class="lbl">${l}</span> ${grp(k).map(u => esc(planWho(p, u))).join(", ")}</div>` : "";
+  return `<div class="plan">
+    <div class="pq">${p.by === ME.uid ? "You asked" : `${esc(planWho(p, p.by))} asked`}: who's in?</div>
+    <b class="bone">${esc(headline(p) || "A show")}</b><div class="ro">${esc([fmtDate(p.date), p.venue, p.city].filter(Boolean).join(" · "))}</div>
+    ${line("going", "Going")}${line("maybe", "Maybe")}${line("no", "Can't")}${wait.length ? `<div class="pans ro">Waiting on ${wait.map(u => esc(planWho(p, u))).join(", ")}</div>` : ""}
+    <div class="seg pseg" role="group" aria-label="Your answer">${[["going", "Going 🤘"], ["maybe", "Maybe"], ["no", "Can't"]].map(([k, l]) => `<button type="button" data-planans="${esc(p.id)}|${k}" aria-pressed="${mine === k}">${l}</button>`).join("")}</div>
+    <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : mine === "going" ? `<button type="button" class="chip catadd" data-planadd="${esc(p.id)}">+ Add to my shows</button>` : ""}${p.url ? ticketLink(p.url) : ""}
+      ${p.by === ME.uid ? `<button type="button" class="linkbtn" data-planmore="${esc(p.id)}">Ask more people</button><button type="button" class="linkbtn" data-plandel="${esc(p.id)}">Cancel</button>` : ""}</div></div>`;
+}
+function plansHome(){
+  const list = activePlans(); if (!list.length) return "";
+  const first = [...plansWaiting(), ...list].filter((p, i, a) => a.indexOf(p) === i);
+  return `<section class="plans"><h2 class="hh2">Who's in?</h2>${first.slice(0, 2).map(planCard).join("")}${list.length > 2 ? `<button type="button" class="btn ghost sm" data-gotab="inbox">See all ${list.length}</button>` : ""}</section>`;
+}
+function plansInbox(){
+  const list = activePlans(); if (!list.length) return "";
+  const first = [...plansWaiting(), ...list].filter((p, i, a) => a.indexOf(p) === i);
+  return `<section class="sect plans"><h3>Who's in? <span class="lbl">${list.length}</span></h3>${first.map(planCard).join("")}</section>`;
+}
+function askWho(sh){
+  const fl = friendList(); if (!fl.length) { toast("Add people to your crew first"); return; }
+  const ex = PLANS.find(p => p.by === ME.uid && sameShow(p, sh)), already = new Set(ex ? ex.crew : []), root = $("#modalRoot");
+  const close = () => { root.innerHTML = ""; root.onclick = root.onchange = null; };
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Who's in?"><div class="mbox">
+    <h3>Who's in?</h3><div class="ro"><b class="bone">${esc(headline(sh) || "A show")}</b> · ${esc([fmtDate(sh.date), sh.venue].filter(Boolean).join(" · "))}</div>
+    <div class="ro" style="margin:8px 0">Pick who to ask. They get a notice and answer Going, Maybe or Can't.</div>
+    <label class="wcheck wall"><input type="checkbox" id="waAll"> <span>Everyone</span></label>
+    <div class="wlist">${fl.map(f => `<label class="wcheck"><input type="checkbox" value="${esc(f.uid)}" ${already.has(f.uid) ? "checked disabled" : ""}>${avatar(f.photo, f.name, "sm")}<span>${esc(f.name || f.handle)} <span class="ro">@${esc(f.handle)}${already.has(f.uid) ? " · asked" : ""}</span></span></label>`).join("")}</div>
+    <div class="ro" id="waMsg" role="status"></div>
+    <div class="mbtns"><button type="button" class="btn ghost" data-wax>Cancel</button><button type="button" class="btn red" data-wasend>Ask them</button></div></div></div>`;
+  root.onchange = e => { if (e.target.id === "waAll") root.querySelectorAll(".wlist input:not(:disabled)").forEach(i => { i.checked = e.target.checked; }); };
+  root.onclick = async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-wax")) { close(); return; }
+    if (!b.hasAttribute("data-wasend")) return;
+    const pick = [...root.querySelectorAll(".wlist input:checked:not(:disabled)")].map(i => i.value);
+    if (!pick.length) { $("#waMsg").textContent = "Pick at least one person."; return; }
+    b.disabled = true;
+    try {
+      if (ex) await updateDoc(doc(fdb, "plans", ex.id), { crew: [...new Set([...ex.crew, ...pick])].slice(0, 31) });
+      else await addDoc(collection(fdb, "plans"), { by: ME.uid, byHandle: PROFILE.handle || "", byName: PROFILE.name || "", date: sh.date,
+        venue: String(sh.venue || "").slice(0, 120), city: String(sh.city || "").slice(0, 80), lineup: lineup(sh).slice(0, 20), tour: String(sh.tour || "").slice(0, 120),
+        url: String(sh.url || "").slice(0, 500), crew: [ME.uid, ...pick].slice(0, 31), answers: sameAny(sh, S.shows) ? { [ME.uid]: "going" } : {}, at: serverTimestamp() });
+      close(); toast(`Asked ${pick.length} ${pick.length === 1 ? "person" : "people"}. Answers show up in Activity.`, 3200);
+    } catch (err) { b.disabled = false; handleWriteErr(err); }
+  };
+}
+async function answerPlan(id, k){
+  const p = PLANS.find(x => x.id === id); if (!p || (p.answers || {})[ME.uid] === k) return;
+  p.answers = { ...(p.answers || {}), [ME.uid]: k }; S.tab === "inbox" ? renderInbox() : S.tab === "home" ? renderHome() : null;
+  try { await updateDoc(doc(fdb, "plans", id), { [`answers.${ME.uid}`]: k }); if (k === "going" && !sameAny(p, S.shows)) toast("You're in. Tap + Add to my shows to put it in your log.", 3200); }
+  catch (e) { handleWriteErr(e); }
+}
+
+/* ---------- Same night, not tagged: crew who logged the same show separately ---------- */
+const DUPNO = "pitlog.dupNo";
+function dupNo(){ try { return new Set(JSON.parse(localStorage.getItem(DUPNO) || "[]")); } catch (_) { return new Set(); } }
+function sameNightCrew(d){
+  if (!d || !d.id || d.id === "__new" || !d.date || !ME) return [];
+  const no = dupNo(), mine = new Set(Array.isArray(d.taggedUids) ? d.taggedUids : []);
+  return friendList().filter(f => {
+    if (mine.has(f.uid) || no.has(d.id + "|" + f.uid)) return false;
+    const o = showsOn(f.shows || [], d.date).find(x => sameShow(d, x)); if (!o) return false;
+    return !(Array.isArray(o.taggedUids) && o.taggedUids.includes(ME.uid));
+  });
+}
+const dupNames = fl => { const n = fl.map(f => "@" + f.handle); return n.length > 2 ? `${n[0]}, ${n[1]} +${n.length - 2}` : n.join(" and "); };
+function dupOffer(d){
+  const fl = sameNightCrew(d); if (!fl.length) return "";
+  return `<div class="sect dupoffer"><div><b>${esc(dupNames(fl))} logged this night too.</b><div class="ro">Tag ${fl.length > 1 ? "them" : "them"} so it shows you went together.</div></div>
+    <div class="tagrow"><button type="button" class="btn sm red" data-duptag="${esc(d.id)}">Tag ${fl.length > 1 ? "them" : esc("@" + fl[0].handle)}</button><button type="button" class="btn sm ghost" data-dupno="${esc(d.id)}">Not together</button></div></div>`;
+}
+function dupList(){
+  const since = parse(todayISO).y - 3;
+  return S.shows.filter(s => !isUpcoming(s) && s.date && parse(s.date).y >= since).sort((a, b) => b.date.localeCompare(a.date))
+    .map(s => ({ s, fl: sameNightCrew(s) })).filter(x => x.fl.length).slice(0, 10);
+}
+function dupInbox(){
+  const list = dupList(); if (!list.length) return "";
+  return `<section class="sect"><h3>Same night, not tagged <span class="lbl">${list.length}</span></h3><div class="ro" style="margin-bottom:8px">Your crew logged these shows on their own. Tag them so it shows you went together.</div>
+    <div class="plist">${list.map(({ s, fl }) => `<div class="prow"><div class="pt"><div class="nm">${esc(headline(s) || "A show")}</div><div class="hd">${esc(fmtDate(s.date))} · ${esc(dupNames(fl))}</div></div>
+      <button type="button" class="btn red sm" data-duptag="${esc(s.id)}">Tag</button><button type="button" class="btn ghost sm" data-dupno="${esc(s.id)}">Not together</button></div>`).join("")}</div></section>`;
+}
+async function dupTag(id){
+  const s = S.shows.find(x => x.id === id); if (!s) return; const fl = sameNightCrew(s); if (!fl.length) return;
+  const tagged = tagsOf(s).slice(), ww = crew(s).slice();
+  for (const f of fl) { const nm = firstName(f); if (!tagged.some(t => t.uid === f.uid)) tagged.push({ name: nm, uid: f.uid }); if (!ww.some(x => ieq(x, nm))) ww.push(nm); }
+  const patch = { tagged, taggedUids: [...new Set(tagged.map(t => t.uid))], wentWith: ww };
+  try { await updateDoc(myShow(id), patch); Object.assign(s, patch); if (draft && draft.id === id) { Object.assign(draft, patch); renderSheet(); }
+    toast(`Tagged ${dupNames(fl)}`); if (S.tab === "inbox" && !S.open) renderInbox(); }
+  catch (e) { handleWriteErr(e); }
+}
+function dupDismiss(id){
+  const s = S.shows.find(x => x.id === id); if (!s) return; const no = dupNo();
+  for (const f of sameNightCrew(s)) no.add(id + "|" + f.uid);
+  try { localStorage.setItem(DUPNO, JSON.stringify([...no].slice(-500))); } catch (_) {}
+  if (draft && draft.id === id) renderSheet(); if (S.tab === "inbox" && !S.open) renderInbox();
+}
+
+/* ---------- Crew feed milestones: Nth show, Nth time seeing a band ---------- */
+const SHOW_MILES = new Set([10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000]), BAND_MILES = new Set([3, 5, 10, 15, 20, 25, 30, 40, 50]);
+const ordN = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+function feedMilestone(f, s){
+  if (!s || !s.date || isUpcoming(s) || !f) return "";
+  const upTo = x => x.date && !isUpcoming(x) && (x.date < s.date || (x.date === s.date && String(x.id) <= String(s.id)));
+  const past = (f.shows || []).filter(upTo), n = past.length;
+  if (SHOW_MILES.has(n)) return `🏆 @${f.handle}'s ${ordN(n)} show`;
+  const hb = lineup(s)[0]; if (!hb) return "";
+  const m = past.filter(x => lineup(x).some(b => ieq(b, hb))).length;
+  return BAND_MILES.has(m) ? `🔁 @${f.handle}'s ${ordN(m)} time seeing ${hb}` : "";
+}
+
+/* ---------- Setlist → Spotify: every song opens on Spotify; copy the whole set as a list ---------- */
+const songUrl = (band, song) => `https://open.spotify.com/search/${encodeURIComponent(String(song).replace(/\s*\((tape|cover|acoustic)[^)]*\)\s*$/i, "") + " " + band)}`;
+async function copySetlist(d){
+  const lines = []; for (const [b, list] of Object.entries((d && d.songs) || {})) for (const x of (list || [])) if (!/\(tape\)$/i.test(x)) lines.push(`${b} - ${x}`);
+  if (!lines.length) return;
+  try { await navigator.clipboard.writeText(lines.join("\n")); toast("Setlist copied. Paste it into a playlist importer to build it on Spotify.", 3600); }
+  catch (_) { toast("Couldn't copy on this phone. Tap the songs to play them instead."); }
+}
+
+/* ---------- Venue map (Stats): where you've seen shows ---------- */
+const LEAFLET = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/";
+let leafletP = null;
+function loadLeaflet(){
+  if (window.L && window.L.map) return Promise.resolve(window.L);
+  return leafletP || (leafletP = new Promise((res, rej) => {
+    const l = document.createElement("link"); l.rel = "stylesheet"; l.href = LEAFLET + "leaflet.css"; document.head.appendChild(l);
+    const s = document.createElement("script"); s.src = LEAFLET + "leaflet.js"; s.async = true;
+    s.onload = () => window.L ? res(window.L) : rej(new Error("map")); s.onerror = () => { leafletP = null; s.remove(); rej(new Error("map")); }; document.head.appendChild(s);
+  }));
+}
+const GEO = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem("pitlog.geo") || "{}"))); } catch (_) { return new Map(); } })();
+const saveGeo = () => { try { localStorage.setItem("pitlog.geo", JSON.stringify(Object.fromEntries([...GEO].slice(-600)))); } catch (_) {} };
+const venueMapSection = () => `<section class="vmapsec"><h2>Venue map</h2><div id="vmap" class="vmap" role="img" aria-label="Map of the venues you've been to"></div><div class="ro" id="vmapmsg" role="status">Loading map…</div></section>`;
+function catalogCoords(vs){ // Ticketmaster rows already carry coordinates for many venues
+  const want = new Map(); for (const [k, e] of vs) if (!GEO.has(k)) want.set(normBand(e.v) + "|" + normBand(String(e.c).split(",")[0]), k);
+  if (!want.size) return;
+  for (const rows of DISC.data.values()) for (const r of (Array.isArray(rows) ? rows : [])) {
+    if (r.a == null || r.n == null || !r.v) continue;
+    const k = want.get(normBand(r.v) + "|" + normBand(String(r.y || "").split(",")[0])); if (k && !GEO.has(k)) GEO.set(k, [r.a, r.n, 0]);
+  }
+}
+async function drawVenueMap(done){
+  const box = $("#vmap"), msg = $("#vmapmsg"); if (!box) return;
+  const vs = new Map();
+  for (const s of done) { if (!s.venue) continue; const k = s.venue + "|" + (s.city || ""), e = vs.get(k) || { v: s.venue, c: s.city || "", n: 0, last: "" }; e.n++; if (s.date > e.last) e.last = s.date; vs.set(k, e); }
+  if (!vs.size) { box.remove(); if (msg) msg.textContent = "Add venues to your shows and they land on a map here."; return; }
+  catalogCoords(vs);
+  let Lf; try { Lf = await loadLeaflet(); } catch (_) { if (msg) msg.textContent = "The map couldn't load. Check your connection and try again."; return; }
+  if (!document.body.contains(box)) return;
+  const map = Lf.map(box, { scrollWheelZoom: false, tap: true });
+  Lf.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxZoom: 18, subdomains: "abcd",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>' }).addTo(map);
+  const layer = Lf.layerGroup().addTo(map), max = Math.max(...[...vs.values()].map(e => e.n));
+  let fitted = 0;
+  const paint = done => {
+    layer.clearLayers(); const pts = [];
+    for (const [k, e] of vs) { const g = GEO.get(k); if (!g) continue; pts.push([g[0], g[1]]);
+      Lf.circleMarker([g[0], g[1]], { radius: 6 + 10 * Math.sqrt(e.n / max), color: "#ff4d4d", weight: 1.5, fillColor: "#b5121b", fillOpacity: .7 })
+        .bindPopup(`<b>${esc(e.v)}</b><br>${esc(e.c)}<br>${e.n} show${e.n > 1 ? "s" : ""} · last ${esc(fmtDate(e.last))}${g[2] ? "<br><i>Placed in the city center</i>" : ""}`).addTo(layer); }
+    if (pts.length && pts.length !== fitted) { map.fitBounds(pts, { padding: [28, 28], maxZoom: 12 }); fitted = pts.length; } else if (!pts.length) map.setView([39.5, -98.35], 3);
+    if (msg) msg.textContent = `${pts.length} of ${vs.size} venue${vs.size > 1 ? "s" : ""} on the map${pts.length < vs.size ? (done ? ` · ${vs.size - pts.length} couldn't be found` : " · placing the rest…") : ""}. Tap a dot for details.`;
+  };
+  paint(false);
+  for (let round = 0; round < 8; round++) {
+    const need = [...vs.entries()].filter(([k]) => !GEO.has(k)).map(([, e]) => ({ v: e.v, c: e.c })); if (!need.length) break;
+    let r; try { r = await callAccount("venueGeo", { venues: need.slice(0, 100) }); } catch (_) { break; }
+    for (const [k, g] of Object.entries(r.pts || {})) GEO.set(k, g);
+    saveGeo(); if (!document.body.contains(box)) return; paint(false);
+    if (!r.pending) break;
+  }
+  paint(true);
+}
+
+/* ---------- Clicks for the above ---------- */
+document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("[data-otd],[data-planans],[data-planadd],[data-planmore],[data-plandel],[data-whoshow],[data-dwho],[data-duptag],[data-dupno],[data-copyset]");
+  if (!t || t.closest("#modalRoot")) return;
+  if (t.dataset.otd) openSheet(t.dataset.otd);
+  else if (t.dataset.planans) { const [id, k] = t.dataset.planans.split("|"); answerPlan(id, k); }
+  else if (t.dataset.planadd) { const p = PLANS.find(x => x.id === t.dataset.planadd); if (p) openSheetFrom(p); }
+  else if (t.dataset.planmore) { const p = PLANS.find(x => x.id === t.dataset.planmore); if (p) askWho(p); }
+  else if (t.dataset.plandel) {
+    if (!t.classList.contains("arm")) { t.classList.add("arm"); t.textContent = "Tap again to cancel the ask"; setTimeout(() => { if (t.isConnected) { t.classList.remove("arm"); t.textContent = "Cancel"; } }, 4000); return; }
+    deleteDoc(doc(fdb, "plans", t.dataset.plandel)).then(() => toast("Ask cancelled")).catch(handleWriteErr);
+  }
+  else if (t.hasAttribute("data-whoshow")) { if (draft) askWho(draft); }
+  else if (t.dataset.dwho) { const [gi, di] = t.dataset.dwho.split(":").map(Number); const sh = DISC.groups[gi] && DISC.groups[gi].dates[di]; if (sh) askWho(sh); }
+  else if (t.dataset.duptag) dupTag(t.dataset.duptag);
+  else if (t.dataset.dupno) dupDismiss(t.dataset.dupno);
+  else if (t.hasAttribute("data-copyset")) copySetlist(draft);
+});

@@ -17,6 +17,8 @@ jobs:
       - name: Server tests
         working-directory: functions
         run: npm install --no-audit --no-fund && node test.js
+      - name: Map library is reachable
+        run: for f in leaflet.js leaflet.css; do curl -fsSI "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/$f" >/dev/null || { echo "missing $f"; exit 1; }; done
       - name: Install browser
         working-directory: tests/browser
         run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium

@@ -127,6 +127,12 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 86, date: "2026-12-04", icon: "🙋", t: "Who's in?", d: "Ask your crew who's going to a show, from Discover or any upcoming show. They answer Going, Maybe or Can't, and you see everyone's answer in one place.", go: "inbox", hero: true },
+  { b: 86, date: "2026-12-04", icon: "📼", t: "On this day", d: "Home shows the shows you saw on today's date in past years, with an optional morning notification.", go: "home" },
+  { b: 86, date: "2026-12-04", icon: "🗺️", t: "Venue map", d: "Stats has a map of every venue you've been to. Bigger dots mean more shows.", go: "stats:map" },
+  { b: 86, date: "2026-12-04", icon: "🏆", t: "Crew milestones", d: "The crew feed calls out big nights: someone's 50th show, or their 5th time seeing a band." },
+  { b: 86, date: "2026-12-04", icon: "🤝", t: "Went together?", d: "If someone in your crew logged the same show on their own, we'll offer to tag them so it shows you went together." },
+  { b: 86, date: "2026-12-04", icon: "🎧", t: "Setlists to Spotify", d: "Tap any song in a setlist to play it on Spotify, or copy the whole set to build a playlist." },
   { b: 85, date: "2026-12-04", icon: "🧭", t: "Bands and Past shows, tidied up", d: "Discover's Bands and Past shows views now match the cleaner Tours view: one search line and swipeable filters.", go: "disc:bands" },
   { b: 85, date: "2026-12-04", icon: "⏳", t: "Crew request reminders", d: "If a crew request sits for a week, we'll send one friendly reminder so it doesn't get lost." },
   { b: 85, date: "2026-12-04", icon: "📱", t: "Room to breathe", d: "The + button no longer covers the bottom of lists, and older photos now load faster in the Vault and feed." },
@@ -205,7 +211,7 @@ function whatsNewGo(go){
   const [tab, sub] = go.split(":");
   if (tab === "disc") { S.disc.view = sub || "up"; }
   if (tab === "vault" && S.vault) S.vault.type = "videos";
-  if (tab === "stats" && sub === "patches") S.statView = "patches";
+  if (tab === "stats" && sub) S.statView = sub;
   if (tab === "me" && sub === "push") { S.tab = "settings"; S.setSec = "push"; renderTab(); window.scrollTo(0, 0); return; }
   S.tab = tab; renderTab(); window.scrollTo(0, 0);
 }

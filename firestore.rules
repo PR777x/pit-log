@@ -133,5 +133,23 @@ service cloud.firestore {
             || request.resource.data.family == 'off')));
       allow delete: if signedIn() && (me() == resource.data.from || me() == resource.data.to);
     }
+
+    // "Who's in?": someone asks some of their crew about a show; each person answers only for themselves.
+    // Only the people on the ask can see it. The server only notifies people who are really in the asker's crew.
+    match /plans/{id} {
+      function okPlan(d) { return d.keys().hasOnly(['by', 'byHandle', 'byName', 'date', 'venue', 'city', 'lineup', 'tour', 'url', 'crew', 'answers', 'at'])
+        && d.crew is list && d.crew.size() <= 31 && d.answers is map && d.date is string && d.date.size() == 10
+        && d.lineup is list && d.lineup.size() <= 20 && d.get('venue', '').size() <= 120 && d.get('url', '').size() <= 500; }
+      allow read: if signedIn() && me() in resource.data.crew;
+      allow create: if signedIn() && verifiedOk() && request.resource.data.by == me() && me() in request.resource.data.crew
+        && okPlan(request.resource.data) && request.resource.data.answers.keys().hasOnly([me()]);
+      allow update: if signedIn() && me() in resource.data.crew && (
+        (me() == resource.data.by && request.resource.data.by == me() && me() in request.resource.data.crew && okPlan(request.resource.data)
+          && request.resource.data.answers.diff(resource.data.answers).affectedKeys().hasOnly([me()]))
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answers'])
+          && request.resource.data.answers.diff(resource.data.answers).affectedKeys().hasOnly([me()])
+          && request.resource.data.answers[me()] in ['going', 'maybe', 'no']));
+      allow delete: if signedIn() && me() == resource.data.by;
+    }
   }
 }
