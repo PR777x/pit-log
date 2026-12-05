@@ -52,7 +52,7 @@ function renderShowView(fresh){
       <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify">▶ Listen</a></span></div>`).join("")}</div>
       ${up && d.date ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}</div>` : ""}
     </div>
-    ${allSongs ? `<div class="sect"><h3>Setlist <span class="lbl">${allSongs} songs</span></h3>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</div>`
+    ${allSongs ? `<div class="sect"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} songs from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
       : d.setlist ? `<div class="sect"><h3>Setlist notes</h3><div class="vtext">${esc(d.setlist)}</div></div>` : ""}
     ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
     ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
@@ -133,6 +133,9 @@ const deleteComment = id => deleteComment2(cKey(), id);
 // Bands on the bill with no setlist yet: say so (instead of leaving them out) and link to setlist.fm,
 // where anyone can add one. "Check again" looks up just those bands.
 const slSearch = b => `https://www.setlist.fm/search?query=${encodeURIComponent(b)}`;
+// Setlists start collapsed; remember which ones were opened while the app is open.
+const SL_OPEN = new Set();
+document.addEventListener("toggle", e => { const t = e.target; if (t && t.dataset && t.dataset.slopen) t.open ? SL_OPEN.add(t.dataset.slopen) : SL_OPEN.delete(t.dataset.slopen); }, true);
 function slMissing(d, songs){
   if (!d.setlistUrl && !Object.keys(songs || {}).length) return "";
   const stand = Object.keys(d.slFrom || {}).length;
@@ -167,7 +170,7 @@ async function slNearPick(b){
     const x = picks[Number(t.dataset.slnuse)], cur = S.shows.find(s => s.id === d.id); if (!x || !cur) return;
     const songs = { ...(cur.songs || {}), [b]: x.songs }, slFrom = { ...(cur.slFrom || {}), [b]: { date: x.date, venue: x.venue || "", city: x.city || "", tour: x.tour || "", url: x.url || "" } };
     t.disabled = true;
-    try { await updateDoc(myShow(d.id), { songs, slFrom }); Object.assign(draft, { songs, slFrom }); close(); renderSheet(); toast(`${b}'s setlist added from ${fmtDate(x.date)}`); }
+    try { await updateDoc(myShow(d.id), { songs, slFrom }); SL_OPEN.add(d.id); Object.assign(draft, { songs, slFrom }); close(); renderSheet(); toast(`${b}'s setlist added from ${fmtDate(x.date)}`); }
     catch (err) { t.disabled = false; handleWriteErr(err); }
   };
   try { near = (await callAccount("setlistNearby", { band: b, date: d.date })).near; }
@@ -216,7 +219,7 @@ async function fetchSetlists(d){
   const missing = lineup(d).slice(0, 6).filter(b => !Object.keys(out).some(k => normBand(k) === normBand(b) && !from[k]));
   if (!Object.keys(out).length) { if (msg) msg.innerHTML = `No setlists on setlist.fm for that date yet. ${missing.map(b => `<a href="${esc(slSearch(b))}" target="_blank" rel="noopener">Add ${esc(b)} ↗</a> <button type="button" class="linkbtn" data-slnear="${esc(b)}">or use another night from the tour</button>`).join(" · ")}`; return; }
   if (!added) { if (msg) msg.textContent = "Still nothing new on setlist.fm."; return; }
-  try { await updateDoc(myShow(d.id), { songs: out, setlistUrl: url, slFrom: from }); draft.songs = out; draft.setlistUrl = url; draft.slFrom = from; renderSheet();
+  try { await updateDoc(myShow(d.id), { songs: out, setlistUrl: url, slFrom: from }); SL_OPEN.add(d.id); draft.songs = out; draft.setlistUrl = url; draft.slFrom = from; renderSheet();
     toast(missing.length ? `Setlist added. ${missing.join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} on setlist.fm yet.` : "Setlist added", missing.length ? 4500 : 2500); } catch (e) { handleWriteErr(e); }
 }
 
