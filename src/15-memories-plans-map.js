@@ -239,3 +239,58 @@ function fitTip(w){
   if (over > 0) pop.style.left = `${-8 - over}px`;
 }
 document.addEventListener("mouseover", e => { const w = e.target.closest && e.target.closest(".iwrap"); if (w && !w.classList.contains("open")) fitTip(w); });
+
+/* ---------- You might like: bands your crew rates highly, from crew who rate the same bands highly as you ----------
+   A person's score for a band = their per-band ratings for it, or the show rating when it was the headliner.
+   Crew who share at least one 4+ band with you suggest their other 4+ bands you haven't seen and aren't on your bucket list. */
+function bandScores(shows){
+  const per = new Map(), head = new Map(), add = (m, b, v) => { const k = normBand(b), e = m.get(k) || { name: b, sum: 0, n: 0 }; e.sum += v; e.n++; m.set(k, e); };
+  for (const s of shows || []) { if (!s.date || isUpcoming(s)) continue;
+    for (const [b, v] of Object.entries(s.bandRatings || {})) if (Number(v) > 0) add(per, b, Number(v));
+    const h = lineup(s)[0], r = Number(s.rating) || 0; if (h && r) add(head, h, r); }
+  const out = new Map(); for (const m of [head, per]) for (const [k, e] of m) out.set(k, { name: e.name, r: e.sum / e.n }); // per-band ratings win
+  return out;
+}
+const LIKE_HI = 4;
+function youMightLike(){
+  if (!ME || !S.loaded) return [];
+  const mine = bandScores(S.shows), seen = new Set(), no = new Set((PROFILE.likeNo || []).map(normBand)), bucket = new Set(bucketOf(PROFILE).map(normBand));
+  for (const s of S.shows) for (const b of lineup(s)) seen.add(normBand(b));
+  const myHi = new Set([...mine].filter(([, e]) => e.r >= LIKE_HI).map(([k]) => k));
+  if (!myHi.size) return [];
+  const cand = new Map();
+  for (const f of friendList()) {
+    const theirs = bandScores(f.shows), shared = [...theirs].filter(([k, e]) => e.r >= LIKE_HI && myHi.has(k)).sort((a, b) => mine.get(b[0]).r + b[1].r - mine.get(a[0]).r - a[1].r);
+    if (!shared.length) continue;
+    for (const [k, e] of theirs) {
+      if (e.r < LIKE_HI || seen.has(k) || bucket.has(k) || no.has(k)) continue;
+      const c = cand.get(k) || { name: e.name, score: 0, why: [] };
+      c.score += e.r + Math.min(shared.length, 5) * .5; c.why.push({ f, r: e.r, both: shared[0][1].name }); cand.set(k, c);
+    }
+  }
+  return [...cand.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 6);
+}
+function likeSection(){
+  const list = youMightLike(); if (!list.length) return "";
+  return `<section class="ylike"><h2 class="hh2">You might like</h2><div class="ro" style="margin-bottom:8px">Bands your crew loves, from people who love the same bands you do.</div>
+    ${list.map(c => { const w = c.why.sort((a, b) => b.r - a.r)[0], more = c.why.length - 1;
+      return `<div class="ylc"><button type="button" class="ylname" data-bandp="${esc(c.name)}"><b>${esc(c.name)}</b>
+        <span class="ro">@${esc(w.f.handle)} rates them <span class="skulls">${[1,2,3,4,5].map(i => SKULLV(w.r, i)).join("")}</span>${more ? ` +${more} more` : ""}<br>You both love ${esc(w.both)}</span></button>
+        <button type="button" class="btn sm red" data-likebk="${esc(c.name)}" aria-label="Add ${esc(c.name)} to your bucket list">+ Bucket list</button>
+        <button type="button" class="ylx" data-likeno="${esc(c.name)}" aria-label="Don't suggest ${esc(c.name)} again">✕</button></div>`; }).join("")}</section>`;
+}
+async function likeHide(name){
+  const old = (PROFILE.likeNo || []).slice(), list = [...old.filter(x => normBand(x) !== normBand(name)), name].slice(-300);
+  PROFILE.likeNo = list; cacheProfile(); if (S.tab === "home") renderHome();
+  toastUndo(`Won't suggest ${name} again`, async () => { PROFILE.likeNo = old; cacheProfile(); if (S.tab === "home") renderHome(); try { await updateDoc(doc(fdb, "users", ME.uid), { likeNo: old }); } catch (_) {} });
+  try { await updateDoc(doc(fdb, "users", ME.uid), { likeNo: list }); } catch (e) { handleWriteErr(e); }
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("[data-likebk],[data-likeno]"); if (!a || a.closest("#modalRoot")) return;
+  if (a.dataset.likeno) return likeHide(a.dataset.likeno);
+  const name = a.dataset.likebk, list = bucketOf(PROFILE);
+  if (list.some(b => normBand(b) === normBand(name))) return;
+  if (list.length >= 50) { toast("Bucket list is full (50 bands)"); return; }
+  saveBucket([...list, name]).then(() => { if (S.tab === "home") renderHome(); });
+  toastUndo(`${name} added to your bucket list`, () => saveBucket(bucketOf(PROFILE).filter(b => normBand(b) !== normBand(name))).then(() => { if (S.tab === "home") renderHome(); }));
+});

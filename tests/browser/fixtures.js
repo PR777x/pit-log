@@ -8,7 +8,7 @@
   // Build 86: a crew member (10th show = a feed milestone, same night as s0 = "went together" offer), a Who's in? ask, an On this day show
   S["users/fr1"] = { name: "Dana Quill", handle: "djenty", settings: {} };
   S["friendRequests/fr1_me"] = { from: "fr1", to: "me", status: "accepted", fromName: "Dana Quill", fromHandle: "djenty", toName: "Pat Reeves", toHandle: "patpit" };
-  for (let i = 1; i < 10; i++) S["users/fr1/shows/old" + i] = { date: d(-400 - i * 20), lineup: ["Band " + i], venue: "Somewhere", city: "Philadelphia, PA" };
+  for (let i = 1; i < 10; i++) S["users/fr1/shows/old" + i] = { date: d(-400 - i * 20), lineup: ["Band " + i], venue: "Somewhere", city: "Philadelphia, PA", rating: i === 1 ? 5 : i === 2 ? 3 : 0 };
   S["users/fr1/shows/f0"] = { date: d(-17), lineup: ["Imminence", "Dying Wish"], venue: "The Fillmore Philadelphia", city: "Philadelphia, PA", rating: 5, addedAt: Date.now() - 3600e3 };
   S["plans/p1"] = { by: "fr1", byHandle: "djenty", byName: "Dana Quill", date: d(21), venue: "Starland Ballroom", city: "Sayreville, NJ", lineup: ["Gojira"], tour: "", url: "", crew: ["fr1", "me"], answers: { fr1: "going" } };
   const ago = new Date(); ago.setFullYear(ago.getFullYear() - 2);
