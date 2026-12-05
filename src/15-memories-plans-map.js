@@ -224,3 +224,17 @@ document.addEventListener("click", e => {
   else if (t.dataset.slnear) slNearPick(t.dataset.slnear);
   else if (t.dataset.slnearoff) slNearRemove(t.dataset.slnearoff);
 });
+
+/* Little "i" info tips: hover on a computer, tap on a phone (tap again or anywhere else to close). */
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-itip]"), inPop = e.target.closest && e.target.closest(".ipop");
+  document.querySelectorAll(".iwrap.open").forEach(w => { if (!b || w !== b.parentElement) { if (inPop && w.contains(inPop)) return; w.classList.remove("open"); w.querySelector("[data-itip]").setAttribute("aria-expanded", "false"); } });
+  if (b) { const w = b.parentElement, on = !w.classList.contains("open"); w.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); if (on) fitTip(w); }
+});
+// Keep the tip on screen: slide it left when the icon sits near the right edge.
+function fitTip(w){
+  const pop = w.querySelector(".ipop"); if (!pop) return; pop.style.left = "";
+  const r = pop.getBoundingClientRect(), over = r.right - (document.documentElement.clientWidth - 10);
+  if (over > 0) pop.style.left = `${-8 - over}px`;
+}
+document.addEventListener("mouseover", e => { const w = e.target.closest && e.target.closest(".iwrap"); if (w && !w.classList.contains("open")) fitTip(w); });
