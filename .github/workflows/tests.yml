@@ -18,7 +18,8 @@ jobs:
         working-directory: functions
         run: npm install --no-audit --no-fund && node test.js
       - name: Map library is reachable
-        run: for f in leaflet.js leaflet.css; do curl -fsSI "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/$f" >/dev/null || { echo "missing $f"; exit 1; }; done
+        run: |
+          for f in leaflet.js leaflet.css; do curl -fsSI "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/$f" >/dev/null || { echo "missing $f"; exit 1; }; done
           ct=$(curl -fsS -o /dev/null -w "%{content_type}" -A "PitLog-CI/1.0 (https://thepitlog.com)" -e "https://thepitlog.com/" https://tile.openstreetmap.org/4/4/6.png) && echo "tile: $ct" && case "$ct" in image/*) ;; *) echo "map tiles not an image"; exit 1;; esac
       - name: Install browser
         working-directory: tests/browser
