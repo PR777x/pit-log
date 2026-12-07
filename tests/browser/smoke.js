@@ -24,7 +24,7 @@ require('./run.js')(async (p, shot) => {
   await step('edit form', async () => { await p.click('[data-editmode]'); await p.waitForTimeout(400); assert.ok(await has('details.fsec')); await p.click('[data-close]').catch(() => p.goBack()); await p.waitForTimeout(400); });
   await step('discover tours', async () => { await p.click('#tab-disc'); await p.waitForTimeout(900); assert.ok(await has('.tourcard')); });
   await step('ask who', async () => { await p.evaluate(() => document.querySelector('[data-dtoggle]')?.click()); await p.waitForTimeout(300); await p.click('[data-dwho]'); await p.waitForTimeout(300);
-    assert.ok(await has('#modalRoot .wlist input')); await p.click('#modalRoot .wlist input'); await p.click('[data-wasend]'); await p.waitForTimeout(400);
+    assert.ok(await has('#modalRoot .wlist input')); await p.click('#modalRoot .wlist input[value="fr1"]'); await p.click('[data-wasend]'); await p.waitForTimeout(400);
     assert.ok(await p.evaluate(() => Object.entries(window.__STORE).some(([k, v]) => k.startsWith('plans/') && v.by === 'me' && v.crew.includes('fr1'))), 'ask saved'); });
   await step('filters', async () => { await p.click('.dfbtn'); await p.waitForTimeout(300); assert.ok(await has('.dsheet')); await p.click('[data-fdone]'); await p.waitForTimeout(300); });
   await step('discover bands', async () => { await p.click('[data-dview="bands"]'); await p.waitForTimeout(600); assert.ok(await has('.bandcard')); });
@@ -34,6 +34,13 @@ require('./run.js')(async (p, shot) => {
   await step('venue map', async () => { await p.click('[data-statv="map"]'); await p.waitForTimeout(800); assert.ok(await has('#vmap.fake-map'));
     assert.ok(await p.evaluate(() => window.__MARKERS >= 3), 'venues on the map'); assert.ok(await p.evaluate(() => /on the map/.test(document.querySelector('#vmapmsg').textContent))); });
   await step('crew', async () => { await p.click('#tab-crew'); await p.waitForTimeout(500); });
+  await step('crew list tools', async () => { assert.ok(await has('.me-slim [data-crewadd]'), 'slim header'); assert.ok(!(await has('#addForm')), 'add form moved into the sheet');
+    assert.ok(await has('details.sentfold') && !(await p.evaluate(() => document.querySelector('details.sentfold').open)), 'sent requests folded');
+    assert.ok(await has('.sect h3 .ibtn'), 'how-it-works tip'); assert.ok(!(await p.evaluate(() => /How the crew works/.test(document.querySelector('#view').innerText))));
+    await p.fill('#crewQ', 'djenty'); await p.waitForTimeout(200); assert.strictEqual(await p.evaluate(() => document.querySelectorAll('#crewlist [data-friend]').length), 1, 'search');
+    await p.fill('#crewQ', ''); await p.click('[data-crewsort="az"]'); await p.waitForTimeout(200);
+    assert.strictEqual(await p.evaluate(() => document.querySelector('#crewlist .nm').textContent), 'Ash Vale', 'A-Z');
+    await p.click('[data-crewadd]'); await p.waitForTimeout(200); assert.ok(await has('#modalRoot #crewAddHandle') && await has('#modalRoot [data-cainv]')); await p.click('[data-cax]'); });
   await step('crew together', async () => { await p.click('[data-friend="fr1"]'); await p.waitForTimeout(400); await p.click('[data-crewview="together"]'); await p.waitForTimeout(400);
     assert.ok(await has('.list [data-fopen="fr1|f0"]') && await has('.list [data-fopen="fr1|f1"]'), 'their copies, not mine'); assert.ok(!(await has('.list [data-open="s0"]')));
     assert.ok(await p.evaluate(() => /Waiting on them/.test(document.body.innerText)), 'you tagged them on s0');

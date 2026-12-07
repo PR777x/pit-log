@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=94";
+import { VENUES } from "./venues.js?v=95";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
@@ -3804,15 +3804,8 @@ function renderCrew(){
   const inc = REQ.in.filter(r => r.status === "pending"), out = REQ.out.filter(r => r.status === "pending");
   const fl = friendList();
   let html = `<div class="crew">
-    <section class="me-card">${avatar(PROFILE.photoURL, PROFILE.name, "lg")}
-      <div style="min-width:0"><div class="nm">${esc(PROFILE.name || "You")}</div><div class="hd">@${esc(PROFILE.handle)}</div>
-      <div class="ro">Friends add you with this username.</div></div>
-      <div style="display:flex;flex-direction:column;gap:6px"><button class="btn" data-copyhandle>Copy</button><button class="btn ghost" data-myprofile2>Profile</button></div></section>
-    <section class="sect" style="margin-top:0"><h3>Add a friend</h3>
-      <form class="addrow" id="addForm" autocomplete="off"><input class="search" id="addHandle" placeholder="@username" value="${esc(S.crewAdd||"")}" autocapitalize="none" spellcheck="false" aria-label="Friend's username"><button class="btn red" type="submit">Send</button></form></section>
-    <section class="sect invite"><h3>Invite a friend</h3>
-      <div class="ro">Not on Pit Log yet? Send them a text. When they sign up from your link, a crew request comes to you automatically.</div>
-      <button class="btn red" data-invite>Invite a friend</button></section>
+    <section class="me-slim">${avatar(PROFILE.photoURL, PROFILE.name)}<div class="pt"><div class="nm">${esc(PROFILE.name || "You")}</div><button type="button" class="hd linkbtn" data-copyhandle aria-label="Copy your username">@${esc(PROFILE.handle)}</button></div>
+      <button class="btn ghost sm" data-myprofile2>Profile</button><button class="btn red sm" data-crewadd>+ Add</button></section>
     <div id="pymk">${pymkBlock()}</div>`;
   if (inc.length) html += `<section class="sect"><h3>Requests <span class="lbl">${inc.length}</span></h3><div class="plist">${inc.map(r => { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)}</div></div>
@@ -3825,20 +3818,55 @@ function renderCrew(){
   const tq = ME && S.loaded ? tagInbox().length : 0;
   if (tq) html += `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity 🔔</button>`;
   html += pastTagSuggestBlock();
-  html += `<section class="sect"><h3>The crew <span class="lbl">${fl.length}</span></h3>`;
-  if (!fl.length) html += `<div class="empty"><h3>No crew yet</h3><div>Send a friend your username, or add theirs above. Once they accept, you can see each other's shows and the ones you hit together.</div></div>`;
-  else html += `<div class="plist">${fl.map(f => { const tog = S.shows.filter(s => sameAny(s, f.shows)).length;
-      return `<button class="prow tap" data-friend="${esc(f.uid)}">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)}${f.family ? ` <span class="chip fam">Family</span>` : f.famState === "pending" ? ` <span class="chip unsure">Family pending</span>` : ""}</div>
-        <div class="ro">${f.err ? esc(f.err) : !f.loaded ? "Loading…" : f.family ? `${f.shows.filter(s=>!isUpcoming(s)).length} shows · logs linked` : `${f.shows.filter(s=>!isUpcoming(s)).length} shows · ${tog} together`}</div></div><span class="ct">${tog || ""}</span></button>`; }).join("")}</div>`;
+  html += `<section class="sect"><h3>The crew <span class="lbl">${fl.length}</span>${crewHowTip()}</h3>`;
+  if (!fl.length) html += `<div class="empty"><h3>No crew yet</h3><div>Tap + Add to send a friend a request or invite them by text. Once they accept, you can see each other's shows and the ones you hit together.</div></div>`;
+  else html += (fl.length > CREW_TOOLS_AT ? crewTools() : "") + `<div class="plist" id="crewlist">${crewRows(fl)}</div>`;
   html += `</section>`;
-  if (out.length) html += `<section class="sect"><h3>Sent</h3><div class="plist">${out.map(r => { const q = person(r.to, r.toName, r.toHandle, r.toPhoto); return `
+  if (out.length) html += `<details class="spoil sentfold"><summary><span class="fst"><b>${out.length} request${out.length > 1 ? "s" : ""} sent</b><span class="ro">Waiting for them to accept</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="plist">${out.map(r => { const q = person(r.to, r.toName, r.toHandle, r.toPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)} · waiting</div></div>
-      <button class="btn ghost" data-decline="${esc(r.id)}">Cancel</button></div>`; }).join("")}</div></section>`;
-  html += `<section class="sect explain"><h3>How the crew works</h3>
-    <div class="ro"><b>Crew</b>: friends who can see each other's shows (read-only). Turn on <b>Crew</b> on Shows, Calendar or Stats to mix their shows into your view. It's off by default.</div>
-    <div class="ro"><b>Tagging</b>: in a show's "Went with", tap a friend to tag them. They'll see it under "You were tagged" and can add just the show, or the show with your rating, notes, spend and photos. Names you logged before a friend joined can be linked to their account from their profile.</div>
-    <div class="ro"><b>Crew Family</b>: links two logs. Any show either of you adds or edits (date, bands, venue) shows up in both. Ratings, notes, photos and spend stay your own. Both people have to approve, and either can turn it off. Invite someone from their profile.</div></section>`;
+      <button class="btn ghost" data-decline="${esc(r.id)}">Cancel</button></div>`; }).join("")}</div></details>`;
   $("#view").innerHTML = html + `</div>`;
+}
+/* Crew list: search + sort once it's long; family pinned first. */
+const CREW_TOOLS_AT = 8;
+function crewTogether(f){ return S.shows.filter(s => sameAny(s, f.shows)).length; }
+function crewLast(f){ return (f.shows || []).reduce((m, s) => Math.max(m, Number(s.addedAt) || 0, s.date && !isUpcoming(s) ? Date.parse(s.date) || 0 : 0), 0); }
+function crewTools(){
+  const v = S.crewSort || "together";
+  return `<div class="crewtools"><input class="search" id="crewQ" type="search" placeholder="Search your crew" value="${esc(S.crewQ || "")}" autocapitalize="none" spellcheck="false" aria-label="Search your crew">
+    <div class="seg" role="group" aria-label="Sort crew">${[["together", "Together"], ["az", "A–Z"], ["recent", "Recent"]].map(([k, l]) => `<button type="button" data-crewsort="${k}" aria-pressed="${v === k}">${l}</button>`).join("")}</div></div>`;
+}
+function crewRows(fl){
+  const q = (S.crewQ || "").trim().toLowerCase().replace(/^@/, ""), sort = fl.length > CREW_TOOLS_AT ? (S.crewSort || "together") : "together";
+  let list = fl.filter(f => !q || (f.name || "").toLowerCase().includes(q) || (f.handle || "").toLowerCase().includes(q)).map(f => ({ f, tog: crewTogether(f) }));
+  const by = { together: (a, b) => b.tog - a.tog, az: (a, b) => (a.f.name || a.f.handle).localeCompare(b.f.name || b.f.handle), recent: (a, b) => crewLast(b.f) - crewLast(a.f) }[sort];
+  list.sort((a, b) => (b.f.family ? 1 : 0) - (a.f.family ? 1 : 0) || by(a, b) || (a.f.name || "").localeCompare(b.f.name || ""));
+  if (!list.length) return `<div class="ro" style="padding:10px 2px">No one in your crew matches "${esc(S.crewQ)}".</div>`;
+  return list.map(({ f, tog }) => {
+      return `<button class="prow tap" data-friend="${esc(f.uid)}">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)}${f.family ? ` <span class="chip fam">Family</span>` : f.famState === "pending" ? ` <span class="chip unsure">Family pending</span>` : ""}</div>
+        <div class="ro">${f.err ? esc(f.err) : !f.loaded ? "Loading…" : f.family ? `${f.shows.filter(s=>!isUpcoming(s)).length} shows · logs linked` : `${f.shows.filter(s=>!isUpcoming(s)).length} shows · ${tog} together`}</div></div><span class="ct">${tog || ""}</span></button>`; }).join("");
+}
+function crewHowTip(){
+  return `<span class="iwrap"><button type="button" class="ibtn" data-itip aria-expanded="false" aria-label="How the crew works">i</button><span class="ipop" role="tooltip">
+    <b>Crew</b>: friends who can see each other's shows (read-only). Turn on Crew on Shows, Calendar or Stats to mix their shows into your view.<br><br>
+    <b>Tagging</b>: in a show's "Went with", tap a friend to tag them. They can add just the show, or the show with your rating, notes, spend and photos. Names you logged before a friend joined can be linked from their profile.<br><br>
+    <b>Crew Family</b>: links two logs, so any show either of you adds shows up in both. Ratings, notes, photos and spend stay your own. Both people approve, and either can turn it off.</span></span>`;
+}
+function openCrewAdd(){
+  const root = $("#modalRoot"), close = () => { root.innerHTML = ""; root.onclick = root.onsubmit = null; };
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Add to your crew"><div class="mbox">
+    <h3>Add to your crew</h3>
+    <form class="addrow" id="crewAddForm" autocomplete="off"><input class="search" id="crewAddHandle" placeholder="@username" value="${esc(S.crewAdd || "")}" autocapitalize="none" spellcheck="false" aria-label="Friend's username"><button class="btn red" type="submit">Send</button></form>
+    <div class="ro" style="margin:12px 0 6px">Not on Pit Log yet? Text them an invite. When they sign up from your link, their crew request comes to you automatically.</div>
+    <button type="button" class="btn" data-cainv style="width:100%">Invite by text</button>
+    <div class="ro" style="margin-top:12px">Your username is <b>@${esc(PROFILE.handle)}</b> <button type="button" class="linkbtn" data-cacopy>Copy</button></div>
+    <div class="mbtns"><button type="button" class="btn ghost" data-cax>Done</button></div></div></div>`;
+  setTimeout(() => $("#crewAddHandle") && $("#crewAddHandle").focus(), 50);
+  root.onsubmit = async e => { if (e.target.id !== "crewAddForm") return; e.preventDefault(); const v = $("#crewAddHandle").value; S.crewAdd = v; await sendRequest(v); if (!S.crewAdd) close(); };
+  root.onclick = e => { const b = e.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-cax")) close();
+    else if (b.hasAttribute("data-cainv")) { root.onsubmit = null; openInvite(); }
+    else if (b.hasAttribute("data-cacopy")) { const h = "@" + PROFILE.handle; (navigator.clipboard ? navigator.clipboard.writeText(h) : Promise.reject()).then(() => toast("Copied " + h), () => toast("Your username is " + h, 4000)); } };
 }
 
 /* ---------- People you may know (server picks; cached 12 h there, once per visit here) ---------- */
@@ -4439,6 +4467,8 @@ function openInvite(){
 }
 function crewClick(t){
   if (t.hasAttribute("data-invite")) { openInvite(); return true; }
+  if (t.hasAttribute("data-crewadd")) { openCrewAdd(); return true; }
+  if (t.dataset.crewsort) { S.crewSort = t.dataset.crewsort; document.querySelectorAll("[data-crewsort]").forEach(x => x.setAttribute("aria-pressed", String(x === t))); const l = $("#crewlist"); if (l) l.innerHTML = crewRows(friendList()); return true; }
   if (t.hasAttribute("data-tagsgo")) { S.tab = "inbox"; renderTab(); window.scrollTo(0, 0); return true; }
   if (t.dataset.mtyes) { answerMediaTag(t.dataset.mtyes, true); return true; }
   if (t.dataset.mtno) { answerMediaTag(t.dataset.mtno, false); return true; }
@@ -4474,7 +4504,8 @@ document.addEventListener("submit", e => {
   if (e.target.id === "addForm") { e.preventDefault(); S.crewAdd = $("#addHandle").value; sendRequest(S.crewAdd); }
   if (e.target.id === "setupForm") { e.preventDefault(); saveProfile(); }
 });
-document.addEventListener("input", e => { if (e.target.id === "addHandle") S.crewAdd = e.target.value; });
+document.addEventListener("input", e => { if (e.target.id === "addHandle" || e.target.id === "crewAddHandle") S.crewAdd = e.target.value;
+  if (e.target.id === "crewQ") { S.crewQ = e.target.value; const l = $("#crewlist"); if (l) l.innerHTML = crewRows(friendList()); } });
 
 /* ---------- Account menu + import ---------- */
 function accountMenu(){
@@ -4910,6 +4941,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 95, date: "2026-12-07", icon: "👥", t: "A tidier Crew page", d: "Add friends and send invites from one + Add button. Big crews get search and sorting, and sent requests fold away.", go: "crew" },
   { b: 94, date: "2026-12-07", icon: "🤝", t: "Together, fixed up", d: "On a crew member's profile, Together now shows their log of each night you shared, with a one-tap button to tag each other.", go: "crew" },
   { b: 92, date: "2026-12-05", icon: "💡", t: "You might like", d: "Home suggests bands your crew rates 4 skulls or more, from people who rate the same bands highly as you. Add one to your bucket list in a tap, or hide it for good.", go: "home" },
   { b: 91, date: "2026-12-05", icon: "🗺️", t: "Venue map fixed", d: "The map in Stats now shows streets and cities behind your venue dots.", go: "stats:map" },

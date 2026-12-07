@@ -1068,3 +1068,9 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .ylx{width:40px;height:36px;flex:none;background:none;border:1px solid var(--iron);color:var(--ash,#a2958d);font-size:16px;cursor:pointer}.ylx:hover{color:var(--bone);border-color:var(--blood)}
 .ttrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:-4px 0 12px;padding:8px 10px;background:var(--crypt);border:1px solid var(--iron);border-top:0;font-size:14px}
 .ttok{color:var(--bone);font-weight:700}
+.me-slim{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--crypt);border:1px solid var(--iron);margin-bottom:14px;min-width:0}
+.me-slim .pt{flex:1;min-width:0}.me-slim .nm{font-weight:700;color:var(--bone);overflow-wrap:anywhere}.me-slim .hd.linkbtn{padding:0;font-size:14px;text-decoration:none}
+.crewtools{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}.crewtools .seg{display:flex}.crewtools .seg button{flex:1}
+.sentfold{margin-top:14px;background:var(--crypt);border:1px solid var(--iron);padding:10px 12px}.sentfold>summary .fst{display:flex;flex-direction:column}.sentfold[open]>summary{margin-bottom:8px}
+.sect h3 .iwrap{margin-left:8px}.sect h3 .ipop{font-weight:400}
+.crewtools .search{flex:none;height:auto;min-height:0;width:100%;box-sizing:border-box}
