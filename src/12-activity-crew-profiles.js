@@ -162,8 +162,9 @@ const avatar = (p, name, cls) => p ? `<img class="av ${cls||""}" src="${esc(p)}"
 
 function renderCrew(){
   navScreen();
-  if (S.crewSel && FR[S.crewSel]) return renderFriend(FR[S.crewSel]);
-  S.crewSel = null;
+  const split = isDesk() && S.crewSel && FR[S.crewSel];
+  if (S.crewSel && FR[S.crewSel] && !split) return renderFriend(FR[S.crewSel]);
+  if (!split) S.crewSel = null;
   const inc = REQ.in.filter(r => r.status === "pending"), out = REQ.out.filter(r => r.status === "pending");
   const fl = friendList();
   let html = `<div class="crew">
@@ -188,6 +189,9 @@ function renderCrew(){
   if (out.length) html += `<details class="spoil sentfold"><summary><span class="fst"><b>${out.length} request${out.length > 1 ? "s" : ""} sent</b><span class="ro">Waiting for them to accept</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="plist">${out.map(r => { const q = person(r.to, r.toName, r.toHandle, r.toPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)} · waiting</div></div>
       <button class="btn ghost" data-decline="${esc(r.id)}">Cancel</button></div>`; }).join("")}</div></details>`;
+  // Wide screens: the crew list stays on the left and the person you picked opens on the right.
+  if (split) { $("#view").innerHTML = `<div class="crewsplit"><div class="cslist">${html}</div></div><div id="crewProf" class="csprof"></div></div>`;
+    $("#view").querySelector(`.cslist [data-friend="${CSS.escape(S.crewSel)}"]`)?.classList.add("sel"); renderFriend(FR[S.crewSel]); return; }
   $("#view").innerHTML = html + `</div>`;
 }
 /* Crew list: search + sort once it's long; family pinned first. */
@@ -792,7 +796,7 @@ function renderFriend(f){
   else if (v === "together") body = together.length ? ratingVs(together, theirs, f) + `<div class="list">${theirs.filter(s => sameAny(s, S.shows)).map(s => ticket(s, firsts, { friend: f.uid }) + togetherTagRow(s, f)).join("")}</div>` : `<div class="empty"><h3>No shows together yet</h3><div>Shows match when you both logged the same date and venue or band.</div></div>`;
   else if (v === "bands") body = shared.length ? `<div class="tagrow">${shared.map(b => `<span class="tagbtn" aria-pressed="true">${esc(b.name)}</span>`).join("")}</div>` : `<div class="ro">No bands you've both seen yet.</div>`;
   else body = theirs.length ? `<div class="list">${theirs.map(s => ticket(s, firsts, { friend: f.uid })).join("")}</div>` : `<div class="empty"><h3>Nothing logged</h3><div>${esc(f.name || "They")} haven't logged any shows yet.</div></div>`;
-  $("#view").innerHTML = `<div class="crew">
+  ($("#crewProf") || $("#view")).innerHTML = `<div class="crew">
     <button class="btn ghost" data-crewback style="justify-self:start">← The crew</button>
     ${f.err ? `<section class="prof">${profileTop({ name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "" }, false, f)}</section>`
       : profileBlock({ uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", shows: f.shows || [] }, false, f, { together: together.length, shared: shared.length })}

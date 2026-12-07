@@ -202,6 +202,13 @@ function renderNext(){
     <div class="where">${esc([nx.venue, nx.city].filter(Boolean).join(", ") || "Venue TBD")}${nx.unsure ? " · not locked in" : ""}</div></div>`;
 }
 
+
+/* ---------- Wide screens ----------
+   Layout is mostly CSS (styles.css "Wider screens"). A few screens also change shape in code (Crew shows the list and a
+   profile side by side), so redraw when the window crosses the desktop width. */
+const DESK = window.matchMedia ? matchMedia("(min-width: 1200px)") : { matches: false };
+const isDesk = () => DESK.matches;
+try { DESK.addEventListener("change", () => { if (typeof renderTab === "function" && S && S.tab) renderTab(); }); } catch (_) {}
 /* ---------- Shows tab ---------- */
 function ticket(s, firsts, opts){
   opts = opts || {};
@@ -2471,7 +2478,7 @@ function renderHome(){
   const kpis = `<div class="kpis">${kpi(up.length, "coming up", "shows")}${kpi(thisYear.length, "seen in " + yr, "shows")}${kpi(counts(thisYear.flatMap(lineup)).length, "bands in " + yr, "stats")}${pending ? kpi(pending, "waiting on you", "inbox") : kpi(crew.length, "in your crew", "crew")}</div>`;
   const open = !!S.recapOpen;
   $("#view").innerHTML = `<div class="home"><p class="kick">${hello}, ${esc((PROFILE.name || PROFILE.handle || "").split(" ")[0])}</p>
-    ${showDayCta()}${startChecklist()}${onThisDay()}${plansHome()}${likeSection()}
+    ${showDayCta()}${startChecklist()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
     <div class="rechead"><h2 class="hh2">Your recap</h2><button class="btn ghost sm" data-recap aria-expanded="${open}">${open ? "Hide details ▴" : "Details ▾"}</button></div>
     ${kpis}
     ${open ? `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>` : ""}
@@ -3800,8 +3807,9 @@ const avatar = (p, name, cls) => p ? `<img class="av ${cls||""}" src="${esc(p)}"
 
 function renderCrew(){
   navScreen();
-  if (S.crewSel && FR[S.crewSel]) return renderFriend(FR[S.crewSel]);
-  S.crewSel = null;
+  const split = isDesk() && S.crewSel && FR[S.crewSel];
+  if (S.crewSel && FR[S.crewSel] && !split) return renderFriend(FR[S.crewSel]);
+  if (!split) S.crewSel = null;
   const inc = REQ.in.filter(r => r.status === "pending"), out = REQ.out.filter(r => r.status === "pending");
   const fl = friendList();
   let html = `<div class="crew">
@@ -3826,6 +3834,9 @@ function renderCrew(){
   if (out.length) html += `<details class="spoil sentfold"><summary><span class="fst"><b>${out.length} request${out.length > 1 ? "s" : ""} sent</b><span class="ro">Waiting for them to accept</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="plist">${out.map(r => { const q = person(r.to, r.toName, r.toHandle, r.toPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)} · waiting</div></div>
       <button class="btn ghost" data-decline="${esc(r.id)}">Cancel</button></div>`; }).join("")}</div></details>`;
+  // Wide screens: the crew list stays on the left and the person you picked opens on the right.
+  if (split) { $("#view").innerHTML = `<div class="crewsplit"><div class="cslist">${html}</div></div><div id="crewProf" class="csprof"></div></div>`;
+    $("#view").querySelector(`.cslist [data-friend="${CSS.escape(S.crewSel)}"]`)?.classList.add("sel"); renderFriend(FR[S.crewSel]); return; }
   $("#view").innerHTML = html + `</div>`;
 }
 /* Crew list: search + sort once it's long; family pinned first. */
@@ -4430,7 +4441,7 @@ function renderFriend(f){
   else if (v === "together") body = together.length ? ratingVs(together, theirs, f) + `<div class="list">${theirs.filter(s => sameAny(s, S.shows)).map(s => ticket(s, firsts, { friend: f.uid }) + togetherTagRow(s, f)).join("")}</div>` : `<div class="empty"><h3>No shows together yet</h3><div>Shows match when you both logged the same date and venue or band.</div></div>`;
   else if (v === "bands") body = shared.length ? `<div class="tagrow">${shared.map(b => `<span class="tagbtn" aria-pressed="true">${esc(b.name)}</span>`).join("")}</div>` : `<div class="ro">No bands you've both seen yet.</div>`;
   else body = theirs.length ? `<div class="list">${theirs.map(s => ticket(s, firsts, { friend: f.uid })).join("")}</div>` : `<div class="empty"><h3>Nothing logged</h3><div>${esc(f.name || "They")} haven't logged any shows yet.</div></div>`;
-  $("#view").innerHTML = `<div class="crew">
+  ($("#crewProf") || $("#view")).innerHTML = `<div class="crew">
     <button class="btn ghost" data-crewback style="justify-self:start">← The crew</button>
     ${f.err ? `<section class="prof">${profileTop({ name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "" }, false, f)}</section>`
       : profileBlock({ uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", shows: f.shows || [] }, false, f, { together: together.length, shared: shared.length })}
@@ -4962,6 +4973,7 @@ function pushClick(t){
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
   { b: 98, date: "2026-12-07", icon: "🔗", t: "Link MerchBabes", d: "Settings → Linked sites shows whether your log is linked to MerchBabes, the fan-to-fan merch board, and lets you unlink. Only show listings ever sync.", go: "me:linked" },
+  { b: 98, date: "2026-12-07", icon: "🖥️", t: "Made for big screens", d: "On a computer, Pit Log now uses the whole screen: Home gets a side column, shows open in a panel beside your list, Discover and Stats spread into grids, and Crew shows your list and a friend's profile side by side. Phones are unchanged.", hero: true },
   { b: 95, date: "2026-12-07", icon: "👥", t: "A tidier Crew page", d: "Add friends and send invites from one + Add button. Big crews get search and sorting, and sent requests fold away.", go: "crew" },
   { b: 94, date: "2026-12-07", icon: "🤝", t: "Together, fixed up", d: "On a crew member's profile, Together now shows their log of each night you shared, with a one-tap button to tag each other.", go: "crew" },
   { b: 92, date: "2026-12-05", icon: "💡", t: "You might like", d: "Home suggests bands your crew rates 4 skulls or more, from people who rate the same bands highly as you. Add one to your bucket list in a tap, or hide it for good.", go: "home" },

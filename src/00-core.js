@@ -202,3 +202,10 @@ function renderNext(){
     <div class="where">${esc([nx.venue, nx.city].filter(Boolean).join(", ") || "Venue TBD")}${nx.unsure ? " · not locked in" : ""}</div></div>`;
 }
 
+
+/* ---------- Wide screens ----------
+   Layout is mostly CSS (styles.css "Wider screens"). A few screens also change shape in code (Crew shows the list and a
+   profile side by side), so redraw when the window crosses the desktop width. */
+const DESK = window.matchMedia ? matchMedia("(min-width: 1200px)") : { matches: false };
+const isDesk = () => DESK.matches;
+try { DESK.addEventListener("change", () => { if (typeof renderTab === "function" && S && S.tab) renderTab(); }); } catch (_) {}

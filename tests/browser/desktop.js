@@ -1,0 +1,19 @@
+// Desktop-width checks: the wide layouts kick in and nothing spills past the window. Run: DESKTOP=1440 node desktop.js
+process.env.DESKTOP = process.env.DESKTOP || '1440';
+const assert = require('assert');
+require('./run.js')(async (p, shot) => {
+  const has = s => p.$(s).then(Boolean), wide = () => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+  const step = async (name, fn) => { await fn(); assert.ok(await wide(), name + ': wider than the window'); await shot('desktop-' + name); console.log('  ✓ desktop ' + name); };
+  await p.waitForTimeout(1200);
+  await step('home', async () => { const r = await p.evaluate(() => { const a = document.querySelector('.hside'), m = document.querySelector('.rechead'); return a && m ? [a.getBoundingClientRect().left, m.getBoundingClientRect().right] : null; });
+    assert.ok(r && r[0] > r[1], 'side column sits to the right of the recap'); });
+  await step('shows', async () => { await p.click('#tab-shows'); await p.waitForTimeout(600); assert.ok(await p.evaluate(() => getComputedStyle(document.querySelector('.list')).gridTemplateColumns.split(' ').length === 2), 'two columns of shows'); });
+  await step('show panel', async () => { await p.click('[data-open="s0"]'); await p.waitForTimeout(700);
+    const r = await p.evaluate(() => [document.querySelector('#sheetRoot .sheet').getBoundingClientRect().left, document.querySelector('.list').getBoundingClientRect().right]);
+    assert.ok(r[0] >= r[1] - 1, 'show opens beside the list, not over it'); await p.keyboard.press('Escape'); await p.waitForTimeout(300); });
+  await step('discover', async () => { await p.click('#tab-disc'); await p.waitForTimeout(900); assert.ok(await p.evaluate(() => getComputedStyle(document.querySelector('#dres')).gridTemplateColumns.split(' ').length >= 2), 'tour grid'); });
+  await step('stats', async () => { await p.click('#tab-stats'); await p.waitForTimeout(600); assert.ok(await p.evaluate(() => getComputedStyle(document.querySelector('.stats')).gridTemplateColumns.split(' ').length === 2), 'dashboard'); });
+  await step('crew', async () => { await p.click('#tab-crew'); await p.waitForTimeout(400); await p.click('[data-friend="fr1"]'); await p.waitForTimeout(600);
+    assert.ok(await has('.crewsplit .cslist [data-friend="fr1"].sel') && await has('#crewProf .crew'), 'list and profile side by side'); });
+  console.log('desktop ok');
+});

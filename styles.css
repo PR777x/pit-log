@@ -1074,3 +1074,57 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .sentfold{margin-top:14px;background:var(--crypt);border:1px solid var(--iron);padding:10px 12px}.sentfold>summary .fst{display:flex;flex-direction:column}.sentfold[open]>summary{margin-bottom:8px}
 .sect h3 .iwrap{margin-left:8px}.sect h3 .ipop{font-weight:400}
 .crewtools .search{flex:none;height:auto;min-height:0;width:100%;box-sizing:border-box}
+
+/* ===================== Wider screens =====================
+   Phones (under 760px) keep the layout above. Tablets/small laptops get a wider page; desktops (1200px+)
+   get side-by-side layouts. Inner layouts follow the width of the page area (container queries), so they
+   also adapt when the show panel is open beside the list. */
+#view{container-type:inline-size;container-name:view}
+@media (min-width:760px){
+  .wrap{max-width:1080px;padding-left:28px;padding-right:28px}
+  .gal{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+}
+@media (min-width:1200px){
+  :root{--drawer:min(760px,46vw)}
+  .wrap{max-width:1440px;padding-left:36px;padding-right:36px}
+  .gal{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+  /* A show opens as a panel on the right; the page stays usable on the left. */
+  .sheet{left:auto;width:var(--drawer);background:var(--crypt);box-shadow:-18px 0 40px rgba(0,0,0,.65);border-left:2px solid var(--blood);justify-content:stretch}
+  .sheet .panel{max-width:none;margin:0;min-height:100%;border:0}
+  body:has(#sheetRoot .sheet){overflow:auto!important}
+  body:has(#sheetRoot .sheet) .wrap{max-width:none;margin-left:0;margin-right:var(--drawer)}
+  .vmap{height:520px}
+  .csprof [data-crewback]{display:none}
+}
+/* Home: recap, shows and feed on the left; On this day / Who's in? / You might like on the right. */
+@container view (min-width:1000px){
+  .home{position:relative;padding-right:404px;min-height:400px}
+  .home>.hside{position:absolute;top:6px;right:0;width:376px}
+  .home>.hside>section:first-child{margin-top:0}
+  .hgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+/* Shows list: two columns of tickets, months across the top. */
+@container view (min-width:1020px){
+  .list{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}
+  .list>.month{grid-column:1/-1}
+}
+/* Stats: a two-column dashboard; headline numbers, filters and the map span the width. */
+@container view (min-width:1000px){
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;align-items:start}
+  .stats>*:has(.kpis),.stats>.vmapsec,.stats>.statgroup,.stats>h2,.stats>.ghead{grid-column:1/-1}
+  .kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+}
+/* Discover: tour cards in a grid. */
+@container view (min-width:900px){
+  #dres,#bres,#pres{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+  #dres>.tourcard,#bres>*,#pres>*{margin-top:0}
+  #dres>:not(.tourcard){grid-column:1/-1}
+}
+@container view (min-width:1250px){ #dres{grid-template-columns:repeat(3,minmax(0,1fr))} }
+/* Crew: list on the left, the person you picked on the right. */
+.crewsplit{display:grid;grid-template-columns:minmax(320px,400px) minmax(0,1fr);gap:28px;align-items:start}
+.crewsplit .cslist{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.crewsplit .csprof>.crew{margin-top:14px}
+.cslist .prow.sel{background:rgba(181,18,27,.18);box-shadow:inset 3px 0 0 var(--blood)}
+@container view (min-width:900px){ .crew .plist#crewlist{grid-template-columns:repeat(2,minmax(0,1fr))} .crewsplit .plist#crewlist{grid-template-columns:1fr} }
+@container view (min-width:1000px){ .home>.hside .hh2{font-size:30px} }
