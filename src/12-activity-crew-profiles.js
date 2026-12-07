@@ -384,7 +384,7 @@ const selectRow = (key, label, help, opts, val) => `<label class="setrow"><span 
   <select data-setting="${key}" aria-label="${esc(label)}">${opts.map(([v, l]) => `<option value="${v}" ${val === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
 // Settings live on their own screen: a short menu, and one section at a time.
 const SET_SECS = [["privacy", "Privacy", "Who sees each part of your log"], ["push", "Phone notifications", "Tags, comments, show day and more"], ["notify", "Email", "Daily digest and Sunday recap"],
-  ["display", "Display", "Default views, area, currency, distance"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
+  ["display", "Display", "Default views, area, currency, distance"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["linked", "Linked sites", "MerchBabes"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
 function settingsBody(id){
   const set = MY();
   if (id === "privacy") return `<div class="ro" style="margin:4px 0 10px">Choose who sees each part of your log. Family only means people you've linked with Crew Family. Public covers your whole crew today, and anyone on Pit Log if public profiles are added later.</div>
@@ -425,6 +425,7 @@ function settingsBody(id){
       <div class="ro" style="margin:18px 0 8px"><b class="bone">Delete my account.</b> Permanently removes your profile, shows, photos and crew links. Shows you shared with Crew Family stay in their log.</div>
       <button class="btn warn" data-delacct>Delete my account</button>`;
   if (id === "names") return namesBody();
+  if (id === "linked") { setTimeout(loadMbStatus, 0); return `<div class="ro" style="margin:4px 0 10px"><b class="bone">MerchBabes</b> is a fan-to-fan concert merch board. Link it and your show listings (date, bands, venue, city) stay in step on both sites, so fans and heroes heading to the same shows can find you there. Your crew, notes, photos, ratings and "maybe" shows never leave Pit Log.</div><div id="mbBox"><div class="ro">Checking…</div></div>`; }
   if (id === "help") return `<div class="support"><b>Need a hand?</b> Questions, bugs, ideas, or a show that won't save: email <a href="mailto:support@thepitlog.com?subject=Pit%20Log%20help%20(%40${encodeURIComponent(PROFILE.handle || "")})">support@thepitlog.com</a>. A real person reads every one.</div>
       <div class="setlinks"><button class="btn" data-whatsnew2>What's new in Pit Log</button><a class="btn" href="version-history.html">Full version history</a><a class="btn" href="privacy.html">Privacy policy</a><a class="btn" href="terms.html">Terms</a></div>`;
   return "";
@@ -870,3 +871,21 @@ document.addEventListener("submit", e => {
 document.addEventListener("input", e => { if (e.target.id === "addHandle" || e.target.id === "crewAddHandle") S.crewAdd = e.target.value;
   if (e.target.id === "crewQ") { S.crewQ = e.target.value; const l = $("#crewlist"); if (l) l.innerHTML = crewRows(friendList()); } });
 
+
+/* ---------- Linked sites: MerchBabes ---------- */
+const MB_SETTINGS = "https://merchbabes.com/me/settings#pitlog";
+async function loadMbStatus(){
+  const box = $("#mbBox"); if (!box) return;
+  let j = null; try { j = await callAccount("mbStatus"); } catch (_) {}
+  if (!$("#mbBox")) return;
+  if (!j) { box.innerHTML = `<div class="ro">Couldn't check right now. Try again in a minute.</div>`; return; }
+  box.innerHTML = j.linked
+    ? `<div class="setrow"><span class="st"><b>Linked</b><span class="ro">Since ${esc(fmtDate(new Date(j.at || Date.now()).toISOString().slice(0, 10)))}. New and edited shows sync both ways.</span></span><button class="btn sm warn" data-mbunlink>Unlink</button></div>`
+    : `<div class="setrow"><span class="st"><b>Not linked</b><span class="ro">Linking starts on MerchBabes. Sign in there with the same email you use here (${esc((ME && ME.email) || "your Pit Log email")}), then open Settings → Pit Log → Connect.</span></span><a class="btn sm" href="${MB_SETTINGS}" target="_blank" rel="noopener">Open MerchBabes ↗</a></div>`;
+}
+async function mbUnlink(btn){
+  if (btn.dataset.sure !== "1") { btn.dataset.sure = "1"; btn.textContent = "Tap again to unlink"; setTimeout(() => { if (btn.isConnected) { btn.dataset.sure = ""; btn.textContent = "Unlink"; } }, 4000); return; }
+  btn.disabled = true;
+  try { await callAccount("mbUnlink"); toast("Unlinked from MerchBabes. Shows already in your log stay."); } catch (_) { toast("Couldn't unlink. Try again."); }
+  loadMbStatus();
+}

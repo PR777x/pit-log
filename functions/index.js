@@ -623,7 +623,7 @@ async function cachedPast(key, body){
   await ref.set({ at: Date.now(), data: JSON.stringify(out) });
   return out;
 }
-exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.github\.io$/], secrets: [RESEND_API_KEY, SETLISTFM_API_KEY], timeoutSeconds: 120 }, async (req, res) => {
+exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.github\.io$/], secrets: [RESEND_API_KEY, SETLISTFM_API_KEY, MERCHBABES_SYNC_SECRET], timeoutSeconds: 120 }, async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   const m = String(req.headers.authorization || "").match(/^Bearer (.+)$/); if (!m) return res.status(401).json({ error: "sign in first" });
   let tok; try { tok = await getAuth().verifyIdToken(m[1]); } catch (_) { return res.status(401).json({ error: "sign in again" }); }
@@ -634,6 +634,13 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     if (au.emailVerified) return res.json({ verified: true });
     const r = await sendVerify(uid, au, profile);
     return res.status(r === "failed" ? 502 : 200).json({ result: r });
+  }
+  // Settings → Linked sites (MerchBabes). Linking itself starts on merchbabes.com.
+  if (action === "mbStatus") { const l = await db.doc(`mbLinks/${uid}`).get(); return res.json({ linked: l.exists, at: l.exists ? l.data().at || null : null }); }
+  if (action === "mbUnlink") {
+    const l = await db.doc(`mbLinks/${uid}`).get();
+    if (l.exists) { await MB.push(MERCHBABES_SYNC_SECRET.value(), { op: "unlink", pitlog_uid: uid }); await db.doc(`mbLinks/${uid}`).delete(); }
+    return res.json({ linked: false });
   }
   if (action === "delete") {
     if ((req.body && req.body.confirm) !== "DELETE") return res.status(400).json({ error: "type DELETE to confirm" });

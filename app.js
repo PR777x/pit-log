@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=97";
+import { VENUES } from "./venues.js?v=98";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
@@ -1722,6 +1722,7 @@ document.addEventListener("click", e => {
   else if (t.dataset.pubview) { S.pubView = t.dataset.pubview; renderPublicProfile(ME.uid); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-slimport")) importSetlistFm();
   else if (t.hasAttribute("data-delacct")) deleteAccountFlow();
+  else if (t.hasAttribute("data-mbunlink")) mbUnlink(t);
   else if (t.hasAttribute("data-ics1")) { if (draft) { readForm(); deliverIcs([draft], `${slug(draft)}-${draft.date}.ics`); } }
   else if (t.hasAttribute("data-caltoday")) { const d = new Date(); S.cal = { y: d.getFullYear(), m: d.getMonth() }; renderCal(); }
   else if (t.id === "tab-stats") { S.tab = "stats"; renderTab(); }
@@ -4021,7 +4022,7 @@ const selectRow = (key, label, help, opts, val) => `<label class="setrow"><span 
   <select data-setting="${key}" aria-label="${esc(label)}">${opts.map(([v, l]) => `<option value="${v}" ${val === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
 // Settings live on their own screen: a short menu, and one section at a time.
 const SET_SECS = [["privacy", "Privacy", "Who sees each part of your log"], ["push", "Phone notifications", "Tags, comments, show day and more"], ["notify", "Email", "Daily digest and Sunday recap"],
-  ["display", "Display", "Default views, area, currency, distance"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
+  ["display", "Display", "Default views, area, currency, distance"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["linked", "Linked sites", "MerchBabes"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
 function settingsBody(id){
   const set = MY();
   if (id === "privacy") return `<div class="ro" style="margin:4px 0 10px">Choose who sees each part of your log. Family only means people you've linked with Crew Family. Public covers your whole crew today, and anyone on Pit Log if public profiles are added later.</div>
@@ -4062,6 +4063,7 @@ function settingsBody(id){
       <div class="ro" style="margin:18px 0 8px"><b class="bone">Delete my account.</b> Permanently removes your profile, shows, photos and crew links. Shows you shared with Crew Family stay in their log.</div>
       <button class="btn warn" data-delacct>Delete my account</button>`;
   if (id === "names") return namesBody();
+  if (id === "linked") { setTimeout(loadMbStatus, 0); return `<div class="ro" style="margin:4px 0 10px"><b class="bone">MerchBabes</b> is a fan-to-fan concert merch board. Link it and your show listings (date, bands, venue, city) stay in step on both sites, so fans and heroes heading to the same shows can find you there. Your crew, notes, photos, ratings and "maybe" shows never leave Pit Log.</div><div id="mbBox"><div class="ro">Checking…</div></div>`; }
   if (id === "help") return `<div class="support"><b>Need a hand?</b> Questions, bugs, ideas, or a show that won't save: email <a href="mailto:support@thepitlog.com?subject=Pit%20Log%20help%20(%40${encodeURIComponent(PROFILE.handle || "")})">support@thepitlog.com</a>. A real person reads every one.</div>
       <div class="setlinks"><button class="btn" data-whatsnew2>What's new in Pit Log</button><a class="btn" href="version-history.html">Full version history</a><a class="btn" href="privacy.html">Privacy policy</a><a class="btn" href="terms.html">Terms</a></div>`;
   return "";
@@ -4507,6 +4509,24 @@ document.addEventListener("submit", e => {
 document.addEventListener("input", e => { if (e.target.id === "addHandle" || e.target.id === "crewAddHandle") S.crewAdd = e.target.value;
   if (e.target.id === "crewQ") { S.crewQ = e.target.value; const l = $("#crewlist"); if (l) l.innerHTML = crewRows(friendList()); } });
 
+
+/* ---------- Linked sites: MerchBabes ---------- */
+const MB_SETTINGS = "https://merchbabes.com/me/settings#pitlog";
+async function loadMbStatus(){
+  const box = $("#mbBox"); if (!box) return;
+  let j = null; try { j = await callAccount("mbStatus"); } catch (_) {}
+  if (!$("#mbBox")) return;
+  if (!j) { box.innerHTML = `<div class="ro">Couldn't check right now. Try again in a minute.</div>`; return; }
+  box.innerHTML = j.linked
+    ? `<div class="setrow"><span class="st"><b>Linked</b><span class="ro">Since ${esc(fmtDate(new Date(j.at || Date.now()).toISOString().slice(0, 10)))}. New and edited shows sync both ways.</span></span><button class="btn sm warn" data-mbunlink>Unlink</button></div>`
+    : `<div class="setrow"><span class="st"><b>Not linked</b><span class="ro">Linking starts on MerchBabes. Sign in there with the same email you use here (${esc((ME && ME.email) || "your Pit Log email")}), then open Settings → Pit Log → Connect.</span></span><a class="btn sm" href="${MB_SETTINGS}" target="_blank" rel="noopener">Open MerchBabes ↗</a></div>`;
+}
+async function mbUnlink(btn){
+  if (btn.dataset.sure !== "1") { btn.dataset.sure = "1"; btn.textContent = "Tap again to unlink"; setTimeout(() => { if (btn.isConnected) { btn.dataset.sure = ""; btn.textContent = "Unlink"; } }, 4000); return; }
+  btn.disabled = true;
+  try { await callAccount("mbUnlink"); toast("Unlinked from MerchBabes. Shows already in your log stay."); } catch (_) { toast("Couldn't unlink. Try again."); }
+  loadMbStatus();
+}
 /* ---------- Account menu + import ---------- */
 function accountMenu(){
   const root = $("#modalRoot");
@@ -4941,6 +4961,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 98, date: "2026-12-07", icon: "🔗", t: "Link MerchBabes", d: "Settings → Linked sites shows whether your log is linked to MerchBabes, the fan-to-fan merch board, and lets you unlink. Only show listings ever sync.", go: "me:linked" },
   { b: 95, date: "2026-12-07", icon: "👥", t: "A tidier Crew page", d: "Add friends and send invites from one + Add button. Big crews get search and sorting, and sent requests fold away.", go: "crew" },
   { b: 94, date: "2026-12-07", icon: "🤝", t: "Together, fixed up", d: "On a crew member's profile, Together now shows their log of each night you shared, with a one-tap button to tag each other.", go: "crew" },
   { b: 92, date: "2026-12-05", icon: "💡", t: "You might like", d: "Home suggests bands your crew rates 4 skulls or more, from people who rate the same bands highly as you. Add one to your bucket list in a tap, or hide it for good.", go: "home" },
@@ -5032,7 +5053,7 @@ function whatsNewGo(go){
   if (tab === "disc") { S.disc.view = sub || "up"; }
   if (tab === "vault" && S.vault) S.vault.type = "videos";
   if (tab === "stats" && sub) S.statView = sub;
-  if (tab === "me" && sub === "push") { S.tab = "settings"; S.setSec = "push"; renderTab(); window.scrollTo(0, 0); return; }
+  if (tab === "me" && (sub === "push" || sub === "linked")) { S.tab = "settings"; S.setSec = sub; renderTab(); window.scrollTo(0, 0); return; }
   S.tab = tab; renderTab(); window.scrollTo(0, 0);
 }
 // Once per launch, after your log has loaded, if nothing else is open.

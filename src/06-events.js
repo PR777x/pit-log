@@ -43,6 +43,7 @@ document.addEventListener("click", e => {
   else if (t.dataset.pubview) { S.pubView = t.dataset.pubview; renderPublicProfile(ME.uid); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-slimport")) importSetlistFm();
   else if (t.hasAttribute("data-delacct")) deleteAccountFlow();
+  else if (t.hasAttribute("data-mbunlink")) mbUnlink(t);
   else if (t.hasAttribute("data-ics1")) { if (draft) { readForm(); deliverIcs([draft], `${slug(draft)}-${draft.date}.ics`); } }
   else if (t.hasAttribute("data-caltoday")) { const d = new Date(); S.cal = { y: d.getFullYear(), m: d.getMonth() }; renderCal(); }
   else if (t.id === "tab-stats") { S.tab = "stats"; renderTab(); }

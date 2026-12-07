@@ -649,5 +649,14 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     r = res(); await MBm.handle(fakeDb, auth, req({ op: "remove", pitlog_uid: "linkme", mb_show_id: "mb1" }), r, "s3cret", today); assert.ok(store.has("users/linkme/shows/mine"), "never deletes a show logged in Pit Log");
     r = res(); await MBm.handle(fakeDb, auth, req({ op: "unlink", pitlog_uid: "linkme" }), r, "s3cret", today); assert.ok(!store.has("mbLinks/linkme"));
     store.delete("mbLinks/mbu"); }
+  // 35. Settings → Linked sites: status and unlink through the account endpoint
+  { const res = () => { const r = { code: 200, body: null, status(c) { r.code = c; return r; }, json(b) { r.body = b; return r; } }; return r; };
+    const call = async (uid, action) => { const r = res(); await F.account({ method: "POST", headers: { authorization: `Bearer tok-${uid}` }, body: { action } }, r); return r; };
+    AUTH.lk = { email: "lk@example.com", emailVerified: true }; store.set("users/lk", { handle: "lk" });
+    assert.strictEqual((await call("lk", "mbStatus")).body.linked, false);
+    store.set("mbLinks/lk", { mbUser: "u", at: 5 });
+    assert.deepStrictEqual((await call("lk", "mbStatus")).body, { linked: true, at: 5 });
+    assert.strictEqual((await call("lk", "mbUnlink")).body.linked, false); assert.ok(!store.has("mbLinks/lk"), "unlinked");
+    const told = emails.filter(e => e.op === "unlink" && e.pitlog_uid === "lk"); assert.strictEqual(told.length, 1, "MerchBabes told once"); }
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

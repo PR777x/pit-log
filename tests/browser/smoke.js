@@ -53,6 +53,10 @@ require('./run.js')(async (p, shot) => {
     await p.click('[data-crewback]'); await p.waitForTimeout(300); });
   await step('activity', async () => { await p.click('#bellBtn'); await p.waitForTimeout(400); assert.ok(await has('.inbox')); });
   await step('settings', async () => { await p.click('#acct'); await p.click('[data-msettings]'); await p.waitForTimeout(400); assert.ok(await has('.setmenu')); });
+  await step('linked sites', async () => { await p.click('[data-setsec="linked"]'); await p.waitForTimeout(600); assert.ok(await has('#mbBox a[href*="merchbabes.com"]'), 'not linked: link out to MerchBabes'); await shot('linked-off');
+    global.MBLINKED = true; await p.click('[data-setsec=""]'); await p.click('[data-setsec="linked"]'); await p.waitForTimeout(600); await shot('linked-on');
+    await p.click('[data-mbunlink]'); assert.ok(global.MBLINKED, 'first tap only asks'); await p.click('[data-mbunlink]'); await p.waitForTimeout(600);
+    assert.ok(!global.MBLINKED && await has('#mbBox a[href*="merchbabes.com"]'), 'second tap unlinks'); await p.click('[data-setsec=""]'); });
   await step('band page', async () => { await p.evaluate(() => window.openBandForTest && 0); await p.click('#tab-disc'); await p.waitForTimeout(500); await p.click('[data-dview="bands"]'); await p.waitForTimeout(500);
     await p.click('.bandcard'); await p.waitForTimeout(900); assert.ok(await has('details.spoil:not([open])'), 'setlists hidden by default'); });
 });
