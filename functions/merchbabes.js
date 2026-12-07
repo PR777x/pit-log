@@ -1,5 +1,6 @@
 // MerchBabes link: keeps a person's upcoming shows in step between Pit Log and merchbabes.com.
-// Only show listings cross over (date, lineup, venue, city, tour). No crew, tags, notes, photos or "maybe" shows.
+// Only show listings cross over (date, lineup, venue, city, tour), upcoming and past. No crew, tags, notes, photos or "maybe" shows.
+// MerchBabes keeps past ones as a private-ish history (folded away on profiles); upcoming ones mark the person going.
 // Linking starts on MerchBabes (Settings → Connect Pit Log) and matches the same verified email on both sites.
 // Links live in mbLinks/{uid}, which the app can't read or write (no Firestore rule allows it).
 const crypto = require("crypto");
@@ -8,10 +9,9 @@ const L = require("./lib");
 const MB_URL = "https://merchbabes.com/api/pitlog/sync";
 const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
-/** The listing fields MerchBabes needs, or null if this show shouldn't sync (past, "maybe", unconfirmed copy). */
-function listing(s, today){
-  if (!s || !s.date || s.unsure || s.addedBy) return null;
-  if ((s.endDate || s.date) < today) return null;
+/** The listing fields MerchBabes needs, or null if this show shouldn't sync ("maybe", unconfirmed Crew Family copy). */
+function listing(s){
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s.date || "") || s.unsure || s.addedBy) return null;
   const lineup = L.lineup(s).map(x => clip(x, 60)).filter(Boolean).slice(0, 12);
   if (!lineup.length) return null;
   return { date: s.date, endDate: s.endDate || "", lineup, venue: clip(s.venue, 100), city: clip(s.city, 60), tour: clip(s.tour, 100) };
@@ -39,7 +39,7 @@ async function push(secret, body, fetchImpl = fetch){
 async function onShow(db, { uid, showId, before, after, secret, today, fetchImpl }){
   const link = await db.doc(`mbLinks/${uid}`).get();
   if (!link.exists) return null;
-  const was = listing(before, today), now = listing(after, today);
+  const was = listing(before), now = listing(after);
   if (!now) return was ? (await push(secret, { op: "remove", pitlog_uid: uid, pitlog_show_id: showId }, fetchImpl), "remove") : null;
   if (!before && after && after.src === "merchbabes") return null; // MerchBabes just created it; nothing to echo
   if (was && same(was, now)) return null; // an edit that didn't touch the listing (notes, photos, setlist…)
@@ -70,8 +70,9 @@ async function handle(db, auth, req, res, secret, today = L.todayET()){
   if (op === "unlink") { await db.doc(`mbLinks/${uid}`).delete(); return res.json({ ok: true }); }
 
   if (op === "list") {
-    const snap = await mine.where("date", ">=", L.addDays(today, -7)).get();
-    const shows = snap.docs.map(d => ({ id: d.id, ...listing(d.data(), today) })).filter(s => s.date);
+    // Everything logged (past and upcoming), newest first, capped so one huge log can't time out the link.
+    const snap = await mine.get();
+    const shows = snap.docs.map(d => ({ id: d.id, ...listing(d.data()) })).filter(s => s.date).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 1500);
     return res.json({ shows });
   }
 
