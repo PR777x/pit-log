@@ -35,6 +35,13 @@ listings in PA, NJ, DE and NY for the next 15 months from the Ticketmaster Disco
   secret `TICKETMASTER_API_KEY`. Without it the job skips quietly.
 - To change genres or states, edit `GENRES` / `STATES` in `functions/catalog.js`.
 
+## MerchBabes link
+`functions/merchbabes.js` keeps a person's upcoming show listings in step with merchbabes.com once they link
+(MerchBabes → Settings → Connect Pit Log, matched by the same verified email). Only date, lineup, venue, city
+and tour cross over; never crew, tags, notes, photos or "maybe" shows. MerchBabes can remove only shows it added.
+Links live in `mbLinks/{uid}` (no app access). Needs the repo secret `MERCHBABES_SYNC_SECRET` (same value as
+MerchBabes' `pitlog-sync-secret`); without it the link stays off.
+
 ## Backups and rolling back
 - **build 43** (before the full-review changes) is saved on the `backup/build-43` branch, and a working copy
   of it runs at **thepitlog.com/classic/** (same accounts and data).

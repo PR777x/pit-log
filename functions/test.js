@@ -38,6 +38,7 @@ const fakes = {
   "firebase-admin/auth": { getAuth: () => ({ getUser: async uid => AUTH[uid] || { email: uid + "@example.com", emailVerified: true },
     generateEmailVerificationLink: async (email, s) => `https://pit-log.firebaseapp.com/__/auth/action?mode=verifyEmail&oobCode=CODE-${encodeURIComponent(email)}&continueUrl=${encodeURIComponent(s.url)}`,
     deleteUser: async uid => { DELETED_USERS.push(uid); },
+    getUserByEmail: async email => { const hit = Object.entries(AUTH).find(([, u]) => u.email === email); if (!hit) throw new Error("no user"); return { uid: hit[0], ...hit[1] }; },
     verifyIdToken: async t => { if (!t.startsWith("tok-")) throw new Error("bad"); return { uid: t.slice(4) }; } }) },
   "firebase-admin/firestore": { getFirestore: id => { assert.strictEqual(id, "pit-log"); return fakeDb; }, FieldValue: { serverTimestamp: () => ({ __ts: 1 }), increment: n => ({ __inc: n }) } },
 };
@@ -610,5 +611,43 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.strictEqual(ds[0], "2026-11-16", "closest same-tour night first"); assert.ok(!ds.includes("2026-11-18") && !ds.includes("2026-06-01") && !ds.includes("2026-11-17") && !ds.includes("2026-11-19"), "not that night, too far, other artists, or empty sets");
     const h = hits; await SLm.nearbySetlists(fakeDb, "k", "dying wish", "2026-11-18", { fetchImpl: f, opts: { sleep: async () => {} } }); assert.strictEqual(hits, h, "cached"); }
 
+
+  // 34. MerchBabes link: only upcoming, sure, own listings sync; MerchBabes can add and remove only its own shows
+  { const MBm = require("./merchbabes"); const sent = [];
+    const f = async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; };
+    const fut = L.addDays(today, 20), past = L.addDays(today, -20), base = { date: fut, lineup: ["Ghost"], venue: "Wells Fargo Center", city: "Philadelphia, PA" };
+    const call = (args) => MBm.onShow(fakeDb, { secret: "s3cret", today, fetchImpl: f, uid: "mbu", ...args });
+    assert.strictEqual(await call({ showId: "a", before: null, after: base }), null, "not linked: nothing sent");
+    store.set("mbLinks/mbu", { mbUser: "x" });
+    assert.strictEqual(await call({ showId: "a", before: null, after: base }), "upsert");
+    assert.strictEqual(await call({ showId: "a", before: base, after: { ...base, notes: "great", wentWith: ["Carly"], photos: [1] } }), null, "notes/crew/photos don't sync");
+    assert.ok(!JSON.stringify(sent).includes("Carly"), "went-with never leaves Pit Log");
+    assert.strictEqual(await call({ showId: "b", before: null, after: { ...base, date: past } }), null, "past shows don't sync");
+    assert.strictEqual(await call({ showId: "c", before: null, after: { ...base, unsure: true } }), null, "maybe shows don't sync");
+    assert.strictEqual(await call({ showId: "a", before: base, after: { ...base, unsure: true } }), "remove", "turning into a maybe removes it");
+    assert.strictEqual(await call({ showId: "d", before: null, after: { ...base, src: "merchbabes" } }), null, "no echo of MerchBabes' own adds");
+    assert.strictEqual(await call({ showId: "a", before: base, after: null }), "remove", "deleting removes");
+    assert.strictEqual(sent.length, 3);
+    const res = () => { const r = { code: 200, body: null, status(c) { r.code = c; return r; }, json(b) { r.body = b; return r; } }; return r; };
+    const auth = require("firebase-admin/auth").getAuth();
+    const req = (body, key = "s3cret") => ({ method: "POST", headers: { authorization: `Bearer ${key}` }, body });
+    let r = res(); await MBm.handle(fakeDb, auth, req({ op: "list", pitlog_uid: "mbu" }, "wrong"), r, "s3cret", today); assert.strictEqual(r.code, 401, "wrong secret refused");
+    r = res(); await MBm.handle(fakeDb, auth, req({ op: "list", pitlog_uid: "nobody" }), r, "none", today); assert.strictEqual(r.code, 401, "off until a secret is set");
+    AUTH.linkme = { email: "fan@example.com", emailVerified: true }; store.set("users/linkme", { handle: "fan" });
+    r = res(); await MBm.handle(fakeDb, auth, req({ op: "link", email: "FAN@example.com", mb_user: "u1" }), r, "s3cret", today);
+    assert.strictEqual(r.body.pitlog_uid, "linkme"); assert.ok(store.has("mbLinks/linkme"));
+    r = res(); await MBm.handle(fakeDb, auth, req({ op: "link", email: "ghost@example.com" }), r, "s3cret", today); assert.strictEqual(r.code, 404, "unknown email");
+    store.set("users/linkme/shows/mine", { ...base, wentWith: ["Carly"], notes: "secret" });
+    store.set("users/linkme/shows/old", { ...base, date: past });
+    r = res(); await MBm.handle(fakeDb, auth, req({ op: "list", pitlog_uid: "linkme" }), r, "s3cret", today);
+    assert.deepStrictEqual(r.body.shows.map(x => x.id), ["mine"]); assert.ok(!JSON.stringify(r.body).includes("Carly") && !JSON.stringify(r.body).includes("secret"));
+    r = res(); await MBm.handle(fakeDb, auth, req({ op: "upsert", pitlog_uid: "linkme", mb_show_id: "mb1", show: { ...base, venue: "wells fargo center" } }), r, "s3cret", today);
+    assert.strictEqual(r.body.id, "mine", "matches the show already logged"); assert.strictEqual(store.get("users/linkme/shows/mine").mbShowId, "mb1");
+    r = res(); await MBm.handle(fakeDb, auth, req({ op: "upsert", pitlog_uid: "linkme", mb_show_id: "mb2", show: { date: fut, lineup: ["Tool"], venue: "Arena", city: "Boston, MA" } }), r, "s3cret", today);
+    assert.strictEqual(r.body.created, true); const nid = r.body.id; assert.strictEqual(store.get(`users/linkme/shows/${nid}`).src, "merchbabes");
+    r = res(); await MBm.handle(fakeDb, auth, req({ op: "remove", pitlog_uid: "linkme", mb_show_id: "mb2" }), r, "s3cret", today); assert.ok(!store.has(`users/linkme/shows/${nid}`), "removes its own add");
+    r = res(); await MBm.handle(fakeDb, auth, req({ op: "remove", pitlog_uid: "linkme", mb_show_id: "mb1" }), r, "s3cret", today); assert.ok(store.has("users/linkme/shows/mine"), "never deletes a show logged in Pit Log");
+    r = res(); await MBm.handle(fakeDb, auth, req({ op: "unlink", pitlog_uid: "linkme" }), r, "s3cret", today); assert.ok(!store.has("mbLinks/linkme"));
+    store.delete("mbLinks/mbu"); }
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

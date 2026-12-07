@@ -88,6 +88,18 @@ jobs:
           printf '%s' "$want" > "$RUNNER_TEMP/sl.txt"
           npx -y firebase-tools@latest functions:secrets:set SETLISTFM_API_KEY --data-file="$RUNNER_TEMP/sl.txt" --project pit-log --force --non-interactive || echo "::warning::secret saved check failed; continuing"
           rm -f "$RUNNER_TEMP/sl.txt"
+      - name: Save the MerchBabes link secret in Secret Manager
+        if: steps.gate.outputs.ok == 'true'
+        env:
+          MB: ${{ secrets.MERCHBABES_SYNC_SECRET }}
+        # Optional: without it, linking with merchbabes.com stays off. "none" keeps the deploy working.
+        run: |
+          want="${MB:-none}"
+          cur=$(npx -y firebase-tools@latest functions:secrets:access MERCHBABES_SYNC_SECRET --project pit-log 2>/dev/null || true)
+          if [ "$cur" = "$want" ]; then echo "MerchBabes secret unchanged"; exit 0; fi
+          printf '%s' "$want" > "$RUNNER_TEMP/mb.txt"
+          npx -y firebase-tools@latest functions:secrets:set MERCHBABES_SYNC_SECRET --data-file="$RUNNER_TEMP/mb.txt" --project pit-log --force --non-interactive || echo "::warning::secret saved check failed; continuing"
+          rm -f "$RUNNER_TEMP/mb.txt"
       - name: Deploy functions
         if: steps.gate.outputs.ok == 'true'
         run: npx -y firebase-tools@latest deploy --only functions,firestore:rules,storage --project pit-log --force --non-interactive

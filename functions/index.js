@@ -19,6 +19,7 @@ const L = require("./lib");
 const C = require("./catalog");
 const S = require("./setlists");
 const A = require("./artists");
+const MB = require("./merchbabes");
 
 initializeApp();
 const DB_ID = "pit-log";
@@ -26,6 +27,7 @@ const db = getFirestore(DB_ID);
 const RESEND_API_KEY = defineSecret("RESEND_API_KEY");
 const TICKETMASTER_API_KEY = defineSecret("TICKETMASTER_API_KEY");
 const SETLISTFM_API_KEY = defineSecret("SETLISTFM_API_KEY");
+const MERCHBABES_SYNC_SECRET = defineSecret("MERCHBABES_SYNC_SECRET");
 const SUPPORT = "support@thepitlog.com";
 const BUCKET = "pit-log.firebasestorage.app";
 const FROM = "Pit Log <alerts@thepitlog.com>";
@@ -282,10 +284,12 @@ exports.onCrewRequestChange = onDocumentUpdated({ document: "friendRequests/{id}
 });
 
 /* ---------- shows: tags and crew activity (both queued for the daily digest) ---------- */
-exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}", database: DB_ID }, async event => {
+exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}", database: DB_ID, secrets: [MERCHBABES_SYNC_SECRET] }, async event => {
   const { uid, showId } = event.params;
   const before = event.data.before.exists ? event.data.before.data() : null;
   const after = event.data.after.exists ? event.data.after.data() : null;
+  // MerchBabes link: upcoming show listings stay in step (only for people who linked their accounts).
+  try { await MB.onShow(db, { uid, showId, before, after, secret: MERCHBABES_SYNC_SECRET.value(), today: L.todayET() }); } catch (e) { logger.error("merchbabes sync", e); }
   if (!after) return;
   const owner = await userDoc(uid); if (!owner) return;
   const today = L.todayET();
@@ -597,6 +601,7 @@ async function deleteAccount(uid){
   await wipe(db.collection("friendRequests").where("to", "==", uid));
   try { await getStorage().bucket(BUCKET).deleteFiles({ prefix: `users/${uid}/` }); } catch (e) { logger.warn("storage cleanup", e.message); }
   await db.doc(`mail/${uid}`).delete().catch(() => {});
+  await db.doc(`mbLinks/${uid}`).delete().catch(() => {});
   await db.doc(`users/${uid}`).delete();
   await getAuth().deleteUser(uid).catch(e => logger.warn("auth delete", e.message));
   logger.info(`deleted account ${uid}`);
@@ -941,3 +946,7 @@ async function venueGeo(list, fetcher = nominatim){
   return { pts: out, pending };
 }
 module.exports.venueGeo = venueGeo;
+
+// MerchBabes link (server to server only; MerchBabes sends the shared secret). See merchbabes.js.
+exports.merchbabes = onRequest({ cors: false, secrets: [MERCHBABES_SYNC_SECRET], timeoutSeconds: 60, maxInstances: 3 },
+  (req, res) => MB.handle(db, getAuth(), req, res, MERCHBABES_SYNC_SECRET.value()));
