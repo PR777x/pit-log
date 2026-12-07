@@ -1,0 +1,47 @@
+name: Show lookup (private)
+
+# Looks up lineups and venues for a list of nights. The request and the answer are sealed (see functions/tools/lookup.js),
+# so nothing readable about whose shows they are lands in this public log.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: ["pubkey", "run"]
+        default: "pubkey"
+      payload:
+        description: "Sealed request (mode=run)"
+        required: false
+        default: ""
+
+jobs:
+  lookup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install function dependencies
+        if: ${{ inputs.mode == 'run' }}
+        working-directory: functions
+        run: npm install --no-audit --no-fund
+      - name: Credentials
+        if: ${{ inputs.mode == 'run' }}
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            let raw = process.env.SA.replace(/[\r\n\t]/g, "").trim();
+            if (!raw.startsWith("{")) raw = Buffer.from(raw, "base64").toString("utf8");
+            fs.writeFileSync(process.argv[1], JSON.stringify(JSON.parse(raw)), { mode: 0o600 });
+          ' "$RUNNER_TEMP/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+      - name: Lookup
+        working-directory: functions
+        env:
+          SL_KEY: ${{ secrets.SETLISTFM_API_KEY }}
+          MODE: ${{ inputs.mode }}
+          PAYLOAD: ${{ inputs.payload }}
+        run: node tools/lookup.js
