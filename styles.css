@@ -1075,6 +1075,7 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .sect h3 .iwrap{margin-left:8px}.sect h3 .ipop{font-weight:400}
 .crewtools .search{flex:none;height:auto;min-height:0;width:100%;box-sizing:border-box}
 
+.tslot{display:none}
 /* ===================== Wider screens =====================
    Phones (under 760px) keep the layout above. Tablets/small laptops get a wider page; desktops (1200px+)
    get side-by-side layouts. Inner layouts follow the width of the page area (container queries), so they
@@ -1116,7 +1117,13 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 }
 /* Discover: tour cards in a grid. */
 @container view (min-width:900px){
-  #dres,#bres,#pres{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+  #dres,#bres,#pres{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
+  /* Cards in a row line up: same height, same text rhythm, Interested/Hide pinned to the bottom. */
+  #dres>.tourcard{display:flex;flex-direction:column;gap:8px;height:100%;box-sizing:border-box}
+  #dres>.tourcard>.tfoot{margin-top:auto}
+  #dres>.tourcard .th1{min-width:0}#dres>.tourcard .th1 .nm,#dres>.tourcard .th1 .tn,#dres>.tourcard .th1>.ro:first-of-type{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #dres>.tourcard .th1{min-height:92px}#dres>.tourcard .tslot{display:block;min-height:1.35em}
+  #dres>.tourcard>.tagrow{min-height:30px;align-content:flex-start}
   #dres>.tourcard,#bres>*,#pres>*{margin-top:0}
   #dres>:not(.tourcard){grid-column:1/-1}
 }
@@ -1128,3 +1135,4 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .cslist .prow.sel{background:rgba(181,18,27,.18);box-shadow:inset 3px 0 0 var(--blood)}
 @container view (min-width:900px){ .crew .plist#crewlist{grid-template-columns:repeat(2,minmax(0,1fr))} .crewsplit .plist#crewlist{grid-template-columns:1fr} }
 @container view (min-width:1000px){ .home>.hside .hh2{font-size:30px} }
+

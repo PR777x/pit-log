@@ -295,8 +295,8 @@ function drawDiscover(){
     const isHidden = hid.has(g.key);
     return `<article class="tourcard${g.pv.length ? " haspv" : ""}${open ? " open" : ""}">
       <button class="tourhead" ${g.dates.length > 1 ? `data-dtoggle="${gi}" aria-expanded="${open}"` : "tabindex=\"-1\""}>
-        <div class="th1"><div class="nm">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.slice(0, 4).join(" · "))}${sup.length > 4 ? " …" : ""}</div>` : ""}
-          ${g.tour ? `<div class="tn">${esc(g.tour)}</div>` : ""}
+        <div class="th1"><div class="nm">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.slice(0, 4).join(" · "))}${sup.length > 4 ? " …" : ""}</div>` : `<div class="ro tslot" aria-hidden="true"></div>`}
+          ${g.tour ? `<div class="tn">${esc(g.tour)}</div>` : `<div class="tn tslot" aria-hidden="true"></div>`}
           <div class="ro">${esc(rangeText(g))} · ${g.dates.length} date${g.dates.length > 1 ? "s" : ""}${g.dates.length < g.all ? ` (of ${g.all})` : ""}${g.states.length ? " · " + esc(g.states.join(", ")) : ""}</div></div>
         ${g.dates.length > 1 ? `<span class="chev" aria-hidden="true">${open ? "−" : "+"}</span>` : ""}</button>
       <div class="tagrow">${tags.join("")}</div>
