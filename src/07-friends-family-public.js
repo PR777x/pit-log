@@ -39,7 +39,7 @@ function togetherChips(s, opts){
   if (s.addedBy && ME && s.addedBy !== ME.uid && !(opts && opts.friend)) h += `<span class="chip fam">Added by @${esc((FR[s.addedBy] && FR[s.addedBy].handle) || "family")}</span>`;
   if (opts && opts.friend) {
     if (S.tab !== "crew" && FR[opts.friend]) h += `<span class="chip crewtag">@${esc(FR[opts.friend].handle)}</span>`;
-    return h + (sameAny(s, S.shows) ? `<span class="chip tog">You were there</span>` : "");
+    return h + (sameAny(s, S.shows) ? `<span class="chip tog">${isUpcoming(s) ? "You're going too" : "You were there"}</span>` : "");
   }
   if (!S.crewOn && S.tab !== "crew") return h;
   return h + togetherWith(s).filter(f => !f.family).map(f => `<span class="chip tog">w/ @${esc(f.handle)}</span>`).join("");

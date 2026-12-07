@@ -127,6 +127,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 96, date: "2026-12-07", icon: "🗓️", t: "Wording that fits the date", d: "Upcoming shows now say Going with and You're going too instead of Went with and You were there." },
   { b: 95, date: "2026-12-07", icon: "👥", t: "A tidier Crew page", d: "Add friends and send invites from one + Add button. Big crews get search and sorting, and sent requests fold away.", go: "crew" },
   { b: 94, date: "2026-12-07", icon: "🤝", t: "Together, fixed up", d: "On a crew member's profile, Together now shows their log of each night you shared, with a one-tap button to tag each other.", go: "crew" },
   { b: 92, date: "2026-12-05", icon: "💡", t: "You might like", d: "Home suggests bands your crew rates 4 skulls or more, from people who rate the same bands highly as you. Add one to your bucket list in a tap, or hide it for good.", go: "home" },

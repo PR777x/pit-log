@@ -46,6 +46,10 @@ require('./run.js')(async (p, shot) => {
     assert.ok(await p.evaluate(() => /Waiting on them/.test(document.body.innerText)), 'you tagged them on s0');
     await p.click('[data-tagone="s1|fr1"]'); await p.waitForTimeout(500);
     assert.ok(await p.evaluate(() => window.__STORE['users/me/shows/s1'].taggedUids.includes('fr1')), 'tagged back'); assert.ok(await has('.ttok'), 'tagged each other');
+    await p.click('[data-crewview="shows"]'); await p.waitForTimeout(300);
+    assert.ok(await p.evaluate(() => /You're going too/i.test(document.querySelector('.list [data-fopen="fr1|f2"]').innerText) && /You were there/i.test(document.querySelector('.list [data-fopen="fr1|f1"]').innerText)), 'chip tense follows the date');
+    await p.click('.list [data-fopen="fr1|f2"]'); await p.waitForTimeout(500); assert.ok(await p.evaluate(() => /Going with/i.test(document.querySelector('#sheetRoot').innerText) && !/Went with/i.test(document.querySelector('#sheetRoot').innerText)), 'Going with on an upcoming show');
+    await p.click('#sheetRoot [data-back], #sheetRoot [data-close]').catch(() => p.keyboard.press('Escape')); await p.waitForTimeout(300);
     await p.click('[data-crewback]'); await p.waitForTimeout(300); });
   await step('activity', async () => { await p.click('#bellBtn'); await p.waitForTimeout(400); assert.ok(await has('.inbox')); });
   await step('settings', async () => { await p.click('#acct'); await p.click('[data-msettings]'); await p.waitForTimeout(400); assert.ok(await has('.setmenu')); });

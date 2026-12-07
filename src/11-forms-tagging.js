@@ -154,7 +154,7 @@ function eventDetails(s){
   const lu = lineup(s), bits = [];
   if (s.tour) bits.push("Tour: " + s.tour);
   if (lu.length) bits.push("Lineup: " + lu.join(", "));
-  if (crew(s).length) bits.push("Went with: " + crew(s).join(", "));
+  if (crew(s).length) bits.push((isUpcoming(s) ? "Going with: " : "Went with: ") + crew(s).join(", "));
   bits.push("Logged in Pit Log");
   return bits.join("\n");
 }
@@ -349,7 +349,7 @@ function tagInboxBlock(){
   const list = tagInbox(); if (!list.length) return "";
   const asks = list.filter(x => x.stage === "ask").length;
   return `<section class="sect taginbox" id="tagInbox"><h3>Tagged by your crew <span class="lbl">${list.length}</span></h3>
-    <div class="ro" style="margin-bottom:8px">${asks ? "Did you go with them? Confirm the ones you were at. Nothing shows up in your stats or on their show as you until you say yes." : "You confirmed these. Add them to your log, or skip."}</div>
+    <div class="ro" style="margin-bottom:8px">${asks ? "Confirm the ones you went to or are going to. Nothing shows up in your stats or on their show as you until you say yes." : "You confirmed these. Add them to your log, or skip."}</div>
     <div class="plist">${list.map(({ f, s, key, stage, kind, media }) => {
     const k = esc(key);
     if (kind === "media") { const m = media;

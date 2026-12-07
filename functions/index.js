@@ -299,7 +299,7 @@ exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}"
     const tagged = await userDoc(t); if (!L.canSee(L.prefs(tagged), "tagMe", rel.family)) continue;
     await activity(t, `tag_${uid}_${showId}`, { type: "tagged", from: uid, owner: uid, fromHandle: handleOf(owner), fromName: nameOf(owner), show });
     await queue(t, "tags", { type: "tagged", from: uid, fromHandle: handleOf(owner), show });
-    await pushTo(t, "tags", { title: `@${handleOf(owner)} tagged you`, body: `${L.showLine(show)} · ${L.placeLine(show)}. Were you there?`, url: "./?go=tags", tag: "tag-" + showId }, tagged);
+    await pushTo(t, "tags", { title: `@${handleOf(owner)} tagged you`, body: `${L.showLine(show)} · ${L.placeLine(show)}. ${(show.date || "") > L.todayET(new Date()) ? "Are you going?" : "Were you there?"}`, url: "./?go=tags", tag: "tag-" + showId }, tagged);
   }
   // Photo/video tags: a phone alert for anyone newly tagged in this show's photos (they confirm in the app).
   const ppl = x => new Set(((x && x.photos) || []).flatMap(m => (m && Array.isArray(m.people) ? m.people : []).map(p => p && p.uid)).filter(Boolean));
