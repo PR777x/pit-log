@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=93";
+import { VENUES } from "./venues.js?v=94";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
@@ -4397,7 +4397,7 @@ function renderFriend(f){
   let body = "";
   if (f.err) body = `<div class="empty"><h3>Locked</h3><div>${esc(f.err)}</div></div>`;
   else if (v === "media") body = mediaGrid(theirs, f.uid, `${esc(f.name || "They")} haven't added photos or videos yet.`);
-  else if (v === "together") body = together.length ? ratingVs(together, theirs, f) + `<div class="list">${together.map(s => ticket(s, firsts)).join("")}</div>` : `<div class="empty"><h3>No shows together yet</h3><div>Shows match when you both logged the same date and venue or band.</div></div>`;
+  else if (v === "together") body = together.length ? ratingVs(together, theirs, f) + `<div class="list">${theirs.filter(s => sameAny(s, S.shows)).map(s => ticket(s, firsts, { friend: f.uid }) + togetherTagRow(s, f)).join("")}</div>` : `<div class="empty"><h3>No shows together yet</h3><div>Shows match when you both logged the same date and venue or band.</div></div>`;
   else if (v === "bands") body = shared.length ? `<div class="tagrow">${shared.map(b => `<span class="tagbtn" aria-pressed="true">${esc(b.name)}</span>`).join("")}</div>` : `<div class="ro">No bands you've both seen yet.</div>`;
   else body = theirs.length ? `<div class="list">${theirs.map(s => ticket(s, firsts, { friend: f.uid })).join("")}</div>` : `<div class="empty"><h3>Nothing logged</h3><div>${esc(f.name || "They")} haven't logged any shows yet.</div></div>`;
   $("#view").innerHTML = `<div class="crew">
@@ -4910,6 +4910,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 94, date: "2026-12-07", icon: "🤝", t: "Together, fixed up", d: "On a crew member's profile, Together now shows their log of each night you shared, with a one-tap button to tag each other.", go: "crew" },
   { b: 92, date: "2026-12-05", icon: "💡", t: "You might like", d: "Home suggests bands your crew rates 4 skulls or more, from people who rate the same bands highly as you. Add one to your bucket list in a tap, or hide it for good.", go: "home" },
   { b: 91, date: "2026-12-05", icon: "🗺️", t: "Venue map fixed", d: "The map in Stats now shows streets and cities behind your venue dots.", go: "stats:map" },
   { b: 86, date: "2026-12-04", icon: "🙋", t: "Who's in?", d: "Ask your crew who's going to a show, from Discover or any upcoming show. They answer Going, Maybe or Can't, and you see everyone's answer in one place.", go: "inbox", hero: true },
@@ -5143,14 +5144,13 @@ function sameNightCrew(d){
   const no = dupNo(), mine = new Set(Array.isArray(d.taggedUids) ? d.taggedUids : []);
   return friendList().filter(f => {
     if (mine.has(f.uid) || no.has(d.id + "|" + f.uid)) return false;
-    const o = showsOn(f.shows || [], d.date).find(x => sameShow(d, x)); if (!o) return false;
-    return !(Array.isArray(o.taggedUids) && o.taggedUids.includes(ME.uid));
+    return !!showsOn(f.shows || [], d.date).find(x => sameShow(d, x));
   });
 }
 const dupNames = fl => { const n = fl.map(f => "@" + f.handle); return n.length > 2 ? `${n[0]}, ${n[1]} +${n.length - 2}` : n.join(" and "); };
 function dupOffer(d){
   const fl = sameNightCrew(d); if (!fl.length) return "";
-  return `<div class="sect dupoffer"><div><b>${esc(dupNames(fl))} logged this night too.</b><div class="ro">Tag ${fl.length > 1 ? "them" : "them"} so it shows you went together.</div></div>
+  return `<div class="sect dupoffer"><div><b>${esc(dupNames(fl))} logged this night too.</b><div class="ro">${fl.every(f => (showsOn(f.shows || [], d.date).find(x => sameShow(d, x)) || {}).taggedUids?.includes?.(ME.uid)) ? "They tagged you. Tag them back so it shows on both." : "Tag them so it shows you went together."}</div></div>
     <div class="tagrow"><button type="button" class="btn sm red" data-duptag="${esc(d.id)}">Tag ${fl.length > 1 ? "them" : esc("@" + fl[0].handle)}</button><button type="button" class="btn sm ghost" data-dupno="${esc(d.id)}">Not together</button></div></div>`;
 }
 function dupList(){
@@ -5351,3 +5351,23 @@ document.addEventListener("click", e => {
   saveBucket([...list, name]).then(() => { if (S.tab === "home") renderHome(); });
   toastUndo(`${name} added to your bucket list`, () => saveBucket(bucketOf(PROFILE).filter(b => normBand(b) !== normBand(name))).then(() => { if (S.tab === "home") renderHome(); }));
 });
+
+/* ---------- Crew profile → Together: their copy of each shared night, plus where tagging stands ---------- */
+const tagsMe = o => Array.isArray(o.taggedUids) && o.taggedUids.includes(ME.uid);
+function togetherTagRow(theirs, f){
+  const mine = showsOn(S.shows, theirs.date).find(x => sameShow(x, theirs)); if (!mine) return "";
+  const iTag = Array.isArray(mine.taggedUids) && mine.taggedUids.includes(f.uid), theyTag = tagsMe(theirs), who = "@" + esc(f.handle);
+  const msg = iTag && theyTag ? `<span class="ttok">✓ Tagged each other</span>`
+    : iTag ? `<span class="ro">You tagged ${who}. Waiting on them to tag you back.</span>`
+    : `<span class="ro">${theyTag ? `${who} tagged you.` : "Not tagged yet."}</span><button type="button" class="btn sm red" data-tagone="${esc(mine.id)}|${esc(f.uid)}">${theyTag ? "Tag them back" : `Tag ${who}`}</button>`;
+  return `<div class="ttrow">${msg}</div>`;
+}
+async function tagOne(id, uid){
+  const s = S.shows.find(x => x.id === id), f = friendList().find(x => x.uid === uid); if (!s || !f) return;
+  const tagged = tagsOf(s).slice(), ww = crew(s).slice(), nm = firstName(f);
+  if (!tagged.some(t => t.uid === uid)) tagged.push({ name: nm, uid }); if (!ww.some(x => ieq(x, nm))) ww.push(nm);
+  const patch = { tagged, taggedUids: [...new Set(tagged.map(t => t.uid))], wentWith: ww };
+  try { await updateDoc(myShow(id), patch); Object.assign(s, patch); toast(`Tagged @${f.handle}`); if (S.tab === "crew") renderCrew(); }
+  catch (e) { handleWriteErr(e); }
+}
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tagone]"); if (!b) return; e.stopPropagation(); const [id, uid] = b.dataset.tagone.split("|"); b.disabled = true; tagOne(id, uid); }, true);

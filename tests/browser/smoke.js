@@ -34,6 +34,12 @@ require('./run.js')(async (p, shot) => {
   await step('venue map', async () => { await p.click('[data-statv="map"]'); await p.waitForTimeout(800); assert.ok(await has('#vmap.fake-map'));
     assert.ok(await p.evaluate(() => window.__MARKERS >= 3), 'venues on the map'); assert.ok(await p.evaluate(() => /on the map/.test(document.querySelector('#vmapmsg').textContent))); });
   await step('crew', async () => { await p.click('#tab-crew'); await p.waitForTimeout(500); });
+  await step('crew together', async () => { await p.click('[data-friend="fr1"]'); await p.waitForTimeout(400); await p.click('[data-crewview="together"]'); await p.waitForTimeout(400);
+    assert.ok(await has('.list [data-fopen="fr1|f0"]') && await has('.list [data-fopen="fr1|f1"]'), 'their copies, not mine'); assert.ok(!(await has('.list [data-open="s0"]')));
+    assert.ok(await p.evaluate(() => /Waiting on them/.test(document.body.innerText)), 'you tagged them on s0');
+    await p.click('[data-tagone="s1|fr1"]'); await p.waitForTimeout(500);
+    assert.ok(await p.evaluate(() => window.__STORE['users/me/shows/s1'].taggedUids.includes('fr1')), 'tagged back'); assert.ok(await has('.ttok'), 'tagged each other');
+    await p.click('[data-crewback]'); await p.waitForTimeout(300); });
   await step('activity', async () => { await p.click('#bellBtn'); await p.waitForTimeout(400); assert.ok(await has('.inbox')); });
   await step('settings', async () => { await p.click('#acct'); await p.click('[data-msettings]'); await p.waitForTimeout(400); assert.ok(await has('.setmenu')); });
   await step('band page', async () => { await p.evaluate(() => window.openBandForTest && 0); await p.click('#tab-disc'); await p.waitForTimeout(500); await p.click('[data-dview="bands"]'); await p.waitForTimeout(500);

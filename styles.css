@@ -1066,3 +1066,5 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .ylname .ro{font-size:14px;line-height:1.4}.ylname .skulls{font-size:12px;white-space:nowrap}
 .ylbtns{display:flex;gap:8px;align-items:center}.ylbtns .btn{flex:1}
 .ylx{width:40px;height:36px;flex:none;background:none;border:1px solid var(--iron);color:var(--ash,#a2958d);font-size:16px;cursor:pointer}.ylx:hover{color:var(--bone);border-color:var(--blood)}
+.ttrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:-4px 0 12px;padding:8px 10px;background:var(--crypt);border:1px solid var(--iron);border-top:0;font-size:14px}
+.ttok{color:var(--bone);font-weight:700}

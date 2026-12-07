@@ -91,14 +91,13 @@ function sameNightCrew(d){
   const no = dupNo(), mine = new Set(Array.isArray(d.taggedUids) ? d.taggedUids : []);
   return friendList().filter(f => {
     if (mine.has(f.uid) || no.has(d.id + "|" + f.uid)) return false;
-    const o = showsOn(f.shows || [], d.date).find(x => sameShow(d, x)); if (!o) return false;
-    return !(Array.isArray(o.taggedUids) && o.taggedUids.includes(ME.uid));
+    return !!showsOn(f.shows || [], d.date).find(x => sameShow(d, x));
   });
 }
 const dupNames = fl => { const n = fl.map(f => "@" + f.handle); return n.length > 2 ? `${n[0]}, ${n[1]} +${n.length - 2}` : n.join(" and "); };
 function dupOffer(d){
   const fl = sameNightCrew(d); if (!fl.length) return "";
-  return `<div class="sect dupoffer"><div><b>${esc(dupNames(fl))} logged this night too.</b><div class="ro">Tag ${fl.length > 1 ? "them" : "them"} so it shows you went together.</div></div>
+  return `<div class="sect dupoffer"><div><b>${esc(dupNames(fl))} logged this night too.</b><div class="ro">${fl.every(f => (showsOn(f.shows || [], d.date).find(x => sameShow(d, x)) || {}).taggedUids?.includes?.(ME.uid)) ? "They tagged you. Tag them back so it shows on both." : "Tag them so it shows you went together."}</div></div>
     <div class="tagrow"><button type="button" class="btn sm red" data-duptag="${esc(d.id)}">Tag ${fl.length > 1 ? "them" : esc("@" + fl[0].handle)}</button><button type="button" class="btn sm ghost" data-dupno="${esc(d.id)}">Not together</button></div></div>`;
 }
 function dupList(){
@@ -299,3 +298,23 @@ document.addEventListener("click", e => {
   saveBucket([...list, name]).then(() => { if (S.tab === "home") renderHome(); });
   toastUndo(`${name} added to your bucket list`, () => saveBucket(bucketOf(PROFILE).filter(b => normBand(b) !== normBand(name))).then(() => { if (S.tab === "home") renderHome(); }));
 });
+
+/* ---------- Crew profile → Together: their copy of each shared night, plus where tagging stands ---------- */
+const tagsMe = o => Array.isArray(o.taggedUids) && o.taggedUids.includes(ME.uid);
+function togetherTagRow(theirs, f){
+  const mine = showsOn(S.shows, theirs.date).find(x => sameShow(x, theirs)); if (!mine) return "";
+  const iTag = Array.isArray(mine.taggedUids) && mine.taggedUids.includes(f.uid), theyTag = tagsMe(theirs), who = "@" + esc(f.handle);
+  const msg = iTag && theyTag ? `<span class="ttok">✓ Tagged each other</span>`
+    : iTag ? `<span class="ro">You tagged ${who}. Waiting on them to tag you back.</span>`
+    : `<span class="ro">${theyTag ? `${who} tagged you.` : "Not tagged yet."}</span><button type="button" class="btn sm red" data-tagone="${esc(mine.id)}|${esc(f.uid)}">${theyTag ? "Tag them back" : `Tag ${who}`}</button>`;
+  return `<div class="ttrow">${msg}</div>`;
+}
+async function tagOne(id, uid){
+  const s = S.shows.find(x => x.id === id), f = friendList().find(x => x.uid === uid); if (!s || !f) return;
+  const tagged = tagsOf(s).slice(), ww = crew(s).slice(), nm = firstName(f);
+  if (!tagged.some(t => t.uid === uid)) tagged.push({ name: nm, uid }); if (!ww.some(x => ieq(x, nm))) ww.push(nm);
+  const patch = { tagged, taggedUids: [...new Set(tagged.map(t => t.uid))], wentWith: ww };
+  try { await updateDoc(myShow(id), patch); Object.assign(s, patch); toast(`Tagged @${f.handle}`); if (S.tab === "crew") renderCrew(); }
+  catch (e) { handleWriteErr(e); }
+}
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tagone]"); if (!b) return; e.stopPropagation(); const [id, uid] = b.dataset.tagone.split("|"); b.disabled = true; tagOne(id, uid); }, true);
