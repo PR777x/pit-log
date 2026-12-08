@@ -23,7 +23,7 @@ require('./run.js')(async (p, shot) => {
     assert.ok(await has('.slmiss a[href*="setlist.fm"]'), 'still points to setlist.fm for the rest'); });
   await step('edit form', async () => { await p.click('[data-editmode]'); await p.waitForTimeout(400); assert.ok(await has('details.fsec')); await p.click('[data-close]').catch(() => p.goBack()); await p.waitForTimeout(400); });
   await step('new show prefill', async () => {
-    await p.click('#addBtn'); await p.waitForTimeout(500); await p.fill('#f-date', '2025-11-22'); await p.fill('.lu-in', 'Speed'); await p.waitForTimeout(2200);
+    await p.click('#addBtn'); await p.waitForTimeout(500); assert.ok(await has('.discnote [data-godisc="past"]'), 'Discover tip'); await p.fill('#f-date', '2025-11-22'); await p.fill('.lu-in', 'Speed'); await p.waitForTimeout(2200);
     assert.ok(await p.evaluate(() => /From setlist\.fm/.test(document.querySelector('#matchbox').innerText)), 'setlist.fm suggestion');
     await p.click('#matchbox [data-matchfill]'); await p.waitForTimeout(400);
     assert.strictEqual(await p.inputValue('#f-venue'), 'Union Transfer'); assert.strictEqual(await p.inputValue('#f-tour'), 'Fall Tour');

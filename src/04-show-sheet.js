@@ -87,6 +87,7 @@ function renderSheet(fresh){
     <div class="ptitle">${esc(headline(d) || "New show")}</div>
     <div class="psub">${esc([d.venue, d.city].filter(Boolean).join(" · "))}${d.date?` · ${esc(new Date(parse(d.date).dt).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",year:"numeric"}))}`:""}</div>
 
+    ${isNew && !ro ? `<div class="discnote">Tip: you can also find shows on <b>Discover</b> and add them in one tap. <button type="button" class="linkbtn" data-godisc="up">Upcoming tours</button> · <button type="button" class="linkbtn" data-godisc="past">Past shows</button></div>` : ""}
     <div class="sect"><h3>The bill</h3>
       <div class="grid2">
         <label class="field"><span class="lbl">Date</span><input id="f-date" type="date" value="${esc(d.date)}" ${ro?"disabled":""}></label>

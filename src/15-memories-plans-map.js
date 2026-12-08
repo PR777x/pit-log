@@ -318,3 +318,8 @@ async function tagOne(id, uid){
   catch (e) { handleWriteErr(e); }
 }
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tagone]"); if (!b) return; e.stopPropagation(); const [id, uid] = b.dataset.tagone.split("|"); b.disabled = true; tagOne(id, uid); }, true);
+
+/* New-show tip: jump to Discover (Tours for upcoming, Past shows for older nights). */
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-godisc]"); if (!b) return;
+  S.disc.view = b.dataset.godisc; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {}
+  closeSheet(); S.tab = "disc"; renderTab(); window.scrollTo(0, 0); });
