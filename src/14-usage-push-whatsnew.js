@@ -127,6 +127,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 106, date: "2026-12-08", icon: "🔎", t: "Find the right night", d: "In Discover → Past shows, tap ⓘ Who played on any night to see everyone on the bill. Search more than one band at once with + Add another band, and choose whether to see only the nights they played together or all of their shows." },
   { b: 104, date: "2026-12-07", icon: "🖼️", t: "Show covers and the Wall", d: "Your shows now lead with a picture: the tour poster, or the headliner's band photo when there isn't one. Want your own shot instead? Open any of your photos and tap Use as cover. Switch Shows to Wall to scroll back through your nights as a gallery.", hero: true },
   { b: 102, date: "2026-12-07", icon: "✍️", t: "Shows fill themselves in", d: "Adding a past show? Enter the date and a band, and Pit Log finds that night on setlist.fm: tap Use to fill in the venue, city, tour and everyone on the bill. Or skip the typing: past and upcoming shows are on Discover, ready to add in one tap." },
   { b: 101, date: "2026-12-07", icon: "📜", t: "Community rules", d: "Pit Log now has short community rules: be real, be decent, only post what's yours. Find them in Settings → Help & feedback, and on every report." },

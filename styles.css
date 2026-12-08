@@ -1010,6 +1010,17 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .dsearch .dfbtn{white-space:nowrap}
 .pastsearch .dyear{flex:none;width:auto;max-width:104px;background:var(--crypt);border:1px solid var(--iron);color:var(--bone);padding:0 6px;font:inherit;font-size:14px}
 .ptip{margin-top:10px}
+.padd1{margin-top:8px;font-size:14px}
+.pbands{margin-top:10px}
+.pband{display:inline-flex;align-items:center;gap:6px;padding-right:4px}
+.pband button{background:none;border:0;color:inherit;font-size:18px;line-height:1;padding:0 4px;cursor:pointer}
+.pall{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:14px;color:var(--bone)}
+.pall input{width:18px;height:18px;accent-color:var(--blood)}
+.pallnote{font-size:12px;margin-top:2px}
+.pwith{font-family:var(--f-label);font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ash);margin-top:2px}
+.pbill{margin-top:6px;padding:8px 10px;border-left:2px solid var(--rust);background:var(--crypt);font-size:14px;line-height:1.45}
+.pbill .lbl{display:block;font-size:11px;margin-bottom:2px}
+.pbillbtn.on{border-color:var(--rust);color:var(--rust)}
 .dcn{opacity:.75;font-weight:600;margin-left:2px}
 .seeall{display:block;margin:6px 0 4px;color:var(--ash);font-size:14px}
 .bandcard{padding:9px 12px}.bandcard .bc-n{font-size:21px}

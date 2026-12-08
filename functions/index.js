@@ -733,7 +733,14 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     if (!key || key === "none") return res.status(503).json({ error: "setlist.fm isn't connected yet" });
     try {
       if (action === "pastShows") return res.json(await cachedPast(key, req.body || {}));
-      if (action === "pastNight") return res.json(await S.pastNight(key, req.body || {}));
+      if (action === "pastNight") {
+        // Bills for past nights rarely change: keep a found bill a week, an empty one a day.
+        const b = req.body || {}, ck = /^[0-9a-f]{6,12}$/i.test(String(b.venueId || "")) && /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || "")) ? db.doc(`pastCache/n_${b.venueId}_${b.date}`) : null;
+        if (ck) { const c = await ck.get(); if (c.exists) { const x = c.data(); if (Date.now() - x.at < (x.n ? 7 : 1) * 864e5) return res.json(JSON.parse(x.data)); } }
+        const out = await S.pastNight(key, b);
+        if (ck) await ck.set({ at: Date.now(), n: out.bands.length, data: JSON.stringify(out) });
+        return res.json(out);
+      }
       if (action === "setlist") return res.json(await S.cachedSetlist(db, key, String(req.body.artist || ""), String(req.body.date || "")));
       return res.json(await S.attended(key, String(req.body.username || "")));
     } catch (e) { logger.warn("setlist.fm", e.message); return res.status(e.status || 502).json({ error: e.message }); }

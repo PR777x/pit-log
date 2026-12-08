@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=105";
+import { VENUES } from "./venues.js?v=106";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -3233,7 +3233,22 @@ document.addEventListener("change", e => {
 /* ---------- Discover: past shows finder ----------
    Search a band's past concerts on setlist.fm, grouped by tour, venue or year, then add the night you were there
    (with the full bill and setlists filled in). */
-const PAST = { q: "", year: "", by: "tour", filter: "", res: null, loading: false, err: "", open: new Set(), groups: [] };
+const PAST = { q: "", year: "", by: "tour", filter: "", res: null, loading: false, err: "", open: new Set(), groups: [], bands: [], together: true, bill: new Map(), billOpen: new Set() };
+try { PAST.together = localStorage.getItem("pitlog.pastAll") !== "0"; } catch (_) {}
+const PAST_MAX = 4;
+// Bands picked for a multi-band search, plus whatever is still typed in the box.
+function pastWanted(){ const typed = String(($("#pq") || {}).value || "").trim(); const list = [...PAST.bands]; if (typed && !list.some(b => normBand(b) === normBand(typed))) list.push(typed); return list.slice(0, PAST_MAX); }
+function pastAddBand(name){
+  name = String(name || "").trim(); if (!name) return false;
+  if (PAST.bands.some(b => normBand(b) === normBand(name))) return true;
+  if (PAST.bands.length >= PAST_MAX) { toast(`Up to ${PAST_MAX} bands at once`); return false; }
+  PAST.bands.push(name); return true;
+}
+function pastPicked(){
+  const n = PAST.bands.length;
+  return `<div id="ppicked">${n ? `<div class="dchips pbands">${PAST.bands.map((b, i) => `<span class="dchip on pband">${esc(b)}<button type="button" data-pdrop="${i}" aria-label="Remove ${esc(b)}">×</button></span>`).join("")}</div>` : ""}
+    ${n >= 1 ? `<label class="pall"><input type="checkbox" id="pall" ${PAST.together ? "checked" : ""}> Only shows with all of them on the bill</label><div class="ro pallnote">${PAST.together ? "Finds nights where every band you picked played the same venue. Pick a year to dig further back." : "Shows every band's nights in one list."}</div>` : ""}</div>`;
+}
 const vkey = v => String(v || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
 function pastQuickBands(){
   const seen = counts(S.shows.filter(x => !isUpcoming(x)).flatMap(lineup)).map(b => b.name);
@@ -3245,9 +3260,11 @@ function renderPast(){
   $("#view").innerHTML = `<div class="disc">${dviewSeg()}
     ${FEAT.setlist ? "" : `<div class="soon"><b>Coming soon:</b> past show search runs on setlist.fm, and we're finishing that connection. Until then you can add past shows by hand with <b>+</b>.</div>`}
     <form id="pastForm" class="dsearch pastsearch" autocomplete="off">
-      <input class="search" id="pq" value="${esc(PAST.q)}" placeholder="Band you saw, ex: Varials" list="dl-pbands" autocapitalize="none" spellcheck="false" aria-label="Band">
+      <input class="search" id="pq" value="${esc(PAST.bands.length ? "" : PAST.q)}" placeholder="Band you saw, ex: Varials" list="dl-pbands" autocapitalize="none" spellcheck="false" aria-label="Band">
       <select id="pyear" class="dyear" aria-label="Year"><option value="">Any year</option>${yrs.map(y => `<option ${String(y) === PAST.year ? "selected" : ""}>${y}</option>`).join("")}</select>
       <button class="dfbtn" type="submit" aria-label="Search past shows">Go ›</button></form>
+    <button type="button" class="linkbtn padd1" data-paddband>+ Add another band</button>
+    ${pastPicked()}
     ${PAST.res ? "" : `<div class="ro ptip">Find a night you were at, then add it with the full bill and setlists.</div>`}
     <datalist id="dl-pbands">${counts(S.shows.flatMap(lineup)).slice(0, 300).map(b => `<option value="${esc(b.name)}">`).join("")}</datalist>
     ${!PAST.res && quick.length ? `<div class="lbl" style="margin-top:14px">Your bands</div><div class="dchips" style="margin-top:6px">${quick.map(b => `<button class="dchip" data-pquick="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : ""}
@@ -3259,12 +3276,13 @@ function pastGroups(){
   const f = PAST.filter.trim().toLowerCase();
   const myV = myVenues();
   const shows = r.shows.filter(x => !f || [x.venue, x.city, x.tour, x.date.slice(0, 4)].join(" ").toLowerCase().includes(f)).map(x => ({ ...x,
-    pv: venueVisits(x.venue, x.city, myV), mine: S.shows.some(o => sameShow(o, { date: x.date, venue: x.venue, lineup: [x.artist] })) }));
+    pv: venueVisits(x.venue, x.city, myV), mine: S.shows.some(o => sameShow(o, { date: x.date, venue: x.venue, lineup: [x.artist, ...(x.with || [])] })) }));
   const by = new Map();
   for (const x of shows) {
     const y = x.date.slice(0, 4);
-    const k = PAST.by === "venue" ? vkey(x.venue) + "|" + x.city : PAST.by === "year" ? y : (x.tour ? "t:" + x.tour.toLowerCase() : "n:" + y);
-    const g = by.get(k) || { key: k, name: PAST.by === "venue" ? x.venue : PAST.by === "year" ? y : (x.tour || `Shows in ${y}`), notour: PAST.by === "tour" && !x.tour, city: x.city, dates: [] };
+    const multi = r.parts && r.parts.length > 1 && !r.together, ak = multi && PAST.by === "tour" ? normBand(x.artist) + "|" : "";
+    const k = ak + (PAST.by === "venue" ? vkey(x.venue) + "|" + x.city : PAST.by === "year" ? y : (x.tour ? "t:" + x.tour.toLowerCase() : "n:" + y));
+    const g = by.get(k) || { key: k, name: PAST.by === "venue" ? x.venue : PAST.by === "year" ? y : (x.tour || `Shows in ${y}`), notour: PAST.by === "tour" && !x.tour, band: multi && PAST.by === "tour" ? x.artist : "", city: x.city, dates: [] };
     g.dates.push(x); by.set(k, g);
   }
   const out = [...by.values()].map(g => { const ds = g.dates.map(x => x.date).sort(); const states = [...new Set(g.dates.map(x => (x.city.split(", ")[1] || "")).filter(Boolean))];
@@ -3272,70 +3290,127 @@ function pastGroups(){
       dates: g.dates.sort((a, b) => (b.mine - a.mine) || ((b.pv > 0) - (a.pv > 0)) || b.date.localeCompare(a.date)) }; });
   return out.sort((a, b) => PAST.by === "venue" ? (b.pv - a.pv) || b.dates.length - a.dates.length || b.last.localeCompare(a.last) : b.last.localeCompare(a.last));
 }
+const billKey = x => (x.venueId || vkey(x.venue)) + "|" + x.date;
+function billLine(x){
+  const k = billKey(x); if (!PAST.billOpen.has(k)) return "";
+  const b = PAST.bill.get(k);
+  if (b === "loading") return `<div class="pbill ro">Checking setlist.fm…</div>`;
+  if (!b) return `<div class="pbill ro">Couldn't load the bill. Try again in a bit.</div>`;
+  const others = b.bands.filter(n => ![x.artist, ...(x.with || [])].some(m => normBand(m) === normBand(n)));
+  return `<div class="pbill">${others.length ? `<span class="lbl">On the bill</span> ${b.bands.map(n => [x.artist, ...(x.with || [])].some(m => normBand(m) === normBand(n)) ? `<b>${esc(n)}</b>` : esc(n)).join(" · ")}` : `<span class="ro">setlist.fm lists no other bands for this night.</span>`}${b.tour && b.tour !== x.tour ? `<div class="ro">${esc(b.tour)}</div>` : ""}</div>`;
+}
+async function loadBill(x){
+  const k = billKey(x); if (PAST.bill.has(k) && PAST.bill.get(k) !== false) return PAST.bill.get(k);
+  if (!x.venueId) { PAST.bill.set(k, { bands: [x.artist, ...(x.with || [])], tour: x.tour }); return PAST.bill.get(k); }
+  PAST.bill.set(k, "loading");
+  try { const n = await callAccount("pastNight", { venueId: x.venueId, date: x.date }); PAST.bill.set(k, n && n.bands ? n : false); }
+  catch (_) { PAST.bill.set(k, false); }
+  return PAST.bill.get(k);
+}
 function pastRow(x, gi, di){
   const p = parse(x.date);
   return `<div class="ddate${x.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} ${p.y}</span>
     <div class="pt"><div class="dv">${esc(x.venue)}</div>${x.pv ? `<div class="pvline">★ You've been here${x.pv > 1 ? ` (${x.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(x.city)}${PAST.by !== "tour" && x.tour ? " · " + esc(x.tour) : ""}</div>
-      <div class="tagrow">${x.mine ? `<span class="chip tog">In your log</span>` : `<button class="chip catadd" data-padd="${gi}:${di}">+ Add to my shows</button>`}${x.url ? `<a class="chip" href="${esc(x.url)}" target="_blank" rel="noopener">setlist.fm ›</a>` : ""}</div></div></div>`;
+      ${x.with && x.with.length ? `<div class="pwith">${esc(x.artist)} · ${x.with.map(esc).join(" · ")}</div>` : PAST.res && PAST.res.parts && PAST.res.parts.length > 1 && PAST.by !== "tour" ? `<div class="pwith">${esc(x.artist)}</div>` : ""}
+      ${billLine(x)}
+      <div class="tagrow">${x.mine ? `<span class="chip tog">In your log</span>` : `<button class="chip catadd" data-padd="${gi}:${di}">+ Add to my shows</button>`}<button type="button" class="chip pbillbtn${PAST.billOpen.has(billKey(x)) ? " on" : ""}" data-pbill="${gi}:${di}" aria-expanded="${PAST.billOpen.has(billKey(x))}">ⓘ Who played</button>${x.url ? `<a class="chip" href="${esc(x.url)}" target="_blank" rel="noopener">setlist.fm ›</a>` : ""}</div></div></div>`;
 }
 function drawPast(){
   const box = $("#pres"); if (!box || S.tab !== "disc" || S.disc.view !== "past") return;
   if (PAST.loading && !PAST.res) { box.innerHTML = `<div class="wload" style="padding:30px 0"><div class="spin"></div><div class="ro">Digging through setlist.fm…</div></div>`; return; }
   if (PAST.err) { box.innerHTML = `<div class="empty"><h3>Couldn't search past shows</h3><div>${esc(PAST.err)}${/connected/.test(PAST.err) ? ". Past show search runs on setlist.fm, which needs to be switched on for Pit Log." : ""}</div></div>`; return; }
   const r = PAST.res; if (!r) { box.innerHTML = ""; return; }
-  if (!r.shows.length) { box.innerHTML = `<div class="empty"><h3>No past shows found</h3><div>setlist.fm has nothing for "${esc(PAST.q)}"${PAST.year ? ` in ${esc(PAST.year)}` : ""}. Check the spelling${PAST.year ? " or try Any year" : ""}.</div></div>`; return; }
+  if (!r.shows.length) {
+    const tog = r.together && r.parts.length > 1;
+    box.innerHTML = `<div class="empty"><h3>${tog ? "No shared nights found" : "No past shows found"}</h3><div>${tog
+      ? `In the ${r.parts.reduce((n, p) => n + p.got, 0)} most recent shows we checked, ${esc(r.parts.map(p => p.artist).join(" and "))} never played the same night.${r.more ? " Load older shows below, or pick a year." : PAST.year ? " Try another year." : ""}`
+      : `setlist.fm has nothing for "${esc(r.artist)}"${PAST.year ? ` in ${esc(PAST.year)}` : ""}. Check the spelling${PAST.year ? " or try Any year" : ""}.`}</div></div>${r.more ? `<button class="btn ghost dmore" data-pmore ${PAST.loading ? "disabled" : ""}>${PAST.loading ? "Loading…" : "Load older shows"}</button>` : ""}`; return; }
   const list = pastGroups(); PAST.groups = list;
   const cards = list.map((g, gi) => {
     const open = PAST.open.has(g.key) || g.dates.length === 1;
     const tags = []; if (g.mine) tags.push(`<span class="chip tog">In your log</span>`); if (g.pv) tags.push(`<span class="chip pvc">At venues you've been to</span>`);
     return `<article class="tourcard${g.pv ? " haspv" : ""}${open ? " open" : ""}">
       <button class="tourhead" ${g.dates.length > 1 ? `data-ptoggle="${gi}" aria-expanded="${open}"` : `tabindex="-1"`}>
-        <div class="th1"><div class="nm">${esc(g.name)}</div>${PAST.by === "venue" ? `<div class="ro">${esc(g.city)}</div>` : ""}${g.notour ? `<div class="ro">No tour name on setlist.fm</div>` : ""}
+        <div class="th1"><div class="nm">${esc(g.name)}</div>${g.band ? `<div class="tn">${esc(g.band)}</div>` : ""}${PAST.by === "venue" ? `<div class="ro">${esc(g.city)}</div>` : ""}${g.notour ? `<div class="ro">No tour name on setlist.fm</div>` : ""}
           <div class="ro">${esc(g.first === g.last ? fmtDate(g.first) : `${fmtDate(g.first)} – ${fmtDate(g.last)}`)} · ${g.dates.length} show${g.dates.length > 1 ? "s" : ""}${PAST.by !== "venue" && g.states.length ? " · " + esc(g.states.slice(0, 8).join(", ")) + (g.states.length > 8 ? "…" : "") : ""}</div></div>
         ${g.dates.length > 1 ? `<span class="chev" aria-hidden="true">${open ? "−" : "+"}</span>` : ""}</button>
       ${tags.length ? `<div class="tagrow">${tags.join("")}</div>` : ""}
       ${open ? `<div class="tdates">${g.dates.map((x, di) => pastRow(x, gi, di)).join("")}</div>` : ""}
     </article>`;
   }).join("");
-  box.innerHTML = `<div class="pasthead"><div><div class="nm">${esc(r.artist)}</div><div class="ro">${r.total} show${r.total === 1 ? "" : "s"} on setlist.fm${PAST.year ? ` in ${esc(PAST.year)}` : ""} · showing ${r.shows.length}</div></div></div>
+  box.innerHTML = `<div class="pasthead"><div><div class="nm">${esc(r.artist)}</div><div class="ro">${r.parts.length > 1 ? (r.together ? `${r.shows.length} night${r.shows.length === 1 ? "" : "s"} together${PAST.year ? ` in ${esc(PAST.year)}` : ""} · checked ${r.parts.reduce((n, p) => n + p.got, 0)} shows` : `${r.shows.length} shows${PAST.year ? ` in ${esc(PAST.year)}` : ""}`) : `${r.total} show${r.total === 1 ? "" : "s"} on setlist.fm${PAST.year ? ` in ${esc(PAST.year)}` : ""} · showing ${r.shows.length}`}</div></div></div>
     <input class="search" id="pf" value="${esc(PAST.filter)}" placeholder="Narrow by venue, city or year" aria-label="Narrow results">
     <div class="dchips" role="group" aria-label="Group by">${[["tour", "By tour"], ["venue", "By venue"], ["year", "By year"]].map(([k, l]) => `<button class="dchip${PAST.by === k ? " on" : ""}" data-pby="${k}" aria-pressed="${PAST.by === k}">${l}</button>`).join("")}</div>
-    <div class="ro dcount" style="margin-top:10px">${list.length} group${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} shows</div>${cards}
+    <div class="ro dcount" style="margin-top:10px">${list.length} group${list.length === 1 ? "" : "s"} · ${(n => `${n} show${n === 1 ? "" : "s"}`)(list.reduce((n, g) => n + g.dates.length, 0))}</div>${cards}
     ${r.more ? `<button class="btn ghost dmore" data-pmore ${PAST.loading ? "disabled" : ""}>${PAST.loading ? "Loading…" : "Load older shows"}</button>` : ""}
     <div class="ro" style="margin-top:14px">Past shows come from <a href="https://www.setlist.fm" target="_blank" rel="noopener">setlist.fm</a>, built by fans. If your night is missing, add it by hand with + Add show.</div>`;
 }
+// One band: that band's shows. Several: each band's shows, either merged, or only the nights they shared a venue.
 async function searchPast(more){
   if (FEAT.setlist === false) { toast("Past show search is coming soon", 3000); return; }
-  if (!more) { PAST.q = ($("#pq") || {}).value || PAST.q; PAST.year = ($("#pyear") || {}).value || ""; }
-  const q = PAST.q.trim(); if (!q) { toast("Type a band name"); return; }
-  PAST.loading = true; PAST.err = ""; if (!more) { PAST.res = null; PAST.open = new Set(); PAST.filter = ""; }
+  const prev = PAST.res;
+  let want;
+  if (!more) { want = pastWanted(); if (PAST.bands.length && want.length > PAST.bands.length) { PAST.bands = want.slice(); const i = $("#pq"); if (i) i.value = ""; redrawPicked(); } PAST.year = ($("#pyear") || {}).value || ""; if (!want.length) { toast("Type a band name"); return; } PAST.q = want.join(", "); }
+  PAST.loading = true; PAST.err = ""; if (!more) { PAST.res = null; PAST.open = new Set(); PAST.filter = ""; PAST.billOpen = new Set(); }
   drawPast();
   try {
-    const prev = PAST.res;
-    const j = await callAccount("pastShows", more && prev ? { mbid: prev.mbid, artist: prev.artist, year: PAST.year, page: prev.page + 1 } : { artist: q, year: PAST.year, page: 1 });
-    PAST.res = more && prev ? { ...j, shows: [...prev.shows, ...j.shows] } : j;
+    let parts;
+    if (more && prev) {
+      parts = [];
+      for (const pt of prev.parts) {
+        if (!pt.more) { parts.push(pt); continue; }
+        const j = await callAccount("pastShows", { mbid: pt.mbid, artist: pt.artist, year: PAST.year, page: pt.page + 1 });
+        parts.push({ ...j, shows: [...pt.shows, ...j.shows], got: pt.got + j.shows.length });
+      }
+    } else {
+      parts = [];
+      for (const b of want) { const j = await callAccount("pastShows", { artist: b, year: PAST.year, page: 1 }); parts.push({ ...j, got: j.shows.length }); }
+    }
+    PAST.res = combinePast(parts, !more ? (want.length > 1 && PAST.together) : prev.together);
   } catch (e) { if (!more) PAST.err = e.message || "Something went wrong"; else toast(e.message || "Couldn't load more"); }
   PAST.loading = false; drawPast();
 }
+function combinePast(parts, together){
+  const artist = parts.map(p => p.artist).join(" + "), more = parts.some(p => p.more), total = parts.reduce((n, p) => n + (p.total || 0), 0);
+  if (parts.length < 2) return { ...parts[0], parts, together: false };
+  if (!together) return { artist, parts, together, more, total, shows: parts.flatMap(p => p.shows).sort((a, b) => b.date.localeCompare(a.date)) };
+  // Same night = same date and same venue (setlist.fm venue id, or the venue name if one is missing).
+  const nk = x => x.date + "|" + (x.venueId || vkey(x.venue));
+  const maps = parts.map(p => new Map(p.shows.map(x => [nk(x), x])));
+  const shows = [];
+  for (const [k, x] of maps[0]) {
+    if (!maps.every(m => m.has(k))) continue;
+    const rest = maps.slice(1).map(m => m.get(k));
+    shows.push({ ...x, with: rest.map(r => r.artist), tour: x.tour || (rest.find(r => r.tour) || {}).tour || "" });
+  }
+  return { artist, parts, together, more, total, shows: shows.sort((a, b) => b.date.localeCompare(a.date)) };
+}
 async function addPast(x){
   toast("Getting the full bill…", 2500);
-  let night = null; try { if (x.venueId) night = await callAccount("pastNight", { venueId: x.venueId, date: x.date }); } catch (_) {}
+  const nb = await loadBill(x), night = nb && nb !== "loading" ? nb : null;
   let bands = night && night.bands && night.bands.length ? night.bands.slice() : [x.artist];
-  if (!bands.some(b => normBand(b) === normBand(x.artist))) bands.push(x.artist);
+  for (const b of [x.artist, ...(x.with || [])]) if (!bands.some(o => normBand(o) === normBand(b))) bands.push(b);
   openSheetFrom({ date: x.date, lineup: bands, venue: x.venue, city: x.city, tour: (night && night.tour) || x.tour || "" });
   if (draft && night && night.songs && Object.keys(night.songs).length) { draft.songs = night.songs; if (night.url) draft.setlistUrl = night.url; renderSheet(); }
 }
 document.addEventListener("click", e => {
   if (S.tab !== "disc") return;
-  const t = e.target.closest && e.target.closest("[data-dview],[data-pquick],[data-pby],[data-ptoggle],[data-padd],[data-pmore]"); if (!t) return;
+  const t = e.target.closest && e.target.closest("[data-dview],[data-pquick],[data-pby],[data-ptoggle],[data-padd],[data-pmore],[data-pbill],[data-paddband],[data-pdrop]"); if (!t) return;
   if (t.dataset.dview) { S.disc.view = t.dataset.dview; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {} renderDiscover(); }
-  else if (t.dataset.pquick) { PAST.q = t.dataset.pquick; const i = $("#pq"); if (i) i.value = PAST.q; searchPast(false); }
+  else if (t.dataset.pquick) { if (PAST.bands.length) { pastAddBand(t.dataset.pquick); redrawPicked(); return; } const i = $("#pq"); if (i) i.value = t.dataset.pquick; searchPast(false); }
+  else if (t.hasAttribute("data-paddband")) { const i = $("#pq"); const v = i && i.value.trim(); if (!v) { toast("Type a band first, then add another"); if (i) i.focus(); return; } if (pastAddBand(v)) { i.value = ""; redrawPicked(); i.focus(); } }
+  else if (t.dataset.pdrop !== undefined) { PAST.bands.splice(Number(t.dataset.pdrop), 1); redrawPicked(); }
+  else if (t.dataset.pbill) { const [gi, di] = t.dataset.pbill.split(":").map(Number); const x = PAST.groups[gi] && PAST.groups[gi].dates[di]; if (!x) return; const k = billKey(x);
+    if (PAST.billOpen.has(k)) { PAST.billOpen.delete(k); drawPast(); return; }
+    PAST.billOpen.add(k); drawPast(); loadBill(x).then(() => drawPast()); }
   else if (t.dataset.pby) { PAST.by = t.dataset.pby; PAST.open = new Set(); drawPast(); }
   else if (t.dataset.ptoggle !== undefined) { const g = PAST.groups[Number(t.dataset.ptoggle)]; if (!g) return; PAST.open.has(g.key) ? PAST.open.delete(g.key) : PAST.open.add(g.key); drawPast(); }
   else if (t.dataset.padd) { const [gi, di] = t.dataset.padd.split(":").map(Number); const x = PAST.groups[gi] && PAST.groups[gi].dates[di]; if (x) addPast(x); }
   else if (t.hasAttribute("data-pmore")) searchPast(true);
 });
 document.addEventListener("submit", e => { if (e.target.id === "pastForm") { e.preventDefault(); searchPast(false); } });
+function redrawPicked(){ const b = $("#ppicked"); if (b) b.outerHTML = pastPicked(); }
+document.addEventListener("change", e => { if (e.target.id === "pall") { PAST.together = e.target.checked; try { localStorage.setItem("pitlog.pastAll", PAST.together ? "1" : "0"); } catch (_) {} redrawPicked(); } });
 document.addEventListener("input", e => { if (e.target.id === "pf") { PAST.filter = e.target.value; clearTimeout(PAST.t); PAST.t = setTimeout(() => { drawPast(); const i = $("#pf"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 200); } });
 
 /* ---------- Logged-show matches for a new show ----------
@@ -5067,6 +5142,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 106, date: "2026-12-08", icon: "🔎", t: "Find the right night", d: "In Discover → Past shows, tap ⓘ Who played on any night to see everyone on the bill. Search more than one band at once with + Add another band, and choose whether to see only the nights they played together or all of their shows." },
   { b: 104, date: "2026-12-07", icon: "🖼️", t: "Show covers and the Wall", d: "Your shows now lead with a picture: the tour poster, or the headliner's band photo when there isn't one. Want your own shot instead? Open any of your photos and tap Use as cover. Switch Shows to Wall to scroll back through your nights as a gallery.", hero: true },
   { b: 102, date: "2026-12-07", icon: "✍️", t: "Shows fill themselves in", d: "Adding a past show? Enter the date and a band, and Pit Log finds that night on setlist.fm: tap Use to fill in the venue, city, tour and everyone on the bill. Or skip the typing: past and upcoming shows are on Discover, ready to add in one tap." },
   { b: 101, date: "2026-12-07", icon: "📜", t: "Community rules", d: "Pit Log now has short community rules: be real, be decent, only post what's yours. Find them in Settings → Help & feedback, and on every report." },
