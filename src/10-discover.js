@@ -262,7 +262,25 @@ function dateRow(sh, gi, di){
     <div class="pt"><div class="dv">${esc(sh.venue)}</div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
       <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}</div></div></div>`;
 }
-function drawDiscover(){
+/* Keep your place: Discover redraws its whole list on every tap, so before a redraw we note where the tapped
+   card (or, for Show more, the last card above the button) sits on screen, and after it we scroll so that card
+   is back in the same spot. Your own scrolling cancels it, so a slow load never yanks you back. */
+const KEEP = { a: null };
+function keepPlace(el, dir){
+  let c = el && el.closest && el.closest("[data-gkey]");
+  if (c && dir === "next") c = c.nextElementSibling && c.nextElementSibling.matches("[data-gkey]") ? c.nextElementSibling : c.previousElementSibling && c.previousElementSibling.matches("[data-gkey]") ? c.previousElementSibling : null;
+  if (!c && el) { const all = [...document.querySelectorAll("#view [data-gkey]")]; c = all.filter(x => x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop() || null; }
+  KEEP.a = c ? { k: c.dataset.gkey, top: c.getBoundingClientRect().top, at: Date.now() } : null;
+}
+function restorePlace(){
+  const a = KEEP.a; if (!a) return;
+  if (Date.now() - a.at > 20000) { KEEP.a = null; return; }
+  const c = [...document.querySelectorAll("#view [data-gkey]")].find(x => x.dataset.gkey === a.k); if (!c) return;
+  const d = c.getBoundingClientRect().top - a.top; if (Math.abs(d) > 1) window.scrollBy({ top: d, behavior: "instant" });
+}
+for (const ev of ["wheel", "touchmove", "keydown"]) addEventListener(ev, () => { KEEP.a = null; }, { passive: true });
+function drawDiscover(){ drawDiscover0(); restorePlace(); }
+function drawDiscover0(){
   const box = $("#dres"); if (!box || S.tab !== "disc") return;
   if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="empty"><h3>No tours yet</h3><div>Upcoming shows from Ticketmaster load every morning. Check back after the next update.</div></div>`; return; }
   const d = S.disc, res = buildGroups(), list = res.shown;
@@ -293,7 +311,7 @@ function drawDiscover(){
     const more = tags.length > 3 ? tags.length - 3 : 0; tags.splice(3);
     if (more) tags.push(`<span class="chip dim">+${more}</span>`);
     const isHidden = hid.has(g.key);
-    return `<article class="tourcard${g.pv.length ? " haspv" : ""}${open ? " open" : ""}">
+    return `<article class="tourcard${g.pv.length ? " haspv" : ""}${open ? " open" : ""}" data-gkey="${esc(g.key)}">
       <button class="tourhead" ${g.dates.length > 1 ? `data-dtoggle="${gi}" aria-expanded="${open}"` : "tabindex=\"-1\""}>
         <div class="th1"><div class="nm">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.slice(0, 4).join(" · "))}${sup.length > 4 ? " …" : ""}</div>` : `<div class="ro tslot" aria-hidden="true"></div>`}
           ${g.tour ? `<div class="tn">${esc(g.tour)}</div>` : `<div class="tn tslot" aria-hidden="true"></div>`}
@@ -331,6 +349,7 @@ async function setHiddenTour(g, hide){
 }
 document.addEventListener("click", e => {
   const t = e.target.closest && e.target.closest("[data-dfilters],[data-dmode],[data-dst],[data-homearea],[data-dmore],[data-dadd],[data-dtoggle],[data-dhide],[data-dunhide],[data-dint]"); if (!t || S.tab !== "disc") return;
+  if (t.matches("[data-dmore],[data-dtoggle],[data-dint],[data-dunhide]")) keepPlace(t); else if (t.matches("[data-dhide]")) keepPlace(t, "next"); else KEEP.a = null;
   if (t.hasAttribute("data-dfilters")) { discFilters(); return; }
   if (t.dataset.dmode) { S.disc.mode = t.dataset.dmode; try { localStorage.setItem("pitlog.discMode", S.disc.mode); } catch (_) {} document.querySelectorAll("[data-dmode]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); DISC.limit = 60; drawDiscover(); }
   else if (t.hasAttribute("data-homearea")) homeAreaModal();
@@ -437,7 +456,8 @@ function pastRow(x, gi, di){
       ${billLine(x)}
       <div class="tagrow">${x.mine ? `<span class="chip tog">In your log</span>` : `<button class="chip catadd" data-padd="${gi}:${di}">+ Add to my shows</button>`}<button type="button" class="chip pbillbtn${PAST.billOpen.has(billKey(x)) ? " on" : ""}" data-pbill="${gi}:${di}" aria-expanded="${PAST.billOpen.has(billKey(x))}">ⓘ Who played</button>${x.url ? `<a class="chip" href="${esc(x.url)}" target="_blank" rel="noopener">setlist.fm ›</a>` : ""}</div></div></div>`;
 }
-function drawPast(){
+function drawPast(){ drawPast0(); restorePlace(); }
+function drawPast0(){
   const box = $("#pres"); if (!box || S.tab !== "disc" || S.disc.view !== "past") return;
   if (PAST.loading && !PAST.res) { box.innerHTML = `<div class="wload" style="padding:30px 0"><div class="spin"></div><div class="ro">Digging through setlist.fm…</div></div>`; return; }
   if (PAST.err) { box.innerHTML = `<div class="empty"><h3>Couldn't search past shows</h3><div>${esc(PAST.err)}${/connected/.test(PAST.err) ? ". Past show search runs on setlist.fm, which needs to be switched on for Pit Log." : ""}</div></div>`; return; }
@@ -451,7 +471,7 @@ function drawPast(){
   const cards = list.map((g, gi) => {
     const open = PAST.open.has(g.key) || g.dates.length === 1;
     const tags = []; if (g.mine) tags.push(`<span class="chip tog">In your log</span>`); if (g.pv) tags.push(`<span class="chip pvc">At venues you've been to</span>`);
-    return `<article class="tourcard${g.pv ? " haspv" : ""}${open ? " open" : ""}">
+    return `<article class="tourcard${g.pv ? " haspv" : ""}${open ? " open" : ""}" data-gkey="${esc(g.key)}">
       <button class="tourhead" ${g.dates.length > 1 ? `data-ptoggle="${gi}" aria-expanded="${open}"` : `tabindex="-1"`}>
         <div class="th1"><div class="nm">${esc(g.name)}</div>${g.band ? `<div class="tn">${esc(g.band)}</div>` : ""}${PAST.by === "venue" ? `<div class="ro">${esc(g.city)}</div>` : ""}${g.notour ? `<div class="ro">No tour name on setlist.fm</div>` : ""}
           <div class="ro">${esc(g.first === g.last ? fmtDate(g.first) : `${fmtDate(g.first)} – ${fmtDate(g.last)}`)} · ${g.dates.length} show${g.dates.length > 1 ? "s" : ""}${PAST.by !== "venue" && g.states.length ? " · " + esc(g.states.slice(0, 8).join(", ")) + (g.states.length > 8 ? "…" : "") : ""}</div></div>
@@ -518,6 +538,7 @@ async function addPast(x){
 document.addEventListener("click", e => {
   if (S.tab !== "disc") return;
   const t = e.target.closest && e.target.closest("[data-dview],[data-pquick],[data-pby],[data-ptoggle],[data-padd],[data-pmore],[data-pbill],[data-paddband],[data-pdrop]"); if (!t) return;
+  if (t.matches("[data-pmore],[data-ptoggle],[data-pbill]")) keepPlace(t); else KEEP.a = null;
   if (t.dataset.dview) { S.disc.view = t.dataset.dview; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {} renderDiscover(); }
   else if (t.dataset.pquick) { if (PAST.bands.length) { pastAddBand(t.dataset.pquick); redrawPicked(); return; } const i = $("#pq"); if (i) i.value = t.dataset.pquick; searchPast(false); }
   else if (t.hasAttribute("data-paddband")) { const i = $("#pq"); const v = i && i.value.trim(); if (!v) { toast("Type a band first, then add another"); if (i) i.focus(); return; } if (pastAddBand(v)) { i.value = ""; redrawPicked(); i.focus(); } }
