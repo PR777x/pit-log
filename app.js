@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=104";
+import { VENUES } from "./venues.js?v=105";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -226,7 +226,7 @@ function ticket(s, firsts, opts){
   const cov = coverOf(s), npics = media.filter(m => m.type !== "video").length;
   const thumbs = cov ? [] : [pid(s.poster), ...media.filter(m=>m.type!=="video").map(m=>m.thumb || m.id)].filter(Boolean).slice(0,5);
   const stub = cov
-    ? `<div class="stub cov"><img src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.classList.add('noimg');this.remove()"><div class="cdate"><span class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</span><span class="dd num">${p.d||"?"}</span><span class="dw">${DAYS[p.dt.getDay()]}</span></div>${npics ? `<span class="ccount">${npics} photo${npics > 1 ? "s" : ""}</span>` : ""}</div>`
+    ? `<div class="stub cov"><img class="cbg" src="${esc(cov)}" alt="" aria-hidden="true" loading="lazy"><img class="cimg" src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.classList.add('noimg')"><div class="cdate"><span class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</span><span class="dd num">${p.d||"?"}</span><span class="dw">${DAYS[p.dt.getDay()]}</span></div>${npics ? `<span class="ccount">${npics} photo${npics > 1 ? "s" : ""}</span>` : ""}</div>`
     : `<div class="stub"><div class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</div><div class="dd num">${p.d||"?"}</div><div class="dw">${DAYS[p.dt.getDay()]}</div></div>`;
   return `<button class="ticket ${up?'upcoming':''}${cov ? " hascov" : ""}${opts.friend && S.tab!=="crew" ? " crewt" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(lu[0]||'show')}">
     ${stub}
@@ -5547,8 +5547,9 @@ const BANDIMG = (() => { try { return new Map(Object.entries(JSON.parse(localSto
 const BI = { want: new Set(), timer: 0, rounds: 0, busy: false };
 try { S.lview = localStorage.getItem("pitlog.lview") === "wall" ? "wall" : "list"; } catch (_) { S.lview = "list"; }
 function coverOf(s){
-  if (s.cover && s.cover.id) return src(s.cover.thumb || s.cover.id);
+  // Tour poster first, then a photo picked with Use as cover, then the headliner's photo.
   if (s.poster) { const p = pid(s.poster); if (p) return src((s.poster && s.poster.thumb) || p); }
+  if (s.cover && s.cover.id) return src(s.cover.thumb || s.cover.id);
   const h = lineup(s)[0]; if (!h) return "";
   const v = BANDIMG.get(normBand(h));
   if (v && (v.u || Date.now() - (v.t || 0) < 7 * 864e5)) return v.u || "";
@@ -5571,7 +5572,7 @@ function wallTile(s, opts){
   opts = opts || {}; const p = parse(s.date), up = isUpcoming(s), cov = coverOf(s), r = Number(s.rating) || 0;
   const date = `${MONTHS[(p.m || 1) - 1].toUpperCase()} ${p.d || "?"} '${String(p.y).slice(2)}`;
   return `<button class="wtile${up ? " upcoming" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(headline(s) || "show")}">
-    <span class="wimg">${cov ? `<img src="${esc(cov)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<span class="wfall" aria-hidden="true">${esc((headline(s) || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</span>
+    <span class="wimg">${cov ? `<img class="cbg" src="${esc(cov)}" alt="" aria-hidden="true" loading="lazy" onerror="this.remove()"><img src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.querySelectorAll('img').forEach(i=>i.remove())">` : ""}<span class="wfall" aria-hidden="true">${esc((headline(s) || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</span>
       <span class="wdate">${date}</span>${up ? `<span class="wbadge up">Upcoming</span>` : r ? `<span class="wbadge">${fmtRating(r)} / 5</span>` : ""}</span>
     <span class="wname">${esc(headline(s) || "Untitled show")}</span><span class="wven">${esc(s.venue || s.city || "")}</span></button>`;
 }

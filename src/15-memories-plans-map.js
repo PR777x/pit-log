@@ -331,8 +331,9 @@ const BANDIMG = (() => { try { return new Map(Object.entries(JSON.parse(localSto
 const BI = { want: new Set(), timer: 0, rounds: 0, busy: false };
 try { S.lview = localStorage.getItem("pitlog.lview") === "wall" ? "wall" : "list"; } catch (_) { S.lview = "list"; }
 function coverOf(s){
-  if (s.cover && s.cover.id) return src(s.cover.thumb || s.cover.id);
+  // Tour poster first, then a photo picked with Use as cover, then the headliner's photo.
   if (s.poster) { const p = pid(s.poster); if (p) return src((s.poster && s.poster.thumb) || p); }
+  if (s.cover && s.cover.id) return src(s.cover.thumb || s.cover.id);
   const h = lineup(s)[0]; if (!h) return "";
   const v = BANDIMG.get(normBand(h));
   if (v && (v.u || Date.now() - (v.t || 0) < 7 * 864e5)) return v.u || "";
@@ -355,7 +356,7 @@ function wallTile(s, opts){
   opts = opts || {}; const p = parse(s.date), up = isUpcoming(s), cov = coverOf(s), r = Number(s.rating) || 0;
   const date = `${MONTHS[(p.m || 1) - 1].toUpperCase()} ${p.d || "?"} '${String(p.y).slice(2)}`;
   return `<button class="wtile${up ? " upcoming" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(headline(s) || "show")}">
-    <span class="wimg">${cov ? `<img src="${esc(cov)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<span class="wfall" aria-hidden="true">${esc((headline(s) || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</span>
+    <span class="wimg">${cov ? `<img class="cbg" src="${esc(cov)}" alt="" aria-hidden="true" loading="lazy" onerror="this.remove()"><img src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.querySelectorAll('img').forEach(i=>i.remove())">` : ""}<span class="wfall" aria-hidden="true">${esc((headline(s) || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</span>
       <span class="wdate">${date}</span>${up ? `<span class="wbadge up">Upcoming</span>` : r ? `<span class="wbadge">${fmtRating(r)} / 5</span>` : ""}</span>
     <span class="wname">${esc(headline(s) || "Untitled show")}</span><span class="wven">${esc(s.venue || s.city || "")}</span></button>`;
 }
