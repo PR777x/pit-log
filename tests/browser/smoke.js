@@ -43,11 +43,11 @@ require('./run.js')(async (p, shot) => {
   await step('discover bands', async () => { await p.click('[data-dview="bands"]'); await p.waitForTimeout(600); assert.ok(await has('.bandcard')); });
   await step('discover past', async () => { await p.click('[data-dview="past"]'); await p.waitForTimeout(500); assert.ok(await has('#pq')); });
   await step('past multi-band + bill', async () => {
-    await p.fill('#pq', 'Varials'); await p.click('[data-paddband]'); await p.fill('#pq', 'Polaris'); await p.click('#pastForm [type=submit]'); await p.waitForTimeout(600);
+    await p.fill('#pq', 'Varials'); await p.click('[data-paddband]'); await p.fill('#pq', 'Polaris'); await p.click('#pastForm [type=submit]'); await p.waitForFunction(() => /together/.test(document.querySelector('#pres').textContent), null, { timeout: 8000 });
     const txt = await p.textContent('#pres'); assert.ok(/1 night together/i.test(txt), txt.slice(0, 200)); assert.ok(/Varials · Polaris/i.test(txt));
     await p.click('[data-pbill]'); await p.waitForTimeout(400); assert.ok(/Currents/.test(await p.textContent('.pbill')));
-    await p.uncheck('#pall'); await p.click('#pastForm [type=submit]'); await p.waitForTimeout(600);
-    assert.ok(/4 shows/.test(await p.textContent('#pres')));
+    await p.uncheck('#pall'); await p.click('#pastForm [type=submit]');
+    await p.waitForFunction(() => /4 shows/.test(document.querySelector('#pres').textContent), null, { timeout: 8000 });
   });
   await step('vault', async () => { await p.click('#tab-vault'); await p.waitForTimeout(500); });
   await step('stats all', async () => { await p.click('#tab-stats'); await p.waitForTimeout(400); await p.click('[data-statv="all"]'); await p.waitForTimeout(300); assert.ok(await p.evaluate(() => /Songs heard live/.test(document.body.innerText))); });
