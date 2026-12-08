@@ -154,4 +154,26 @@ async function nearbySetlists(db, key, band, date, { fetchImpl, opts, now = Date
   await ref.set({ data, at: now, band, date });
   return data;
 }
-module.exports = { nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
+
+/* New-show helper: given a band and a past date, the night as setlist.fm has it — venue, city, tour and everyone
+   on the bill at that venue that night (biggest sets first). Cached per band + date (found: kept; not found: 12h). */
+async function nightMatch(db, key, band, date, { fetchImpl, opts, now = Date.now() } = {}){
+  if (!band || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { const e = new Error("need a band and a date"); e.status = 400; throw e; }
+  const ref = db.doc(`setlistCache/match__${date}__${normKey(band)}`), c = await ref.get();
+  if (c.exists && (c.data().data || now - (c.data().at || 0) < 12 * 3600e3)) return c.data().data || null;
+  const j = await get(key, `/search/setlists?artistName=${encodeURIComponent(band)}&date=${dmy(date)}&p=1`, fetchImpl, opts);
+  const raw = ((j && j.setlist) || []), want = normKey(band);
+  const hit = raw.find(x => normKey((x.artist || {}).name) === want) || raw[0];
+  let data = null;
+  if (hit) {
+    const m = mapSetlist(hit), vid = (hit.venue || {}).id, bill = [];
+    if (vid) { const v = await get(key, `/search/setlists?venueId=${encodeURIComponent(vid)}&date=${dmy(date)}&p=1`, fetchImpl, opts);
+      for (const x of ((v && v.setlist) || [])) { const y = mapSetlist(x); if (y.artist && !bill.some(b => normKey(b.a) === normKey(y.artist))) bill.push({ a: y.artist, n: y.songs.length, t: y.tour }); } }
+    if (!bill.some(b => normKey(b.a) === normKey(m.artist))) bill.push({ a: m.artist, n: m.songs.length, t: m.tour });
+    bill.sort((a, b) => b.n - a.n);
+    data = { date, lineup: bill.map(b => b.a).slice(0, 10), venue: m.venue, city: m.city, tour: (bill[0] && bill[0].t) || m.tour || "", url: m.url };
+  }
+  await ref.set({ data, at: now, band, date });
+  return data;
+}
+module.exports = { nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };

@@ -684,5 +684,13 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     await F.adminAct({ act: "unsuspend", target: "bad" }, "pat"); assert.strictEqual(store.get("users/bad").suspended, false);
     assert.ok((await F.adminAct({ act: "suspend", target: "pat" }, "pat")).error, "can't suspend yourself"); }
 
+  // 37. New show pre-fill: the night from setlist.fm, everyone on the bill, biggest set first; cached
+  { const SLm = require("./setlists"); let hits = 0;
+    const sl = (id, artist, n, tour) => ({ id, eventDate: "22-11-2025", artist: { name: artist }, tour: tour ? { name: tour } : undefined, venue: { id: "v1", name: "Union Transfer", city: { name: "Philadelphia", stateCode: "PA" } }, sets: { set: [{ song: Array.from({ length: n }, (_, i) => ({ name: "S" + i })) }] }, url: "u" });
+    const f = async url => { hits++; const venue = /venueId/.test(url); return { ok: true, status: 200, json: async () => ({ setlist: venue ? [sl("a", "Knocked Loose", 4), sl("b", "Dying Wish", 9, "Fall Tour"), sl("c", "Speed", 3)] : [sl("b", "Dying Wish", 9, "Fall Tour")] }) }; };
+    const r = await SLm.nightMatch(fakeDb, "k", "dying wish", "2025-11-22", { fetchImpl: f, opts: { sleep: async () => {} } });
+    assert.deepStrictEqual(r.lineup, ["Dying Wish", "Knocked Loose", "Speed"]); assert.strictEqual(r.venue, "Union Transfer"); assert.strictEqual(r.city, "Philadelphia, PA"); assert.strictEqual(r.tour, "Fall Tour");
+    const h = hits; await SLm.nightMatch(fakeDb, "k", "Dying Wish", "2025-11-22", { fetchImpl: f, opts: { sleep: async () => {} } }); assert.strictEqual(hits, h, "cached"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

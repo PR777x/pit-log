@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=101";
+import { VENUES } from "./venues.js?v=102";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -3334,12 +3334,14 @@ document.addEventListener("input", e => { if (e.target.id === "pf") { PAST.filte
 /* ---------- Logged-show matches for a new show ----------
    As you type a band or tour name, look through shows already logged (yours, your crew's, public ones)
    and offer to fill in the rest: full lineup, tour, venue, city and date. */
-const MATCH = { timer: 0, pub: new Map(), dismissed: new Set(), list: [], dateTouched: false };
-function scheduleMatches(){ clearTimeout(MATCH.timer); MATCH.timer = setTimeout(updateMatches, 250); }
+const MATCH = { timer: 0, pub: new Map(), dismissed: new Set(), list: [], dateTouched: false, sl: new Map() };
+// Quick pass from data already here; setlist.fm only once typing pauses (it has a small daily allowance).
+function scheduleMatches(){ clearTimeout(MATCH.timer); clearTimeout(MATCH.slTimer); MATCH.timer = setTimeout(() => updateMatches(false), 250); MATCH.slTimer = setTimeout(() => updateMatches(true), 1300); }
 function matchInputs(){
   const bands = [...document.querySelectorAll(".lu-in")].map(x => normBand(x.value)).filter(k => k.length >= 3);
   const tour = normBand($("#f-tour")?.value || ""), date = $("#f-date")?.value || "";
-  return { bands, tour: tour.length >= 4 ? tour : "", words: tourWords($("#f-tour")?.value || "").slice(0, 3), date };
+  const raw = [...document.querySelectorAll(".lu-in")].map(x => x.value.trim()).filter(x => normBand(x).length >= 3);
+  return { bands, raw, tour: tour.length >= 4 ? tour : "", words: tourWords($("#f-tour")?.value || "").slice(0, 3), date };
 }
 async function fetchPublicBand(key, field){
   field = field || "bandKeys";
@@ -3350,7 +3352,7 @@ async function fetchPublicBand(key, field){
     MATCH.pub.set(ck, snap.docs.map(d => d.data()).filter(x => x.ownerUid !== ME.uid && !FR[x.ownerUid]).map(x => ({ ...x, id: x.showId, _who: { uid: x.ownerUid, handle: x.ownerHandle } })));
   } catch (e) { console.warn("match lookup", e); }
 }
-async function updateMatches(){
+async function updateMatches(askSetlist){
   const box = $("#matchbox"); if (!box || !draft || draft.id !== "__new") return;
   const inp = matchInputs();
   if (!inp.bands.length && !inp.tour) { box.hidden = true; box.innerHTML = ""; return; }
@@ -3367,12 +3369,18 @@ async function updateMatches(){
     if (MATCH.dismissed.has(k)) return;
     const g = groups.get(k) || { key: k, show: sh, people: [], tour: th, band: bh }; groups.set(k, g);
     if (lineup(sh).length > lineup(g.show).length || (!g.show.tour && sh.tour) || (!g.show.venue && sh.venue)) g.show = { ...g.show, ...Object.fromEntries(["lineup", "tour", "venue", "city", "coHead"].filter(f => sh[f] && (f !== "lineup" || lineup(sh).length > lineup(g.show).length)).map(f => [f, sh[f]])) };
-    if (who.me) g.mine = sh.id; else if (who.catalog) g.catalog = sh.url || true; else if (!g.people.some(p => p.uid === who.uid)) g.people.push(who);
+    if (who.me) g.mine = sh.id; else if (who.catalog) g.catalog = sh.url || true; else if (who.setlistfm) g.setlistfm = true; else if (!g.people.some(p => p.uid === who.uid)) g.people.push(who);
   };
   for (const sh of S.shows) add(sh, { me: true });
   for (const f of friendList()) for (const sh of (f.shows || [])) add(sh, { uid: f.uid, handle: f.handle });
   for (const ck of [...inp.bands.map(k => "bandKeys:" + k), ...inp.words.map(w => "tourWords:" + w)]) for (const sh of (MATCH.pub.get(ck) || [])) add(sh, sh._who);
   for (const list of catLists) for (const sh of list) add(sh, { catalog: true });
+  // Past date + a band: the night as setlist.fm has it (venue, tour, the whole bill).
+  if (FEAT.setlist && inp.date && inp.date <= todayISO) for (const raw of inp.raw.slice(0, 2)) {
+    const k = inp.date + "|" + normBand(raw);
+    if (!MATCH.sl.has(k) && askSetlist) { MATCH.sl.set(k, null); callAccount("nightMatch", { date: inp.date, band: raw }).then(r => { MATCH.sl.set(k, (r && r.night) || false); if (r && r.night) updateMatches(false); }).catch(() => MATCH.sl.delete(k)); }
+    const n = MATCH.sl.get(k); if (n) add(n, { setlistfm: true });
+  }
   const day = d => Math.abs((parse(d).dt - parse(todayISO).dt) / 864e5);
   // Same date first; then shows on the same tour; announced/upcoming before old ones.
   const rank = g => (g.show.date === inp.date ? 0 : 1e6) + (g.tour && g.band ? 0 : 1e5) + (g.mine && g.show.date !== inp.date ? 5e5 : 0) + (g.show.date < todayISO ? 2e4 : 0) + day(g.show.date) - g.people.length * 10 - (g.catalog ? 5 : 0);
@@ -3381,7 +3389,7 @@ async function updateMatches(){
   box.hidden = false;
   box.innerHTML = `<div class="lbl">Matching shows — tap to fill in the rest</div>` + MATCH.list.map((g, i) => {
     const sh = g.show, same = sh.date === inp.date, sup = support(sh);
-    const who = g.mine ? "In your log" : g.people.length ? (g.people.slice(0, 2).map(p => "@" + p.handle).join(", ") + (g.people.length > 2 ? ` +${g.people.length - 2}` : "")) + " logged this" : "Announced on Ticketmaster";
+    const who = g.mine ? "In your log" : g.people.length ? (g.people.slice(0, 2).map(p => "@" + p.handle).join(", ") + (g.people.length > 2 ? ` +${g.people.length - 2}` : "")) + " logged this" : g.setlistfm ? "From setlist.fm" : "Announced on Ticketmaster";
     const tag = same ? `<span class="chip up">Same date</span>` : g.tour && inp.tour ? `<span class="chip">Same tour</span>` : "";
     return `<div class="mcard"><div class="mm-b"><div class="mm-h">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.join(" · "))}</div>` : ""}
       <div class="ro">${esc(fmtDate(sh.date))}${sh.venue ? " · " + esc([sh.venue, sh.city].filter(Boolean).join(", ")) : ""}${sh.tour ? " · " + esc(sh.tour) : ""}</div>
@@ -5052,6 +5060,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 102, date: "2026-12-07", icon: "✍️", t: "Shows fill themselves in", d: "Adding a past show? Enter the date and a band, and Pit Log finds that night on setlist.fm: tap Use to fill in the venue, city, tour and everyone on the bill." },
   { b: 101, date: "2026-12-07", icon: "📜", t: "Community rules", d: "Pit Log now has short community rules: be real, be decent, only post what's yours. Find them in Settings → Help & feedback, and on every report." },
   { b: 99, date: "2026-12-07", icon: "🖥️", t: "Made for big screens", d: "On a computer, Pit Log now uses the whole screen: Home gets a side column, shows open in a panel beside your list, Discover and Stats spread into grids, and Crew shows your list and a friend's profile side by side. Phones are unchanged.", hero: true },
   { b: 98, date: "2026-12-07", icon: "🔗", t: "Link MerchBabes", d: "Settings → Linked sites shows whether your log is linked to MerchBabes, the fan-to-fan merch board, and lets you unlink. Only show listings ever sync.", go: "me:linked" },

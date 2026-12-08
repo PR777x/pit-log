@@ -22,6 +22,13 @@ require('./run.js')(async (p, shot) => {
     assert.deepStrictEqual(sh.songs['Dying Wish'], ['Lost Ones', 'Until Mourning Comes']); assert.strictEqual(sh.slFrom['Dying Wish'].date, '2026-11-16'); assert.ok(await has('.vset .ibtn'), 'info icon'); assert.ok(!(await p.isVisible('.ipop'))); await p.click('.vset .ibtn'); assert.ok(await p.isVisible('.ipop a[href*="setlist.fm"]'), 'tap shows details');
     assert.ok(await has('.slmiss a[href*="setlist.fm"]'), 'still points to setlist.fm for the rest'); });
   await step('edit form', async () => { await p.click('[data-editmode]'); await p.waitForTimeout(400); assert.ok(await has('details.fsec')); await p.click('[data-close]').catch(() => p.goBack()); await p.waitForTimeout(400); });
+  await step('new show prefill', async () => {
+    await p.click('#addBtn'); await p.waitForTimeout(500); await p.fill('#f-date', '2025-11-22'); await p.fill('.lu-in', 'Speed'); await p.waitForTimeout(2200);
+    assert.ok(await p.evaluate(() => /From setlist\.fm/.test(document.querySelector('#matchbox').innerText)), 'setlist.fm suggestion');
+    await p.click('#matchbox [data-matchfill]'); await p.waitForTimeout(400);
+    assert.strictEqual(await p.inputValue('#f-venue'), 'Union Transfer'); assert.strictEqual(await p.inputValue('#f-tour'), 'Fall Tour');
+    assert.deepStrictEqual(await p.evaluate(() => [...document.querySelectorAll('.lu-in')].map(x => x.value).filter(Boolean)), ['Dying Wish', 'Knocked Loose', 'Speed']);
+    await p.click('#sheetRoot [data-close]'); await p.waitForTimeout(400); if (await has('#sheetRoot .sheet')) await p.evaluate(() => document.querySelector('[data-discard], [data-confirmclose]')?.click()); await p.waitForTimeout(300); });
   await step('discover tours', async () => { await p.click('#tab-disc'); await p.waitForTimeout(900); assert.ok(await has('.tourcard')); });
   await step('ask who', async () => { await p.evaluate(() => document.querySelector('[data-dtoggle]')?.click()); await p.waitForTimeout(300); await p.click('[data-dwho]'); await p.waitForTimeout(300);
     assert.ok(await has('#modalRoot .wlist input')); await p.click('#modalRoot .wlist input[value="fr1"]'); await p.click('[data-wasend]'); await p.waitForTimeout(400);
