@@ -692,5 +692,22 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.deepStrictEqual(r.lineup, ["Dying Wish", "Knocked Loose", "Speed"]); assert.strictEqual(r.venue, "Union Transfer"); assert.strictEqual(r.city, "Philadelphia, PA"); assert.strictEqual(r.tour, "Fall Tour");
     const h = hits; await SLm.nightMatch(fakeDb, "k", "Dying Wish", "2025-11-22", { fetchImpl: f, opts: { sleep: async () => {} } }); assert.strictEqual(hits, h, "cached"); }
 
+  // 38. Tour poster offers: crew who logged the same tour without a poster get it offered once; declines and privacy respected
+  { store.set("users/po", { name: "Pat", handle: "pat", settings: {} }); store.set("users/pb", { name: "Bacon", handle: "bacon", settings: {} }); store.set("users/pc", { name: "Cee", handle: "cee", settings: {} });
+    store.set("friendRequests/po_pb", { from: "po", to: "pb", status: "accepted" }); store.set("friendRequests/pc_po", { from: "pc", to: "po", status: "accepted" });
+    store.set("users/pb/shows/b1", { date: "2026-05-23", lineup: ["Wage War", "Orthodox"], venue: "Archer", tour: "It Calls Me By Name" });
+    store.set("users/pb/shows/b2", { date: "2026-03-01", lineup: ["Wage War"], venue: "Elsewhere" });
+    store.set("users/pc/shows/c1", { date: "2026-05-20", lineup: ["Wage War"], tour: "It Calls Me By Name", posterDeclined: ["https://x/poster.jpg"] });
+    for (const [u, id] of [["pb", "b1"], ["pb", "b2"], ["pc", "c1"]]) await F.updateShowIndex(u, id, store.get(`users/${u}/shows/${id}`));
+    const mine = { date: "2026-05-23", lineup: ["Wage War"], venue: "Archer", tour: "It Calls Me By Name", poster: { url: "https://x/poster.jpg" } };
+    let n = await F.posterOffers("po", "p1", mine, store.get("users/po"));
+    assert.strictEqual(n, 1, "only Bacon's matching show, Cee declined it");
+    assert.strictEqual(store.get("users/pb/shows/b1").posterOffers[0].url, "https://x/poster.jpg"); assert.ok(!store.get("users/pb/shows/b2").posterOffers, "other tour, 83 days apart, no tour name: not offered");
+    assert.strictEqual(store.get("users/pb/activity/poster_po_p1_b1").type, "posterOffer");
+    n = await F.posterOffers("po", "p1", mine, store.get("users/po")); assert.strictEqual(n, 0, "not offered twice");
+    store.set("users/po", { name: "Pat", handle: "pat", settings: { poster: "private" } }); store.set("users/pb/shows/b1", { ...store.get("users/pb/shows/b1"), posterOffers: [] });
+    n = await F.posterOffers("po", "p1", mine, store.get("users/po")); assert.strictEqual(n, 0, "private posters aren't offered");
+    assert.ok(F._sameTour({ date: "2026-05-23", lineup: ["Wage War"] }, { date: "2026-06-20", lineup: ["Orthodox", "Wage War"] }), "no tour names, 4 weeks apart"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

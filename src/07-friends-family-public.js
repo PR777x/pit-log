@@ -171,6 +171,7 @@ function redactShow(s, set, f){
   if (!ok("merchCost")) o.merchSpend = null;
   if (!ok("photos")) { o.photos = []; o.merch = []; }
   if (!ok("poster") && !(f.family && s.linkId)) o.poster = null;
+  delete o.posterOffers; delete o.posterDeclined;
   if (!ok("ratings")) { o.rating = 0; o.pit = 0; o.best = ""; }
   if (!ok("notes")) { o.notes = ""; o.highlight = ""; o.setlist = ""; }
   if (!ok("wentWith")) { o.tagged = tagsOf(s).filter(t => ME && t.uid === ME.uid); o.wentWith = o.tagged.map(t => t.name); }

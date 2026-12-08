@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers"]
         default: "sync-crew-copies"
 
 jobs:
@@ -126,3 +126,12 @@ jobs:
             (async () => { const users = await db.collection("users").get(); let n = 0, shows = 0;
               for (const u of users.docs) { shows += await F.rebuildShowIndex(u.id); n++; }
               console.log(`indexes built: ${n} people, ${shows} shows`); })().catch(e => { console.error(e.message); process.exit(1); });'
+      # Offers every tour poster already in someone's log to crew members who logged the same tour without one
+      # (an Activity item and a "Poster available" tag; no phone alerts). Prints counts only.
+      - name: Offer existing posters to crew
+        if: ${{ inputs.task == 'poster-offers' }}
+        working-directory: functions
+        run: |
+          node -e '
+            const F = require("./index.js");
+            F.backfillPosterOffers().then(r => console.log(`posters checked: ${r.posters} | offers made: ${r.offers}`)).catch(e => { console.error(e.message); process.exit(1); });'

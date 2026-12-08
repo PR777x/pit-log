@@ -26,6 +26,7 @@ function ticket(s, firsts, opts){
         ${s.spot ? `<span class="chip">${esc(s.spot)}</span>` : ""}
         ${togetherChips(s, opts)}
         ${vids ? `<span class="chip vid">${vids} video${vids>1?"s":""}</span>` : ""}
+        ${!opts.friend && posterOffersOf(s).length ? `<span class="chip poav">Poster available</span>` : ""}
       </div>
       ${thumbs.length ? `<div class="thumbs">${thumbs.map(id=>`<img src="${src(id)}" alt="" loading="lazy" onerror="this.remove()">`).join("")}</div>` : ""}
     </div>
@@ -227,7 +228,7 @@ const PRIVATE_BY_DEFAULT = { ticketCost: "crew", merchCost: "crew", notes: "crew
 const SETTING_DEFAULTS = { ...Object.fromEntries(PRIVACY.map(([k]) => [k, PRIVATE_BY_DEFAULT[k] || "public"])),
   defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
   emailRequests: "on", emailTags: "on", emailDigest: "daily", emailReminders: "on", emailWeekly: "on",
-  pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on", pushPlans: "on", pushMemories: "on" };
+  pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on", pushPlans: "on", pushMemories: "on", pushPosters: "on" };
 const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) || {}) });
 const MY = () => settingsOf(PROFILE);
 // Family sees what's "family" and up; the rest of the crew sees "crew" and up.

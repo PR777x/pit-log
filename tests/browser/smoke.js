@@ -41,6 +41,16 @@ require('./run.js')(async (p, shot) => {
     assert.ok(await p.evaluate(() => Object.entries(window.__STORE).some(([k, v]) => k.startsWith('plans/') && v.by === 'me' && v.crew.includes('fr1'))), 'ask saved'); });
   await step('filters', async () => { await p.click('.dfbtn'); await p.waitForTimeout(300); assert.ok(await has('.dsheet')); await p.click('[data-fdone]'); await p.waitForTimeout(300); });
   await step('discover bands', async () => { await p.click('[data-dview="bands"]'); await p.waitForTimeout(600); assert.ok(await has('.bandcard')); });
+  await step('poster offer tag + accept', async () => {
+    await p.click('#tab-shows'); await p.waitForTimeout(400); await p.evaluate(() => document.querySelector('[data-lyear="all"]')?.click()); await p.waitForTimeout(400);
+    const card = p.locator('.ticket', { hasText: 'Converge' }).first(); assert.ok(/Poster available/i.test(await card.textContent()));
+    await card.click(); await p.waitForSelector('.pobanner', { timeout: 5000 }); await p.click('.pobanner'); await p.waitForSelector('[data-pono]');
+    await p.click('[data-pono]'); await p.waitForTimeout(500);
+    const s9 = await p.evaluate(() => window.__fbStore && window.__fbStore.get('users/me/shows/s9'));
+    if (s9) assert.ok((s9.posterDeclined || []).includes('brand/emblem-256.webp') && !(s9.posterOffers || []).length, 'declined just that poster');
+    await p.click('#sheetRoot [data-close]'); await p.waitForTimeout(500);
+    assert.ok(!/Poster available/i.test(await p.locator('.ticket', { hasText: 'Converge' }).first().textContent()), 'tag gone after No thanks'); await p.click('#tab-disc'); await p.waitForTimeout(400);
+  });
   await step('discover past', async () => { await p.click('[data-dview="past"]'); await p.waitForTimeout(500); assert.ok(await has('#pq')); });
   await step('past multi-band + bill', async () => {
     await p.fill('#pq', 'Varials'); await p.click('[data-paddband]'); await p.fill('#pq', 'Polaris'); await p.click('#pastForm [type=submit]'); await p.waitForFunction(() => /together/.test(document.querySelector('#pres').textContent), null, { timeout: 8000 });

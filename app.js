@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=107";
+import { VENUES } from "./venues.js?v=108";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -244,6 +244,7 @@ function ticket(s, firsts, opts){
         ${s.spot ? `<span class="chip">${esc(s.spot)}</span>` : ""}
         ${togetherChips(s, opts)}
         ${vids ? `<span class="chip vid">${vids} video${vids>1?"s":""}</span>` : ""}
+        ${!opts.friend && posterOffersOf(s).length ? `<span class="chip poav">Poster available</span>` : ""}
       </div>
       ${thumbs.length ? `<div class="thumbs">${thumbs.map(id=>`<img src="${src(id)}" alt="" loading="lazy" onerror="this.remove()">`).join("")}</div>` : ""}
     </div>
@@ -445,7 +446,7 @@ const PRIVATE_BY_DEFAULT = { ticketCost: "crew", merchCost: "crew", notes: "crew
 const SETTING_DEFAULTS = { ...Object.fromEntries(PRIVACY.map(([k]) => [k, PRIVATE_BY_DEFAULT[k] || "public"])),
   defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
   emailRequests: "on", emailTags: "on", emailDigest: "daily", emailReminders: "on", emailWeekly: "on",
-  pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on", pushPlans: "on", pushMemories: "on" };
+  pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on", pushPlans: "on", pushMemories: "on", pushPosters: "on" };
 const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) || {}) });
 const MY = () => settingsOf(PROFILE);
 // Family sees what's "family" and up; the rest of the crew sees "crew" and up.
@@ -1046,7 +1047,7 @@ function renderShowView(fresh){
     ${people.length ? `<div class="sect"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.no ? " tagno" : ""}"${p.no ? ` title="${up ? "Said they're not going" : "Said they weren't there"}"` : ""}>${esc(p.n)}${p.no ? (up ? " · not going" : " · not there") : ""}</span>`).join("")}</div></div>` : ""}
     ${!up && d.id !== "__new" ? `<div id="rcmp"></div>` : ""}
     ${money.length ? `<div class="sect"><h3>The damage</h3><div class="ro vmoney">${money.map(esc).join(" · ")}</div></div>` : ""}
-    ${!d.poster && !ro && !d.posterSkip ? `<div id="poOffer"></div>` : ""}
+    ${!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
     ${!d.poster && !ro ? `<div class="sect"><h3>Tour poster</h3><label class="btn">Upload poster<input class="vh" type="file" data-upkind="poster" accept="image/*,.heic,.heif" aria-label="Upload poster"></label></div>` : ""}
     ${media}
     <div class="sect"><h3>Comments</h3>${d.id !== "__new" ? `<div class="socrow" data-soc="${esc(owner + "__" + d.id)}">${hornsBtn(owner + "__" + d.id, SOC.get(owner + "__" + d.id))}<span class="likers ro"></span></div>` : ""}<div id="cmts"><div class="ro">Loading…</div></div>
@@ -1055,7 +1056,7 @@ function renderShowView(fresh){
   const sh = $("#sheetRoot .sheet"); if (sh && !fresh) sh.scrollTop = scroll;
   loadComments(); resolveSpotify(lu);
   if (!up && d.id !== "__new") fillRatingCompare(d, owner);
-  if (!d.poster && !ro && !d.posterSkip && d.id !== "__new") posterCandidates(d).then(list => { const box = $("#poOffer"); if (!box || !list.length || draft !== d) return;
+  if (!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) && d.id !== "__new") posterCandidates(d).then(list => { const box = $("#poOffer"); if (!box || !list.length || draft !== d) return;
     box.innerHTML = `<button class="pobanner" data-poopen><img src="${esc(src(list[0].url))}" alt=""><span><b>Tour poster available</b><br><span class="ro">From @${esc(list[0].who.handle || "someone")}${list.length > 1 ? ` +${list.length - 1} more` : ""}. Tap to preview.</span></span></button>`; });
 }
 /* ---------- 🤘 likes + comments (show view and Crew feed) ----------
@@ -2026,6 +2027,7 @@ function redactShow(s, set, f){
   if (!ok("merchCost")) o.merchSpend = null;
   if (!ok("photos")) { o.photos = []; o.merch = []; }
   if (!ok("poster") && !(f.family && s.linkId)) o.poster = null;
+  delete o.posterOffers; delete o.posterDeclined;
   if (!ok("ratings")) { o.rating = 0; o.pit = 0; o.best = ""; }
   if (!ok("notes")) { o.notes = ""; o.highlight = ""; o.setlist = ""; }
   if (!ok("wentWith")) { o.tagged = tagsOf(s).filter(t => ME && t.uid === ME.uid); o.wentWith = o.tagged.map(t => t.name); }
@@ -2771,20 +2773,23 @@ function bandClick(t){
 /* ---------- Tour poster offers ----------
    When you save a show without a poster, look for the same tour logged by someone else (your crew, or anyone's
    public shows): same headliner, plus the same tour name or a date within ~6 weeks. Offer their poster with a preview. */
+// Posters your crew offered on this show (the server adds these when someone in your crew adds one), minus any you turned down.
+const posterOffersOf = s => !s || s.poster ? [] : (Array.isArray(s.posterOffers) ? s.posterOffers : []).filter(o => o && o.url && !(s.posterDeclined || []).includes(o.url));
 async function posterCandidates(s){
-  const head = normBand(lineup(s)[0] || ""); if (!head || !s.date) return [];
+  const offered = posterOffersOf(s).map(o => ({ url: o.url, who: { uid: o.from, handle: o.handle || "someone" }, show: { date: o.date || s.date, venue: o.venue || "" } }));
+  const head = normBand(lineup(s)[0] || ""); if (!head || !s.date) return offered;
   const tour = normBand(s.tour || ""), day = iso => parse(iso).dt.getTime() / 864e5;
   const fits = o => { if (!o || !o.poster || !o.date) return false; const lu = lineup(o).map(normBand); if (!lu.includes(head)) return false;
     const t2 = normBand(o.tour || ""), near = Math.abs(day(o.date) - day(s.date)) <= 45;
     return tour && t2 ? (t2 === tour || t2.includes(tour) || tour.includes(t2)) && Math.abs(day(o.date) - day(s.date)) <= 400 : near; };
-  const out = [], seen = new Set((s.posterDeclined || []));
+  const out = [...offered], seen = new Set([...(s.posterDeclined || []), ...offered.map(o => o.url)]);
   const push = (o, who) => { const u = pid(o.poster); if (!u || seen.has(u)) return; seen.add(u); out.push({ url: u, who, show: o }); };
   for (const f of friendList()) for (const o of (f.shows || [])) if (fits(o)) push(o, f);
   try { await fetchPublicBand(head); for (const o of (MATCH.pub.get("bandKeys:" + head) || [])) if (fits(o)) push(o, { uid: o.ownerUid, handle: o.ownerHandle || "someone" }); } catch (_) {}
   return out.slice(0, 4);
 }
 async function offerPoster(s, afterSave){
-  if (!s || !s.id || s.poster || s.posterSkip) return;
+  if (!s || !s.id || s.poster || (s.posterSkip && !posterOffersOf(s).length)) return;
   const list = await posterCandidates(s); if (!list.length) return;
   const cur = S.shows.find(x => x.id === s.id); if (!cur || cur.poster) return;
   if (afterSave && $("#modalRoot").innerHTML) return;
@@ -2801,15 +2806,25 @@ async function offerPoster(s, afterSave){
   root.onclick = async e => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.popick) { pick = Number(b.dataset.popick); draw(); return; }
-    if (b.hasAttribute("data-pono")) { root.innerHTML = ""; root.onclick = null; try { await updateDoc(myShow(s.id), { posterSkip: true }); } catch (_) {} return; }
+    // No thanks turns down just the posters shown here; a different poster for this tour can still be offered later.
+    if (b.hasAttribute("data-pono")) { root.innerHTML = ""; root.onclick = null; const urls = list.map(c => c.url);
+      try { const cur = S.shows.find(x => x.id === s.id) || s; await updateDoc(myShow(s.id), { posterDeclined: [...new Set([...(cur.posterDeclined || []), ...urls])].slice(-50), posterOffers: (cur.posterOffers || []).filter(o => o && !urls.includes(o.url)) }); } catch (_) {} return; }
     if (b.hasAttribute("data-poyes")) {
       const c = list[pick]; b.disabled = true; b.textContent = "Adding…";
       try { const m = await copyMedia({ url: c.url, type: "image" }, s.id, "poster", c.who.uid);
-        await updateDoc(myShow(s.id), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) } });
+        await updateDoc(myShow(s.id), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) }, posterOffers: [] });
         toast("Poster added 🤘"); } catch (err) { handleWriteErr(err); }
       root.innerHTML = ""; root.onclick = null;
     }
   };
+}
+
+// From an Activity item or a phone alert: open the show, then the poster preview.
+function openPosterOffer(id){
+  const s = S.shows.find(x => x.id === id); if (!s) { toast("That show was deleted"); return; }
+  S.tab = "shows"; renderTab(); openSheet(id);
+  if (s.poster) { toast("This show already has a poster"); return; }
+  setTimeout(() => offerPoster(S.shows.find(x => x.id === id) || s), 350);
 }
 
 /* ---------- Crew feed: what your crew added lately ---------- */
@@ -3839,6 +3854,7 @@ function actLine(a){
     case "photoTag": return ["📸", `${who} tagged you in a photo from${sh}`];
     case "comment": return ["💬", `${who} commented on${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
     case "like": return ["🤘", `${who} threw the horns on${sh}`];
+    case "posterOffer": return ["🖼️", `${who} added a tour poster for${sh}. Tap to preview`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
     case "planAnswer": return ["🙋", `${who} ${a.answer === "going" ? "is in for" : a.answer === "maybe" ? "is a maybe for" : "can't make"}${sh}`];
     default: return ["•", `${who}${sh}`];
@@ -3894,6 +3910,7 @@ function actGo(id){
   if (["request", "familyInvite", "requestReminder"].includes(a.type)) { S.tab = "crew"; S.crewSel = null; renderTab(); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
   const sid = a.show && a.show.id; if (!sid) return;
+  if (a.type === "posterOffer") { openPosterOffer(sid); return; }
   if (a.owner === ME.uid || ["comment", "like"].includes(a.type)) { if (S.shows.some(x => x.id === sid)) openSheet(sid); else toast("That show was deleted"); return; }
   if (FR[a.owner || a.from]) openFriendSheet(a.owner || a.from, sid); else toast("That show isn't available anymore");
 }
@@ -4208,6 +4225,7 @@ function settingsBody(id){
       selectRow("pushReminders", "Show day", "Around noon on the day of a show you're going to.", [["on", "On"], ["off", "Off"]], set.pushReminders),
       selectRow("pushOnsale", "Tickets on sale", "About an hour before tickets go on sale for tours you marked Interested.", [["on", "On"], ["off", "Off"]], set.pushOnsale),
       selectRow("pushAnnounce", "New tour dates", "Around 10 AM when a bucket-list band announces dates near you.", [["on", "On"], ["off", "Off"]], set.pushAnnounce),
+      selectRow("pushPosters", "Tour posters", "When someone in your crew adds a poster for a tour you logged without one.", [["on", "On"], ["off", "Off"]], set.pushPosters),
       selectRow("pushPlans", "Who's in?", "When your crew asks who's going to a show, and when people answer yours.", [["on", "On"], ["off", "Off"]], set.pushPlans),
       selectRow("pushMemories", "On this day", "Around 9 AM when you saw a show on this date in an earlier year.", [["on", "On"], ["off", "Off"]], set.pushMemories)].join("");
   if (id === "notify") return `<div class="ro" style="margin:4px 0 10px">Emails come from alerts@thepitlog.com and go to ${esc((ME && ME.email) || "the address you sign in with")}.</div>` + [
@@ -5146,6 +5164,7 @@ function goTo(url){
   const go = q.get("go"); if (!go || !ME || !PROFILE) return;
   if (go === "tags" || go === "inbox") { S.tab = "inbox"; renderTab(); window.scrollTo(0, 0); }
   else if (go === "crew" || go === "disc") { S.tab = go; renderTab(); }
+  else if (go === "poster") openPosterOffer(q.get("s"));
   else if (go === "showday") { S.tab = "showday"; renderTab(); window.scrollTo(0, 0); }
   else if (go === "show") { const o = q.get("o"), id = q.get("s"); if (o === ME.uid && showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); return; } if (o === ME.uid) { if (S.shows.some(x => x.id === id)) { S.tab = "shows"; renderTab(); openSheet(id); } } else if (FR[o]) openFriendSheet(o, id); }
 }
@@ -5163,6 +5182,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 108, date: "2026-12-08", icon: "🖼️", t: "Tour posters from your crew", d: "When someone in your crew adds a poster for a tour you logged without one, you get a notification and a Poster available tag on that show. Tap to preview it, then use it or say No thanks. Posters already in your crew's logs are waiting for you now too.", go: "inbox" },
   { b: 106, date: "2026-12-08", icon: "🔎", t: "Find the right night", d: "In Discover → Past shows, tap ⓘ Who played on any night to see everyone on the bill. Search more than one band at once with + Add another band, and choose whether to see only the nights they played together or all of their shows." },
   { b: 104, date: "2026-12-07", icon: "🖼️", t: "Show covers and the Wall", d: "Your shows now lead with a picture: the tour poster, or the headliner's band photo when there isn't one. Want your own shot instead? Open any of your photos and tap Use as cover. Switch Shows to Wall to scroll back through your nights as a gallery.", hero: true },
   { b: 102, date: "2026-12-07", icon: "✍️", t: "Shows fill themselves in", d: "Adding a past show? Enter the date and a band, and Pit Log finds that night on setlist.fm: tap Use to fill in the venue, city, tour and everyone on the bill. Or skip the typing: past and upcoming shows are on Discover, ready to add in one tap." },

@@ -22,7 +22,7 @@
   S["plans/p1"] = { by: "fr1", byHandle: "djenty", byName: "Dana Quill", date: d(21), venue: "Starland Ballroom", city: "Sayreville, NJ", lineup: ["Gojira"], tour: "", url: "", crew: ["fr1", "me"], answers: { fr1: "going" } };
   const ago = new Date(); ago.setFullYear(ago.getFullYear() - 2);
   const loc = x => x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
-  S["users/me/shows/s9"] = { date: loc(ago), lineup: ["Converge"], venue: "Union Transfer", city: "Philadelphia, PA", rating: 4.5, photos: [], merch: [] };
+  S["users/me/shows/s9"] = { date: loc(ago), lineup: ["Converge"], venue: "Union Transfer", city: "Philadelphia, PA", rating: 4.5, photos: [], merch: [], posterOffers: [{ url: "brand/emblem-256.webp", from: "fr1", handle: "djenty", fromShow: "x", date: loc(ago), venue: "Union Transfer", at: 1 }] };
   const C = { "Philadelphia, PA": [39.95, -75.16], "Reading, PA": [40.33, -75.93], "New York, NY": [40.75, -73.99], "San Francisco, CA": [37.77, -122.42], "Newark, NJ": [40.73, -74.17] };
   const rows = []; const bands = [["Gojira", "Fortitude Tour"], ["Lacuna Coil", "Sleepless Empire"], ["Knocked Loose", ""], ["Spiritbox", "Tsunami Sea Tour"], ["Nu Metal Values Tribute Festival: Vote Durst", ""], ["Imminence", "Axis Mundi"]];
   bands.forEach(([b, t], i) => [["Reverb", "Reading, PA"], ["The Fillmore", "Philadelphia, PA"], ["Terminal 5", "New York, NY"], ["Prudential Center", "Newark, NJ"]].forEach(([v, y], j) => { if ((i + j) % 2) return; const c = C[y]; rows.push({ i: "e" + i + j, d: d(20 + i * 7 + j), h: "19:00", l: [b, "Support " + i], c: 0, v, y, t, u: "https://tix", g: i % 2 ? "Rock" : "Metal", s: "", f: i === 4 ? d(-1) : "", o: "", a: c[0], n: c[1] }); }));

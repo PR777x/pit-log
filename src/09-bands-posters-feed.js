@@ -132,20 +132,23 @@ function bandClick(t){
 /* ---------- Tour poster offers ----------
    When you save a show without a poster, look for the same tour logged by someone else (your crew, or anyone's
    public shows): same headliner, plus the same tour name or a date within ~6 weeks. Offer their poster with a preview. */
+// Posters your crew offered on this show (the server adds these when someone in your crew adds one), minus any you turned down.
+const posterOffersOf = s => !s || s.poster ? [] : (Array.isArray(s.posterOffers) ? s.posterOffers : []).filter(o => o && o.url && !(s.posterDeclined || []).includes(o.url));
 async function posterCandidates(s){
-  const head = normBand(lineup(s)[0] || ""); if (!head || !s.date) return [];
+  const offered = posterOffersOf(s).map(o => ({ url: o.url, who: { uid: o.from, handle: o.handle || "someone" }, show: { date: o.date || s.date, venue: o.venue || "" } }));
+  const head = normBand(lineup(s)[0] || ""); if (!head || !s.date) return offered;
   const tour = normBand(s.tour || ""), day = iso => parse(iso).dt.getTime() / 864e5;
   const fits = o => { if (!o || !o.poster || !o.date) return false; const lu = lineup(o).map(normBand); if (!lu.includes(head)) return false;
     const t2 = normBand(o.tour || ""), near = Math.abs(day(o.date) - day(s.date)) <= 45;
     return tour && t2 ? (t2 === tour || t2.includes(tour) || tour.includes(t2)) && Math.abs(day(o.date) - day(s.date)) <= 400 : near; };
-  const out = [], seen = new Set((s.posterDeclined || []));
+  const out = [...offered], seen = new Set([...(s.posterDeclined || []), ...offered.map(o => o.url)]);
   const push = (o, who) => { const u = pid(o.poster); if (!u || seen.has(u)) return; seen.add(u); out.push({ url: u, who, show: o }); };
   for (const f of friendList()) for (const o of (f.shows || [])) if (fits(o)) push(o, f);
   try { await fetchPublicBand(head); for (const o of (MATCH.pub.get("bandKeys:" + head) || [])) if (fits(o)) push(o, { uid: o.ownerUid, handle: o.ownerHandle || "someone" }); } catch (_) {}
   return out.slice(0, 4);
 }
 async function offerPoster(s, afterSave){
-  if (!s || !s.id || s.poster || s.posterSkip) return;
+  if (!s || !s.id || s.poster || (s.posterSkip && !posterOffersOf(s).length)) return;
   const list = await posterCandidates(s); if (!list.length) return;
   const cur = S.shows.find(x => x.id === s.id); if (!cur || cur.poster) return;
   if (afterSave && $("#modalRoot").innerHTML) return;
@@ -162,15 +165,25 @@ async function offerPoster(s, afterSave){
   root.onclick = async e => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.popick) { pick = Number(b.dataset.popick); draw(); return; }
-    if (b.hasAttribute("data-pono")) { root.innerHTML = ""; root.onclick = null; try { await updateDoc(myShow(s.id), { posterSkip: true }); } catch (_) {} return; }
+    // No thanks turns down just the posters shown here; a different poster for this tour can still be offered later.
+    if (b.hasAttribute("data-pono")) { root.innerHTML = ""; root.onclick = null; const urls = list.map(c => c.url);
+      try { const cur = S.shows.find(x => x.id === s.id) || s; await updateDoc(myShow(s.id), { posterDeclined: [...new Set([...(cur.posterDeclined || []), ...urls])].slice(-50), posterOffers: (cur.posterOffers || []).filter(o => o && !urls.includes(o.url)) }); } catch (_) {} return; }
     if (b.hasAttribute("data-poyes")) {
       const c = list[pick]; b.disabled = true; b.textContent = "Adding…";
       try { const m = await copyMedia({ url: c.url, type: "image" }, s.id, "poster", c.who.uid);
-        await updateDoc(myShow(s.id), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) } });
+        await updateDoc(myShow(s.id), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) }, posterOffers: [] });
         toast("Poster added 🤘"); } catch (err) { handleWriteErr(err); }
       root.innerHTML = ""; root.onclick = null;
     }
   };
+}
+
+// From an Activity item or a phone alert: open the show, then the poster preview.
+function openPosterOffer(id){
+  const s = S.shows.find(x => x.id === id); if (!s) { toast("That show was deleted"); return; }
+  S.tab = "shows"; renderTab(); openSheet(id);
+  if (s.poster) { toast("This show already has a poster"); return; }
+  setTimeout(() => offerPoster(S.shows.find(x => x.id === id) || s), 350);
 }
 
 /* ---------- Crew feed: what your crew added lately ---------- */

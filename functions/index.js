@@ -189,7 +189,7 @@ const handleOf = u => (u && u.handle) || "someone";
 /* ---------- Phone notifications (web push through Firebase Cloud Messaging) ----------
    Each phone that turned notifications on has a token at users/{uid}/push/{id}. Every kind can be switched off
    in Settings; 🤘 likes start off. Tokens the phone has dropped are cleaned up when a send fails. */
-const PUSH_PREF = { requests: "pushRequests", tags: "pushTags", comments: "pushComments", likes: "pushLikes", reminders: "pushReminders", onsale: "pushOnsale", announce: "pushAnnounce", plans: "pushPlans", memories: "pushMemories" };
+const PUSH_PREF = { posters: "pushPosters", requests: "pushRequests", tags: "pushTags", comments: "pushComments", likes: "pushLikes", reminders: "pushReminders", onsale: "pushOnsale", announce: "pushAnnounce", plans: "pushPlans", memories: "pushMemories" };
 const PUSH_OFF_BY_DEFAULT = new Set(["pushLikes"]);
 let messaging = null;
 const pushPrefOn = (u, kind) => { const k = PUSH_PREF[kind], v = ((u && u.settings) || {})[k]; return v ? v === "on" : !PUSH_OFF_BY_DEFAULT.has(k); };
@@ -319,6 +319,10 @@ exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}"
     await pushTo(t, "tags", { title: `@${handleOf(owner)} tagged you in a photo`, body: `${L.showLine(show)} · ${L.placeLine(show)}. Add it to your log of the show?`, url: "./?go=tags", tag: "ptag-" + showId }, tu);
   }
 
+
+  // Tour poster added or replaced: offer it to crew members who logged the same tour without one.
+  const purl = x => (x && x.poster && (x.poster.url || x.poster)) || "";
+  if (purl(after) && purl(after) !== purl(before)) { try { await posterOffers(uid, showId, after, owner); } catch (e) { logger.error("poster offers", e); } }
 
   // New shows only (not edits). Skip copies made by Crew Family syncing or by accepting a tag.
   if (before || after.addedBy || after.copiedFrom) return;
@@ -1039,6 +1043,59 @@ async function updateShowIndex(uid, showId, after){
   await ref.set({ s: { [showId]: after ? showIndexEntry(after) : FieldValue.delete() }, at: Date.now() }, { merge: true });
 }
 module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowIndex = rebuildShowIndex; module.exports.showIndexEntry = showIndexEntry;
+
+/* ---------- Tour poster offers ----------
+   When someone adds a tour poster, everyone in their crew who logged the same tour without a poster gets it
+   offered: an entry in that show's posterOffers list (drives the "Poster available" tag and the preview),
+   an Activity item, and a phone alert. Same tour = same headliner, plus the same tour name (within ~a year)
+   or, with no tour names, dates within 45 days. Only goes to people allowed to see the owner's poster. */
+const nb = b => String(b || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
+const dayN = iso => Date.parse(String(iso || "").slice(0, 10) + "T12:00:00Z") / 864e5;
+function sameTour(a, b){
+  const ha = nb(L.lineup(a)[0]); if (!ha || !L.lineup(b).map(nb).includes(ha) || !a.date || !b.date) return false;
+  const ta = nb(a.tour), tb = nb(b.tour), gap = Math.abs(dayN(a.date) - dayN(b.date));
+  return ta && tb ? (ta === tb || ta.includes(tb) || tb.includes(ta)) && gap <= 400 : gap <= 45;
+}
+async function posterOffers(uid, showId, show, owner, { backfill = false } = {}){
+  const url = String((show.poster && (show.poster.url || show.poster)) || ""); if (!url || !owner) return 0;
+  const set = owner.settings || {}, today = L.todayET(); let n = 0;
+  for (const f of await friendsOf(uid)) {
+    if (!L.canSee(set, "poster", f.family)) continue;
+    if (L.isUpcoming(show.date, today) && !L.canSee(set, "upcoming", f.family)) continue;
+    const idx = await db.doc(`users/${f.uid}/meta/showIndex`).get(); if (!idx.exists) continue;
+    const hits = Object.entries(idx.data().s || {}).filter(([, e]) => e && !e.poster && sameTour(show, e) && !(show.linkId && e.linkId === show.linkId));
+    if (!hits.length) continue;
+    let fu = null;
+    for (const [sid] of hits.slice(0, 5)) {
+      const ref = db.doc(`users/${f.uid}/shows/${sid}`), d = await ref.get(); if (!d.exists) continue;
+      const x = d.data();
+      if (x.poster || (x.posterDeclined || []).includes(url) || ((x.posterOffers || []).some(o => o.url === url))) continue;
+      if (backfill && x.posterSkip) continue; // people who said No thanks under the old rules aren't re-asked for old posters
+      fu = fu || await userDoc(f.uid);
+      const offer = { url, from: uid, handle: handleOf(owner), fromShow: showId, date: show.date || "", venue: show.venue || "", at: Date.now() };
+      await ref.update({ posterOffers: [...(x.posterOffers || []).filter(o => o && o.url !== url), offer].slice(-4) });
+      const sum = L.showSummary(x, sid);
+      await activity(f.uid, `poster_${uid}_${showId}_${sid}`, { type: "posterOffer", from: uid, owner: f.uid, fromHandle: handleOf(owner), fromName: nameOf(owner), show: sum, url });
+      if (!backfill) await pushTo(f.uid, "posters", { title: `@${handleOf(owner)} added a tour poster`, body: `${L.showLine(sum)} · ${L.placeLine(sum)}. Want it on your copy?`, url: `./?go=poster&s=${encodeURIComponent(sid)}`, tag: "poster-" + sid }, fu);
+      n++;
+    }
+  }
+  return n;
+}
+// One-off: offer every poster that's already out there (Maintenance → poster-offers). No phone alerts.
+async function backfillPosterOffers(){
+  const users = await db.collection("users").get(); let n = 0, shows = 0;
+  for (const u of users.docs) {
+    const owner = u.data(); if (!owner || owner.suspended) continue;
+    const idx = await db.doc(`users/${u.id}/meta/showIndex`).get(); if (!idx.exists) continue;
+    for (const [sid, e] of Object.entries(idx.data().s || {})) {
+      if (!e || !e.poster) continue; const d = await db.doc(`users/${u.id}/shows/${sid}`).get(); if (!d.exists) continue;
+      shows++; n += await posterOffers(u.id, sid, d.data(), owner, { backfill: true });
+    }
+  }
+  return { posters: shows, offers: n };
+}
+module.exports.posterOffers = posterOffers; module.exports.backfillPosterOffers = backfillPosterOffers; module.exports._sameTour = sameTour;
 
 /* ---------- Moderation (admin only): report queue, suspend / unsuspend, remove a profile photo ---------- */
 async function adminReports(){
