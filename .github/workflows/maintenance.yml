@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index"]
         default: "sync-crew-copies"
 
 jobs:
@@ -115,3 +115,14 @@ jobs:
               for (const u of urls.sort(() => Math.random() - .5).slice(0, 5)) { const r = await fetch(u); const b = await r.arrayBuffer(); console.log("load:", r.status, r.headers.get("content-type"), b.byteLength, "bytes"); }
             })();
           '
+      # Builds each person's short show index (users/{uid}/meta/showIndex) so crew data can load light.
+      # New shows keep it up to date after this. Prints counts only.
+      - name: Build show indexes
+        if: ${{ inputs.task == 'build-show-index' }}
+        working-directory: functions
+        run: |
+          node -e '
+            const F = require("./index.js"); const { getFirestore } = require("firebase-admin/firestore"); const db = getFirestore("pit-log");
+            (async () => { const users = await db.collection("users").get(); let n = 0, shows = 0;
+              for (const u of users.docs) { shows += await F.rebuildShowIndex(u.id); n++; }
+              console.log(`indexes built: ${n} people, ${shows} shows`); })().catch(e => { console.error(e.message); process.exit(1); });'

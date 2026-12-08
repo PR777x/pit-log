@@ -14,6 +14,7 @@ const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { getStorage } = require("firebase-admin/storage");
 const { getMessaging } = require("firebase-admin/messaging");
+const { getAppCheck } = require("firebase-admin/app-check");
 const crypto = require("crypto");
 const L = require("./lib");
 const C = require("./catalog");
@@ -256,6 +257,7 @@ exports.onProfileChange = onDocumentUpdated({ document: "users/{uid}", database:
 
 exports.onCrewRequest = onDocumentCreated({ document: "friendRequests/{id}", database: DB_ID }, async event => {
   const r = event.data && event.data.data(); if (!r || r.status !== "pending") return;
+  if (!(await underCap(r.from, "requests"))) return event.data.ref.delete();
   { const fu = await userDoc(r.from); await activity(r.to, `req_${r.from}`, { type: "request", from: r.from, fromHandle: handleOf(fu), fromName: nameOf(fu) }); }
   if (!(await cooldownOk(r.to, `req_${r.from}`, 24 * 60))) return; // re-sent/cancelled requests only count once a day
   const from = await userDoc(r.from);
@@ -290,6 +292,7 @@ exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}"
   const after = event.data.after.exists ? event.data.after.data() : null;
   // MerchBabes link: upcoming show listings stay in step (only for people who linked their accounts).
   try { await MB.onShow(db, { uid, showId, before, after, secret: MERCHBABES_SYNC_SECRET.value(), today: L.todayET() }); } catch (e) { logger.error("merchbabes sync", e); }
+  try { await updateShowIndex(uid, showId, after); } catch (e) { logger.error("show index", e); }
   if (!after) return;
   const owner = await userDoc(uid); if (!owner) return;
   const today = L.todayET();
@@ -629,6 +632,8 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   let tok; try { tok = await getAuth().verifyIdToken(m[1]); } catch (_) { return res.status(401).json({ error: "sign in again" }); }
   const uid = tok.uid, au = await getAuth().getUser(uid), profile = await userDoc(uid);
   const action = (req.body && req.body.action) || "";
+  if (au.disabled || (profile && profile.suspended)) return res.status(403).json({ error: "This account is suspended. Contact support@thepitlog.com." });
+  await appCheckSeen(req, action);
   if (!au.email) return res.status(400).json({ error: "no email on this account" });
   if (action === "resend") {
     if (au.emailVerified) return res.json({ verified: true });
@@ -661,6 +666,8 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "suggestPeople") return res.json(await suggestPeople(uid));
   if (action === "features") { const k = SETLISTFM_API_KEY.value(); return res.json({ setlist: !!k && k !== "none", admin: isAdmin(au) }); }
   if (action === "traffic") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await trafficReport()); }
+  if (action === "adminReports") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminReports()); }
+  if (action === "adminAct") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminAct(req.body || {}, uid)); }
   if (action === "bandInfo") {
     const band = String((req.body && req.body.band) || "").trim().slice(0, 80); if (!band) return res.status(400).json({ error: "which band?" });
     const key = "b3_" + A.norm(band).slice(0, 80); if (key.length < 3) return res.json({ found: false, name: band });
@@ -725,12 +732,14 @@ async function mailSupport(subject, html){
 }
 exports.onReport = onDocumentCreated({ document: "reports/{id}", database: DB_ID, secrets: [RESEND_API_KEY] }, async event => {
   const r = event.data && event.data.data(); if (!r) return;
+  if (!(await underCap(r.by, "reports"))) return event.data.ref.delete();
   const by = await userDoc(r.by), target = await userDoc(r.target);
   await mailSupport(`Report: @${handleOf(target)} (${r.reason || "no reason"})`,
     `<p><b>@${L.esc(handleOf(by))}</b> (${L.esc(r.by)}) reported <b>@${L.esc(handleOf(target))}</b> (${L.esc(r.target)}).</p><p>Reason: ${L.esc(r.reason || "")}</p><p>${L.esc(r.note || "")}</p>`);
 });
 exports.onComment = onDocumentCreated({ document: "showComments/{key}/c/{id}", database: DB_ID }, async event => {
   const c = event.data && event.data.data(); if (!c) return;
+  if (c.uid && !(await underCap(c.uid, "comments"))) return event.data.ref.delete();
   const [owner, showId] = String(event.params.key).split("__");
   if (!owner || !showId || c.uid === owner) return;
   const show = await db.doc(`users/${owner}/shows/${showId}`).get(); if (!show.exists) return;
@@ -744,6 +753,7 @@ exports.onComment = onDocumentCreated({ document: "showComments/{key}/c/{id}", d
 // 🤘 on someone's show: queued for their digest (never sends an email on its own).
 exports.onLike = onDocumentCreated({ document: "showLikes/{key}/u/{uid}", database: DB_ID }, async event => {
   const [owner, showId] = String(event.params.key).split("__"), uid = event.params.uid;
+  if (!(await underCap(uid, "likes"))) return event.data.ref.delete();
   if (!owner || !showId || uid === owner) return;
   const show = await db.doc(`users/${owner}/shows/${showId}`).get(); if (!show.exists) return;
   const ou = await userDoc(owner); if (!ou) return;
@@ -838,6 +848,8 @@ async function runRequestReminders(now = new Date()){
   // Who's in? asks for shows more than two weeks gone are cleaned up.
   const old = await db.collection("plans").where("date", "<", L.todayET(new Date(now.getTime() - 14 * 864e5))).limit(300).get();
   if (old.docs.length) { const b = db.batch(); old.docs.forEach(x => b.delete(x.ref)); await b.commit(); }
+  const lim = await db.collection("limits").where("day", "<", L.todayET(new Date(now.getTime() - 3 * 864e5))).limit(400).get();
+  if (lim.docs.length) { const b = db.batch(); lim.docs.forEach(x => b.delete(x.ref)); await b.commit(); }
   return { sent, plansCleared: old.docs.length };
 }
 module.exports.runRequestReminders = runRequestReminders;
@@ -897,6 +909,7 @@ const ANSWER_WORD = { going: "is in 🤘", maybe: "is a maybe", no: "can't make 
 exports.onPlanWrite = onDocumentWritten({ document: "plans/{id}", database: DB_ID }, async event => {
   const before = event.data.before.exists ? event.data.before.data() : null, after = event.data.after.exists ? event.data.after.data() : null;
   if (!after) return;
+  if (!before && !(await underCap(after.by, "plans"))) return event.data.after.ref.delete();
   await planNotify(event.params.id, before, after);
 });
 async function planNotify(id, before, after){
@@ -957,3 +970,84 @@ module.exports.venueGeo = venueGeo;
 // MerchBabes link (server to server only; MerchBabes sends the shared secret). See merchbabes.js.
 exports.merchbabes = onRequest({ cors: false, secrets: [MERCHBABES_SYNC_SECRET], timeoutSeconds: 60, maxInstances: 3 },
   (req, res) => MB.handle(db, getAuth(), req, res, MERCHBABES_SYNC_SECRET.value()));
+
+/* ---------- Daily caps (anti-spam) ----------
+   Generous for real use, low enough that one bad account can't flood everyone. Anything over the cap is deleted
+   on arrival and nobody is notified. Counters live in limits/{uid}_{day} (server-only) and are cleared after 3 days. */
+const CAPS = { requests: 30, plans: 10, comments: 100, likes: 300, reports: 10 };
+async function underCap(uid, kind, cap = CAPS[kind]){
+  if (!uid || !cap) return true;
+  const day = L.todayET(), ref = db.doc(`limits/${uid}_${day}`);
+  await ref.set({ uid, day, [kind]: FieldValue.increment(1) }, { merge: true });
+  const n = ((await ref.get()).data() || {})[kind] || 0;
+  if (n > cap) { if (n === cap + 1) logger.warn("daily cap reached", { kind, cap }); return false; }
+  return true;
+}
+module.exports.underCap = underCap; module.exports.CAPS = CAPS;
+
+/* ---------- Show index: one small doc per person with every show in short form ----------
+   Crew members read this one doc instead of every show doc, and only load full shows when they need them
+   (opening someone's profile or a show, or turning on Crew shows). Rebuilt from scratch when missing. */
+const IDX_FIELDS = ["date", "endDate", "venue", "city", "tour", "rating", "coHead", "unsure", "addedAt", "linkId", "poster", "ticketUrl"];
+function showIndexEntry(s){
+  const o = {}; for (const k of IDX_FIELDS) if (s[k] != null && s[k] !== "") o[k] = typeof s[k] === "string" ? s[k].slice(0, 160) : s[k];
+  o.lineup = (Array.isArray(s.lineup) ? s.lineup : []).slice(0, 8).map(x => String(x).slice(0, 80));
+  if (s.bandRatings && typeof s.bandRatings === "object") o.bandRatings = s.bandRatings;
+  if (Array.isArray(s.taggedUids) && s.taggedUids.length) { o.taggedUids = s.taggedUids.slice(0, 30); o.tagged = (s.tagged || []).slice(0, 30); }
+  if (Array.isArray(s.wentWith) && s.wentWith.length) o.wentWith = s.wentWith.slice(0, 30);
+  if (Array.isArray(s.photos) && s.photos.length) o.np = s.photos.length;
+  return o;
+}
+async function rebuildShowIndex(uid){
+  const all = await db.collection(`users/${uid}/shows`).get(), m = {};
+  for (const d of all.docs) m[d.id] = showIndexEntry(d.data());
+  await db.doc(`users/${uid}/meta/showIndex`).set({ v: 1, s: m, n: all.size, at: Date.now() });
+  return all.size;
+}
+async function updateShowIndex(uid, showId, after){
+  const ref = db.doc(`users/${uid}/meta/showIndex`), cur = await ref.get();
+  if (!cur.exists || cur.data().v !== 1) return rebuildShowIndex(uid);
+  await ref.set({ s: { [showId]: after ? showIndexEntry(after) : FieldValue.delete() }, at: Date.now() }, { merge: true });
+}
+module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowIndex = rebuildShowIndex; module.exports.showIndexEntry = showIndexEntry;
+
+/* ---------- Moderation (admin only): report queue, suspend / unsuspend, remove a profile photo ---------- */
+async function adminReports(){
+  const open = await db.collection("reports").orderBy("at", "desc").limit(100).get();
+  const rows = open.docs.map(d => ({ id: d.id, ...d.data() })).filter(r => !r.status);
+  const uids = [...new Set(rows.flatMap(r => [r.by, r.target]))], users = {};
+  await Promise.all(uids.map(async u => { const x = await userDoc(u); users[u] = x ? { handle: handleOf(x), name: nameOf(x), photo: x.photoURL || "", suspended: !!x.suspended } : { handle: "deleted", name: "Deleted account" }; }));
+  const susp = await db.collection("users").where("suspended", "==", true).limit(100).get();
+  return {
+    reports: rows.map(r => ({ id: r.id, reason: r.reason || "", note: r.note || "", at: r.at && r.at.toMillis ? r.at.toMillis() : null, by: { uid: r.by, ...users[r.by] }, target: { uid: r.target, ...users[r.target] },
+      count: rows.filter(x => x.target === r.target).length })),
+    suspended: susp.docs.map(d => ({ uid: d.id, handle: handleOf(d.data()), name: nameOf(d.data()), photo: d.data().photoURL || "", since: d.data().suspendedAt || null }))
+  };
+}
+async function adminAct(b, adminUid){
+  const act = String(b.act || ""), target = String(b.target || ""), id = String(b.id || "");
+  const closeReports = async how => { const q = await db.collection("reports").where("target", "==", target).get(); const bt = db.batch(); q.docs.filter(d => !d.data().status).forEach(d => bt.set(d.ref, { status: how, doneAt: Date.now() }, { merge: true })); await bt.commit(); };
+  if (act === "dismiss") { if (!id) return { error: "no report" }; await db.doc(`reports/${id}`).set({ status: "dismissed", doneAt: Date.now() }, { merge: true }); return { ok: true }; }
+  if (!target || target === adminUid) return { error: "can't do that to this account" };
+  if (act === "suspend") {
+    await getAuth().updateUser(target, { disabled: true }); await getAuth().revokeRefreshTokens(target);
+    await db.doc(`users/${target}`).set({ suspended: true, suspendedAt: Date.now() }, { merge: true }); await closeReports("suspended"); return { ok: true };
+  }
+  if (act === "unsuspend") {
+    await getAuth().updateUser(target, { disabled: false });
+    await db.doc(`users/${target}`).set({ suspended: false }, { merge: true }); return { ok: true };
+  }
+  if (act === "clearPhoto") { await db.doc(`users/${target}`).set({ photoURL: "" }, { merge: true }); await closeReports("photo removed"); return { ok: true }; }
+  return { error: "unknown action" };
+}
+module.exports.adminReports = adminReports; module.exports.adminAct = adminAct;
+
+/* ---------- App Check (monitor mode) ----------
+   The app sends an App Check token with each request once a site key is set. For now we only count requests with and
+   without a valid token (appCheck/{day}) so enforcement can be switched on safely once nearly all requests pass. */
+async function appCheckSeen(req, action){
+  const t = req.headers["x-firebase-appcheck"]; let ok = false;
+  if (t) { try { await getAppCheck().verifyToken(String(t)); ok = true; } catch (_) {} }
+  try { await db.doc(`appCheck/${L.todayET()}`).set({ [ok ? "valid" : t ? "invalid" : "missing"]: FieldValue.increment(1) }, { merge: true }); } catch (_) {}
+  return ok;
+}

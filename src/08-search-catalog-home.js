@@ -114,7 +114,7 @@ function renderPublicProfile(uid){
   const back = self ? `<button class="btn ghost" data-myprofile style="justify-self:start">← My profile</button>` : `<button class="btn ghost" data-sback style="justify-self:start">← Search</button>`;
   const seg = self ? `<div class="seg big" role="group" aria-label="Preview as"><button data-pubview="public" aria-pressed="${S.pubView !== "crew"}">Public</button><button data-pubview="crew" aria-pressed="${S.pubView === "crew"}">Crew</button></div>` : "";
   if (self && S.pubView === "crew") { renderCrewPreview(back, seg); return; }
-  if (!P || P.uid !== uid) { $("#view").innerHTML = `<div class="crew">${back}${seg}<div class="ro">Loading…</div></div>`; return; }
+  if (!P || P.uid !== uid) { $("#view").innerHTML = `<div class="crew">${back}${seg}${skel("tickets")}</div>`; return; }
   const u = P.user, set = settingsOf(u), rel = relationOf(uid);
   if (isBlocked(u)) { $("#view").innerHTML = `<div class="crew">${back}<div class="empty"><h3>Not available</h3><div>${myBlocks().includes(uid) ? `You blocked this account. <button class="linkbtn" data-unblock="${esc(uid)}">Unblock</button>` : "This profile isn't available."}</div></div></div>`; return; }
   const shows = [...P.shows].sort((a, b) => (b.date || "").localeCompare(a.date || "")), done = shows.filter(x => !isUpcoming(x));
@@ -263,7 +263,7 @@ $("#navR")?.addEventListener("click", () => { const sc = $("#tabScroll"); sc.scr
 
 /* ---------- Home: a quick recap of every tab (tap the Pit Log logo) ---------- */
 function renderHome(){
-  if (!S.loaded) { $("#view").innerHTML = `<div class="home">${statusBlock()}</div>`; return; }
+  if (!S.loaded) { $("#view").innerHTML = `<div class="home">${S.loaded || S.slow || S.error ? statusBlock() : skel("home")}</div>`; return; }
   const all = sorted(), past = all.filter(s => !isUpcoming(s)), up = all.filter(s => isUpcoming(s) || s.date === todayISO);
   const yr = String(parse(todayISO).y), thisYear = past.filter(s => (s.date || "").startsWith(yr));
   const days = s => Math.round((parse(s.date).dt - parse(todayISO).dt) / 864e5);

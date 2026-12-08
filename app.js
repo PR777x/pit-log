@@ -2,7 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=100";
+import { VENUES } from "./venues.js?v=101";
+import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
@@ -15,6 +16,12 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
+// App Check: proves requests come from this site, not a script. Off until a reCAPTCHA v3 site key is set here
+// (Firebase console → App Check). The server counts requests with/without a valid token before enforcement is turned on.
+const APPCHECK_KEY = "";
+let APPCHECK = null;
+if (APPCHECK_KEY && !/localhost|127\.0\.0\.1/.test(location.hostname)) { try { APPCHECK = initializeAppCheck(app, { provider: new ReCaptchaV3Provider(APPCHECK_KEY), isTokenAutoRefreshEnabled: true }); } catch (e) { console.warn("app check", e); } }
+async function appCheckHeaders(){ if (!APPCHECK) return {}; try { return { "X-Firebase-AppCheck": (await getAppCheckToken(APPCHECK)).token }; } catch (_) { return {}; } }
 const auth = getAuth(app);
 const DB_ID = "pit-log"; // Firestore database ID (created as "pit-log", not "(default)")
 let fdb;
@@ -241,8 +248,17 @@ function ticket(s, firsts, opts){
 
 function statusBlock(){
   let html = S.error ? `<div class="note">${esc(S.error)}</div>` : "";
-  if (!S.loaded) html += `<div class="empty"><h3>Summoning the setlist…</h3><div>Your shows load here. ${S.slow ? "The log can't be reached yet — check your connection." : ""}</div></div>`;
+  if (!S.loaded) html += S.slow ? `<div class="empty"><h3>Still loading…</h3><div>The log can't be reached yet. Check your connection.</div></div>` : skel("tickets");
   return html;
+}
+/* Grey outlines of the page while data loads (instead of "Loading…"). */
+function skel(kind, n = 3){
+  const line = (w, h = 12) => `<span class="sk" style="width:${w};height:${h}px"></span>`;
+  const ticket = () => `<div class="skcard skticket"><span class="sk skdate"></span><div class="skcol">${line("55%", 20)}${line("35%")}${line("70%")}</div></div>`;
+  const tour = () => `<div class="skcard"><div class="skcol">${line("50%", 20)}${line("70%")}${line("40%")}<div class="skrow">${line("30%", 22)}${line("26%", 22)}</div></div></div>`;
+  const kpis = `<div class="skkpis">${[1, 2, 3, 4].map(() => `<span class="sk" style="height:64px"></span>`).join("")}</div>`;
+  const body = kind === "tours" ? Array.from({ length: n }, tour).join("") : kind === "home" ? kpis + Array.from({ length: n }, ticket).join("") : Array.from({ length: n }, ticket).join("");
+  return `<div class="skel" aria-busy="true" aria-label="Loading">${body}</div>`;
 }
 
 const SORTS = { newest: "Newest first", oldest: "Oldest first", rating: "Top rated", venue: "Venue A–Z", band: "Band A–Z" };
@@ -635,7 +651,7 @@ function renderTab(){
   if (S.tab === "band") renderBand();
   else if (S.tab === "home") renderHome();
   else if (S.tab === "disc") renderDiscover();
-  else if (S.tab === "search") renderSearch(); else if (S.tab === "me") renderMe(); else if (S.tab === "settings") renderSettings(); else if (S.tab === "inbox") renderInbox(); else if (S.tab === "traffic") renderTraffic(); else if (S.tab === "showday") renderShowDay(); else if (S.tab === "crew") renderCrew(); else if (S.tab === "shows") renderShows(); else if (S.tab === "cal") renderCal(); else if (S.tab === "vault") renderVault(); else renderStats();
+  else if (S.tab === "search") renderSearch(); else if (S.tab === "me") renderMe(); else if (S.tab === "settings") renderSettings(); else if (S.tab === "inbox") renderInbox(); else if (S.tab === "traffic") renderTraffic(); else if (S.tab === "moderation") renderModeration(); else if (S.tab === "showday") renderShowDay(); else if (S.tab === "crew") renderCrew(); else if (S.tab === "shows") renderShows(); else if (S.tab === "cal") renderCal(); else if (S.tab === "vault") renderVault(); else renderStats();
 }
 function render(){ renderNext(); renderTab(); if (S.open) renderSheet(); }
 
@@ -1766,7 +1782,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-gshide")) gsHide();
   else if (t.hasAttribute("data-myprofile") && S.tab === "search") { S.search.profile = null; S.search.pub = null; S.pubView = "public"; S.tab = "me"; renderTab(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-myprofile2")) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); }
-  else if (t.hasAttribute("data-crewtoggle")) { S.crewOn = !S.crewOn; try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} renderTab(); }
+  else if (t.hasAttribute("data-crewtoggle")) { S.crewOn = !S.crewOn; if (S.crewOn) ensureCrewFull(); try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} renderTab(); }
   else if (t.dataset.tagf) { readForm(); toggleTag(t.dataset.tagf); }
   else if (bandClick(t)) {}
   else if (crewClick(t)) {}
@@ -1971,6 +1987,10 @@ async function pushShared(show){
 
 function openFriendSheet(uid, id){
   const f = FR[uid] || (ME && uid === ME.uid ? crewPreview() : null); const s = f && (f.shows||[]).find(x => x.id === id); if (!s) return;
+  if (s.light && f.uid && FR[f.uid]) { // short form only: fetch the full show (photos, notes) first
+    getDoc(doc(fdb, "users", f.uid, "shows", id)).then(d => { if (!d.exists()) return; const full = { id, ...d.data() };
+      const i = (f.raw || []).findIndex(x => x.id === id); if (i >= 0) f.raw[i] = full; applyPrivacy(f); openFriendSheet(uid, id); }).catch(() => toast("Couldn't load that show. Try again."));
+    ensureFriendFull(f.uid); return; }
   closeLightbox();
   S.open = id; S.openFriend = uid; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; S.editing = false;
   renderSheet(true); document.body.style.overflow = "hidden";
@@ -1981,11 +2001,7 @@ let UNSUBS = [];
 function watchFriend(uid, info){
   if (FR[uid]) { if (!FR[uid].live) Object.assign(FR[uid], info); return; }
   const f = FR[uid] = { uid, shows: [], loaded: false, err: "", ...info };
-  f.unsub = onSnapshot(collection(fdb, "users", uid, "shows"), snap => {
-    f.raw = snap.docs.map(d => ({ id: d.id, ...d.data() })); applyPrivacy(f); f.loaded = true; f.err = "";
-    if (f.family) { applyPrivacy(f); scheduleFamilySync(); }
-    rerenderSoft();
-  }, err => { f.err = err.code === "permission-denied" ? "Their log isn't shared with you yet." : "Couldn't load their log."; f.loaded = true; rerenderSoft(); });
+  if (S.crewOn) friendFull(f); else friendLight(f);
   // Their live profile (name, username, photo, settings). If the live connection fails or is slow, fall back to a
   // one-time read, retry, and report the error so it can be looked into.
   const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); applyPrivacy(f); rerenderSoft(); };
@@ -2015,7 +2031,40 @@ function applyPrivacy(f){
   f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !isUpcoming(s)).map(s => redactShow(s, set, f));
   f.statsHidden = !canSee(set, "stats", f);
 }
-function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubP && f.unsubP(); } catch(_){} delete FR[uid]; }
+function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubP && f.unsubP(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
+
+/* Crew data loads light by default: one short index doc with every show (kept by the server), plus the full docs
+   for the last 60 days (for the feed and anything recent). The full log loads only when it's needed: opening their
+   profile or one of their shows, turning on Crew shows, or Crew Family (which syncs full shows). No index yet → full. */
+const FULL_LOAD_ERR = err => err.code === "permission-denied" ? "Their log isn't shared with you yet." : "Couldn't load their log.";
+function friendFull(f){
+  if (f.full) return; f.full = true; const uid = f.uid;
+  try { f.unsub && f.unsub(); (f.unsubR || []).forEach(u => u()); } catch (_) {} f.unsubR = [];
+  f.unsub = onSnapshot(collection(fdb, "users", uid, "shows"), snap => {
+    f.raw = snap.docs.map(d => ({ id: d.id, ...d.data() })); applyPrivacy(f); f.loaded = true; f.err = "";
+    if (f.family) { applyPrivacy(f); scheduleFamilySync(); }
+    rerenderSoft();
+  }, err => { f.err = FULL_LOAD_ERR(err); f.loaded = true; rerenderSoft(); });
+}
+function friendLight(f){
+  const uid = f.uid, days = 60, cutDate = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10), cutMs = Date.now() - days * 864e5;
+  f.recent = new Map(); f.recent2 = new Map(); f.idx = null;
+  const merge = () => { if (f.full || !f.idx) return; const m = new Map(f.idx.map(x => [x.id, x]));
+    for (const mp of [f.recent, f.recent2]) for (const [id, x] of mp) m.set(id, x);
+    f.raw = [...m.values()]; applyPrivacy(f); f.loaded = true; f.err = ""; rerenderSoft(); };
+  f.unsub = onSnapshot(doc(fdb, "users", uid, "meta", "showIndex"), snap => {
+    const d = snap.exists() ? snap.data() : null;
+    if (!d || d.v !== 1 || !d.s) { friendFull(f); return; }
+    f.idx = Object.entries(d.s).map(([id, x]) => ({ id, photos: [], merch: [], ...x, light: true })); merge();
+  }, () => friendFull(f));
+  const recent = (field, val, mp) => onSnapshot(query(collection(fdb, "users", uid, "shows"), where(field, ">=", val)), snap => {
+    mp.clear(); for (const d of snap.docs) mp.set(d.id, { id: d.id, ...d.data() }); merge();
+  }, () => {});
+  f.unsubR = [recent("date", cutDate, f.recent), recent("addedAt", cutMs, f.recent2)];
+}
+// Before anything that needs someone's whole log (or a show's photos and notes).
+function ensureFriendFull(uid){ const f = FR[uid]; if (f && !f.full) friendFull(f); }
+function ensureCrewFull(){ for (const f of Object.values(FR)) if (!f.full) friendFull(f); }
 
 function syncFriends(){
   const keep = new Set();
@@ -2024,6 +2073,7 @@ function syncFriends(){
     const other = r.from === ME.uid ? { uid: r.to, name: r.toName, handle: r.toHandle, photo: r.toPhoto } : { uid: r.from, name: r.fromName, handle: r.fromHandle, photo: r.fromPhoto };
     keep.add(other.uid); watchFriend(other.uid, other);
     FR[other.uid].family = r.family === "active"; FR[other.uid].famState = r.family || "off"; FR[other.uid].famBy = r.familyBy || "";
+    if (FR[other.uid].family) friendFull(FR[other.uid]);
     applyPrivacy(FR[other.uid]); // family vs crew changes what their settings let you see
   }
   for (const uid of Object.keys(FR)) if (!keep.has(uid)) dropFriend(uid);
@@ -2155,7 +2205,7 @@ async function unblockUser(uid){
 function reportUser(uid){
   const reasons = ["Spam or fake account", "Harassment", "Inappropriate photos", "Pretending to be someone", "Something else"];
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Report"><div class="mbox">
-    <h3>Report this account</h3><div class="ro">Reports go privately to Pit Log support. They won't know it was you.</div>
+    <h3>Report this account</h3><div class="ro">Reports go privately to Pit Log support. They won't know it was you. See the <a href="rules.html" target="_blank" rel="noopener">community rules</a>.</div>
     <div class="tagrow">${reasons.map((r, i) => `<button class="tagbtn" data-rr="${i}" aria-pressed="${i === 0}">${r}</button>`).join("")}</div>
     <label class="field"><span class="lbl">Anything else? (optional)</span><textarea id="rnote" maxlength="1000"></textarea></label>
     <div class="mbtns"><button class="btn ghost" data-mclose>Cancel</button><button class="btn red" data-rgo>Send report</button></div></div></div>`;
@@ -2286,7 +2336,7 @@ function renderPublicProfile(uid){
   const back = self ? `<button class="btn ghost" data-myprofile style="justify-self:start">← My profile</button>` : `<button class="btn ghost" data-sback style="justify-self:start">← Search</button>`;
   const seg = self ? `<div class="seg big" role="group" aria-label="Preview as"><button data-pubview="public" aria-pressed="${S.pubView !== "crew"}">Public</button><button data-pubview="crew" aria-pressed="${S.pubView === "crew"}">Crew</button></div>` : "";
   if (self && S.pubView === "crew") { renderCrewPreview(back, seg); return; }
-  if (!P || P.uid !== uid) { $("#view").innerHTML = `<div class="crew">${back}${seg}<div class="ro">Loading…</div></div>`; return; }
+  if (!P || P.uid !== uid) { $("#view").innerHTML = `<div class="crew">${back}${seg}${skel("tickets")}</div>`; return; }
   const u = P.user, set = settingsOf(u), rel = relationOf(uid);
   if (isBlocked(u)) { $("#view").innerHTML = `<div class="crew">${back}<div class="empty"><h3>Not available</h3><div>${myBlocks().includes(uid) ? `You blocked this account. <button class="linkbtn" data-unblock="${esc(uid)}">Unblock</button>` : "This profile isn't available."}</div></div></div>`; return; }
   const shows = [...P.shows].sort((a, b) => (b.date || "").localeCompare(a.date || "")), done = shows.filter(x => !isUpcoming(x));
@@ -2435,7 +2485,7 @@ $("#navR")?.addEventListener("click", () => { const sc = $("#tabScroll"); sc.scr
 
 /* ---------- Home: a quick recap of every tab (tap the Pit Log logo) ---------- */
 function renderHome(){
-  if (!S.loaded) { $("#view").innerHTML = `<div class="home">${statusBlock()}</div>`; return; }
+  if (!S.loaded) { $("#view").innerHTML = `<div class="home">${S.loaded || S.slow || S.error ? statusBlock() : skel("home")}</div>`; return; }
   const all = sorted(), past = all.filter(s => !isUpcoming(s)), up = all.filter(s => isUpcoming(s) || s.date === todayISO);
   const yr = String(parse(todayISO).y), thisYear = past.filter(s => (s.date || "").startsWith(yr));
   const days = s => Math.round((parse(s.date).dt - parse(todayISO).dt) / 864e5);
@@ -3039,7 +3089,7 @@ function renderDiscover(){
     <div class="dsearch"><input class="search" id="dq" value="${esc(d.q)}" placeholder="Search band, tour, venue or city" autocapitalize="none" spellcheck="false" aria-label="Search tours">
       <button class="dfbtn${discFilterCount() ? " on" : ""}" data-dfilters aria-label="Filters${discFilterCount() ? `, ${discFilterCount()} on` : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg><span>Filters</span>${discFilterCount() ? `<span class="badge-n">${discFilterCount()}</span>` : ""}</button></div>
     <div class="dchips" role="group" aria-label="Which bands">${DMODES.map(([v, l]) => `<button class="dchip${d.mode === v ? " on" : ""}" data-dmode="${v}" aria-pressed="${d.mode === v}">${l}</button>`).join("")}</div>
-    <div id="dres"><div class="ro">Loading tours…</div></div></div>`;
+    <div id="dres">${skel("tours", 4)}</div></div>`;
   loadDiscover().then(drawDiscover);
 }
 const discWhereLabel = () => { const st = S.disc.st; return st === "near" && S.home ? (S.home.radius ? `Within ${radiusLabel(S.home.radius)}` : `Near ${S.home.state}`) : st ? st : "All states"; };
@@ -4076,7 +4126,7 @@ function settingsBody(id){
   if (id === "names") return namesBody();
   if (id === "linked") { setTimeout(loadMbStatus, 0); return `<div class="ro" style="margin:4px 0 10px"><b class="bone">MerchBabes</b> is a fan-to-fan concert merch board. Link it and your show listings (date, bands, venue, city) stay in step on both sites, so fans and heroes heading to the same shows can find you there. Your crew, notes, photos, ratings and "maybe" shows never leave Pit Log.</div><div id="mbBox"><div class="ro">Checking…</div></div>`; }
   if (id === "help") return `<div class="support"><b>Need a hand?</b> Questions, bugs, ideas, or a show that won't save: email <a href="mailto:support@thepitlog.com?subject=Pit%20Log%20help%20(%40${encodeURIComponent(PROFILE.handle || "")})">support@thepitlog.com</a>. A real person reads every one.</div>
-      <div class="setlinks"><button class="btn" data-whatsnew2>What's new in Pit Log</button><a class="btn" href="version-history.html">Full version history</a><a class="btn" href="privacy.html">Privacy policy</a><a class="btn" href="terms.html">Terms</a></div>`;
+      <div class="setlinks"><button class="btn" data-whatsnew2>What's new in Pit Log</button><a class="btn" href="version-history.html">Full version history</a><a class="btn" href="privacy.html">Privacy policy</a><a class="btn" href="terms.html">Terms</a><a class="btn" href="rules.html">Community rules</a></div>`;
   return "";
 }
 function renderSettings(){
@@ -4085,7 +4135,8 @@ function renderSettings(){
   if (sec) { $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-setsec="">‹ Settings</button><section class="sect settings"><h2 class="seth">${esc(sec[1])}</h2>${settingsBody(sec[0])}</section></div>`; return; }
   $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-myprofile2>‹ Profile</button><section class="sect settings"><h2 class="seth">Settings</h2>
     <div class="setmenu">${SET_SECS.map(([id, t, sub]) => `<button class="setmi" data-setsec="${id}"><span><b>${esc(t)}</b><span class="ro">${esc(sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("")}</div>
-    ${FEAT.admin ? `<button class="setmi" data-traffic><span><b>Site traffic</b><span class="ro">Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>` : ""}
+    ${FEAT.admin ? `<button class="setmi" data-traffic><span><b>Site traffic</b><span class="ro">Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>
+      <button class="setmi" data-moderation><span><b>Reports and moderation</b><span class="ro">Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>` : ""}
     <button class="btn warn setout" data-signout2>Sign out</button></section></div>`;
 }
 /* ---------- Band and venue name clean-up ----------
@@ -4187,7 +4238,7 @@ async function saveSetting(key, val){
   PROFILE.settings = { ...(PROFILE.settings || {}), [key]: val }; cacheProfile();
   if (key === "defaultView") { S.showView = val; try { localStorage.setItem("pitlog.showView", val); } catch (_) {} }
   if (key === "defaultSort") { S.sort = val; try { localStorage.setItem("pitlog.sort", val); } catch (_) {} }
-  if (key === "crewDefault") { S.crewOn = val === "on"; try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} }
+  if (key === "crewDefault") { S.crewOn = val === "on"; if (S.crewOn) ensureCrewFull(); try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} }
   try { await updateDoc(doc(fdb, "users", ME.uid), { ["settings." + key]: val }); toast("Saved"); schedulePublish(); }
   catch (e) { handleWriteErr(e); }
 }
@@ -4428,6 +4479,7 @@ function ratingVs(together, theirs, f){
     <div class="ro" style="margin-top:6px">${Math.abs(d) < 0.25 ? "You two rate shows about the same." : d > 0 ? "You're the easier crowd." : `${who} is the easier crowd.`} Exact match on ${same} of ${pairs.length}.</div></div>`;
 }
 function renderFriend(f){
+  ensureFriendFull(f.uid);
   const theirs = [...(f.shows||[])].sort((a,b) => (b.date||"").localeCompare(a.date||""));
   const done = theirs.filter(s => !isUpcoming(s));
   const together = S.shows.filter(s => sameAny(s, theirs)).sort((a,b) => (b.date||"").localeCompare(a.date||""));
@@ -4538,6 +4590,34 @@ async function mbUnlink(btn){
   try { await callAccount("mbUnlink"); toast("Unlinked from MerchBabes. Shows already in your log stay."); } catch (_) { toast("Couldn't unlink. Try again."); }
   loadMbStatus();
 }
+
+/* ---------- Reports and moderation (admin only) ---------- */
+async function renderModeration(){
+  const shell = body => { $("#view").innerHTML = `<div class="crew setscreen modr"><button class="backlink" data-settings>‹ Settings</button><section class="sect"><h2 class="seth">Reports and moderation</h2>${body}</section></div>`; };
+  shell(`<div class="ro">Loading…</div>`);
+  let r; try { r = await callAccount("adminReports"); } catch (e) { if (S.tab === "moderation") shell(`<div class="ro">Couldn't load reports: ${esc(e.message || e)}</div>`); return; }
+  if (S.tab !== "moderation") return;
+  const who = (u, lbl) => `<div class="prow">${avatar(u.photo, u.name)}<div class="pt"><div class="nm">${esc(u.name || u.handle)}${u.suspended ? ` <span class="chip tagno">Suspended</span>` : ""}</div><div class="hd">@${esc(u.handle)}${lbl ? ` · ${lbl}` : ""}</div></div></div>`;
+  const reps = r.reports || [], sus = r.suspended || [];
+  shell(`<div class="ro">Reports people sent from profiles. <b>Suspend</b> signs them out and blocks sign-in until you unsuspend. <b>Remove photo</b> clears their profile picture. <b>Dismiss</b> closes the report without action.</div>
+    <h3 style="margin-top:16px">Open reports <span class="lbl">${reps.length}</span></h3>
+    ${reps.length ? reps.map(x => `<div class="mreport">
+      ${who(x.target, x.count > 1 ? `${x.count} open reports` : "")}
+      <div class="mrwhy"><b>${esc(x.reason)}</b>${x.note ? `: ${esc(x.note)}` : ""}<div class="ro">From @${esc(x.by.handle)}${x.at ? ` · ${esc(new Date(x.at).toLocaleString())}` : ""}</div></div>
+      <div class="tagrow">${x.target.suspended ? "" : `<button class="btn red sm" data-mod="suspend|${esc(x.target.uid)}|${esc(x.id)}">Suspend</button>`}${x.target.photo ? `<button class="btn sm" data-mod="clearPhoto|${esc(x.target.uid)}|${esc(x.id)}">Remove photo</button>` : ""}<button class="btn ghost sm" data-mod="dismiss|${esc(x.target.uid)}|${esc(x.id)}">Dismiss</button></div></div>`).join("") : `<div class="ro">Nothing open. 🤘</div>`}
+    <h3 style="margin-top:20px">Suspended accounts <span class="lbl">${sus.length}</span></h3>
+    ${sus.length ? sus.map(u => `<div class="mreport">${who(u, u.since ? "since " + esc(fmtDate(new Date(u.since).toISOString().slice(0, 10))) : "")}<div class="tagrow"><button class="btn sm" data-mod="unsuspend|${esc(u.uid)}|">Unsuspend</button></div></div>`).join("") : `<div class="ro">None.</div>`}`);
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest && e.target.closest("[data-mod],[data-moderation]"); if (!b) return;
+  if (b.hasAttribute("data-moderation")) { S.tab = "moderation"; renderTab(); window.scrollTo(0, 0); return; }
+  const [act, target, id] = b.dataset.mod.split("|");
+  if (act === "suspend" && !b.classList.contains("arm")) { b.classList.add("arm"); b.textContent = "Tap again to suspend"; setTimeout(() => { if (b.isConnected) { b.classList.remove("arm"); b.textContent = "Suspend"; } }, 4000); return; }
+  b.disabled = true;
+  try { const r = await callAccount("adminAct", { act, target, id }); if (r.error) throw new Error(r.error);
+    toast({ suspend: "Suspended", unsuspend: "Unsuspended", clearPhoto: "Photo removed", dismiss: "Dismissed" }[act] || "Done"); renderModeration(); }
+  catch (err) { b.disabled = false; toast("Couldn't do that: " + (err.message || err)); }
+});
 /* ---------- Account menu + import ---------- */
 function accountMenu(){
   const root = $("#modalRoot");
@@ -4684,7 +4764,7 @@ async function loadFeatures(){ if (FEAT.setlist !== null) return FEAT; try { con
 const SOON_SETLIST = `<div class="soon"><b>Coming soon:</b> setlists from setlist.fm. We're finishing the connection, so this will switch on by itself shortly.</div>`;
 async function callAccount(action, extra){
   const tok = await ME.getIdToken();
-  const r = await fetch(ACCOUNT_URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok }, body: JSON.stringify({ action, ...(extra || {}) }) });
+  const r = await fetch(ACCOUNT_URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok, ...(await appCheckHeaders()) }, body: JSON.stringify({ action, ...(extra || {}) }) });
   let j = {}; try { j = await r.json(); } catch (_) {}
   if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
   return j;
@@ -4972,6 +5052,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 101, date: "2026-12-07", icon: "📜", t: "Community rules", d: "Pit Log now has short community rules: be real, be decent, only post what's yours. Find them in Settings → Help & feedback, and on every report." },
   { b: 99, date: "2026-12-07", icon: "🖥️", t: "Made for big screens", d: "On a computer, Pit Log now uses the whole screen: Home gets a side column, shows open in a panel beside your list, Discover and Stats spread into grids, and Crew shows your list and a friend's profile side by side. Phones are unchanged.", hero: true },
   { b: 98, date: "2026-12-07", icon: "🔗", t: "Link MerchBabes", d: "Settings → Linked sites shows whether your log is linked to MerchBabes, the fan-to-fan merch board, and lets you unlink. Only show listings ever sync.", go: "me:linked" },
   { b: 95, date: "2026-12-07", icon: "👥", t: "A tidier Crew page", d: "Add friends and send invites from one + Add button. Big crews get search and sorting, and sent requests fold away.", go: "crew" },

@@ -30,8 +30,17 @@ function ticket(s, firsts, opts){
 
 function statusBlock(){
   let html = S.error ? `<div class="note">${esc(S.error)}</div>` : "";
-  if (!S.loaded) html += `<div class="empty"><h3>Summoning the setlist…</h3><div>Your shows load here. ${S.slow ? "The log can't be reached yet — check your connection." : ""}</div></div>`;
+  if (!S.loaded) html += S.slow ? `<div class="empty"><h3>Still loading…</h3><div>The log can't be reached yet. Check your connection.</div></div>` : skel("tickets");
   return html;
+}
+/* Grey outlines of the page while data loads (instead of "Loading…"). */
+function skel(kind, n = 3){
+  const line = (w, h = 12) => `<span class="sk" style="width:${w};height:${h}px"></span>`;
+  const ticket = () => `<div class="skcard skticket"><span class="sk skdate"></span><div class="skcol">${line("55%", 20)}${line("35%")}${line("70%")}</div></div>`;
+  const tour = () => `<div class="skcard"><div class="skcol">${line("50%", 20)}${line("70%")}${line("40%")}<div class="skrow">${line("30%", 22)}${line("26%", 22)}</div></div></div>`;
+  const kpis = `<div class="skkpis">${[1, 2, 3, 4].map(() => `<span class="sk" style="height:64px"></span>`).join("")}</div>`;
+  const body = kind === "tours" ? Array.from({ length: n }, tour).join("") : kind === "home" ? kpis + Array.from({ length: n }, ticket).join("") : Array.from({ length: n }, ticket).join("");
+  return `<div class="skel" aria-busy="true" aria-label="Loading">${body}</div>`;
 }
 
 const SORTS = { newest: "Newest first", oldest: "Oldest first", rating: "Top rated", venue: "Venue A–Z", band: "Band A–Z" };

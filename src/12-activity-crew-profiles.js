@@ -431,7 +431,7 @@ function settingsBody(id){
   if (id === "names") return namesBody();
   if (id === "linked") { setTimeout(loadMbStatus, 0); return `<div class="ro" style="margin:4px 0 10px"><b class="bone">MerchBabes</b> is a fan-to-fan concert merch board. Link it and your show listings (date, bands, venue, city) stay in step on both sites, so fans and heroes heading to the same shows can find you there. Your crew, notes, photos, ratings and "maybe" shows never leave Pit Log.</div><div id="mbBox"><div class="ro">Checking…</div></div>`; }
   if (id === "help") return `<div class="support"><b>Need a hand?</b> Questions, bugs, ideas, or a show that won't save: email <a href="mailto:support@thepitlog.com?subject=Pit%20Log%20help%20(%40${encodeURIComponent(PROFILE.handle || "")})">support@thepitlog.com</a>. A real person reads every one.</div>
-      <div class="setlinks"><button class="btn" data-whatsnew2>What's new in Pit Log</button><a class="btn" href="version-history.html">Full version history</a><a class="btn" href="privacy.html">Privacy policy</a><a class="btn" href="terms.html">Terms</a></div>`;
+      <div class="setlinks"><button class="btn" data-whatsnew2>What's new in Pit Log</button><a class="btn" href="version-history.html">Full version history</a><a class="btn" href="privacy.html">Privacy policy</a><a class="btn" href="terms.html">Terms</a><a class="btn" href="rules.html">Community rules</a></div>`;
   return "";
 }
 function renderSettings(){
@@ -440,7 +440,8 @@ function renderSettings(){
   if (sec) { $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-setsec="">‹ Settings</button><section class="sect settings"><h2 class="seth">${esc(sec[1])}</h2>${settingsBody(sec[0])}</section></div>`; return; }
   $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-myprofile2>‹ Profile</button><section class="sect settings"><h2 class="seth">Settings</h2>
     <div class="setmenu">${SET_SECS.map(([id, t, sub]) => `<button class="setmi" data-setsec="${id}"><span><b>${esc(t)}</b><span class="ro">${esc(sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("")}</div>
-    ${FEAT.admin ? `<button class="setmi" data-traffic><span><b>Site traffic</b><span class="ro">Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>` : ""}
+    ${FEAT.admin ? `<button class="setmi" data-traffic><span><b>Site traffic</b><span class="ro">Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>
+      <button class="setmi" data-moderation><span><b>Reports and moderation</b><span class="ro">Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>` : ""}
     <button class="btn warn setout" data-signout2>Sign out</button></section></div>`;
 }
 /* ---------- Band and venue name clean-up ----------
@@ -542,7 +543,7 @@ async function saveSetting(key, val){
   PROFILE.settings = { ...(PROFILE.settings || {}), [key]: val }; cacheProfile();
   if (key === "defaultView") { S.showView = val; try { localStorage.setItem("pitlog.showView", val); } catch (_) {} }
   if (key === "defaultSort") { S.sort = val; try { localStorage.setItem("pitlog.sort", val); } catch (_) {} }
-  if (key === "crewDefault") { S.crewOn = val === "on"; try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} }
+  if (key === "crewDefault") { S.crewOn = val === "on"; if (S.crewOn) ensureCrewFull(); try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} }
   try { await updateDoc(doc(fdb, "users", ME.uid), { ["settings." + key]: val }); toast("Saved"); schedulePublish(); }
   catch (e) { handleWriteErr(e); }
 }
@@ -783,6 +784,7 @@ function ratingVs(together, theirs, f){
     <div class="ro" style="margin-top:6px">${Math.abs(d) < 0.25 ? "You two rate shows about the same." : d > 0 ? "You're the easier crowd." : `${who} is the easier crowd.`} Exact match on ${same} of ${pairs.length}.</div></div>`;
 }
 function renderFriend(f){
+  ensureFriendFull(f.uid);
   const theirs = [...(f.shows||[])].sort((a,b) => (b.date||"").localeCompare(a.date||""));
   const done = theirs.filter(s => !isUpcoming(s));
   const together = S.shows.filter(s => sameAny(s, theirs)).sort((a,b) => (b.date||"").localeCompare(a.date||""));
@@ -893,3 +895,31 @@ async function mbUnlink(btn){
   try { await callAccount("mbUnlink"); toast("Unlinked from MerchBabes. Shows already in your log stay."); } catch (_) { toast("Couldn't unlink. Try again."); }
   loadMbStatus();
 }
+
+/* ---------- Reports and moderation (admin only) ---------- */
+async function renderModeration(){
+  const shell = body => { $("#view").innerHTML = `<div class="crew setscreen modr"><button class="backlink" data-settings>‹ Settings</button><section class="sect"><h2 class="seth">Reports and moderation</h2>${body}</section></div>`; };
+  shell(`<div class="ro">Loading…</div>`);
+  let r; try { r = await callAccount("adminReports"); } catch (e) { if (S.tab === "moderation") shell(`<div class="ro">Couldn't load reports: ${esc(e.message || e)}</div>`); return; }
+  if (S.tab !== "moderation") return;
+  const who = (u, lbl) => `<div class="prow">${avatar(u.photo, u.name)}<div class="pt"><div class="nm">${esc(u.name || u.handle)}${u.suspended ? ` <span class="chip tagno">Suspended</span>` : ""}</div><div class="hd">@${esc(u.handle)}${lbl ? ` · ${lbl}` : ""}</div></div></div>`;
+  const reps = r.reports || [], sus = r.suspended || [];
+  shell(`<div class="ro">Reports people sent from profiles. <b>Suspend</b> signs them out and blocks sign-in until you unsuspend. <b>Remove photo</b> clears their profile picture. <b>Dismiss</b> closes the report without action.</div>
+    <h3 style="margin-top:16px">Open reports <span class="lbl">${reps.length}</span></h3>
+    ${reps.length ? reps.map(x => `<div class="mreport">
+      ${who(x.target, x.count > 1 ? `${x.count} open reports` : "")}
+      <div class="mrwhy"><b>${esc(x.reason)}</b>${x.note ? `: ${esc(x.note)}` : ""}<div class="ro">From @${esc(x.by.handle)}${x.at ? ` · ${esc(new Date(x.at).toLocaleString())}` : ""}</div></div>
+      <div class="tagrow">${x.target.suspended ? "" : `<button class="btn red sm" data-mod="suspend|${esc(x.target.uid)}|${esc(x.id)}">Suspend</button>`}${x.target.photo ? `<button class="btn sm" data-mod="clearPhoto|${esc(x.target.uid)}|${esc(x.id)}">Remove photo</button>` : ""}<button class="btn ghost sm" data-mod="dismiss|${esc(x.target.uid)}|${esc(x.id)}">Dismiss</button></div></div>`).join("") : `<div class="ro">Nothing open. 🤘</div>`}
+    <h3 style="margin-top:20px">Suspended accounts <span class="lbl">${sus.length}</span></h3>
+    ${sus.length ? sus.map(u => `<div class="mreport">${who(u, u.since ? "since " + esc(fmtDate(new Date(u.since).toISOString().slice(0, 10))) : "")}<div class="tagrow"><button class="btn sm" data-mod="unsuspend|${esc(u.uid)}|">Unsuspend</button></div></div>`).join("") : `<div class="ro">None.</div>`}`);
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest && e.target.closest("[data-mod],[data-moderation]"); if (!b) return;
+  if (b.hasAttribute("data-moderation")) { S.tab = "moderation"; renderTab(); window.scrollTo(0, 0); return; }
+  const [act, target, id] = b.dataset.mod.split("|");
+  if (act === "suspend" && !b.classList.contains("arm")) { b.classList.add("arm"); b.textContent = "Tap again to suspend"; setTimeout(() => { if (b.isConnected) { b.classList.remove("arm"); b.textContent = "Suspend"; } }, 4000); return; }
+  b.disabled = true;
+  try { const r = await callAccount("adminAct", { act, target, id }); if (r.error) throw new Error(r.error);
+    toast({ suspend: "Suspended", unsuspend: "Unsuspended", clearPhoto: "Photo removed", dismiss: "Dismissed" }[act] || "Done"); renderModeration(); }
+  catch (err) { b.disabled = false; toast("Couldn't do that: " + (err.message || err)); }
+});

@@ -15,6 +15,10 @@
   for (let i = 2; i <= 9; i++) { S["users/fr" + i] = { name: ["", "", "Ash Vale", "Bo Kerr", "Cy Moss", "Dee Rook", "Eli Fenn", "Fay Dorn", "Gus Pike", "Hal Wren"][i], handle: "crew" + i, settings: {} };
     S[`friendRequests/fr${i}_me`] = { from: "fr" + i, to: "me", status: "accepted" }; }
   S["friendRequests/me_lex"] = { from: "me", to: "lex", status: "pending", toName: "Lexy", toHandle: "vampylexx" };
+  // fr1's short show index (the server keeps this), so crew data loads light; fr2+ have none and load in full.
+  { const ix = {}; for (const [k, v] of Object.entries(S)) { const m = k.match(/^users\/fr1\/shows\/(.+)$/); if (!m) continue;
+      const { photos, merch, notes, ...rest } = v; ix[m[1]] = { ...rest, ...(photos && photos.length ? { np: photos.length } : {}) }; }
+    S["users/fr1/meta/showIndex"] = { v: 1, s: ix, at: Date.now() }; }
   S["plans/p1"] = { by: "fr1", byHandle: "djenty", byName: "Dana Quill", date: d(21), venue: "Starland Ballroom", city: "Sayreville, NJ", lineup: ["Gojira"], tour: "", url: "", crew: ["fr1", "me"], answers: { fr1: "going" } };
   const ago = new Date(); ago.setFullYear(ago.getFullYear() - 2);
   const loc = x => x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");

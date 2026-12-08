@@ -144,7 +144,7 @@ async function loadFeatures(){ if (FEAT.setlist !== null) return FEAT; try { con
 const SOON_SETLIST = `<div class="soon"><b>Coming soon:</b> setlists from setlist.fm. We're finishing the connection, so this will switch on by itself shortly.</div>`;
 async function callAccount(action, extra){
   const tok = await ME.getIdToken();
-  const r = await fetch(ACCOUNT_URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok }, body: JSON.stringify({ action, ...(extra || {}) }) });
+  const r = await fetch(ACCOUNT_URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok, ...(await appCheckHeaders()) }, body: JSON.stringify({ action, ...(extra || {}) }) });
   let j = {}; try { j = await r.json(); } catch (_) {}
   if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
   return j;

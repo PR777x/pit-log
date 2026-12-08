@@ -11,7 +11,7 @@ function docRef(path){
   return { path, id: path.split("/").pop(),
     get: async () => ({ exists: store.has(path), id: path.split("/").pop(), ref: docRef(path), data: () => clone(store.get(path)) }),
     set: async (v, o) => { const cur = store.get(path) || {}, incs = (base, x) => { for (const [k, y] of Object.entries(x)) { if (y && y.__inc !== undefined) x[k] = ((base || {})[k] || 0) + y.__inc; else if (y && typeof y === "object" && !Array.isArray(y)) incs((base || {})[k], y); } return x; }, nv = clean(incs(cur, { ...v }));
-      if (o && o.merge) { for (const [k, x] of Object.entries(nv)) cur[k] = x && typeof x === "object" && !Array.isArray(x) ? { ...(cur[k] || {}), ...x } : x; store.set(path, cur); } else store.set(path, nv); },
+      if (o && o.merge) { for (const [k, x] of Object.entries(nv)) cur[k] = x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries({ ...(cur[k] || {}), ...x }).filter(([, v]) => !(v && v.__del))) : x; store.set(path, cur); } else store.set(path, nv); },
     update: async v => { const cur = store.get(path) || {}; for (const [k, val] of Object.entries(v)) { if (k.includes(".")) { const [a, b] = k.split("."); cur[a] = { ...(cur[a] || {}), [b]: val }; } else cur[k] = val; } store.set(path, cur); },
     delete: async () => { store.delete(path); } };
 }
@@ -31,16 +31,18 @@ const fakes = {
   "firebase-functions/v2/scheduler": { onSchedule: (o, h) => h },
   "firebase-functions/v2/https": { onRequest: (o, h) => h },
   "firebase-functions/params": { defineSecret: () => ({ value: () => "test-key" }) },
-  "firebase-functions/v2": { setGlobalOptions: () => {}, logger: { info: () => {}, error: (...a) => console.error(...a) } },
+  "firebase-functions/v2": { setGlobalOptions: () => {}, logger: { info: () => {}, warn: () => {}, error: (...a) => console.error(...a) } },
   "firebase-admin/app": { initializeApp: () => {} },
   "firebase-admin/messaging": { getMessaging: () => ({ send: async m => { if (m.token === "dead") { const e = new Error("gone"); e.code = "messaging/registration-token-not-registered"; throw e; } PUSHES.push(m); return "id"; } }) },
   "firebase-admin/storage": { getStorage: () => ({ bucket: () => ({ deleteFiles: async o => { DELETED_PREFIX.push(o.prefix); } }) }) },
   "firebase-admin/auth": { getAuth: () => ({ getUser: async uid => AUTH[uid] || { email: uid + "@example.com", emailVerified: true },
     generateEmailVerificationLink: async (email, s) => `https://pit-log.firebaseapp.com/__/auth/action?mode=verifyEmail&oobCode=CODE-${encodeURIComponent(email)}&continueUrl=${encodeURIComponent(s.url)}`,
     deleteUser: async uid => { DELETED_USERS.push(uid); },
+    updateUser: async (uid, o) => { AUTH[uid] = { ...(AUTH[uid] || {}), ...o }; }, revokeRefreshTokens: async () => {},
     getUserByEmail: async email => { const hit = Object.entries(AUTH).find(([, u]) => u.email === email); if (!hit) throw new Error("no user"); return { uid: hit[0], ...hit[1] }; },
     verifyIdToken: async t => { if (!t.startsWith("tok-")) throw new Error("bad"); return { uid: t.slice(4) }; } }) },
-  "firebase-admin/firestore": { getFirestore: id => { assert.strictEqual(id, "pit-log"); return fakeDb; }, FieldValue: { serverTimestamp: () => ({ __ts: 1 }), increment: n => ({ __inc: n }) } },
+  "firebase-admin/firestore": { getFirestore: id => { assert.strictEqual(id, "pit-log"); return fakeDb; }, FieldValue: { serverTimestamp: () => ({ __ts: 1 }), increment: n => ({ __inc: n }), delete: () => ({ __del: 1 }) } },
+  "firebase-admin/app-check": { getAppCheck: () => ({ verifyToken: async t => { if (t !== "ac-ok") throw new Error("bad"); return {}; } }) },
 };
 const PUSHES = [];
 const orig = Module._load;
@@ -658,5 +660,29 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.deepStrictEqual((await call("lk", "mbStatus")).body, { linked: true, at: 5 });
     assert.strictEqual((await call("lk", "mbUnlink")).body.linked, false); assert.ok(!store.has("mbLinks/lk"), "unlinked");
     const told = emails.filter(e => e.op === "unlink" && e.pitlog_uid === "lk"); assert.strictEqual(told.length, 1, "MerchBabes told once"); }
+  // 34. Daily caps: past the limit, new items are deleted on arrival and nobody hears about them
+  { let n = 0; for (let i = 0; i < 12; i++) if (await F.underCap("capper", "plans")) n++;
+    assert.strictEqual(n, F.CAPS.plans, "only the cap gets through"); assert.ok(await F.underCap("other", "plans"), "per person");
+    store.set("users/spam", { name: "S", handle: "s" }); store.set("users/vic", { name: "V", handle: "v" });
+    for (let i = 0; i < F.CAPS.requests; i++) await F.underCap("spam", "requests");
+    let gone = false; const ev = { data: { data: () => ({ from: "spam", to: "vic", status: "pending" }), ref: { delete: async () => { gone = true; } } } };
+    await F.onCrewRequest(ev); assert.ok(gone, "request over the cap removed"); }
+
+  // 35. Show index: one short doc per person, rebuilt when missing, kept in step after that
+  { store.set("users/ix/shows/a", { date: "2025-01-01", lineup: ["Converge", "Botch"], venue: "UT", city: "Philadelphia, PA", rating: 4, photos: [{ url: "x" }], notes: "private-ish", ticket: 40 });
+    await F.updateShowIndex("ix", "a", store.get("users/ix/shows/a"));
+    let ix = store.get("users/ix/meta/showIndex"); assert.strictEqual(ix.v, 1); assert.deepStrictEqual(ix.s.a.lineup, ["Converge", "Botch"]); assert.strictEqual(ix.s.a.np, 1);
+    assert.ok(!("notes" in ix.s.a) && !("ticket" in ix.s.a), "short form leaves out notes and spend");
+    store.set("users/ix/shows/b", { date: "2026-02-02", lineup: ["Gojira"] }); await F.updateShowIndex("ix", "b", store.get("users/ix/shows/b"));
+    ix = store.get("users/ix/meta/showIndex"); assert.ok(ix.s.a && ix.s.b, "added");
+    await F.updateShowIndex("ix", "a", null); ix = store.get("users/ix/meta/showIndex"); assert.ok(!ix.s.a && ix.s.b, "deleted"); }
+
+  // 36. Moderation: suspend turns off sign-in and closes their reports; unsuspend turns it back on
+  { store.set("users/bad", { name: "Bad", handle: "bad" }); store.set("reports/r1", { by: "vic", target: "bad", reason: "Spam", at: { toMillis: () => 5 } });
+    await F.adminAct({ act: "suspend", target: "bad" }, "pat");
+    assert.strictEqual(store.get("users/bad").suspended, true); assert.strictEqual(store.get("reports/r1").status, "suspended");
+    await F.adminAct({ act: "unsuspend", target: "bad" }, "pat"); assert.strictEqual(store.get("users/bad").suspended, false);
+    assert.ok((await F.adminAct({ act: "suspend", target: "pat" }, "pat")).error, "can't suspend yourself"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

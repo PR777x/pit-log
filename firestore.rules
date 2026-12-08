@@ -15,7 +15,11 @@ service cloud.firestore {
 
     match /users/{uid} {
       allow read: if signedIn();
-      allow write: if signedIn() && me() == uid;
+      // Suspension is set only by the server (moderation); a suspended account can't edit its profile.
+      allow create: if signedIn() && me() == uid && !('suspended' in request.resource.data) && !('suspendedAt' in request.resource.data);
+      allow update: if signedIn() && me() == uid && resource.data.get('suspended', false) != true
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['suspended', 'suspendedAt']);
+      allow delete: if signedIn() && me() == uid;
 
       // Phones that turned on notifications (one token per phone). Only the owner and the server touch these.
       match /push/{id} {
@@ -33,6 +37,10 @@ service cloud.firestore {
         allow update: if signedIn() && me() == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       }
 
+      // Short index of every show (written by the server); readable by the same people who can read the shows.
+      match /meta/{docId} {
+        allow read: if signedIn() && (me() == uid || friends(me(), uid));
+      }
       match /shows/{showId} {
         allow read: if signedIn() && (me() == uid || friends(me(), uid));
         allow delete: if signedIn() && me() == uid;

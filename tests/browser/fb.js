@@ -28,3 +28,4 @@ export const addDoc = async (c, v) => { const id = "id" + Math.random().toString
 export const writeBatch = () => { const ops = []; return { set: (r, v, o) => ops.push(() => setDoc(r, v, o)), update: (r, v) => ops.push(() => updateDoc(r, v)), delete: r => ops.push(() => deleteDoc(r)), commit: async () => { for (const f of ops) await f(); } }; };
 export const getStorage = () => ({}), ref = (_, p) => ({ p }), uploadBytes = async () => ({}), uploadBytesResumable = () => ({ on: (e, a, b, c) => setTimeout(c, 0), snapshot: {} }), getDownloadURL = async r => "http://img.test/" + r.p, deleteObject = async () => {};
 export const getMessaging = () => ({}), getToken = async () => "t", deleteToken = async () => {};
+export const initializeAppCheck = () => ({}); export class ReCaptchaV3Provider {}

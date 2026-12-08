@@ -139,6 +139,10 @@ async function pushShared(show){
 
 function openFriendSheet(uid, id){
   const f = FR[uid] || (ME && uid === ME.uid ? crewPreview() : null); const s = f && (f.shows||[]).find(x => x.id === id); if (!s) return;
+  if (s.light && f.uid && FR[f.uid]) { // short form only: fetch the full show (photos, notes) first
+    getDoc(doc(fdb, "users", f.uid, "shows", id)).then(d => { if (!d.exists()) return; const full = { id, ...d.data() };
+      const i = (f.raw || []).findIndex(x => x.id === id); if (i >= 0) f.raw[i] = full; applyPrivacy(f); openFriendSheet(uid, id); }).catch(() => toast("Couldn't load that show. Try again."));
+    ensureFriendFull(f.uid); return; }
   closeLightbox();
   S.open = id; S.openFriend = uid; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; S.editing = false;
   renderSheet(true); document.body.style.overflow = "hidden";
@@ -149,11 +153,7 @@ let UNSUBS = [];
 function watchFriend(uid, info){
   if (FR[uid]) { if (!FR[uid].live) Object.assign(FR[uid], info); return; }
   const f = FR[uid] = { uid, shows: [], loaded: false, err: "", ...info };
-  f.unsub = onSnapshot(collection(fdb, "users", uid, "shows"), snap => {
-    f.raw = snap.docs.map(d => ({ id: d.id, ...d.data() })); applyPrivacy(f); f.loaded = true; f.err = "";
-    if (f.family) { applyPrivacy(f); scheduleFamilySync(); }
-    rerenderSoft();
-  }, err => { f.err = err.code === "permission-denied" ? "Their log isn't shared with you yet." : "Couldn't load their log."; f.loaded = true; rerenderSoft(); });
+  if (S.crewOn) friendFull(f); else friendLight(f);
   // Their live profile (name, username, photo, settings). If the live connection fails or is slow, fall back to a
   // one-time read, retry, and report the error so it can be looked into.
   const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); applyPrivacy(f); rerenderSoft(); };
@@ -183,7 +183,40 @@ function applyPrivacy(f){
   f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !isUpcoming(s)).map(s => redactShow(s, set, f));
   f.statsHidden = !canSee(set, "stats", f);
 }
-function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubP && f.unsubP(); } catch(_){} delete FR[uid]; }
+function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubP && f.unsubP(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
+
+/* Crew data loads light by default: one short index doc with every show (kept by the server), plus the full docs
+   for the last 60 days (for the feed and anything recent). The full log loads only when it's needed: opening their
+   profile or one of their shows, turning on Crew shows, or Crew Family (which syncs full shows). No index yet → full. */
+const FULL_LOAD_ERR = err => err.code === "permission-denied" ? "Their log isn't shared with you yet." : "Couldn't load their log.";
+function friendFull(f){
+  if (f.full) return; f.full = true; const uid = f.uid;
+  try { f.unsub && f.unsub(); (f.unsubR || []).forEach(u => u()); } catch (_) {} f.unsubR = [];
+  f.unsub = onSnapshot(collection(fdb, "users", uid, "shows"), snap => {
+    f.raw = snap.docs.map(d => ({ id: d.id, ...d.data() })); applyPrivacy(f); f.loaded = true; f.err = "";
+    if (f.family) { applyPrivacy(f); scheduleFamilySync(); }
+    rerenderSoft();
+  }, err => { f.err = FULL_LOAD_ERR(err); f.loaded = true; rerenderSoft(); });
+}
+function friendLight(f){
+  const uid = f.uid, days = 60, cutDate = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10), cutMs = Date.now() - days * 864e5;
+  f.recent = new Map(); f.recent2 = new Map(); f.idx = null;
+  const merge = () => { if (f.full || !f.idx) return; const m = new Map(f.idx.map(x => [x.id, x]));
+    for (const mp of [f.recent, f.recent2]) for (const [id, x] of mp) m.set(id, x);
+    f.raw = [...m.values()]; applyPrivacy(f); f.loaded = true; f.err = ""; rerenderSoft(); };
+  f.unsub = onSnapshot(doc(fdb, "users", uid, "meta", "showIndex"), snap => {
+    const d = snap.exists() ? snap.data() : null;
+    if (!d || d.v !== 1 || !d.s) { friendFull(f); return; }
+    f.idx = Object.entries(d.s).map(([id, x]) => ({ id, photos: [], merch: [], ...x, light: true })); merge();
+  }, () => friendFull(f));
+  const recent = (field, val, mp) => onSnapshot(query(collection(fdb, "users", uid, "shows"), where(field, ">=", val)), snap => {
+    mp.clear(); for (const d of snap.docs) mp.set(d.id, { id: d.id, ...d.data() }); merge();
+  }, () => {});
+  f.unsubR = [recent("date", cutDate, f.recent), recent("addedAt", cutMs, f.recent2)];
+}
+// Before anything that needs someone's whole log (or a show's photos and notes).
+function ensureFriendFull(uid){ const f = FR[uid]; if (f && !f.full) friendFull(f); }
+function ensureCrewFull(){ for (const f of Object.values(FR)) if (!f.full) friendFull(f); }
 
 function syncFriends(){
   const keep = new Set();
@@ -192,6 +225,7 @@ function syncFriends(){
     const other = r.from === ME.uid ? { uid: r.to, name: r.toName, handle: r.toHandle, photo: r.toPhoto } : { uid: r.from, name: r.fromName, handle: r.fromHandle, photo: r.fromPhoto };
     keep.add(other.uid); watchFriend(other.uid, other);
     FR[other.uid].family = r.family === "active"; FR[other.uid].famState = r.family || "off"; FR[other.uid].famBy = r.familyBy || "";
+    if (FR[other.uid].family) friendFull(FR[other.uid]);
     applyPrivacy(FR[other.uid]); // family vs crew changes what their settings let you see
   }
   for (const uid of Object.keys(FR)) if (!keep.has(uid)) dropFriend(uid);
@@ -323,7 +357,7 @@ async function unblockUser(uid){
 function reportUser(uid){
   const reasons = ["Spam or fake account", "Harassment", "Inappropriate photos", "Pretending to be someone", "Something else"];
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Report"><div class="mbox">
-    <h3>Report this account</h3><div class="ro">Reports go privately to Pit Log support. They won't know it was you.</div>
+    <h3>Report this account</h3><div class="ro">Reports go privately to Pit Log support. They won't know it was you. See the <a href="rules.html" target="_blank" rel="noopener">community rules</a>.</div>
     <div class="tagrow">${reasons.map((r, i) => `<button class="tagbtn" data-rr="${i}" aria-pressed="${i === 0}">${r}</button>`).join("")}</div>
     <label class="field"><span class="lbl">Anything else? (optional)</span><textarea id="rnote" maxlength="1000"></textarea></label>
     <div class="mbtns"><button class="btn ghost" data-mclose>Cancel</button><button class="btn red" data-rgo>Send report</button></div></div></div>`;

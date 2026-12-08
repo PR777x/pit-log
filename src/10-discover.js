@@ -218,7 +218,7 @@ function renderDiscover(){
     <div class="dsearch"><input class="search" id="dq" value="${esc(d.q)}" placeholder="Search band, tour, venue or city" autocapitalize="none" spellcheck="false" aria-label="Search tours">
       <button class="dfbtn${discFilterCount() ? " on" : ""}" data-dfilters aria-label="Filters${discFilterCount() ? `, ${discFilterCount()} on` : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg><span>Filters</span>${discFilterCount() ? `<span class="badge-n">${discFilterCount()}</span>` : ""}</button></div>
     <div class="dchips" role="group" aria-label="Which bands">${DMODES.map(([v, l]) => `<button class="dchip${d.mode === v ? " on" : ""}" data-dmode="${v}" aria-pressed="${d.mode === v}">${l}</button>`).join("")}</div>
-    <div id="dres"><div class="ro">Loading tours…</div></div></div>`;
+    <div id="dres">${skel("tours", 4)}</div></div>`;
   loadDiscover().then(drawDiscover);
 }
 const discWhereLabel = () => { const st = S.disc.st; return st === "near" && S.home ? (S.home.radius ? `Within ${radiusLabel(S.home.radius)}` : `Near ${S.home.state}`) : st ? st : "All states"; };
