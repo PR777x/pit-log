@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=103";
+import { VENUES } from "./venues.js?v=104";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -54,7 +54,7 @@ let db = null, assets = null;
 let ME = null, PROFILE = null;
 // Shows tab: list or calendar view (remembered on this device)
 const showViewPref = (() => { try { return localStorage.getItem("pitlog.showView") === "cal" ? "cal" : "list"; } catch (_) { return "list"; } })();
-const viewSwitch = () => `<div class="seg vswitch" role="group" aria-label="View">${[["list","List"],["cal","Calendar"]].map(([v,l]) => `<button data-sview="${v}" aria-pressed="${S.showView===v}">${l}</button>`).join("")}</div>`;
+const viewSwitch = () => `<div class="seg vswitch" role="group" aria-label="View">${[["list","List"],["wall","Wall"],["cal","Calendar"]].map(([v,l]) => `<button data-sview="${v}" aria-pressed="${v === "cal" ? S.showView === "cal" : S.showView !== "cal" && (v === "wall") === (S.lview === "wall")}">${l}</button>`).join("")}</div>`;
 const crewPref = (() => { try { return localStorage.getItem("pitlog.crewOn") === "1"; } catch (_) { return false; } })();
 S.crewOn = crewPref;
 S.showView = showViewPref;
@@ -223,9 +223,13 @@ function ticket(s, firsts, opts){
   const sup = support(s), firstsHere = (firsts[s.id]||[]), rating = Number(s.rating)||0;
   const media = [...items(s,"photos"), ...items(s,"merch")];
   const vids = media.filter(m=>m.type==="video").length;
-  const thumbs = [pid(s.poster), ...media.filter(m=>m.type!=="video").map(m=>m.thumb || m.id)].filter(Boolean).slice(0,5);
-  return `<button class="ticket ${up?'upcoming':''}${opts.friend && S.tab!=="crew" ? " crewt" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(lu[0]||'show')}">
-    <div class="stub"><div class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</div><div class="dd num">${p.d||"?"}</div><div class="dw">${DAYS[p.dt.getDay()]}</div></div>
+  const cov = coverOf(s), npics = media.filter(m => m.type !== "video").length;
+  const thumbs = cov ? [] : [pid(s.poster), ...media.filter(m=>m.type!=="video").map(m=>m.thumb || m.id)].filter(Boolean).slice(0,5);
+  const stub = cov
+    ? `<div class="stub cov"><img src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.classList.add('noimg');this.remove()"><div class="cdate"><span class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</span><span class="dd num">${p.d||"?"}</span><span class="dw">${DAYS[p.dt.getDay()]}</span></div>${npics ? `<span class="ccount">${npics} photo${npics > 1 ? "s" : ""}</span>` : ""}</div>`
+    : `<div class="stub"><div class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</div><div class="dd num">${p.d||"?"}</div><div class="dw">${DAYS[p.dt.getDay()]}</div></div>`;
+  return `<button class="ticket ${up?'upcoming':''}${cov ? " hascov" : ""}${opts.friend && S.tab!=="crew" ? " crewt" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(lu[0]||'show')}">
+    ${stub}
     <div class="tbody">
       <div class="head">${esc(headline(s)||"Untitled show")}</div>
       ${sup.length ? `<div class="sup"><b>w/</b> ${esc(sup.join(" · "))}</div>` : ""}
@@ -277,6 +281,7 @@ function groupOf(s){
   if (k === "rating") { if (isUpcoming(s)) return ["Upcoming", ""]; const r = Number(s.rating)||0; return r ? [`${fmtRating(r)} skull${r>1?"s":""}`, ""] : ["Unrated", ""]; }
   if (k === "venue") return [s.venue || "Venue unknown", s.city || ""];
   if (k === "band") { const c = sortKey(lineup(s)[0]).charAt(0).toUpperCase(); return [/[A-Z]/.test(c) ? c : "#", ""]; }
+  if (S.lview === "wall" && S.showView !== "cal") return isUpcoming(s) ? ["Upcoming", ""] : [String(p.y||"Undated"), ""];
   return [MONTHS[(p.m||1)-1], String(p.y||"")];
 }
 
@@ -315,11 +320,11 @@ function renderShows(){
     // Long lists draw 80 cards at a time; more load as you scroll to the end.
     const lkey = [S.listYear, S.filter, S.sort, q, S.crewOn].join("|"); if (S.listKey !== lkey) { S.listKey = lkey; S.listN = 80; }
     const shown = list.slice(0, S.listN || 80);
-    let lastKey = null; html += `<div class="list">`;
+    let lastKey = null; html += `<div class="list${S.lview === "wall" ? " wall" : ""}">`;
     for (const s of shown) {
       const [g, sub] = groupOf(s), key = g + "|" + sub;
       if (key !== lastKey) { html += `<div class="month">${esc(g)} <span class="lbl" style="font-size:13px">${esc(sub)}${S.sort!=="newest"&&S.sort!=="oldest" ? `${sub?" · ":""}${counts[key]}` : ""}</span></div>`; lastKey = key; }
-      html += ticket(s, firsts, s._f ? { friend: s._f } : null);
+      html += S.lview === "wall" ? wallTile(s, s._f ? { friend: s._f } : null) : ticket(s, firsts, s._f ? { friend: s._f } : null);
     }
     html += `</div>`;
     if (list.length > shown.length) html += `<button class="btn ghost dmore" data-listmore>Show more (${list.length - shown.length} left)</button>`;
@@ -1628,6 +1633,7 @@ function drawLB(){
     <div class="lt"><button class="btn ghost" data-lbclose>Close</button>
       <span class="lbl num">${LB.i+1} / ${LB.list.length}</span>
       <span style="display:flex;gap:8px">${!S.open && (!e.owner || FR[e.owner]) ? `<button class="btn" data-lbshow>Open show</button>` : ""}
+      ${canEdit && e.kind !== "poster" && e.it.type !== "video" ? `<button class="btn${s.cover && s.cover.id === e.it.id ? " on" : ""}" data-lbcover aria-pressed="${!!(s.cover && s.cover.id === e.it.id)}">${s.cover && s.cover.id === e.it.id ? "✓ Cover" : "Use as cover"}</button>` : ""}
       ${canEdit ? `<button class="btn" data-lbrot aria-label="Rotate 90 degrees">⟳ Rotate</button><button class="btn warn" data-lbdel>${LB.confirm?"Tap again to remove":"Remove"}</button>` : ""}</span></div>
     <div class="lbimg">${media}
       ${LB.i>0?`<button class="lbnav p" data-lbprev aria-label="Previous">‹</button>`:""}
@@ -1732,7 +1738,7 @@ document.addEventListener("click", e => {
   else if (t.dataset.cdel2) { const i = t.dataset.cdel2.lastIndexOf("|"); deleteComment2(t.dataset.cdel2.slice(0, i), t.dataset.cdel2.slice(i + 1)); }
   else if (t.hasAttribute("data-feedmore")) { S.feedN = (S.feedN || 15) + 15; renderHome(); }
   else if (t.dataset.feedadd) { const [u, id] = splitKey(t.dataset.feedadd); const f = FR[u], sh = f && (f.shows || []).find(x => x.id === id); if (sh) openSheetFrom(sh); }
-  else if (t.dataset.sview) { S.showView = t.dataset.sview; try { localStorage.setItem("pitlog.showView", S.showView); } catch (_) {} renderShows(); window.scrollTo(0, 0); }
+  else if (t.dataset.sview) { if (t.dataset.sview !== "cal") { S.lview = t.dataset.sview; try { localStorage.setItem("pitlog.lview", S.lview); } catch (_) {} } S.showView = t.dataset.sview === "cal" ? "cal" : "list"; try { localStorage.setItem("pitlog.showView", S.showView); } catch (_) {} renderShows(); window.scrollTo(0, 0); }
   else if (t.dataset.year) { S.year = t.dataset.year; renderTab(); }
   else if (t.dataset.lyear) { S.listYear = t.dataset.lyear; renderShows(); }
   else if (t.hasAttribute("data-listmore")) { const y = window.scrollY; S.listN = (S.listN || 80) + 120; renderShows(); window.scrollTo(0, y); }
@@ -5061,6 +5067,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 104, date: "2026-12-07", icon: "🖼️", t: "Show covers and the Wall", d: "Your shows now lead with a picture: the tour poster, or the headliner's band photo when there isn't one. Want your own shot instead? Open any of your photos and tap Use as cover. Switch Shows to Wall to scroll back through your nights as a gallery.", hero: true },
   { b: 102, date: "2026-12-07", icon: "✍️", t: "Shows fill themselves in", d: "Adding a past show? Enter the date and a band, and Pit Log finds that night on setlist.fm: tap Use to fill in the venue, city, tour and everyone on the bill. Or skip the typing: past and upcoming shows are on Discover, ready to add in one tap." },
   { b: 101, date: "2026-12-07", icon: "📜", t: "Community rules", d: "Pit Log now has short community rules: be real, be decent, only post what's yours. Find them in Settings → Help & feedback, and on every report." },
   { b: 99, date: "2026-12-07", icon: "🖥️", t: "Made for big screens", d: "On a computer, Pit Log now uses the whole screen: Home gets a side column, shows open in a panel beside your list, Discover and Stats spread into grids, and Crew shows your list and a friend's profile side by side. Phones are unchanged.", hero: true },
@@ -5532,3 +5539,50 @@ document.addEventListener("click", e => { const b = e.target.closest && e.target
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-godisc]"); if (!b) return;
   S.disc.view = b.dataset.godisc; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {}
   closeSheet(); S.tab = "disc"; renderTab(); window.scrollTo(0, 0); });
+
+/* ---------- Show covers (Shows list) ----------
+   The picture on a show card, best first: the photo you chose with "Use as cover", the tour poster, the headliner's
+   photo (from their band page: Wikipedia, else Deezer). None → the classic date stub. */
+const BANDIMG = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem("pitlog.bandImg") || "{}"))); } catch (_) { return new Map(); } })();
+const BI = { want: new Set(), timer: 0, rounds: 0, busy: false };
+try { S.lview = localStorage.getItem("pitlog.lview") === "wall" ? "wall" : "list"; } catch (_) { S.lview = "list"; }
+function coverOf(s){
+  if (s.cover && s.cover.id) return src(s.cover.thumb || s.cover.id);
+  if (s.poster) { const p = pid(s.poster); if (p) return src((s.poster && s.poster.thumb) || p); }
+  const h = lineup(s)[0]; if (!h) return "";
+  const v = BANDIMG.get(normBand(h));
+  if (v && (v.u || Date.now() - (v.t || 0) < 7 * 864e5)) return v.u || "";
+  if (BI.rounds < 12) { BI.want.add(h); clearTimeout(BI.timer); BI.timer = setTimeout(fetchBandImages, 400); }
+  return "";
+}
+async function fetchBandImages(){
+  if (BI.busy || !BI.want.size || !ME) return; BI.busy = true; BI.rounds++;
+  const bands = [...BI.want].slice(0, 120); BI.want.clear();
+  try {
+    const r = await callAccount("bandImages", { bands });
+    let got = 0; for (const b of bands) if (r.imgs && b in r.imgs) { BANDIMG.set(normBand(b), { u: r.imgs[b], t: Date.now() }); if (r.imgs[b]) got++; } else BI.want.add(b);
+    try { localStorage.setItem("pitlog.bandImg", JSON.stringify(Object.fromEntries([...BANDIMG].slice(-800)))); } catch (_) {}
+    if (got && S.tab === "shows" && !S.open && !LB && !$("#modalRoot").innerHTML) { const y = window.scrollY; renderTab(); window.scrollTo(0, y); }
+    BI.busy = false; if (r.pending && BI.want.size) BI.timer = setTimeout(fetchBandImages, 1200);
+  } catch (_) { BI.busy = false; for (const b of bands) BI.want.add(b); }
+}
+// Wall view: a gallery of covers. Shows with no picture get a lettered tile with the date.
+function wallTile(s, opts){
+  opts = opts || {}; const p = parse(s.date), up = isUpcoming(s), cov = coverOf(s), r = Number(s.rating) || 0;
+  const date = `${MONTHS[(p.m || 1) - 1].toUpperCase()} ${p.d || "?"} '${String(p.y).slice(2)}`;
+  return `<button class="wtile${up ? " upcoming" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(headline(s) || "show")}">
+    <span class="wimg">${cov ? `<img src="${esc(cov)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<span class="wfall" aria-hidden="true">${esc((headline(s) || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</span>
+      <span class="wdate">${date}</span>${up ? `<span class="wbadge up">Upcoming</span>` : r ? `<span class="wbadge">${fmtRating(r)} / 5</span>` : ""}</span>
+    <span class="wname">${esc(headline(s) || "Untitled show")}</span><span class="wven">${esc(s.venue || s.city || "")}</span></button>`;
+}
+async function setCover(){
+  const e = LB && LB.list[LB.i]; if (!e) return; const s = S.shows.find(x => x.id === e.show.id); if (!s) return;
+  const on = s.cover && s.cover.id === e.it.id, cover = on ? null : { id: e.it.id, thumb: e.it.thumb || "" };
+  try { await updateDoc(myShow(s.id), { cover }); s.cover = cover; if (draft && draft.id === s.id) draft.cover = cover; drawLB(); toast(on ? "Cover removed. The poster or band photo is used instead." : "Set as this show's cover"); }
+  catch (err) { handleWriteErr(err); }
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-lview],[data-lbcover]"); if (!b) return;
+  if (b.hasAttribute("data-lbcover")) { setCover(); return; }
+  S.lview = b.dataset.lview; try { localStorage.setItem("pitlog.lview", S.lview); } catch (_) {} renderTab();
+});

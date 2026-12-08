@@ -323,3 +323,50 @@ document.addEventListener("click", e => { const b = e.target.closest && e.target
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-godisc]"); if (!b) return;
   S.disc.view = b.dataset.godisc; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {}
   closeSheet(); S.tab = "disc"; renderTab(); window.scrollTo(0, 0); });
+
+/* ---------- Show covers (Shows list) ----------
+   The picture on a show card, best first: the photo you chose with "Use as cover", the tour poster, the headliner's
+   photo (from their band page: Wikipedia, else Deezer). None → the classic date stub. */
+const BANDIMG = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem("pitlog.bandImg") || "{}"))); } catch (_) { return new Map(); } })();
+const BI = { want: new Set(), timer: 0, rounds: 0, busy: false };
+try { S.lview = localStorage.getItem("pitlog.lview") === "wall" ? "wall" : "list"; } catch (_) { S.lview = "list"; }
+function coverOf(s){
+  if (s.cover && s.cover.id) return src(s.cover.thumb || s.cover.id);
+  if (s.poster) { const p = pid(s.poster); if (p) return src((s.poster && s.poster.thumb) || p); }
+  const h = lineup(s)[0]; if (!h) return "";
+  const v = BANDIMG.get(normBand(h));
+  if (v && (v.u || Date.now() - (v.t || 0) < 7 * 864e5)) return v.u || "";
+  if (BI.rounds < 12) { BI.want.add(h); clearTimeout(BI.timer); BI.timer = setTimeout(fetchBandImages, 400); }
+  return "";
+}
+async function fetchBandImages(){
+  if (BI.busy || !BI.want.size || !ME) return; BI.busy = true; BI.rounds++;
+  const bands = [...BI.want].slice(0, 120); BI.want.clear();
+  try {
+    const r = await callAccount("bandImages", { bands });
+    let got = 0; for (const b of bands) if (r.imgs && b in r.imgs) { BANDIMG.set(normBand(b), { u: r.imgs[b], t: Date.now() }); if (r.imgs[b]) got++; } else BI.want.add(b);
+    try { localStorage.setItem("pitlog.bandImg", JSON.stringify(Object.fromEntries([...BANDIMG].slice(-800)))); } catch (_) {}
+    if (got && S.tab === "shows" && !S.open && !LB && !$("#modalRoot").innerHTML) { const y = window.scrollY; renderTab(); window.scrollTo(0, y); }
+    BI.busy = false; if (r.pending && BI.want.size) BI.timer = setTimeout(fetchBandImages, 1200);
+  } catch (_) { BI.busy = false; for (const b of bands) BI.want.add(b); }
+}
+// Wall view: a gallery of covers. Shows with no picture get a lettered tile with the date.
+function wallTile(s, opts){
+  opts = opts || {}; const p = parse(s.date), up = isUpcoming(s), cov = coverOf(s), r = Number(s.rating) || 0;
+  const date = `${MONTHS[(p.m || 1) - 1].toUpperCase()} ${p.d || "?"} '${String(p.y).slice(2)}`;
+  return `<button class="wtile${up ? " upcoming" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(headline(s) || "show")}">
+    <span class="wimg">${cov ? `<img src="${esc(cov)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<span class="wfall" aria-hidden="true">${esc((headline(s) || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</span>
+      <span class="wdate">${date}</span>${up ? `<span class="wbadge up">Upcoming</span>` : r ? `<span class="wbadge">${fmtRating(r)} / 5</span>` : ""}</span>
+    <span class="wname">${esc(headline(s) || "Untitled show")}</span><span class="wven">${esc(s.venue || s.city || "")}</span></button>`;
+}
+async function setCover(){
+  const e = LB && LB.list[LB.i]; if (!e) return; const s = S.shows.find(x => x.id === e.show.id); if (!s) return;
+  const on = s.cover && s.cover.id === e.it.id, cover = on ? null : { id: e.it.id, thumb: e.it.thumb || "" };
+  try { await updateDoc(myShow(s.id), { cover }); s.cover = cover; if (draft && draft.id === s.id) draft.cover = cover; drawLB(); toast(on ? "Cover removed. The poster or band photo is used instead." : "Set as this show's cover"); }
+  catch (err) { handleWriteErr(err); }
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-lview],[data-lbcover]"); if (!b) return;
+  if (b.hasAttribute("data-lbcover")) { setCover(); return; }
+  S.lview = b.dataset.lview; try { localStorage.setItem("pitlog.lview", S.lview); } catch (_) {} renderTab();
+});

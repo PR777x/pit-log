@@ -676,6 +676,22 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     try { const info = await A.bandInfo(band); await ref.set({ at: Date.now(), info }); return res.json(info); }
     catch (e) { logger.warn("bandInfo", e.message); return res.status(502).json({ error: "couldn't look that band up right now" }); }
   }
+  // Shows list covers: the headliner's photo for shows with no poster or chosen cover. Cached answers come back at
+  // once; a few new bands are looked up per call (the app asks again for the rest).
+  if (action === "bandImages") {
+    const want = [...new Set((Array.isArray((req.body || {}).bands) ? req.body.bands : []).map(b => String(b || "").trim().slice(0, 80)).filter(Boolean))].slice(0, 120);
+    const out = {}; let looked = 0, pending = 0;
+    const refs = want.map(b => db.doc(`bandInfo/b3_${A.norm(b).slice(0, 80)}`)), snaps = refs.length ? await Promise.all(refs.map(r => r.get())) : [];
+    for (let i = 0; i < want.length; i++) {
+      const c = snaps[i], b = want[i];
+      if (c.exists && Date.now() - c.data().at < (c.data().info.found ? 30 : 7) * 864e5) { out[b] = c.data().info.imageSmall || c.data().info.image || ""; continue; }
+      if (looked >= 6) { pending++; continue; }
+      looked++;
+      try { const info = await A.bandInfo(b); await refs[i].set({ at: Date.now(), info }); out[b] = info.imageSmall || info.image || ""; }
+      catch (e) { pending++; }
+    }
+    return res.json({ imgs: out, pending });
+  }
   if (action === "artistLinks") {
     const bands = (Array.isArray(req.body && req.body.bands) ? req.body.bands : []).map(String).filter(Boolean).slice(0, 8);
     return res.json({ links: await artistLinks(bands) });

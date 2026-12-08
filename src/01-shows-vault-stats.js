@@ -5,9 +5,13 @@ function ticket(s, firsts, opts){
   const sup = support(s), firstsHere = (firsts[s.id]||[]), rating = Number(s.rating)||0;
   const media = [...items(s,"photos"), ...items(s,"merch")];
   const vids = media.filter(m=>m.type==="video").length;
-  const thumbs = [pid(s.poster), ...media.filter(m=>m.type!=="video").map(m=>m.thumb || m.id)].filter(Boolean).slice(0,5);
-  return `<button class="ticket ${up?'upcoming':''}${opts.friend && S.tab!=="crew" ? " crewt" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(lu[0]||'show')}">
-    <div class="stub"><div class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</div><div class="dd num">${p.d||"?"}</div><div class="dw">${DAYS[p.dt.getDay()]}</div></div>
+  const cov = coverOf(s), npics = media.filter(m => m.type !== "video").length;
+  const thumbs = cov ? [] : [pid(s.poster), ...media.filter(m=>m.type!=="video").map(m=>m.thumb || m.id)].filter(Boolean).slice(0,5);
+  const stub = cov
+    ? `<div class="stub cov"><img src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.classList.add('noimg');this.remove()"><div class="cdate"><span class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</span><span class="dd num">${p.d||"?"}</span><span class="dw">${DAYS[p.dt.getDay()]}</span></div>${npics ? `<span class="ccount">${npics} photo${npics > 1 ? "s" : ""}</span>` : ""}</div>`
+    : `<div class="stub"><div class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</div><div class="dd num">${p.d||"?"}</div><div class="dw">${DAYS[p.dt.getDay()]}</div></div>`;
+  return `<button class="ticket ${up?'upcoming':''}${cov ? " hascov" : ""}${opts.friend && S.tab!=="crew" ? " crewt" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(lu[0]||'show')}">
+    ${stub}
     <div class="tbody">
       <div class="head">${esc(headline(s)||"Untitled show")}</div>
       ${sup.length ? `<div class="sup"><b>w/</b> ${esc(sup.join(" · "))}</div>` : ""}
@@ -59,6 +63,7 @@ function groupOf(s){
   if (k === "rating") { if (isUpcoming(s)) return ["Upcoming", ""]; const r = Number(s.rating)||0; return r ? [`${fmtRating(r)} skull${r>1?"s":""}`, ""] : ["Unrated", ""]; }
   if (k === "venue") return [s.venue || "Venue unknown", s.city || ""];
   if (k === "band") { const c = sortKey(lineup(s)[0]).charAt(0).toUpperCase(); return [/[A-Z]/.test(c) ? c : "#", ""]; }
+  if (S.lview === "wall" && S.showView !== "cal") return isUpcoming(s) ? ["Upcoming", ""] : [String(p.y||"Undated"), ""];
   return [MONTHS[(p.m||1)-1], String(p.y||"")];
 }
 
@@ -97,11 +102,11 @@ function renderShows(){
     // Long lists draw 80 cards at a time; more load as you scroll to the end.
     const lkey = [S.listYear, S.filter, S.sort, q, S.crewOn].join("|"); if (S.listKey !== lkey) { S.listKey = lkey; S.listN = 80; }
     const shown = list.slice(0, S.listN || 80);
-    let lastKey = null; html += `<div class="list">`;
+    let lastKey = null; html += `<div class="list${S.lview === "wall" ? " wall" : ""}">`;
     for (const s of shown) {
       const [g, sub] = groupOf(s), key = g + "|" + sub;
       if (key !== lastKey) { html += `<div class="month">${esc(g)} <span class="lbl" style="font-size:13px">${esc(sub)}${S.sort!=="newest"&&S.sort!=="oldest" ? `${sub?" · ":""}${counts[key]}` : ""}</span></div>`; lastKey = key; }
-      html += ticket(s, firsts, s._f ? { friend: s._f } : null);
+      html += S.lview === "wall" ? wallTile(s, s._f ? { friend: s._f } : null) : ticket(s, firsts, s._f ? { friend: s._f } : null);
     }
     html += `</div>`;
     if (list.length > shown.length) html += `<button class="btn ghost dmore" data-listmore>Show more (${list.length - shown.length} left)</button>`;

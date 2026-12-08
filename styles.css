@@ -1076,6 +1076,33 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .crewtools .search{flex:none;height:auto;min-height:0;width:100%;box-sizing:border-box}
 
 .tslot{display:none}
+
+/* Show covers (Shows list): the poster, chosen photo or headliner photo in place of the date stub */
+.ticket.hascov{grid-template-columns:112px 1fr}
+.stub.cov{padding:0;min-height:156px;overflow:visible;background:#000;justify-content:flex-start;align-items:stretch}
+.stub.cov>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;display:block}
+.stub.cov .cdate{position:relative;z-index:1;align-self:flex-start;margin:6px;display:flex;flex-direction:column;align-items:center;background:rgba(14,11,12,.88);border:1px solid var(--iron);padding:3px 7px 4px;line-height:1}
+.ticket.upcoming .stub.cov .cdate{border-color:var(--rust)}
+.stub.cov .cdate .mo{font-size:11px;letter-spacing:.14em}.stub.cov .cdate .dd{font-size:28px}.stub.cov .cdate .dw{display:none}
+.stub.cov .ccount{position:absolute;z-index:1;right:6px;bottom:6px;background:rgba(14,11,12,.85);padding:2px 6px;font-family:var(--f-label);font-size:11px;letter-spacing:.08em;color:var(--bone)}
+.stub.cov.noimg{background:var(--slab);align-items:center;justify-content:center}
+.stub.cov.noimg .cdate{background:none;border:0;margin:0;align-self:center}.stub.cov.noimg .cdate .dd{font-size:42px}.stub.cov.noimg .cdate .dw{display:block}.stub.cov.noimg .ccount{display:none}
+.vrow2{display:flex;justify-content:flex-end;margin:8px 0 2px}.lwseg{display:flex}.lwseg button{min-width:72px}
+/* Wall view */
+.list.wall{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}
+.list.wall>.month{grid-column:1/-1}
+.wtile{display:flex;flex-direction:column;gap:5px;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;min-width:0}
+.wimg{position:relative;display:block;aspect-ratio:2/3;background:radial-gradient(circle at 30% 20%,#4a1014 0,#240a0c 55%,#160809 100%);border:1px solid var(--iron);overflow:hidden}
+.wtile.upcoming .wimg{border-color:var(--rust)}
+.wimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 0;z-index:1}
+.wfall{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--f-display);font-size:96px;color:rgba(236,228,212,.85)}
+.wdate{position:absolute;z-index:2;left:0;top:10px;background:var(--void);border:1px solid var(--iron);border-left:0;padding:3px 8px;font-family:var(--f-label);font-weight:700;font-size:13px;letter-spacing:.08em}
+.wtile.upcoming .wdate{background:var(--blood);border-color:var(--blood)}
+.wbadge{position:absolute;z-index:2;right:6px;bottom:6px;background:rgba(14,11,12,.85);padding:2px 6px;font-family:var(--f-label);font-size:11px;letter-spacing:.08em}.wbadge.up{color:#e7a868}
+.wname{font-family:var(--f-display);font-size:22px;line-height:1.05;overflow-wrap:anywhere}.wven{font-size:13px;color:var(--ash)}
+.wtile:hover .wimg,.wtile:focus-visible .wimg{border-color:var(--blood)}
+@container view (min-width:760px){ .list.wall{grid-template-columns:repeat(3,minmax(0,1fr))} }
+@container view (min-width:1020px){ .list.wall{grid-template-columns:repeat(5,minmax(0,1fr))} }
 /* ===================== Wider screens =====================
    Phones (under 760px) keep the layout above. Tablets/small laptops get a wider page; desktops (1200px+)
    get side-by-side layouts. Inner layouts follow the width of the page area (container queries), so they

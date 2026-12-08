@@ -13,6 +13,12 @@ require('./run.js')(async (p, shot) => {
   await step('answer plan', async () => { await p.click('[data-planans="p1|going"]'); await p.waitForTimeout(400);
     assert.strictEqual(await p.evaluate(() => window.__STORE['plans/p1'].answers.me), 'going'); assert.ok(await has('[data-planadd="p1"]'), 'offer to add after Going'); });
   await step('shows', async () => { await p.click('#tab-shows'); await p.waitForTimeout(400); await p.evaluate(() => document.querySelector('[data-lyear="all"]')?.click()); await p.waitForTimeout(300); assert.ok(await has('[data-open="s0"]')); });
+  await step('show covers', async () => { await p.waitForTimeout(1500);
+    assert.ok(await has('[data-open="s0"].hascov .stub.cov img'), 'headliner photo used as the cover');
+    assert.ok(await p.evaluate(() => [...document.querySelectorAll('.ticket')].some(t => !t.classList.contains('hascov') && t.querySelector('.stub .dd'))), 'no photo: classic date stub');
+    await p.click('[data-sview="wall"]'); await p.waitForTimeout(400); assert.ok(await has('.list.wall .wtile[data-open="s0"] .wimg img'), 'wall view');
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'wall fits the phone');
+    await p.click('[data-sview="list"]'); await p.waitForTimeout(300); });
   await step('show', async () => { await p.click('[data-open="s0"]'); await p.waitForTimeout(600); assert.ok(await has('#sheetRoot [data-editmode]')); assert.ok(await has('.dupoffer [data-duptag="s0"]'), 'went together offer'); });
   await step('went together', async () => { await p.click('[data-duptag="s0"]'); await p.waitForTimeout(500);
     assert.ok(await p.evaluate(() => (window.__STORE['users/me/shows/s0'].taggedUids || []).includes('fr1')), 'tagged'); assert.ok(!(await has('.dupoffer')), 'offer gone'); });

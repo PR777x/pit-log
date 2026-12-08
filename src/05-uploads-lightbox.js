@@ -195,6 +195,7 @@ function drawLB(){
     <div class="lt"><button class="btn ghost" data-lbclose>Close</button>
       <span class="lbl num">${LB.i+1} / ${LB.list.length}</span>
       <span style="display:flex;gap:8px">${!S.open && (!e.owner || FR[e.owner]) ? `<button class="btn" data-lbshow>Open show</button>` : ""}
+      ${canEdit && e.kind !== "poster" && e.it.type !== "video" ? `<button class="btn${s.cover && s.cover.id === e.it.id ? " on" : ""}" data-lbcover aria-pressed="${!!(s.cover && s.cover.id === e.it.id)}">${s.cover && s.cover.id === e.it.id ? "✓ Cover" : "Use as cover"}</button>` : ""}
       ${canEdit ? `<button class="btn" data-lbrot aria-label="Rotate 90 degrees">⟳ Rotate</button><button class="btn warn" data-lbdel>${LB.confirm?"Tap again to remove":"Remove"}</button>` : ""}</span></div>
     <div class="lbimg">${media}
       ${LB.i>0?`<button class="lbnav p" data-lbprev aria-label="Previous">‹</button>`:""}
