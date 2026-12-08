@@ -961,6 +961,7 @@ details.hastate{margin-top:4px}details.hastate select{margin-top:8px;width:100%}
 .tourcard{content-visibility:auto;contain-intrinsic-size:auto 160px}
 .stath{font-family:var(--f-display);font-weight:400;font-size:34px;margin:30px 0 10px;padding-top:16px;border-top:1px solid var(--iron)}
 .tips{display:grid;gap:10px;margin:0 0 6px}
+.hometips{margin:0 0 14px}
 .tipcard{display:grid;grid-template-columns:30px 1fr;gap:10px;border:1px solid var(--iron);border-left:3px solid var(--blood);background:var(--crypt);padding:12px}
 .tipic{font-size:22px;line-height:1.2}.tipt{display:grid;gap:6px;min-width:0}.tipt>b{font-size:16px}.tipt .ro b{color:var(--bone);font-weight:600}
 .tipbtns{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.tipbtns .linkbtn{color:var(--ash)}

@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=108";
+import { VENUES } from "./venues.js?v=109";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -1781,7 +1781,7 @@ document.addEventListener("click", e => {
   else if (t.dataset.pymkadd) { sendRequest(t.dataset.pymkadd).then(() => { const b = $("#pymk"); if (b) b.innerHTML = pymkBlock(); }); }
   else if (t.dataset.pymkx) pymkHide(t.dataset.pymkx);
   else if (t.dataset.tipx) tipHide(t.dataset.tipx);
-  else if (t.hasAttribute("data-install")) { const ev = INSTALL_EVT; if (ev) { ev.prompt(); ev.userChoice.then(c => { INSTALL_EVT = null; if (c && c.outcome === "accepted") tipHide("install"); else if (S.tab === "inbox") renderInbox(); }).catch(() => {}); } }
+  else if (t.hasAttribute("data-install")) { const ev = INSTALL_EVT; if (ev) { ev.prompt(); ev.userChoice.then(c => { INSTALL_EVT = null; if (c && c.outcome === "accepted") tipHide("install"); else tipRerender(); }).catch(() => {}); } }
   else if (t.hasAttribute("data-traffic")) { S.tab = "traffic"; renderTab(); window.scrollTo(0, 0); }
   else if (namesClick(t)) {}
   else if (t.id === "bellBtn") { S.tab = "inbox"; renderTab(); window.scrollTo(0, 0); }
@@ -2537,7 +2537,7 @@ function renderHome(){
   const kpis = `<div class="kpis">${kpi(up.length, "coming up", "shows")}${kpi(thisYear.length, "seen in " + yr, "shows")}${kpi(counts(thisYear.flatMap(lineup)).length, "bands in " + yr, "stats")}${pending ? kpi(pending, "waiting on you", "inbox") : kpi(crew.length, "in your crew", "crew")}</div>`;
   const open = !!S.recapOpen;
   $("#view").innerHTML = `<div class="home"><p class="kick">${hello}, ${esc((PROFILE.name || PROFILE.handle || "").split(" ")[0])}</p>
-    ${showDayCta()}${startChecklist()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
+    ${showDayCta()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
     <div class="rechead"><h2 class="hh2">Your recap</h2><button class="btn ghost sm" data-recap aria-expanded="${open}">${open ? "Hide details ▴" : "Details ▾"}</button></div>
     ${kpis}
     ${open ? `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>` : ""}
@@ -2618,6 +2618,8 @@ function gsSteps(){
     ["photo", "Add a profile photo", "So your crew knows it's you.", !!PROFILE.photoURL],
     ["crew", "Add someone to your crew", "Send a request or a text invite.", friendList().length > 0 || REQ.out.some(r => r.status === "pending")],
     ["bucket", "Start a bucket list", "Bands you want to see. We'll tell you when they tour.", bucketOf(PROFILE).length > 0]];
+  // Phones only. Ticks itself once Pit Log is opened from the home screen; on iPhone it unlocks notifications, so it comes first.
+  if (PHONE_UA.ios || PHONE_UA.android) st.push(["install", "Put Pit Log on your home screen", PHONE_UA.ios ? "Opens like an app, and turns on notifications for iPhone." : "Opens full screen like an app.", STANDALONE]);
   if (pushSupported()) st.push(["push", "Turn on phone notifications", "Tags, comments and show day reminders.", pushOnHere() || !!PROFILE.pushOn]);
   return st;
 }
@@ -2637,6 +2639,8 @@ function gsGo(k){
   else if (k === "photo") editProfile();
   else if (k === "crew") { S.tab = "crew"; S.crewSel = null; renderTab(); window.scrollTo(0, 0); }
   else if (k === "bucket") { S.tab = "me"; renderTab(); setTimeout(() => { const i = $("#bk-in"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 60); }
+  else if (k === "install") { if (INSTALL_EVT && !PHONE_UA.inApp) { const ev = INSTALL_EVT; ev.prompt(); ev.userChoice.then(c => { INSTALL_EVT = null; tipRerender(); }).catch(() => {}); return; }
+    S.showInstall = true; renderHome(); setTimeout(() => { const c = $("#homeInstall"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60); }
   else if (k === "push") { S.tab = "settings"; S.setSec = "push"; renderTab(); window.scrollTo(0, 0); }
 }
 /* ---------- Band profile: photo + bio (MusicBrainz / Wikipedia), your history, crew, upcoming dates ---------- */
@@ -3863,23 +3867,38 @@ function actLine(a){
 // Small reminders at the top of Activity: phone notifications (if this phone doesn't have them on) and
 // adding Pit Log to the home screen (phones only, when it isn't opened that way already).
 let INSTALL_EVT = null;
-window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); INSTALL_EVT = e; if (S.tab === "inbox") renderInbox(); });
+const tipRerender = () => { if (S.tab === "inbox") renderInbox(); else if (S.tab === "home") renderHome(); };
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); INSTALL_EVT = e; tipRerender(); });
 window.addEventListener("appinstalled", () => { INSTALL_EVT = null; tipHide("install"); });
+// Phone that hasn't opened Pit Log from its home screen. In-app browsers (Instagram, Facebook…) can't install,
+// so they're told to open the page in Chrome or Safari first.
+const PHONE_UA = (ua => ({ ios: /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android: /Android/i.test(ua), inApp: /; wv\)|FBAN|FBAV|Instagram|Line\/|GSA\//.test(ua) }))(navigator.userAgent);
+const canInstallHere = () => (PHONE_UA.ios || PHONE_UA.android) && !STANDALONE;
+function installHow(){
+  if (PHONE_UA.inApp) return `<span class="ro">You're in another app's browser, which can't add apps. Tap <b>⋮</b> or <b>…</b> and choose <b>Open in ${PHONE_UA.ios ? "Safari" : "Chrome"}</b>, then add Pit Log from there.</span>`;
+  if (INSTALL_EVT) return `<button class="btn red sm" data-install>Add to home screen</button>`;
+  return PHONE_UA.ios ? `<span class="ro">In <b>Safari</b>, tap <b>Share</b> (the square with the arrow), then <b>Add to Home Screen</b>.${pushSupported() ? "" : " On iPhone, notifications only work once Pit Log is added this way."}</span>`
+    : `<span class="ro">In <b>Chrome</b>, tap <b>⋮</b> (top right), then <b>Add to Home screen</b> or <b>Install app</b>.</span>`;
+}
+function installCard(id){
+  return `<div class="tipcard"${id ? ` id="${id}"` : ""}><span class="tipic" aria-hidden="true">📲</span><div class="tipt"><b>Put Pit Log on your home screen</b><span class="ro">It opens full screen like an app, loads faster, and updates itself.</span>${installHow()}
+      <div class="tipbtns"><button class="linkbtn" data-tipx="install">Not now</button></div></div></div>`;
+}
+// Home: shown unless the Get started checklist already carries the step (or you asked for it from there).
+function homeInstallTip(){
+  if (!canInstallHere()) return "";
+  if (!S.showInstall && (tipHidden("install") || startChecklist())) return "";
+  return `<div class="tips hometips">${installCard("homeInstall")}</div>`;
+}
 const tipHidden = k => { try { return Number(localStorage.getItem("pitlog.tip." + k) || 0) > Date.now(); } catch (_) { return false; } };
-function tipHide(k){ try { localStorage.setItem("pitlog.tip." + k, String(Date.now() + 14 * 864e5)); } catch (_) {} if (S.tab === "inbox") renderInbox(); }
+function tipHide(k){ try { localStorage.setItem("pitlog.tip." + k, String(Date.now() + 14 * 864e5)); } catch (_) {} if (k === "install") S.showInstall = false; tipRerender(); }
 function alertTips(){
   const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = /Android/i.test(ua), installed = STANDALONE;
   const out = [];
   if (pushSupported() && !pushOnHere() && !tipHidden("push"))
     out.push(`<div class="tipcard"><span class="tipic" aria-hidden="true">🔔</span><div class="tipt"><b>Get alerts on your phone</b><span class="ro">Crew requests, tags, comments and show day reminders, even when Pit Log is closed. You pick which ones in Settings.</span>
       <div class="tipbtns"><button class="btn red sm" data-pushon>Turn on notifications</button><button class="linkbtn" data-tipx="push">Not now</button></div></div></div>`);
-  if ((ios || android) && !installed && !tipHidden("install")) {
-    const how = INSTALL_EVT ? `<button class="btn red sm" data-install>Add to home screen</button>`
-      : ios ? `<span class="ro">In <b>Safari</b>, tap <b>Share</b> (the square with the arrow), then <b>Add to Home Screen</b>.${pushSupported() ? "" : " On iPhone, notifications only work once Pit Log is added this way."}</span>`
-      : `<span class="ro">In <b>Chrome</b>, tap <b>⋮</b> (top right), then <b>Add to Home screen</b> or <b>Install app</b>.</span>`;
-    out.push(`<div class="tipcard"><span class="tipic" aria-hidden="true">📲</span><div class="tipt"><b>Put Pit Log on your home screen</b><span class="ro">It opens full screen like an app, loads faster, and updates itself.</span>${how}
-      <div class="tipbtns"><button class="linkbtn" data-tipx="install">Not now</button></div></div></div>`);
-  }
+  if ((ios || android) && !installed && !tipHidden("install")) out.push(installCard());
   return out.length ? `<div class="tips">${out.join("")}</div>` : "";
 }
 function renderInbox(){

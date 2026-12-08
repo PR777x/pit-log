@@ -42,23 +42,38 @@ function actLine(a){
 // Small reminders at the top of Activity: phone notifications (if this phone doesn't have them on) and
 // adding Pit Log to the home screen (phones only, when it isn't opened that way already).
 let INSTALL_EVT = null;
-window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); INSTALL_EVT = e; if (S.tab === "inbox") renderInbox(); });
+const tipRerender = () => { if (S.tab === "inbox") renderInbox(); else if (S.tab === "home") renderHome(); };
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); INSTALL_EVT = e; tipRerender(); });
 window.addEventListener("appinstalled", () => { INSTALL_EVT = null; tipHide("install"); });
+// Phone that hasn't opened Pit Log from its home screen. In-app browsers (Instagram, Facebook…) can't install,
+// so they're told to open the page in Chrome or Safari first.
+const PHONE_UA = (ua => ({ ios: /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android: /Android/i.test(ua), inApp: /; wv\)|FBAN|FBAV|Instagram|Line\/|GSA\//.test(ua) }))(navigator.userAgent);
+const canInstallHere = () => (PHONE_UA.ios || PHONE_UA.android) && !STANDALONE;
+function installHow(){
+  if (PHONE_UA.inApp) return `<span class="ro">You're in another app's browser, which can't add apps. Tap <b>⋮</b> or <b>…</b> and choose <b>Open in ${PHONE_UA.ios ? "Safari" : "Chrome"}</b>, then add Pit Log from there.</span>`;
+  if (INSTALL_EVT) return `<button class="btn red sm" data-install>Add to home screen</button>`;
+  return PHONE_UA.ios ? `<span class="ro">In <b>Safari</b>, tap <b>Share</b> (the square with the arrow), then <b>Add to Home Screen</b>.${pushSupported() ? "" : " On iPhone, notifications only work once Pit Log is added this way."}</span>`
+    : `<span class="ro">In <b>Chrome</b>, tap <b>⋮</b> (top right), then <b>Add to Home screen</b> or <b>Install app</b>.</span>`;
+}
+function installCard(id){
+  return `<div class="tipcard"${id ? ` id="${id}"` : ""}><span class="tipic" aria-hidden="true">📲</span><div class="tipt"><b>Put Pit Log on your home screen</b><span class="ro">It opens full screen like an app, loads faster, and updates itself.</span>${installHow()}
+      <div class="tipbtns"><button class="linkbtn" data-tipx="install">Not now</button></div></div></div>`;
+}
+// Home: shown unless the Get started checklist already carries the step (or you asked for it from there).
+function homeInstallTip(){
+  if (!canInstallHere()) return "";
+  if (!S.showInstall && (tipHidden("install") || startChecklist())) return "";
+  return `<div class="tips hometips">${installCard("homeInstall")}</div>`;
+}
 const tipHidden = k => { try { return Number(localStorage.getItem("pitlog.tip." + k) || 0) > Date.now(); } catch (_) { return false; } };
-function tipHide(k){ try { localStorage.setItem("pitlog.tip." + k, String(Date.now() + 14 * 864e5)); } catch (_) {} if (S.tab === "inbox") renderInbox(); }
+function tipHide(k){ try { localStorage.setItem("pitlog.tip." + k, String(Date.now() + 14 * 864e5)); } catch (_) {} if (k === "install") S.showInstall = false; tipRerender(); }
 function alertTips(){
   const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = /Android/i.test(ua), installed = STANDALONE;
   const out = [];
   if (pushSupported() && !pushOnHere() && !tipHidden("push"))
     out.push(`<div class="tipcard"><span class="tipic" aria-hidden="true">🔔</span><div class="tipt"><b>Get alerts on your phone</b><span class="ro">Crew requests, tags, comments and show day reminders, even when Pit Log is closed. You pick which ones in Settings.</span>
       <div class="tipbtns"><button class="btn red sm" data-pushon>Turn on notifications</button><button class="linkbtn" data-tipx="push">Not now</button></div></div></div>`);
-  if ((ios || android) && !installed && !tipHidden("install")) {
-    const how = INSTALL_EVT ? `<button class="btn red sm" data-install>Add to home screen</button>`
-      : ios ? `<span class="ro">In <b>Safari</b>, tap <b>Share</b> (the square with the arrow), then <b>Add to Home Screen</b>.${pushSupported() ? "" : " On iPhone, notifications only work once Pit Log is added this way."}</span>`
-      : `<span class="ro">In <b>Chrome</b>, tap <b>⋮</b> (top right), then <b>Add to Home screen</b> or <b>Install app</b>.</span>`;
-    out.push(`<div class="tipcard"><span class="tipic" aria-hidden="true">📲</span><div class="tipt"><b>Put Pit Log on your home screen</b><span class="ro">It opens full screen like an app, loads faster, and updates itself.</span>${how}
-      <div class="tipbtns"><button class="linkbtn" data-tipx="install">Not now</button></div></div></div>`);
-  }
+  if ((ios || android) && !installed && !tipHidden("install")) out.push(installCard());
   return out.length ? `<div class="tips">${out.join("")}</div>` : "";
 }
 function renderInbox(){
