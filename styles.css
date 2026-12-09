@@ -1253,3 +1253,12 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .admdone{opacity:.6}.admshowdone{margin:8px 0}
 .admdl.done{border-left:0;padding-left:2px}
 @media (max-width:520px){.admdl>.admacts{grid-column:2}}
+
+/* Band page: toured with */
+.twlist{display:grid;border-top:1px solid var(--iron)}
+.twrow{border-bottom:1px solid var(--iron)}
+.twhead{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;width:100%;background:none;border:0;color:var(--bone);font:inherit;text-align:left;padding:10px 2px;cursor:pointer}
+.twhead b{font-family:var(--f-display);font-weight:400;font-size:20px}
+.twrow .chev{transition:transform .15s}.twrow.open .chev{transform:rotate(90deg)}
+.twtours{display:grid;gap:8px;padding:0 2px 12px}
+.twtour{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;border-left:2px solid var(--rust);padding-left:10px}

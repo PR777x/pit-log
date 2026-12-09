@@ -772,5 +772,19 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     const before = o.pulse.dupShows; await store.set("admin/handled", { items: { [d.key]: Date.now() } });
     o = await F.adminOverview(); assert.strictEqual(o.pulse.dupShows, before - 1); assert.ok(o.dupShows.find(x => x.key === d.key).handled); }
 
+  // 44. Band page "Toured with": partners only count when they played the same night as the band.
+  { const SL = require("./setlists");
+    const set = (artist, date, venueId, tour) => ({ id: artist + date, eventDate: date.split("-").reverse().join("-"), artist: { name: artist }, venue: { id: venueId, name: "V" + venueId, city: { name: "Philadelphia", stateCode: "PA", country: { code: "US" } } }, tour: tour ? { name: tour } : undefined, sets: { set: [] } });
+    const fx = async url => { const u = new URL(url), q = u.searchParams, path = u.pathname;
+      let body = {};
+      if (path.endsWith("/search/artists")) body = { artist: [{ name: "Polaris", mbid: "m1" }] };
+      else if (path.includes("/artist/m1/setlists")) body = { total: 3, itemsPerPage: 20, setlist: [set("Polaris", "2023-10-22", "v1", "Fatalism Tour"), set("Polaris", "2023-10-20", "v2", "Fatalism Tour"), set("Polaris", "2022-05-01", "v9", "")] };
+      else if (q.get("tourName") === "Fatalism Tour") body = { setlist: [set("Currents", "2023-10-22", "v1", "Fatalism Tour"), set("Somebody Else", "2019-01-01", "v7", "Fatalism Tour")] };
+      else if (q.get("venueId")) body = { setlist: [set("Polaris", "2023-10-22", "v1", ""), set("Varials", "2023-10-22", "v1", ""), set("Currents", "2023-10-22", "v1", "")] };
+      return { ok: true, status: 200, json: async () => body }; };
+    const r = await SL.bandTours("k", "Polaris", fx, async () => {});
+    const names = r.partners.map(p => p.band).sort(); assert.deepStrictEqual(names, ["Currents", "Varials"], "same-named tour from another year doesn't count");
+    const cur = r.partners.find(p => p.band === "Currents"); assert.strictEqual(cur.tours.length, 1); assert.strictEqual(cur.tours[0].together, 1); assert.strictEqual(cur.tours[0].name, "Fatalism Tour"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

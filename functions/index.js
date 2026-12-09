@@ -807,11 +807,12 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     const band = String((req.body || {}).band || "").trim().slice(0, 120); if (!band) return res.status(400).json({ error: "need a band" });
     try { return res.json({ recent: await S.recentSetlists(db, key, band) }); } catch (e) { logger.warn("setlist.fm recent", e.message); return res.status(e.status || 502).json({ error: e.message }); }
   }
-  if (action === "setlist" || action === "setlistImport" || action === "pastShows" || action === "pastNight") {
+  if (action === "setlist" || action === "setlistImport" || action === "pastShows" || action === "pastNight" || action === "bandTours") {
     const key = SETLISTFM_API_KEY.value();
     if (!key || key === "none") return res.status(503).json({ error: "setlist.fm isn't connected yet" });
     try {
       if (action === "pastShows") return res.json(await cachedPast(key, req.body || {}));
+      if (action === "bandTours") return res.json(await cachedBandTours(key, String((req.body || {}).band || "")));
       if (action === "pastNight") {
         // Bills for past nights rarely change: keep a found bill a week, an empty one a day.
         const b = req.body || {}, ck = /^[0-9a-f]{6,12}$/i.test(String(b.venueId || "")) && /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || "")) ? db.doc(`pastCache/n_${b.venueId}_${b.date}`) : null;
@@ -1121,6 +1122,19 @@ async function updateShowIndex(uid, showId, after){
 }
 module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowIndex = rebuildShowIndex; module.exports.showIndexEntry = showIndexEntry;
 
+// Band page "Toured with": about 20 setlist.fm calls per band, against setlist.fm's daily allowance, so each
+// band's answer is kept for 30 days and new lookups are capped at 30 bands a day for the whole site.
+async function cachedBandTours(key, band){
+  band = band.trim().slice(0, 120); if (!band) return { tours: [], partners: [] };
+  const ref = db.doc(`bandTours/${nb(band) || "x"}`), d = await ref.get();
+  if (d.exists && Date.now() - (d.data().at || 0) < 30 * 864e5) { try { return JSON.parse(d.data().data); } catch (_) {} }
+  const cap = db.doc(`limits/bandTours_${L.todayET()}`), c = await cap.get(), used = c.exists ? c.data().n || 0 : 0;
+  if (used >= 30) return { busy: true, tours: [], partners: [] };
+  await cap.set({ n: used + 1, day: L.todayET() }, { merge: true });
+  const out = await S.bandTours(key, band);
+  await ref.set({ at: Date.now(), data: JSON.stringify(out) });
+  return out;
+}
 /* ---------- Tags are one-to-one ----------
    You tag someone; they say yes or Not me. Yes: their copy is tagged back to you only (never to anyone else you
    tagged) and you're told it's confirmed. Not me: the tag comes off your show, so it shows on neither side. */

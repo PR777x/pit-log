@@ -128,6 +128,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 118, date: "2026-12-09", icon: "🚌", t: "Who they've toured with", d: "Band pages now list the bands they've shared a tour with, by number of tours. Tap one to see which tours, then jump to the full list of dates in Discover." },
   { b: 116, date: "2026-12-09", icon: "📍", t: "Tours near you, anywhere in the US", d: "Discover now covers every state. Set your ZIP and how far you'll travel, and Discover and bucket list tour alerts stick to shows you can actually get to. New to an area? Its dates load right away." },
   { b: 108, date: "2026-12-08", icon: "🖼️", t: "Tour posters from your crew", d: "When someone in your crew adds a poster for a tour you logged without one, you get a notification and a Poster available tag on that show. Tap to preview it, then use it or say No thanks. Posters already in your crew's logs are waiting for you now too.", go: "inbox" },
   { b: 106, date: "2026-12-08", icon: "🔎", t: "Find the right night", d: "In Discover → Past shows, tap ⓘ Who played on any night to see everyone on the bill. Search more than one band at once with + Add another band, and choose whether to see only the nights they played together or all of their shows." },

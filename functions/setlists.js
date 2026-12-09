@@ -90,6 +90,38 @@ async function pastShows(key, { artist, mbid, year, page = 1 }, fetchImpl, pause
   const per = 20;
   return { artist, mbid, year: y, page, shows, total, more: last * per < total };
 }
+/* Bands someone has toured with, from setlist.fm. Their recent setlists give their named tours. For each tour
+   (newest 8): setlist.fm's tour search finds other bands' sets tagged with the same tour name, and one sampled
+   night gives the full bill; a band counts as on the tour only if it played one of the same nights (same date
+   and venue), so two unrelated "North American Tour 2023"s don't get mixed. About 20 calls; the caller caches. */
+async function bandTours(key, band, fetchImpl, pause = ms => new Promise(r => setTimeout(r, ms))){
+  const a = await findArtist(key, band, fetchImpl); if (!a) return { artist: band, tours: [], partners: [] };
+  const nights = [];
+  for (let p = 1; p <= 3; p++) {
+    const j = await get(key, `/artist/${a.mbid}/setlists?p=${p}`, fetchImpl); if (!j) break;
+    nights.push(...(j.setlist || []).map(mapPast).filter(x => x.date));
+    if (p * (j.itemsPerPage || 20) >= (j.total || 0)) break;
+  }
+  const tours = new Map();
+  for (const n of nights) { if (!n.tour) continue; const k = normName(n.tour); const t = tours.get(k) || { name: n.tour, nights: [] }; t.nights.push(n); tours.set(k, t); }
+  const list = [...tours.values()].sort((x, y) => y.nights[0].date.localeCompare(x.nights[0].date)).slice(0, 8);
+  const me = normName(a.name), partners = new Map();
+  const add = (artist, t, date) => { const k = normName(artist); if (!k || k === me) return;
+    const e = partners.get(k) || { band: artist, tours: new Map() }; const x = e.tours.get(t.name) || { name: t.name, nights: new Set() }; x.nights.add(date); e.tours.set(t.name, x); partners.set(k, e); };
+  for (const t of list) {
+    const mine = new Set(t.nights.map(n => n.date + "|" + n.venueId));
+    try { const j = await get(key, `/search/setlists?tourName=${encodeURIComponent(t.name)}&p=1`, fetchImpl);
+      for (const x of ((j && j.setlist) || []).map(mapPast)) if (mine.has(x.date + "|" + x.venueId)) add(x.artist, t, x.date); } catch (_) {}
+    const sorted = t.nights.slice().sort((x, y) => x.date.localeCompare(y.date)), sample = [sorted[Math.floor(sorted.length / 2)]].filter(n => n && n.venueId);
+    for (const n of sample) { try { const j = await get(key, `/search/setlists?venueId=${n.venueId}&date=${dmy(n.date)}&p=1`, fetchImpl);
+      for (const x of ((j && j.setlist) || []).map(mapPast)) add(x.artist, t, n.date); } catch (_) {} }
+  }
+  const tourOut = list.map(t => { const d = t.nights.map(n => n.date).sort(); return { name: t.name, first: d[0], last: d[d.length - 1], shows: d.length }; });
+  const byName = new Map(tourOut.map(t => [t.name, t]));
+  const out = [...partners.values()].map(e => ({ band: e.band, tours: [...e.tours.values()].map(x => ({ ...byName.get(x.name), together: x.nights.size })).sort((p, q) => q.last.localeCompare(p.last)) }))
+    .sort((p, q) => q.tours.length - p.tours.length || q.tours[0].last.localeCompare(p.tours[0].last)).slice(0, 40);
+  return { artist: a.name, mbid: a.mbid, tours: tourOut, partners: out, checked: nights.length };
+}
 // Everyone who played one venue on one night (for the full bill and their setlists).
 async function pastNight(key, { venueId, date }, fetchImpl){
   if (!/^[0-9a-f]{6,12}$/i.test(String(venueId || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) { const e = new Error("need a venue and a date"); e.status = 400; throw e; }
@@ -176,4 +208,4 @@ async function nightMatch(db, key, band, date, { fetchImpl, opts, now = Date.now
   await ref.set({ data, at: now, band, date });
   return data;
 }
-module.exports = { nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
+module.exports = { bandTours, nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };

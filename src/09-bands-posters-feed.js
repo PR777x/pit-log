@@ -73,6 +73,7 @@ function renderBand(){
         : `<div class="ro">${DISC.months ? "No upcoming dates in the areas Pit Log covers right now." : "Loading tour dates…"}</div>`}</section>
     ${FEAT.setlist ? `<section class="sect"><details class="spoil" data-brecent="${esc(name)}" ${RECENT.open.has(k) ? "open" : ""}><summary><span class="fst"><h3>What they've been playing</h3><span class="ro">Hidden in case you'd rather be surprised. Tap to show their latest setlist.</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="brecent">${RECENT.open.has(k) ? recentBody(name) : ""}</div></details></section>` : ""}
     <section class="sect"><h3>Past tours</h3><div class="ro" style="margin-bottom:8px">Find a night you were at, with the full bill and setlists.</div>${FEAT.setlist ? `<button class="btn" data-bandpast>Search past shows</button>` : `<div class="soon"><b>Coming soon:</b> past tours from setlist.fm.</div>`}</section>
+    ${touredWith(name, dates)}
   </div>`;
   S.bandDates = dates.slice(0, 8);
   if (!info) bandInfoFor(name).then(() => { if (S.tab === "band" && normBand(S.band) === k) renderBand(); });
@@ -250,3 +251,58 @@ async function fillHomeDiscover(){
   box.innerHTML = nums + (top.length ? top.map(g => `<div class="hdline"><span class="ro"><b class="bone">${esc(headline(g.show))}</b> · ${esc(rangeText(g))}</span>${g.bk ? `<span class="chip bkc">Bucket list</span>` : g.isNew ? `<span class="chip up">New</span>` : g.pv.length ? `<span class="chip pvc">Your venue</span>` : ""}</div>`).join("") : `<div class="ro">Nothing new for your bands yet. Add some to your bucket list.</div>`);
 }
 
+
+/* ---------- Band page: toured with ----------
+   Bands this band has shared a tour with, counted in tours (not nights). Past tours come from setlist.fm (looked
+   up on request, then kept for a month); upcoming ones from Discover. Tap a band to see the tours; each tour
+   opens the full list of dates in Discover. */
+const TOURS = new Map(), TOURS_OPEN = new Set();
+try { const c = JSON.parse(localStorage.getItem("pitlog.bandTours") || "{}"); for (const [k, v] of Object.entries(c)) if (Date.now() - (v.at || 0) < 7 * 864e5) TOURS.set(k, v.d); } catch (_) {}
+function saveTours(){ try { const o = {}; [...TOURS.entries()].filter(([, v]) => v && !(v instanceof Promise) && !v.err).slice(-40).forEach(([k, v]) => { o[k] = { at: Date.now(), d: v }; }); localStorage.setItem("pitlog.bandTours", JSON.stringify(o)); } catch (_) {} }
+function touredWith(name, dates){
+  if (!FEAT.setlist && !dates.length) return "";
+  const k = normBand(name), past = TOURS.get(k), me = k;
+  // Upcoming: whoever is on the same Discover dates, grouped by tour name (or "Upcoming dates").
+  const up = new Map();
+  for (const r of dates) { const t = r.t || "Upcoming dates"; for (const b of (r.l || [])) { const bk = normBand(b); if (!bk || bk === me) continue;
+    const e = up.get(bk) || { band: b, tours: new Map() }; const x = e.tours.get(t) || { name: t, first: r.d, last: r.d, shows: 0, together: 0, upcoming: true }; x.together++; if (r.d > x.last) x.last = r.d; if (r.d < x.first) x.first = r.d; e.tours.set(t, x); up.set(bk, e); } }
+  const all = new Map();
+  for (const [bk, e] of up) all.set(bk, { band: e.band, tours: [...e.tours.values()] });
+  if (past && past.partners) for (const p of past.partners) { const bk = normBand(p.band), e = all.get(bk) || { band: p.band, tours: [] };
+    for (const t of p.tours) if (!e.tours.some(x => normBand(x.name) === normBand(t.name))) e.tours.push(t); all.set(bk, e); }
+  const list = [...all.values()].map(e => ({ ...e, tours: e.tours.sort((a, b) => (b.last || "").localeCompare(a.last || "")) })).sort((a, b) => b.tours.length - a.tours.length || (b.tours[0].last || "").localeCompare(a.tours[0].last || ""));
+  const yrs = t => { const a = (t.first || "").slice(0, 4), b = (t.last || "").slice(0, 4); return a && b && a !== b ? `${a}–${b}` : a || b; };
+  const row = (p, i) => { const open = TOURS_OPEN.has(k + "|" + normBand(p.band)), n = p.tours.length;
+    return `<div class="twrow${open ? " open" : ""}"><button type="button" class="twhead" data-twopen="${esc(normBand(p.band))}" aria-expanded="${open}"><b>${esc(p.band)}</b><span class="lbl">${n} tour${n > 1 ? "s" : ""}</span><span class="chev" aria-hidden="true">›</span></button>
+      ${open ? `<div class="twtours">${p.tours.map(t => `<div class="twtour"><div><b>${esc(t.name)}</b><div class="ro">${esc(yrs(t))}${t.upcoming ? " · upcoming" : ""}${t.together ? ` · ${t.together} night${t.together > 1 ? "s" : ""} together${t.shows ? ` (of ${t.shows} we found)` : ""}` : ""}</div></div>
+        <button class="chip" data-twgo="${esc(JSON.stringify({ b: name, t: t.name, y: (t.last || "").slice(0, 4), up: !!t.upcoming }))}">${t.upcoming ? "See dates" : "See the tour"} ›</button></div>`).join("")}</div>` : ""}</div>`; };
+  const loading = past instanceof Promise, err = past && past.err;
+  return `<section class="sect"><h3>Toured with${list.length ? ` <span class="lbl">${list.length}</span>` : ""}</h3>
+    <div class="ro" style="margin-bottom:8px">Bands they've shared a tour with, by number of tours. Tap one to see which tours.</div>
+    ${list.length ? `<div class="twlist">${list.slice(0, 30).map(row).join("")}</div>` : ""}
+    ${FEAT.setlist ? (!past ? `<button class="btn" data-twload>${list.length ? "Add their past tours" : "Look up who they've toured with"}</button><div class="ro" style="font-size:12px;margin-top:4px">From setlist.fm. The first look-up for a band takes 10–20 seconds.</div>`
+      : loading ? `<div class="ro">Checking their past tours on setlist.fm… (10–20 seconds)</div>`
+      : err ? `<div class="ro">${esc(err)}</div><button class="btn ghost sm" data-twload>Try again</button>`
+      : !past.partners.length && !list.length ? `<div class="ro">setlist.fm doesn't have tour names on their recent shows, so there's nothing to match yet.</div>` : `<div class="ro" style="font-size:12px">Past tours from setlist.fm (their ${past.tours.length} most recent named tours).</div>`) : ""}
+  </section>`;
+}
+async function loadTours(name){
+  const k = normBand(name); if (TOURS.get(k) instanceof Promise) return;
+  const p = callAccount("bandTours", { band: name }).then(r => { TOURS.set(k, r.busy ? { err: "Too many look-ups today. Try again tomorrow." } : r); saveTours(); })
+    .catch(e => { TOURS.set(k, { err: e.message || "Couldn't reach setlist.fm" }); });
+  TOURS.set(k, p); renderBand(); await p; if (S.tab === "band" && normBand(S.band) === k) renderBand();
+}
+document.addEventListener("click", async e => {
+  const t = e.target.closest && e.target.closest("[data-twopen],[data-twload],[data-twgo]"); if (!t || S.tab !== "band") return;
+  const k = normBand(S.band);
+  if (t.hasAttribute("data-twload")) { TOURS.delete(k); loadTours(S.band); return; }
+  if (t.dataset.twopen) { const key = k + "|" + t.dataset.twopen; TOURS_OPEN.has(key) ? TOURS_OPEN.delete(key) : TOURS_OPEN.add(key); renderBand(); return; }
+  let g = {}; try { g = JSON.parse(t.dataset.twgo); } catch (_) { return; }
+  if (g.up) { S.disc.view = "up"; S.disc.q = g.b; S.disc.mode = "all"; S.tab = "disc"; renderTab(); window.scrollTo(0, 0); return; }
+  // Past: search the band's shows for that year in Discover → Past shows, then open that tour.
+  S.disc.view = "past"; PAST.bands = []; PAST.q = g.b; PAST.year = g.y || ""; PAST.by = "tour"; S.tab = "disc"; renderTab(); window.scrollTo(0, 0);
+  const sel = $("#pyear"); if (sel) sel.value = PAST.year;
+  await searchPast(false);
+  const want = normBand(g.t), grp = (PAST.groups || []).find(x => normBand(x.name) === want);
+  if (grp) { PAST.open.add(grp.key); drawPast(); setTimeout(() => { const el = [...document.querySelectorAll("[data-gkey]")].find(x => x.dataset.gkey === grp.key); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }, 80); }
+});
