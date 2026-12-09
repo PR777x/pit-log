@@ -1293,9 +1293,12 @@ async function adminOverview(){
       for (const m of (Array.isArray(x.photos) ? x.photos : [])) { if (m && m.type === "video") mine.videos++; else mine.photos++; }
       mine.merch += (Array.isArray(x.merch) ? x.merch.length : 0); if (x.poster) mine.posters++;
       if (hasSongs(x)) mine.setlists++;
-      for (const b of L.lineup(x)) { const k = nb(b); if (!k) continue; mine.bands.add(k); const e = allBands.get(k) || { name: b, spell: new Map(), shows: 0, people: new Set() }; e.shows++; e.people.add(uid); e.spell.set(b, (e.spell.get(b) || 0) + 1); allBands.set(k, e); }
-      const vk = vKey(x.venue); if (vk) { mine.venues.add(vk); const e = allVenues.get(vk) || { name: x.venue, spell: new Map(), shows: 0, people: new Set(), city: x.city || "" }; e.shows++; e.people.add(uid); e.spell.set(x.venue, (e.spell.get(x.venue) || 0) + 1); allVenues.set(vk, e); }
-      for (const arr of Object.values(x.songs || {})) if (Array.isArray(arr)) for (const sg of arr) { const t = String((sg && (sg.name || sg)) || "").trim().toLowerCase(); if (!t) continue; mine.songs++; songPlays++; allSongs.set(t, (allSongs.get(t) || 0) + 1); }
+      // Each band, venue and song keeps the shows it came from, so the admin page can show who and which shows.
+      const hit = extra => ({ uid, date: x.date || "", band: L.lineup(x)[0] || "", venue: x.venue || "", ...extra });
+      for (const b of L.lineup(x)) { const k = nb(b); if (!k) continue; mine.bands.add(k); const e = allBands.get(k) || { name: b, spell: new Map(), shows: 0, people: new Set(), hits: [] }; e.shows++; e.people.add(uid); e.spell.set(b, (e.spell.get(b) || 0) + 1); if (e.hits.length < 150) e.hits.push(hit({ as: b })); allBands.set(k, e); }
+      const vk = vKey(x.venue); if (vk) { mine.venues.add(vk); const e = allVenues.get(vk) || { name: x.venue, spell: new Map(), shows: 0, people: new Set(), city: x.city || "", hits: [] }; e.shows++; e.people.add(uid); e.spell.set(x.venue, (e.spell.get(x.venue) || 0) + 1); if (e.hits.length < 150) e.hits.push(hit({ as: x.venue })); allVenues.set(vk, e); }
+      for (const [sb, arr] of Object.entries(x.songs || {})) if (Array.isArray(arr)) for (const sg of arr) { const raw = String((sg && (sg.name || sg)) || "").trim(), t = raw.toLowerCase(); if (!t) continue; mine.songs++; songPlays++;
+        const e = allSongs.get(t) || { name: raw, n: 0, people: new Set(), hits: [] }; e.n++; e.people.add(uid); if (e.hits.length < 150) e.hits.push(hit({ by: sb })); allSongs.set(t, e); }
     }
     for (const k of Object.keys(media)) media[k] += mine[k];
     const b = bytes.get(uid) || { total: 0 }, gb = b.total / 1e9, us = use.get(ukOf(uid));
@@ -1307,16 +1310,25 @@ async function adminOverview(){
       bands: mine.bands.size, venues: mine.venues.size, bytes: b.total, byKind: b, cost: Math.round(cost * 1000) / 1000 });
   }
   const totalGb = [...bytes.values()].reduce((a, b) => a + b.total, 0) / 1e9;
-  const top = (m, n) => [...m.values()].sort((a, b) => b.people.size - a.people.size || b.shows - a.shows).slice(0, n).map(e => ({ name: e.name, shows: e.shows, people: e.people.size, city: e.city || "" }));
-  const dupes = m => [...m.values()].filter(e => e.spell.size > 1).sort((a, b) => b.shows - a.shows).slice(0, 30).map(e => ({ spellings: [...e.spell.entries()].sort((a, b) => b[1] - a[1]).map(([s, n]) => ({ s, n })) }));
+  const hitsOut = h => h.slice().sort((a, b) => b.date.localeCompare(a.date)).map(x => ({ ...x, handle: handleOf(users.get(x.uid)), uid: undefined }));
+  const top = (m, n) => [...m.values()].sort((a, b) => b.people.size - a.people.size || b.shows - a.shows).slice(0, n).map(e => ({ name: e.name, shows: e.shows, people: e.people.size, city: e.city || "", hits: hitsOut(e.hits) }));
+  // Why two spellings were grouped: the difference is often invisible in a list (capital letters, a stray space).
+  const why = (a, b) => { if (a === b) return ""; if (a.toLowerCase() === b.toLowerCase()) return "capital letters";
+    if (a.trim() !== a || /\s{2,}/.test(a) || a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim()) return "extra spaces";
+    if (/^the\s/i.test(a) !== /^the\s/i.test(b)) return "“The” in front";
+    if (a.normalize("NFKD").replace(/[\u0300-\u036f]/g, "") === b.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")) return "accents";
+    return "punctuation or symbols"; };
+  const dupes = m => [...m.values()].filter(e => e.spell.size > 1).sort((a, b) => b.shows - a.shows).slice(0, 30).map(e => { const sp = [...e.spell.entries()].sort((a, b) => b[1] - a[1]);
+    return { spellings: sp.map(([s, n], i) => ({ s, n, why: i ? why(s, sp[0][0]) : "" })), hits: hitsOut(e.hits) }; });
   const { todo, none } = await setlistQueue(byUser, users);
   const dupShows = dupListings(byUser, users);
   // Health.
   const ac = await Promise.all(days.slice(-7).map(d => db.doc(`appCheck/${d}`).get().then(x => ({ day: d, ...(x.exists ? x.data() : {}) })).catch(() => ({ day: d }))));
   const caps = (await db.collection("limits").where("day", "==", today).get().catch(() => ({ docs: [] }))).docs.map(d => d.data())
     .flatMap(x => Object.entries(CAPS).filter(([k, cap]) => (x[k] || 0) >= cap).map(([k]) => ({ who: handleOf(users.get(x.uid)), kind: k, n: x[k] })));
-  const errs = (await db.collection("errors").where("at", ">=", new Date(Date.now() - 864e5)).limit(300).get().catch(() => ({ docs: [] }))).docs.map(d => d.data());
-  const eg = new Map(); for (const e of errs) { const k = String(e.msg || "").slice(0, 140); eg.set(k, (eg.get(k) || 0) + 1); }
+  const errs7 = (await db.collection("errors").where("at", ">=", new Date(Date.now() - 7 * 864e5)).limit(500).get().catch(() => ({ docs: [] }))).docs.map(d => d.data());
+  const errs = errs7.filter(e => e.at && e.at.toMillis && e.at.toMillis() >= Date.now() - 864e5);
+  const errorGroups = errorReport(errs7, users);
   const months = await db.doc("catalogMeta/months").get();
   const reps = await db.collection("reports").orderBy("at", "desc").limit(100).get();
   const openReports = reps.docs.filter(d => !d.data().status).length;
@@ -1327,10 +1339,10 @@ async function adminOverview(){
     totals: { users: users.size, shows: [...byUser.values()].reduce((a, l) => a + l.length, 0), bands: allBands.size, venues: allVenues.size, songs: allSongs.size, songPlays, ...media,
       gb: Math.round(totalGb * 1000) / 1000, kinds, active7: people.filter(p => p.last && p.last >= L.addDays(today, -6)).length, active30: people.filter(p => p.last).length },
     cost: { storage: Math.max(0, totalGb - PRICE.freeGb) * PRICE.gbMonth, download: Math.max(0, totalGb * PRICE.viewsPerMonth - PRICE.freeDownloadGb) * PRICE.gbDownload, listStorage: totalGb * PRICE.gbMonth, listDownload: totalGb * PRICE.viewsPerMonth * PRICE.gbDownload, price: PRICE },
-    topBands: top(allBands, 25), topVenues: top(allVenues, 25), topSongs: [...allSongs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([s, n]) => ({ s, n })),
+    topBands: top(allBands, 25), topVenues: top(allVenues, 25), topSongs: [...allSongs.values()].sort((a, b) => b.n - a.n).slice(0, 25).map(e => ({ s: e.name, n: e.n, people: e.people.size, hits: hitsOut(e.hits) })),
     bandDupes: dupes(allBands), venueDupes: dupes(allVenues), dupShows,
     setlists: { todo: todo.slice(0, 400), todoCount: todo.length, none: none.slice(0, 200), noneCount: none.length },
-    health: { appCheck: ac, caps, errors: errs.length, errorTop: [...eg.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([m, n]) => ({ m, n })),
+    health: { appCheck: ac, caps, errors: errs.length, errors7: errs7.length, errorGroups,
       catalog: months.exists ? months.data().updated : "", catalogFresh: months.exists && months.data().updated === today, openReports, suspended: people.filter(p => p.suspended).length },
     pulse
   };
@@ -1351,19 +1363,71 @@ async function adminDaily(){
 /* Possible duplicate listings: one person with two or more confirmed shows on the same day. Shows marked
    "Not confirmed / maybe" don't count (people can be interested in several the same night), nor shows the person
    already said aren't duplicates (dupOk). Same headliner twice is the strong case. */
+/* Possible duplicate listings for one person (shows marked "Not confirmed / maybe" and ones they said aren't
+   duplicates are skipped):
+   - two or more shows on the same day, and
+   - shows within 3 days of each other that share a band, even if the venue, date or rest of the bill don't match
+     (a typo'd date, a venue entered two ways, or one copy with openers and one without).
+   Each comes with the reasons it was flagged. */
 function dupListings(byUser, users){
-  const out = [];
+  const out = [], dayN = d => Date.parse(d + "T12:00:00Z") / 864e5;
   for (const [uid, list] of byUser) {
-    const byDay = new Map();
-    for (const { id, x } of list) { if (!x.date || x.unsure || x.dupOk) continue; (byDay.get(x.date) || byDay.set(x.date, []).get(x.date)).push({ id, band: L.lineup(x)[0] || "", venue: x.venue || "", end: x.endDate || "" }); }
-    for (const [date, l] of byDay) if (l.length > 1) {
-      const heads = l.map(e => nb(e.band)), same = heads.some((h, i) => h && heads.indexOf(h) !== i);
-      out.push({ uid, handle: handleOf(users.get(uid)), date, same, shows: l.slice(0, 5) });
+    const sh = list.filter(({ x }) => x.date && !x.unsure && !x.dupOk).map(({ id, x }) => ({ id, date: x.date, lu: L.lineup(x), keys: L.lineup(x).map(nb).filter(Boolean), venue: x.venue || "", vk: vKey(x.venue) })).sort((a, b) => a.date.localeCompare(b.date));
+    const seen = new Set();
+    for (let i = 0; i < sh.length; i++) for (let j = i + 1; j < sh.length; j++) {
+      const a = sh[i], b = sh[j], gap = Math.round(dayN(b.date) - dayN(a.date)); if (gap > 3) break;
+      const shared = a.keys.filter(k => b.keys.includes(k));
+      if (gap > 0 && !shared.length) continue;
+      const k = [a.id, b.id].sort().join("|"); if (seen.has(k)) continue; seen.add(k);
+      const why = [], sameHead = a.keys[0] && a.keys[0] === b.keys[0];
+      if (sameHead) why.push("same headliner"); else if (shared.length) why.push(`both have ${a.lu.find(x => nb(x) === shared[0])}`);
+      if (gap) why.push(`${gap} day${gap > 1 ? "s" : ""} apart`); else why.push("same day");
+      if (a.vk && b.vk && a.vk !== b.vk) why.push("different venue"); else if (a.vk && a.vk === b.vk && a.venue !== b.venue) why.push("venue spelled differently");
+      const onlyA = a.lu.filter(x => !b.keys.includes(nb(x))), onlyB = b.lu.filter(x => !a.keys.includes(nb(x)));
+      if (shared.length && (onlyA.length || onlyB.length)) why.push(`bill differs (${[...onlyA, ...onlyB].slice(0, 3).join(", ")}${onlyA.length + onlyB.length > 3 ? "…" : ""} only on one)`);
+      // How likely it's really a duplicate: same night + same headliner is near certain; back-to-back nights of the
+      // same band at the same venue is most likely a two-night run.
+      const run = gap >= 1 && sameHead && a.vk && a.vk === b.vk;
+      const level = !gap && sameHead ? 3 : !gap && shared.length ? 2 : run ? 0 : shared.length ? (gap === 1 ? 2 : 1) : 1;
+      if (run) why.push("could be a two-night run");
+      out.push({ uid, handle: handleOf(users.get(uid)), date: a.date, date2: b.date, level, same: !gap && sameHead, why, shows: [a, b].map(e => ({ id: e.id, date: e.date, band: e.lu[0] || "", bill: e.lu.slice(0, 5), venue: e.venue })) });
     }
   }
-  return out.sort((a, b) => (b.same - a.same) || b.date.localeCompare(a.date)).slice(0, 200);
+  return out.sort((a, b) => b.level - a.level || b.date.localeCompare(a.date)).slice(0, 200);
 }
-async function adminNudge({ uid, date }){
+/* App errors grouped by message, with what's needed to act on them: how many people, which builds, screens and
+   browsers, first and last time, a sample of where in the code, and a plain-language read of common ones. */
+function uaName(ua){ ua = String(ua || "");
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad|iPod/.test(ua) ? "iPhone" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "Other";
+  const br = /Instagram|FBAN|FBAV/.test(ua) ? "in-app browser" : /; wv\)/.test(ua) ? "app webview" : /EdgA?\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "browser";
+  return `${os} · ${br}`; }
+function errorHint(m){ m = String(m || "");
+  if (/Loading chunk|dynamically imported module|Importing a module script failed|Unexpected token '<'/i.test(m)) return "An old copy of the app tried to load a file that a newer release replaced. It fixes itself on the next reload; nothing to do unless it keeps happening on the newest build.";
+  if (/permission[- ]denied|Missing or insufficient permissions/i.test(m)) return "The database refused a read or write. Usually someone viewing something they no longer have access to (crew removed, signed out mid-action). Worth a look if it repeats for the same screen on the newest build.";
+  if (/quota|exceeded/i.test(m)) return "The phone's storage for the site is full, or a service limit was hit.";
+  if (/AbortError|The user aborted|cancel/i.test(m)) return "Something was cancelled (closed a page or picker mid-way). Harmless.";
+  if (/NotAllowedError|Permission denied|denied permission/i.test(m)) return "The person said no to a browser permission (notifications, camera, location). Harmless.";
+  if (/Cannot read propert|undefined is not an object|is not a function|is not defined|null is not an object/i.test(m)) return "A bug in the app code: something expected data that wasn't there. Send me the message, screen and build and I'll fix it.";
+  if (/offline|unavailable|deadline|timeout|timed out/i.test(m)) return "A slow or dropped connection. Harmless unless it's constant.";
+  return "Not a known pattern. Send me the message, screen and build and I'll look into it.";
+}
+function errorReport(errs, users){
+  const g = new Map();
+  for (const e of errs) {
+    const msg = String(e.msg || "").split("\n")[0].slice(0, 200), k = msg.replace(/\d+/g, "#");
+    const at = e.at && e.at.toMillis ? e.at.toMillis() : 0;
+    const x = g.get(k) || { msg, n: 0, people: new Set(), builds: {}, screens: {}, where: {}, ua: {}, first: at, last: at, stack: "" };
+    x.n++; if (e.uid) x.people.add(e.uid); x.first = Math.min(x.first || at, at); x.last = Math.max(x.last, at);
+    const add = (o, v) => { if (v) o[v] = (o[v] || 0) + 1; };
+    add(x.builds, String(e.build || "?")); add(x.screens, e.screen || ""); add(x.where, String(e.where || "").slice(0, 80)); add(x.ua, uaName(e.ua));
+    if (!x.stack && (e.stack || String(e.msg || "").includes("\n"))) x.stack = String(e.stack || e.msg).slice(0, 600);
+    g.set(k, x);
+  }
+  const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => ({ k, n }));
+  return [...g.values()].sort((a, b) => b.last - a.last).slice(0, 20).map(x => ({ msg: x.msg, n: x.n, people: x.people.size, who: [...x.people].slice(0, 5).map(u => handleOf(users.get(u))),
+    first: x.first, last: x.last, builds: top(x.builds), screens: top(x.screens), where: top(x.where), ua: top(x.ua), stack: x.stack, hint: errorHint(x.msg) }));
+}
+async function adminNudge({ uid, date }){ // date: the (first) day of the flagged pair
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(String(uid || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return { error: "bad request" };
   await activity(uid, `dup_${date}`, { type: "dupShows", date, text: "" });
   return { ok: true };

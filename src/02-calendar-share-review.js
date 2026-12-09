@@ -40,7 +40,7 @@ function renderCal(){
 }
 
 function renderTab(){
-  updateCrewBadge();
+  updateCrewBadge(); setTimeout(savePlace, 0);
   if (S.tab === "cal") { S.tab = "shows"; S.showView = "cal"; }
   for (const t of ["shows","disc","vault","stats","crew"]) $("#tab-"+t).setAttribute("aria-selected", S.tab===t);
   $("#navHome")?.classList.toggle("on", S.tab === "home"); $("#bellBtn")?.classList.toggle("on", S.tab === "inbox");

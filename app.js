@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=113";
+import { VENUES } from "./venues.js?v=114";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -647,7 +647,7 @@ function renderCal(){
 }
 
 function renderTab(){
-  updateCrewBadge();
+  updateCrewBadge(); setTimeout(savePlace, 0);
   if (S.tab === "cal") { S.tab = "shows"; S.showView = "cal"; }
   for (const t of ["shows","disc","vault","stats","crew"]) $("#tab-"+t).setAttribute("aria-selected", S.tab===t);
   $("#navHome")?.classList.toggle("on", S.tab === "home"); $("#bellBtn")?.classList.toggle("on", S.tab === "inbox");
@@ -1219,7 +1219,7 @@ let draft = null, confirmDel = false, busy = false;
 let SHEET_LIST = [];
 
 function openSheet(id){
-  S.openFriend = null; S.luExtra = 0; MATCH.dateTouched = false; MATCH.dismissed = new Set(); MATCH.list = [];
+  setTimeout(savePlace, 0); S.openFriend = null; S.luExtra = 0; MATCH.dateTouched = false; MATCH.dismissed = new Set(); MATCH.list = [];
   const s = id === "__new" ? { id:"__new", date: todayISO, lineup: [], wentWith: [], photos: [], merch: [] } : S.shows.find(x=>x.id===id);
   if (!s) return;
   closeLightbox();
@@ -2187,15 +2187,18 @@ async function syncSearchFields(){
 
 /* ---------- Error logging: app errors are saved (write-only) for a daily check by support ---------- */
 const ERR_SEEN = new Set();
-function logError(msg, where){
+// Sends the message, where it happened, the screen, the build and the browser, plus the stack when there is one,
+// so the admin page can say what went wrong and where.
+function logError(msg, where, stack){
   try {
     msg = String(msg || "").slice(0, 590); if (!msg || ERR_SEEN.has(msg) || ERR_SEEN.size >= 5) return; ERR_SEEN.add(msg);
     if (/ResizeObserver|Script error\.?$|network|Failed to fetch|Load failed|quota/i.test(msg)) return;
-    addDoc(collection(fdb, "errors"), { msg, where: String(where || "").slice(0, 290), build: (document.querySelector("#gate .ro[style*='opacity']")?.textContent || "").replace(/\D+/g, "") || "?", ua: navigator.userAgent.slice(0, 290), at: serverTimestamp(), ...(ME ? { uid: ME.uid } : {}) }).catch(() => {});
+    let screen = ""; try { screen = String((S.open ? "show" : S.tab) || "").slice(0, 40); } catch (_) {}
+    addDoc(collection(fdb, "errors"), { msg, where: String(where || "").slice(0, 290), build: (() => { try { return String(MY_BUILD); } catch (_) { return "?"; } })(), screen, ...(stack ? { stack: String(stack).slice(0, 1190) } : {}), ua: navigator.userAgent.slice(0, 290), at: serverTimestamp(), ...(ME ? { uid: ME.uid } : {}) }).catch(() => {});
   } catch (_) {}
 }
-window.addEventListener("error", e => logError(e.message, (e.filename || "").split("/").pop() + ":" + e.lineno));
-window.addEventListener("unhandledrejection", e => logError((e.reason && (e.reason.stack || e.reason.message)) || e.reason, "promise"));
+window.addEventListener("error", e => logError(e.message, (e.filename || "").split("/").pop() + ":" + e.lineno + ":" + e.colno, e.error && e.error.stack));
+window.addEventListener("unhandledrejection", e => { const r = e.reason; logError((r && r.message) || r, "promise", r && r.stack); });
 
 /* ---------- Safety: block and report ---------- */
 const myBlocks = () => (PROFILE && Array.isArray(PROFILE.blocked) ? PROFILE.blocked : []);
@@ -4996,13 +4999,14 @@ function startApp(){
   $("#searchBtn").hidden = false; $("#bellBtn").hidden = false;
   $("#addBtn").hidden = false;
   syncSearchFields();
+  const back = placeToRestore(); if (back) S.tab = back.tab;
   // Remember this device's time zone so emails arrive at 6 PM / Sunday morning local time.
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz && (PROFILE.settings || {}).tz !== tz) { PROFILE.settings = { ...(PROFILE.settings || {}), tz }; updateDoc(doc(fdb, "users", ME.uid), { "settings.tz": tz }).catch(() => {}); } } catch (_) {}
   render();
   const timer = setTimeout(() => { if (!S.loaded) { S.slow = true; render(); } }, 10000);
   UNSUBS.push(onSnapshot(myShows(), { includeMetadataChanges: false }, snap => {
     S.shows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    if (!snap.metadata.fromCache || S.shows.length) { S.loaded = true; S.slow = false; clearTimeout(timer); }
+    if (!snap.metadata.fromCache || S.shows.length) { const first = !S.loaded; S.loaded = true; S.slow = false; clearTimeout(timer); if (first) setTimeout(restorePlace2, 0); }
     if (friendList().some(f => f.family)) scheduleFamilySync();
     // Only redraw an open show when its photos/poster changed underneath it; otherwise leave
     // the form alone so nothing being typed gets lost or loses focus.
@@ -5788,6 +5792,38 @@ document.addEventListener("click", async e => {
   try { const bt = writeBatch(fdb); ids.forEach(id => bt.update(myShow(id), { dupOk: true })); await bt.commit(); ids.forEach(id => { const s = S.shows.find(x => x.id === id); if (s) s.dupOk = true; }); toast("Got it. Both stay."); if (S.open) renderSheet(); }
   catch (err) { handleWriteErr(err); }
 });
+
+/* ---------- Pull to refresh keeps your place ----------
+   Pulling down to refresh (or any reload) used to start over on Home. The current screen, open show and scroll
+   position are kept for this browser tab (sessionStorage) and put back after a reload. A link that says where to
+   go (?go=…) still wins. */
+const PLACE_TABS = new Set(["home", "shows", "disc", "vault", "stats", "crew", "inbox", "settings", "admin", "traffic", "moderation"]);
+let PLACE = null;
+function savePlace(){
+  try { if (!ME || !PLACE_TABS.has(S.tab)) return;
+    sessionStorage.setItem("pitlog.place", JSON.stringify({ tab: S.tab, open: S.open && !S.openFriend && S.open !== "__new" ? S.open : "", y: Math.round(window.scrollY), at: Date.now() })); } catch (_) {}
+}
+function placeToRestore(){
+  try {
+    if (new URLSearchParams(location.search).get("go")) return null;
+    const nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
+    if (nav.type && nav.type !== "reload") return null;
+    const p = JSON.parse(sessionStorage.getItem("pitlog.place") || "null");
+    if (!p || !PLACE_TABS.has(p.tab) || Date.now() - (p.at || 0) > 6 * 3600e3) return null;
+    PLACE = p; return p;
+  } catch (_) { return null; }
+}
+function restorePlace2(){
+  const p = PLACE; PLACE = null; if (!p) return;
+  if (S.tab !== p.tab) { S.tab = p.tab; renderTab(); }
+  // Let the screen draw (and lists load) before scrolling back.
+  let tries = 0; const go = () => { if (document.body.scrollHeight - window.innerHeight >= p.y || tries++ > 20) window.scrollTo(0, p.y); else setTimeout(go, 150); };
+  setTimeout(go, 120);
+  if (p.open && S.shows.some(x => x.id === p.open)) setTimeout(() => openSheet(p.open), 200);
+}
+let placeT = 0;
+addEventListener("scroll", () => { clearTimeout(placeT); placeT = setTimeout(savePlace, 250); }, { passive: true });
+addEventListener("pagehide", savePlace); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") savePlace(); });
 /* ---------- Admin (site owner only) ----------
    One place to run Pit Log: what needs attention, who's using it and which screens, what's being tracked and what
    it costs to store, past nights still missing a setlist (fill them one at a time or in a batch), and health checks.
@@ -5820,23 +5856,38 @@ async function renderAdmin(fresh){
   const body = { overview: admOverview, people: admPeople, content: admContent, setlists: admSetlists, health: admHealth, tools: admTools }[ADM.tab] || admOverview;
   shell(body(ADM.data) + `<div class="ro admfoot">Loaded ${esc(new Date(ADM.data.pulse.at).toLocaleTimeString())} · <button class="linkbtn" data-admreload>Refresh</button></div>`);
 }
-const admTile = (l, v, sub) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div>${sub ? `<div class="ro" style="font-size:12px">${sub}</div>` : ""}</div>`;
+// Tiles that go somewhere: go = "people:<sort>" or a tab name.
+const admTile = (l, v, sub, go) => `<${go ? `button type="button" data-admgo="${go}"` : "div"} class="tile${go ? " admlink" : ""}"><div class="lbl">${l}</div><div class="v num">${v}</div>${sub ? `<div class="ro" style="font-size:12px">${sub}</div>` : ""}</${go ? "button" : "div"}>`;
+// A ranked row you can open to see who logged it and on which shows.
+function admRank(rows, kind, count, label){
+  if (!rows.length) return `<div class="ro">Nothing yet.</div>`;
+  return `<div class="rank admrank">${rows.map((r, i) => { const k = kind + "|" + i, open = ADM.open === k;
+    return `<button type="button" class="row" data-admopen="${esc(k)}" aria-expanded="${open}"><span class="n">${esc(label(r))}</span><span class="num lbl" style="color:var(--bone)">${count(r)}</span><div class="track"><i style="width:${(count(r) / count(rows[0]) * 100).toFixed(1)}%"></i></div></button>${open ? admHits(r.hits, kind) : ""}`; }).join("")}</div>`;
+}
+function admHits(hits, kind){
+  if (!hits || !hits.length) return `<div class="admhits ro">No details.</div>`;
+  const people = {}; for (const h of hits) people[h.handle] = (people[h.handle] || 0) + 1;
+  return `<div class="admhits"><div class="ro">${Object.entries(people).sort((a, b) => b[1] - a[1]).map(([h, n]) => `@${esc(h)} ${n}`).join(" · ")}</div>
+    ${hits.slice(0, 60).map(h => `<div class="admhit"><span class="lbl">${esc(h.date)}</span><span>@${esc(h.handle)}</span><span class="ro">${esc(h.band)}${h.venue ? " @ " + esc(h.venue) : ""}${kind === "song" && h.by && h.by !== h.band ? ` · played by ${esc(h.by)}` : ""}${(kind === "bdup" || kind === "vdup") && h.as ? ` · spelled “${esc(h.as)}”` : ""}</span></div>`).join("")}
+    ${hits.length > 60 ? `<div class="ro">…and ${hits.length - 60} more</div>` : ""}</div>`;
+}
 
 function admOverview(d){
-  const t = d.totals, h = d.health, att = [];
+  const t = d.totals, h = d.health, att = [], eg = h.errorGroups || [];
   if (d.setlists.todoCount) att.push(["setlists", "🎶", `${d.setlists.todoCount} past night${d.setlists.todoCount > 1 ? "s" : ""} missing a setlist`, "Fill them from setlist.fm"]);
   if (h.openReports) att.push(["moderation", "🚩", `${h.openReports} open report${h.openReports > 1 ? "s" : ""}`, "Review in Reports and moderation"]);
-  if (h.errors) att.push(["health", "⚠️", `${h.errors} app error${h.errors > 1 ? "s" : ""} in the last day`, (h.errorTop[0] || {}).m || ""]);
+  if (h.errors) att.push(["health", "⚠️", `${h.errors} app error${h.errors > 1 ? "s" : ""} in the last day`, eg[0] ? `${eg[0].msg.slice(0, 90)} · tap for what it means` : ""]);
   if (h.caps.length) att.push(["health", "🛑", `${h.caps.length} daily limit${h.caps.length > 1 ? "s" : ""} hit today`, h.caps.map(c => `@${c.who} (${c.kind})`).join(", ")]);
   if (!h.catalogFresh) att.push(["health", "📅", "Discover catalog didn't refresh today", `Last update: ${h.catalog || "never"}`]);
-  if ((d.dupShows || []).length) att.push(["content", "🧹", `${d.dupShows.length} possible duplicate show${d.dupShows.length > 1 ? "s" : ""}`, "Two confirmed shows on one day for the same person"]);
-  const dupN = d.bandDupes.length + d.venueDupes.length; if (dupN) att.push(["content", "🔤", `${dupN} band or venue name${dupN > 1 ? "s" : ""} spelled more than one way`, "See Content"]);
+  const dd = d.dupShows || [], strong = dd.filter(x => x.level >= 2).length;
+  if (dd.length) att.push(["content", "🧹", `${dd.length} possible duplicate show${dd.length > 1 ? "s" : ""}`, `${strong} likely · same person, same or nearby night`]);
+  const dupN = d.bandDupes.length + d.venueDupes.length; if (dupN) att.push(["content", "🔤", `${dupN} band or venue name${dupN > 1 ? "s" : ""} spelled more than one way`, "Usually capital letters or a stray space. See Content"]);
   const monthly = d.cost.storage + d.cost.download;
   return `<h3>Needs attention</h3>${att.length ? `<div class="admatt">${att.map(([tab, ic, a, b]) => `<button type="button" class="tipcard admcard" ${tab === "moderation" ? "data-moderation" : `data-admtab="${tab}"`}><span class="tipic" aria-hidden="true">${ic}</span><span class="tipt"><b>${esc(a)}</b><span class="ro">${esc(b)}</span></span></button>`).join("")}</div>` : `<div class="ro">Nothing right now. 🤘</div>`}
-    <h3 style="margin-top:18px">At a glance</h3>
-    <div class="stats"><div class="tiles">${admTile("Accounts", t.users)}${admTile("Active · 7 days", t.active7)}${admTile("Active · 30 days", t.active30)}${admTile("Shows logged", t.shows)}
-      ${admTile("Bands", t.bands)}${admTile("Venues", t.venues)}${admTile("Songs", t.songs, `${t.songPlays} in setlists`)}${admTile("Photos", t.photos)}${admTile("Videos", t.videos)}${admTile("Posters", t.posters)}
-      ${admTile("Storage", gb(t.gb * 1e9))}${admTile("Est. cost / month", usd(monthly), monthly ? "" : "Inside the free tier")}</div></div>`;
+    <h3 style="margin-top:18px">At a glance</h3><div class="ro">Tap a number to see the people or details behind it.</div>
+    <div class="stats"><div class="tiles">${admTile("Accounts", t.users, "", "people:joined")}${admTile("Active · 7 days", t.active7, "", "people:last")}${admTile("Active · 30 days", t.active30, "", "people:days")}${admTile("Shows logged", t.shows, "", "people:shows")}
+      ${admTile("Bands", t.bands, "", "content:bands")}${admTile("Venues", t.venues, "", "content:venues")}${admTile("Songs", t.songs, `${t.songPlays} in setlists`, "content:songs")}${admTile("Photos", t.photos, "", "people:media")}${admTile("Videos", t.videos, "", "people:media")}${admTile("Posters", t.posters, "", "people:media")}
+      ${admTile("Storage", gb(t.gb * 1e9), "", "people:bytes")}${admTile("Est. cost / month", usd(monthly), monthly ? "" : "Inside the free tier", "content:cost")}</div></div>`;
 }
 
 function admPeople(d){
@@ -5860,27 +5911,33 @@ function admPeople(d){
     <div class="admplist">${list.map(row).join("")}</div>`;
 }
 
+// Shows a spelling as it's really stored: capitals kept and stray spaces made visible.
+const rawName = x => esc(x).replace(/^ +| +$/g, m => "␣".repeat(m.length)).replace(/ {2,}/g, m => "␣".repeat(m.length));
 function admContent(d){
-  const t = d.totals, c = d.cost, rank = (rows, l, fmt) => rows.length ? `<div class="rank">${rows.map(r => `<div class="row"><span class="n">${esc(fmt(r))}</span><span class="num lbl" style="color:var(--bone)">${l(r)}</span><div class="track"><i style="width:${(l(r) / l(rows[0]) * 100).toFixed(1)}%"></i></div></div>`).join("")}</div>` : `<div class="ro">Nothing yet.</div>`;
+  const t = d.totals, c = d.cost;
   // Tap the spelling to keep, then tap again to rename the others in everyone's shows.
-  const dup = (rows, what, kind) => rows.length ? rows.map((r, i) => `<div class="admdup">${r.spellings.map((x, j) => { const k = `${kind}|${i}|${j}`;
-    return `<button type="button" class="chip${ADM.arm === k ? " arm" : ""}" data-admmerge="${esc(k)}"${ADM.busy ? " disabled" : ""}>${ADM.arm === k ? `Tap again: rename all to “${esc(x.s)}”` : `${esc(x.s)} <span class="lbl">${x.n}</span>`}</button>`; }).join("")}</div>`).join("") : `<div class="ro">No ${what} spelled two ways. 👌</div>`;
-  const dl = d.dupShows || [];
-  const k = t.kinds || {};
-  return `<div class="stats"><div class="tiles">${admTile("Bands", t.bands)}${admTile("Venues", t.venues)}${admTile("Different songs", t.songs)}${admTile("Songs in setlists", t.songPlays)}${admTile("Photos", t.photos)}${admTile("Videos", t.videos)}${admTile("Posters", t.posters)}${admTile("Merch pics", t.merch)}</div></div>
-    <h3 style="margin-top:18px">Storage and cost</h3>
-    <div class="ro">${gb(t.gb * 1e9)} stored: ${["photo", "video", "poster", "merch", "thumb", "other"].filter(x => k[x]).map(x => `${x} ${gb(k[x])}`).join(" · ") || "nothing yet"}.</div>
+  const dup = (rows, what, kind) => rows.length ? rows.map((r, i) => { const ok = `${kind === "band" ? "bdup" : "vdup"}|${i}`, open = ADM.open === ok;
+    return `<div class="admdup">${r.spellings.map((x, j) => { const k = `${kind}|${i}|${j}`;
+      return `<button type="button" class="chip raw${ADM.arm === k ? " arm" : ""}" data-admmerge="${esc(k)}"${ADM.busy ? " disabled" : ""}>${ADM.arm === k ? `Tap again: rename all to “${rawName(x.s)}”` : `${rawName(x.s)} <span class="lbl">${x.n}</span>`}</button>`; }).join("")}
+      <span class="ro admwhy">${esc(r.spellings.filter(x => x.why).map(x => x.why).filter((v, k, a) => a.indexOf(v) === k).join(", ") || "")}</span>
+      <button type="button" class="linkbtn" data-admopen="${esc(ok)}" aria-expanded="${open}">${open ? "Hide" : "Where"}</button></div>${open ? admHits(r.hits, kind === "band" ? "bdup" : "vdup") : ""}`; }).join("") : `<div class="ro">No ${what} spelled two ways. 👌</div>`;
+  const dl = d.dupShows || [], lvl = ["Probably a two-night run", "Worth a look", "Likely duplicate", "Almost certainly a duplicate"];
+  return `<div class="stats"><div class="tiles">${admTile("Bands", t.bands)}${admTile("Venues", t.venues)}${admTile("Different songs", t.songs)}${admTile("Songs in setlists", t.songPlays)}${admTile("Photos", t.photos, "", "people:media")}${admTile("Videos", t.videos, "", "people:media")}${admTile("Posters", t.posters, "", "people:media")}${admTile("Merch pics", t.merch, "", "people:media")}</div></div>
+    <h3 style="margin-top:18px" id="adm-cost">Storage and cost</h3>
+    <div class="ro">${gb(t.gb * 1e9)} stored: ${["photo", "video", "poster", "merch", "thumb", "other"].filter(x => (t.kinds || {})[x]).map(x => `${x} ${gb(t.kinds[x])}`).join(" · ") || "nothing yet"}. <button class="linkbtn" data-admgo="people:bytes">Who uses the most ›</button></div>
     <div class="admcost"><div><span>Storage</span><b>${usd(c.storage)}</b><span class="ro">${usd(c.listStorage)} at list price; first ${c.price.freeGb} GB free</span></div>
       <div><span>Photo views (downloads)</span><b>${usd(c.download)}</b><span class="ro">${usd(c.listDownload)} at list price; first ${c.price.freeDownloadGb} GB/month free</span></div>
       <div><span>Per active person</span><b>${usd((c.listStorage + c.listDownload) / Math.max(1, t.active30))}</b><span class="ro">list price, before the free tier</span></div></div>
     <div class="ro">Assumes $${c.price.gbMonth}/GB-month stored and $${c.price.gbDownload}/GB downloaded, with every file viewed about ${c.price.viewsPerMonth}× a month. Firestore reads and Cloud Functions aren't included; at this size they're inside the free daily quota. Your Google Cloud billing page has the real bill.</div>
-    <div class="two"><section><h3>Top bands</h3>${rank(d.topBands.slice(0, 15), r => r.people, r => `${r.name} · ${r.shows} show${r.shows > 1 ? "s" : ""}`)}</section>
-      <section><h3>Top venues</h3>${rank(d.topVenues.slice(0, 15), r => r.people, r => `${r.name}${r.city ? ", " + r.city : ""}`)}</section></div>
-    <section><h3>Most-logged songs</h3>${rank(d.topSongs, r => r.n, r => r.s)}</section>
-    <h3 style="margin-top:18px">Same band, different spellings</h3><div class="ro">Tap the spelling to keep, then tap again. Every show (and public copy) using the other spellings is renamed, ratings and setlists included.</div>${dup(d.bandDupes, "bands", "band")}
+    <div class="ro" style="margin-top:14px">Tap any band, venue or song to see who logged it and on which shows.</div>
+    <div class="two"><section id="adm-bands"><h3>Top bands</h3>${admRank(d.topBands.slice(0, 15), "band", r => r.people, r => `${r.name} · ${r.shows} show${r.shows > 1 ? "s" : ""}`)}</section>
+      <section id="adm-venues"><h3>Top venues</h3>${admRank(d.topVenues.slice(0, 15), "venue", r => r.people, r => `${r.name}${r.city ? ", " + r.city : ""}`)}</section></div>
+    <section id="adm-songs"><h3>Most-logged songs</h3>${admRank(d.topSongs, "song", r => r.n, r => `${r.s} · ${r.people} ${r.people === 1 ? "person" : "people"}`)}</section>
+    <h3 style="margin-top:18px">Same band, different spellings</h3><div class="ro">Most look identical in a list: the difference is capital letters ("Motionless In White" vs "Motionless in White") or a stray space (shown as ␣). Tap the spelling to keep, then tap again; every show (and public copy) is renamed, ratings and setlists included.</div>${dup(d.bandDupes, "bands", "band")}
     <h3 style="margin-top:18px">Same venue, different spellings</h3>${dup(d.venueDupes, "venues", "venue")}
-    <h3 style="margin-top:18px">Possible duplicate shows <span class="lbl">${dl.length}</span></h3><div class="ro">One person with two or more confirmed shows on the same day. Shows marked "Not confirmed / maybe" don't count, and people can tap "Not a duplicate" on the show. They also see a note on the show itself; Let them know adds a reminder to their Activity.</div>
-    ${dl.length ? dl.map(x => `<div class="admdl"><div class="admsld"><b>${esc(shortDate(x.date))}</b><span class="lbl">${esc(x.date.slice(0, 4))}</span></div><div class="admslt"><b>@${esc(x.handle)}${x.same ? " · same headliner twice" : ""}</b><span class="ro">${x.shows.map(e => esc(e.band + (e.venue ? " @ " + e.venue : ""))).join(" · ")}</span></div>
+    <h3 style="margin-top:18px" id="adm-dups">Possible duplicate shows <span class="lbl">${dl.length}</span></h3><div class="ro">One person's shows that look like the same night: two on the same day, or within 3 days sharing a band even when the venue, date or rest of the bill don't match. "Not confirmed / maybe" shows and ones they marked "Not a duplicate" are skipped. Let them know puts a reminder in their Activity.</div>
+    ${dl.length ? dl.map(x => `<div class="admdl lvl${x.level}"><div class="admsld"><b>${esc(shortDate(x.date))}</b><span class="lbl">${esc(x.date.slice(0, 4))}</span></div><div class="admslt"><b>@${esc(x.handle)} · ${esc(lvl[x.level] || "")}</b>
+      ${x.shows.map(e => `<span class="ro">${esc(shortDate(e.date))}: ${esc(e.bill.join(", "))}${e.venue ? " @ " + esc(e.venue) : ""}</span>`).join("")}<span class="admslr">${esc(x.why.join(" · "))}</span></div>
       ${ADM.nudged[x.uid + x.date] ? `<span class="ro">Sent ✓</span>` : `<button class="btn sm ghost" data-admnudge="${esc(x.uid + "|" + x.date)}">Let them know</button>`}</div>`).join("") : `<div class="ro">None. 👌</div>`}`;
 }
 
@@ -5901,16 +5958,26 @@ function admSetlists(d){
 }
 
 function admHealth(d){
-  const h = d.health, ac = h.appCheck || [], acSum = k => ac.reduce((a, x) => a + (x[k] || 0), 0), acAll = acSum("valid") + acSum("invalid") + acSum("missing");
-  return `<div class="stats"><div class="tiles">${admTile("Open reports", h.openReports)}${admTile("Suspended", h.suspended)}${admTile("App errors · 24h", h.errors)}${admTile("Limits hit today", h.caps.length)}
+  const h = d.health, ac = h.appCheck || [], acSum = k => ac.reduce((a, x) => a + (x[k] || 0), 0), acAll = acSum("valid") + acSum("invalid") + acSum("missing"), eg = h.errorGroups || [];
+  const when = ms => ms ? new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "?";
+  const list = a => (a || []).filter(x => x.k).map(x => `${esc(SCREEN_NAMES[x.k] || x.k)}${x.n > 1 ? ` (${x.n})` : ""}`).join(", ") || "not recorded";
+  const errCard = (e, i) => { const k = "err|" + i, open = ADM.open === k;
+    return `<div class="admerr"><button type="button" class="admerrh" data-admopen="${esc(k)}" aria-expanded="${open}"><b>${esc(e.msg)}</b><span class="ro">${e.n}× · ${e.people} ${e.people === 1 ? "person" : "people"} · last ${esc(when(e.last))}</span></button>
+      <div class="admerrhint">${esc(e.hint)}</div>
+      ${open ? `<div class="admkv"><span>People</span><b>${e.who.map(w => "@" + esc(w)).join(", ") || "signed out"}</b><span>Builds</span><b>${(e.builds || []).map(x => esc(x.k) + (x.n > 1 ? ` (${x.n})` : "")).join(", ")}${(e.builds || []).some(x => String(x.k) === String(MY_BUILD)) ? " · includes the current build" : " · older builds only"}</b>
+        <span>Screen</span><b>${list(e.screens)}</b><span>Browser</span><b>${(e.ua || []).map(x => esc(x.k) + (x.n > 1 ? ` (${x.n})` : "")).join(", ")}</b>
+        <span>Where</span><b>${(e.where || []).map(x => esc(x.k)).join(", ") || "?"}</b><span>First seen</span><b>${esc(when(e.first))}</b></div>
+        ${e.stack ? `<pre class="admstack">${esc(e.stack)}</pre>` : `<div class="ro">No stack trace (errors logged before this update don't have one).</div>`}
+        <button class="btn sm" data-admcopyerr="${i}">Copy details to send me</button>` : ""}</div>`; };
+  return `<div class="stats"><div class="tiles">${admTile("Open reports", h.openReports)}${admTile("Suspended", h.suspended)}${admTile("App errors · 24h", h.errors, `${h.errors7 || 0} this week`)}${admTile("Limits hit today", h.caps.length)}
       ${admTile("Discover catalog", h.catalogFresh ? "Fresh" : "Stale", h.catalog ? `Updated ${esc(h.catalog)}` : "Never updated")}${admTile("setlist.fm", FEAT.setlist ? "On" : "Off")}${admTile("App build", MY_BUILD)}</div></div>
-    <h3 style="margin-top:18px">App errors · last 24 hours</h3>${h.errorTop.length ? `<div class="rank">${h.errorTop.map(e => `<div class="row"><span class="n">${esc(e.m)}</span><span class="num lbl" style="color:var(--bone)">${e.n}</span></div>`).join("")}</div>` : `<div class="ro">None. 🤘</div>`}
-    <h3 style="margin-top:18px">Daily limits hit today</h3><div class="ro">Limits per person per day: ${Object.entries({ requests: "crew requests", plans: "plans", comments: "comments", likes: "🤘s", reports: "reports" }).map(([, l]) => l).join(", ")}. Hitting one now and then is fine; the same person every day is worth a look.</div>
+    <h3 style="margin-top:18px">App errors · last 7 days</h3><div class="ro">Grouped by message, newest first. Each says what it usually means; tap one for who, which build, screen and browser, and the code location. Errors only on builds older than the current one are usually already fixed.</div>
+    ${eg.length ? eg.map(errCard).join("") : `<div class="ro">None. 🤘</div>`}
+    <h3 style="margin-top:18px">Daily limits hit today</h3><div class="ro">Limits per person per day: crew requests, plans, comments, 🤘s, reports. Hitting one now and then is fine; the same person every day is worth a look.</div>
     ${h.caps.length ? h.caps.map(c => `<div class="ro">@${esc(c.who)}: ${esc(c.kind)} (${c.n})</div>`).join("") : `<div class="ro">Nobody today.</div>`}
     <h3 style="margin-top:18px">App Check · last 7 days</h3><div class="ro">Requests with a valid app token vs. without. Turn enforcement on once nearly all are valid.${acAll ? ` ${Math.round(acSum("valid") / acAll * 100)}% valid this week.` : " Not set up yet (needs the reCAPTCHA site key)."}</div>
     ${acAll ? `<div class="ttable"><div class="tr th"><span>Day</span><span>Valid</span><span>Invalid</span><span>Missing</span></div>${ac.slice().reverse().map(x => `<div class="tr"><span>${esc(shortDate(x.day))}</span><span>${x.valid || 0}</span><span>${x.invalid || 0}</span><span>${x.missing || 0}</span></div>`).join("")}</div>` : ""}`;
 }
-
 async function admFill(id){
   ADM.res[id] = { busy: true }; if (S.tab === "admin") renderAdmin();
   try { const r = await callAccount("adminSetlist", { id }); ADM.res[id] = r.error ? { error: r.error } : r; }
@@ -6003,4 +6070,14 @@ document.addEventListener("click", async e => {
   else if (t.hasAttribute("data-admann")) admAnnounce(false);
   else if (t.hasAttribute("data-admannclear")) admAnnounce(true);
   else if (t.hasAttribute("data-admexport")) admExport();
+});
+
+document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("[data-admgo],[data-admcopyerr]"); if (!t || S.tab !== "admin") return;
+  if (t.dataset.admgo) { const [tab, what] = t.dataset.admgo.split(":"); ADM.tab = tab; ADM.open = "";
+    if (tab === "people" && what) ADM.sort = what; renderAdmin();
+    if (tab === "content" && what) setTimeout(() => { const el = $("#adm-" + what); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60); else window.scrollTo(0, 0); return; }
+  const g = ((ADM.data.health || {}).errorGroups || [])[Number(t.dataset.admcopyerr)]; if (!g) return;
+  const txt = [`Pit Log error: ${g.msg}`, `${g.n}x, ${g.people} people, builds ${g.builds.map(x => x.k).join(",")}`, `Screens: ${g.screens.map(x => x.k).join(",") || "?"}`, `Browsers: ${g.ua.map(x => x.k).join(", ")}`, `Where: ${g.where.map(x => x.k).join(", ")}`, g.stack || ""].join("\n");
+  navigator.clipboard.writeText(txt).then(() => toast("Copied. Paste it to me in chat.")).catch(() => toast("Couldn't copy"));
 });

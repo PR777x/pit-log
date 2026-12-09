@@ -139,12 +139,48 @@
   {
    "name": "Wage War",
    "shows": 6,
-   "people": 3
+   "people": 3,
+   "hits": [
+    {
+     "date": "2025-09-02",
+     "band": "Breaking Benjamin",
+     "venue": "Freedom Mortgage Pavilion",
+     "handle": "pat",
+     "as": "Wage War",
+     "by": "Wage War"
+    },
+    {
+     "date": "2024-05-01",
+     "band": "Wage War",
+     "venue": "Franklin Music Hall",
+     "handle": "djenty",
+     "as": "WageWar",
+     "by": "Wage War"
+    }
+   ]
   },
   {
    "name": "Polaris",
    "shows": 4,
-   "people": 2
+   "people": 2,
+   "hits": [
+    {
+     "date": "2025-09-02",
+     "band": "Breaking Benjamin",
+     "venue": "Freedom Mortgage Pavilion",
+     "handle": "pat",
+     "as": "Wage War",
+     "by": "Wage War"
+    },
+    {
+     "date": "2024-05-01",
+     "band": "Wage War",
+     "venue": "Franklin Music Hall",
+     "handle": "djenty",
+     "as": "WageWar",
+     "by": "Wage War"
+    }
+   ]
   }
  ],
  "topVenues": [
@@ -152,25 +188,87 @@
    "name": "Franklin Music Hall",
    "shows": 12,
    "people": 3,
-   "city": "Philadelphia, PA"
+   "city": "Philadelphia, PA",
+   "hits": [
+    {
+     "date": "2025-09-02",
+     "band": "Breaking Benjamin",
+     "venue": "Freedom Mortgage Pavilion",
+     "handle": "pat",
+     "as": "Wage War",
+     "by": "Wage War"
+    },
+    {
+     "date": "2024-05-01",
+     "band": "Wage War",
+     "venue": "Franklin Music Hall",
+     "handle": "djenty",
+     "as": "WageWar",
+     "by": "Wage War"
+    }
+   ]
   }
  ],
  "topSongs": [
   {
-   "s": "low",
-   "n": 5
+   "s": "Oblivion",
+   "n": 5,
+   "people": 2,
+   "hits": [
+    {
+     "date": "2025-09-02",
+     "band": "Breaking Benjamin",
+     "venue": "Freedom Mortgage Pavilion",
+     "handle": "pat",
+     "as": "Wage War",
+     "by": "Wage War"
+    },
+    {
+     "date": "2024-05-01",
+     "band": "Wage War",
+     "venue": "Franklin Music Hall",
+     "handle": "djenty",
+     "as": "WageWar",
+     "by": "Wage War"
+    }
+   ]
   }
  ],
  "bandDupes": [
   {
    "spellings": [
     {
-     "s": "Wage War",
-     "n": 5
+     "s": "Motionless In White",
+     "n": 7,
+     "why": ""
     },
     {
-     "s": "WageWar",
-     "n": 1
+     "s": "Motionless in White",
+     "n": 2,
+     "why": "capital letters"
+    },
+    {
+     "s": "Erra ",
+     "n": 1,
+     "why": "extra spaces"
+    }
+   ],
+   "hits": [
+    {
+     "date": "2025-09-02",
+     "band": "Breaking Benjamin",
+     "venue": "Freedom Mortgage Pavilion",
+     "handle": "pat",
+     "as": "Wage War",
+     "by": "Wage War"
+    },
+    {
+     "date": "2024-05-01",
+     "band": "Wage War",
+     "venue": "Franklin Music Hall",
+     "handle": "djenty",
+     "as": "WageWar",
+     "by": "Wage War"
     }
    ]
   }
@@ -236,12 +334,55 @@
    }
   ],
   "caps": [],
-  "errors": 0,
+  "errors": 1,
   "errorTop": [],
   "catalog": "2026-12-08",
   "catalogFresh": true,
   "openReports": 1,
-  "suspended": 0
+  "suspended": 0,
+  "errors7": 3,
+  "errorGroups": [
+   {
+    "msg": "TypeError: Cannot read properties of undefined (reading 'date')",
+    "n": 3,
+    "people": 1,
+    "who": [
+     "pat"
+    ],
+    "first": 1765250000000,
+    "last": 1765290000000,
+    "builds": [
+     {
+      "k": "112",
+      "n": 2
+     },
+     {
+      "k": "113",
+      "n": 1
+     }
+    ],
+    "screens": [
+     {
+      "k": "disc",
+      "n": 3
+     }
+    ],
+    "where": [
+     {
+      "k": "app.min.js:1:2345",
+      "n": 3
+     }
+    ],
+    "ua": [
+     {
+      "k": "Android \u00b7 Chrome",
+      "n": 3
+     }
+    ],
+    "stack": "TypeError: Cannot read properties of undefined (reading 'date')\n    at pastRow (app.min.js:1:2345)",
+    "hint": "A bug in the app code."
+   }
+  ]
  },
  "pulse": {
   "at": 1765250000000,
@@ -256,16 +397,33 @@
    "uid": "fr1",
    "handle": "djenty",
    "date": "2025-09-02",
-   "same": true,
+   "date2": "2025-09-03",
+   "level": 2,
+   "same": false,
+   "why": [
+    "same headliner",
+    "1 day apart",
+    "different venue",
+    "bill differs (Starset only on one)"
+   ],
    "shows": [
     {
      "id": "a",
+     "date": "2025-09-02",
      "band": "Breaking Benjamin",
+     "bill": [
+      "Breaking Benjamin",
+      "Starset"
+     ],
      "venue": "Freedom Mortgage Pavilion"
     },
     {
      "id": "b",
+     "date": "2025-09-03",
      "band": "Breaking Benjamin",
+     "bill": [
+      "Breaking Benjamin"
+     ],
      "venue": "Camden"
     }
    ]

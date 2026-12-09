@@ -409,3 +409,35 @@ document.addEventListener("click", async e => {
   try { const bt = writeBatch(fdb); ids.forEach(id => bt.update(myShow(id), { dupOk: true })); await bt.commit(); ids.forEach(id => { const s = S.shows.find(x => x.id === id); if (s) s.dupOk = true; }); toast("Got it. Both stay."); if (S.open) renderSheet(); }
   catch (err) { handleWriteErr(err); }
 });
+
+/* ---------- Pull to refresh keeps your place ----------
+   Pulling down to refresh (or any reload) used to start over on Home. The current screen, open show and scroll
+   position are kept for this browser tab (sessionStorage) and put back after a reload. A link that says where to
+   go (?go=…) still wins. */
+const PLACE_TABS = new Set(["home", "shows", "disc", "vault", "stats", "crew", "inbox", "settings", "admin", "traffic", "moderation"]);
+let PLACE = null;
+function savePlace(){
+  try { if (!ME || !PLACE_TABS.has(S.tab)) return;
+    sessionStorage.setItem("pitlog.place", JSON.stringify({ tab: S.tab, open: S.open && !S.openFriend && S.open !== "__new" ? S.open : "", y: Math.round(window.scrollY), at: Date.now() })); } catch (_) {}
+}
+function placeToRestore(){
+  try {
+    if (new URLSearchParams(location.search).get("go")) return null;
+    const nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
+    if (nav.type && nav.type !== "reload") return null;
+    const p = JSON.parse(sessionStorage.getItem("pitlog.place") || "null");
+    if (!p || !PLACE_TABS.has(p.tab) || Date.now() - (p.at || 0) > 6 * 3600e3) return null;
+    PLACE = p; return p;
+  } catch (_) { return null; }
+}
+function restorePlace2(){
+  const p = PLACE; PLACE = null; if (!p) return;
+  if (S.tab !== p.tab) { S.tab = p.tab; renderTab(); }
+  // Let the screen draw (and lists load) before scrolling back.
+  let tries = 0; const go = () => { if (document.body.scrollHeight - window.innerHeight >= p.y || tries++ > 20) window.scrollTo(0, p.y); else setTimeout(go, 150); };
+  setTimeout(go, 120);
+  if (p.open && S.shows.some(x => x.id === p.open)) setTimeout(() => openSheet(p.open), 200);
+}
+let placeT = 0;
+addEventListener("scroll", () => { clearTimeout(placeT); placeT = setTimeout(savePlace, 250); }, { passive: true });
+addEventListener("pagehide", savePlace); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") savePlace(); });

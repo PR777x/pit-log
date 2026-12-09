@@ -201,13 +201,14 @@ function startApp(){
   $("#searchBtn").hidden = false; $("#bellBtn").hidden = false;
   $("#addBtn").hidden = false;
   syncSearchFields();
+  const back = placeToRestore(); if (back) S.tab = back.tab;
   // Remember this device's time zone so emails arrive at 6 PM / Sunday morning local time.
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz && (PROFILE.settings || {}).tz !== tz) { PROFILE.settings = { ...(PROFILE.settings || {}), tz }; updateDoc(doc(fdb, "users", ME.uid), { "settings.tz": tz }).catch(() => {}); } } catch (_) {}
   render();
   const timer = setTimeout(() => { if (!S.loaded) { S.slow = true; render(); } }, 10000);
   UNSUBS.push(onSnapshot(myShows(), { includeMetadataChanges: false }, snap => {
     S.shows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    if (!snap.metadata.fromCache || S.shows.length) { S.loaded = true; S.slow = false; clearTimeout(timer); }
+    if (!snap.metadata.fromCache || S.shows.length) { const first = !S.loaded; S.loaded = true; S.slow = false; clearTimeout(timer); if (first) setTimeout(restorePlace2, 0); }
     if (friendList().some(f => f.family)) scheduleFamilySync();
     // Only redraw an open show when its photos/poster changed underneath it; otherwise leave
     // the form alone so nothing being typed gets lost or loses focus.

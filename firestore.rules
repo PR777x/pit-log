@@ -118,9 +118,10 @@ service cloud.firestore {
 
     // App errors (for the daily support check). Write-only, small.
     match /errors/{id} {
-      allow create: if request.resource.data.keys().hasOnly(['msg', 'where', 'build', 'ua', 'at', 'uid'])
+      allow create: if request.resource.data.keys().hasOnly(['msg', 'where', 'build', 'ua', 'at', 'uid', 'screen', 'stack'])
         && request.resource.data.msg is string && request.resource.data.msg.size() <= 600
-        && request.resource.data.get('where', '').size() <= 300 && request.resource.data.get('ua', '').size() <= 300;
+        && request.resource.data.get('where', '').size() <= 300 && request.resource.data.get('ua', '').size() <= 300
+        && request.resource.data.get('screen', '').size() <= 40 && request.resource.data.get('stack', '').size() <= 1200;
     }
 
     match /friendRequests/{id} {

@@ -328,15 +328,18 @@ async function syncSearchFields(){
 
 /* ---------- Error logging: app errors are saved (write-only) for a daily check by support ---------- */
 const ERR_SEEN = new Set();
-function logError(msg, where){
+// Sends the message, where it happened, the screen, the build and the browser, plus the stack when there is one,
+// so the admin page can say what went wrong and where.
+function logError(msg, where, stack){
   try {
     msg = String(msg || "").slice(0, 590); if (!msg || ERR_SEEN.has(msg) || ERR_SEEN.size >= 5) return; ERR_SEEN.add(msg);
     if (/ResizeObserver|Script error\.?$|network|Failed to fetch|Load failed|quota/i.test(msg)) return;
-    addDoc(collection(fdb, "errors"), { msg, where: String(where || "").slice(0, 290), build: (document.querySelector("#gate .ro[style*='opacity']")?.textContent || "").replace(/\D+/g, "") || "?", ua: navigator.userAgent.slice(0, 290), at: serverTimestamp(), ...(ME ? { uid: ME.uid } : {}) }).catch(() => {});
+    let screen = ""; try { screen = String((S.open ? "show" : S.tab) || "").slice(0, 40); } catch (_) {}
+    addDoc(collection(fdb, "errors"), { msg, where: String(where || "").slice(0, 290), build: (() => { try { return String(MY_BUILD); } catch (_) { return "?"; } })(), screen, ...(stack ? { stack: String(stack).slice(0, 1190) } : {}), ua: navigator.userAgent.slice(0, 290), at: serverTimestamp(), ...(ME ? { uid: ME.uid } : {}) }).catch(() => {});
   } catch (_) {}
 }
-window.addEventListener("error", e => logError(e.message, (e.filename || "").split("/").pop() + ":" + e.lineno));
-window.addEventListener("unhandledrejection", e => logError((e.reason && (e.reason.stack || e.reason.message)) || e.reason, "promise"));
+window.addEventListener("error", e => logError(e.message, (e.filename || "").split("/").pop() + ":" + e.lineno + ":" + e.colno, e.error && e.error.stack));
+window.addEventListener("unhandledrejection", e => { const r = e.reason; logError((r && r.message) || r, "promise", r && r.stack); });
 
 /* ---------- Safety: block and report ---------- */
 const myBlocks = () => (PROFILE && Array.isArray(PROFILE.blocked) ? PROFILE.blocked : []);
