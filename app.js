@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=109";
+import { VENUES } from "./venues.js?v=110";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -3769,11 +3769,16 @@ function tagInbox(){
 }
 function tagInboxNow(){
   const L = k => new Set((PROFILE && PROFILE[k]) || []), yes = L("tagYes"), no = L("tagNo"), seen = L("tagSeen"), out = [];
-  for (const f of friendList()) for (const s of (f.shows || [])) {
+  // One request per night: if two crew members tagged you on the same show (say one of them accepted someone else's
+  // tag and the copy carried yours along), keep the original and drop the copy.
+  const nights = new Set(), nightOf = s => (s.date || "") + "|" + normBand(lineup(s)[0] || "");
+  const tagShows = friendList().flatMap(f => (f.shows || []).map(s => ({ f, s }))).sort((a, b) => (a.s.copiedFrom ? 1 : 0) - (b.s.copiedFrom ? 1 : 0));
+  for (const { f, s } of tagShows) {
     if (!(Array.isArray(s.taggedUids) && s.taggedUids.includes(ME.uid))) continue;
     if (!canSee(MY(), "tagMe", f)) continue;
     const key = f.uid + "|" + s.id;
     if (no.has(key) || seen.has(key) || sameAny(s, S.shows)) continue;
+    if (nights.has(nightOf(s))) continue; nights.add(nightOf(s));
     out.push({ f, s, key, stage: yes.has(key) ? "add" : "ask" });
   }
   // Photos/videos you're tagged in (one prompt per show).

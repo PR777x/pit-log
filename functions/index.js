@@ -300,8 +300,14 @@ exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}"
 
   // Tags: queue for anyone newly tagged (if they allow tags from this person).
   const was = new Set((before && before.taggedUids) || []);
+  // A show added by accepting someone's tag keeps them tagged (so it reads "went together" on both sides), but that
+  // isn't a new tag: don't send it back to the person who tagged, or to anyone their show already tagged.
+  const cf = after.copiedFrom && after.copiedFrom.uid ? after.copiedFrom : null;
+  let srcTagged = null;
+  if (cf && (after.taggedUids || []).length) { try { const o = await db.doc(`users/${cf.uid}/shows/${cf.id}`).get(); srcTagged = new Set((o.exists && o.data().taggedUids) || []); } catch (_) { srcTagged = new Set(); } }
   for (const t of (after.taggedUids || [])) {
     if (t === uid || was.has(t)) continue;
+    if (cf && (t === cf.uid || (srcTagged && srcTagged.has(t)))) continue;
     const rel = await relation(uid, t); if (!rel.friends) continue;
     const tagged = await userDoc(t); if (!L.canSee(L.prefs(tagged), "tagMe", rel.family)) continue;
     await activity(t, `tag_${uid}_${showId}`, { type: "tagged", from: uid, owner: uid, fromHandle: handleOf(owner), fromName: nameOf(owner), show });

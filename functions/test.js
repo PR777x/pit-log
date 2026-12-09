@@ -709,5 +709,13 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     n = await F.posterOffers("po", "p1", mine, store.get("users/po")); assert.strictEqual(n, 0, "private posters aren't offered");
     assert.ok(F._sameTour({ date: "2026-05-23", lineup: ["Wage War"] }, { date: "2026-06-20", lineup: ["Orthodox", "Wage War"] }), "no tour names, 4 weeks apart"); }
 
+  // 39. Accepting a tag adds your copy tagged back to the tagger, but that copy doesn't send a new tag request
+  //     to the tagger or to anyone their show already tagged. A fresh tag on the copy still goes out.
+  { const n0 = [...store.keys()].filter(k => /activity\/tag_carly_c1$/.test(k)).length;
+    await write("users/carly/shows/c1", null, { date: soon, lineup: ["Insomnium"], venue: "Reverb", taggedUids: ["pat", "stacie"], copiedFrom: { uid: "pat", id: "s1", full: false } });
+    assert.ok(!store.has("users/pat/activity/tag_carly_c1"), "tagger isn't asked to approve their own tag");
+    assert.ok(!store.has("users/stacie/activity/tag_carly_c1"), "people the original show tagged aren't asked twice");
+    assert.strictEqual([...store.keys()].filter(k => /activity\/tag_carly_c1$/.test(k)).length, n0); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });
