@@ -151,4 +151,4 @@ jobs:
         run: |
           node -e '
             const F = require("./index.js");
-            F.adminOverview().then(r => console.log(`accounts ${r.totals.users} | shows ${r.totals.shows} | bands ${r.totals.bands} | venues ${r.totals.venues} | storage ${r.totals.gb} GB | setlist queue ${r.setlists.todoCount} | not on setlist.fm ${r.setlists.noneCount} | dupes ${r.bandDupes.length}/${r.venueDupes.length} | screens tracked for ${r.people.filter(p => Object.keys(p.scr).length).length}`)).catch(e => { console.error(e.stack || e.message); process.exit(1); });'
+            F.adminOverview().then(r => console.log(`accounts ${r.totals.users} | shows ${r.totals.shows} | bands ${r.totals.bands} | venues ${r.totals.venues} | storage ${r.totals.gb} GB | setlist queue ${r.setlists.todoCount} | not on setlist.fm ${r.setlists.noneCount} | dupes ${r.bandDupes.length}/${r.venueDupes.length} | duplicate shows ${r.dupShows.length} (same headliner ${r.dupShows.filter(x => x.same).length}) | screens tracked for ${r.people.filter(p => Object.keys(p.scr).length).length}`)).catch(e => { console.error(e.stack || e.message); process.exit(1); });'
