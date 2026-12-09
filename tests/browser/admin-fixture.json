@@ -231,7 +231,8 @@
      "as": "WageWar",
      "by": "Wage War"
     }
-   ]
+   ],
+   "band": "Aviana"
   }
  ],
  "bandDupes": [
@@ -270,7 +271,9 @@
      "as": "WageWar",
      "by": "Wage War"
     }
-   ]
+   ],
+   "key": "spell:band:x",
+   "handled": false
   }
  ],
  "venueDupes": [],
@@ -380,7 +383,9 @@
      }
     ],
     "stack": "TypeError: Cannot read properties of undefined (reading 'date')\n    at pastRow (app.min.js:1:2345)",
-    "hint": "A bug in the app code."
+    "hint": "A bug in the app code.",
+    "key": "TypeError: x",
+    "handled": false
    }
   ]
  },
@@ -426,7 +431,9 @@
      ],
      "venue": "Camden"
     }
-   ]
+   ],
+   "key": "dup:fr1:a+b",
+   "handled": false
   }
  ]
 }

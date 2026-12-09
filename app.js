@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=114";
+import { VENUES } from "./venues.js?v=115";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -5828,7 +5828,7 @@ addEventListener("pagehide", savePlace); document.addEventListener("visibilitych
    One place to run Pit Log: what needs attention, who's using it and which screens, what's being tracked and what
    it costs to store, past nights still missing a setlist (fill them one at a time or in a batch), and health checks.
    Site traffic and Reports and moderation open from here too. The server refuses all of it for anyone else. */
-const ADM = { data: null, err: "", tab: "overview", sort: "last", open: "", run: null, res: {}, showNone: false, q: "", arm: "", nudged: {}, busy: "" };
+const ADM = { data: null, err: "", tab: "overview", sort: "last", open: "", run: null, res: {}, showNone: false, q: "", arm: "", nudged: {}, busy: "", showHandled: {} };
 try { ADM.tab = localStorage.getItem("pitlog.admTab") || "overview"; } catch (_) {}
 const ADM_TABS = [["overview", "Overview"], ["people", "People"], ["content", "Content"], ["setlists", "Setlists"], ["health", "Health"], ["tools", "Tools"]];
 const SCREEN_NAMES = { landing: "Sign-in page", home: "Home", shows: "Shows", cal: "Calendar", disc: "Discover · Tours", "disc-bands": "Discover · Bands", "disc-past": "Discover · Past shows",
@@ -5879,9 +5879,9 @@ function admOverview(d){
   if (h.errors) att.push(["health", "⚠️", `${h.errors} app error${h.errors > 1 ? "s" : ""} in the last day`, eg[0] ? `${eg[0].msg.slice(0, 90)} · tap for what it means` : ""]);
   if (h.caps.length) att.push(["health", "🛑", `${h.caps.length} daily limit${h.caps.length > 1 ? "s" : ""} hit today`, h.caps.map(c => `@${c.who} (${c.kind})`).join(", ")]);
   if (!h.catalogFresh) att.push(["health", "📅", "Discover catalog didn't refresh today", `Last update: ${h.catalog || "never"}`]);
-  const dd = d.dupShows || [], strong = dd.filter(x => x.level >= 2).length;
+  const dd = (d.dupShows || []).filter(x => !x.handled), strong = dd.filter(x => x.level >= 2).length;
   if (dd.length) att.push(["content", "🧹", `${dd.length} possible duplicate show${dd.length > 1 ? "s" : ""}`, `${strong} likely · same person, same or nearby night`]);
-  const dupN = d.bandDupes.length + d.venueDupes.length; if (dupN) att.push(["content", "🔤", `${dupN} band or venue name${dupN > 1 ? "s" : ""} spelled more than one way`, "Usually capital letters or a stray space. See Content"]);
+  const dupN = [...d.bandDupes, ...d.venueDupes].filter(x => !x.handled).length; if (dupN) att.push(["content", "🔤", `${dupN} band or venue name${dupN > 1 ? "s" : ""} spelled more than one way`, "Usually capital letters or a stray space. See Content"]);
   const monthly = d.cost.storage + d.cost.download;
   return `<h3>Needs attention</h3>${att.length ? `<div class="admatt">${att.map(([tab, ic, a, b]) => `<button type="button" class="tipcard admcard" ${tab === "moderation" ? "data-moderation" : `data-admtab="${tab}"`}><span class="tipic" aria-hidden="true">${ic}</span><span class="tipt"><b>${esc(a)}</b><span class="ro">${esc(b)}</span></span></button>`).join("")}</div>` : `<div class="ro">Nothing right now. 🤘</div>`}
     <h3 style="margin-top:18px">At a glance</h3><div class="ro">Tap a number to see the people or details behind it.</div>
@@ -5916,11 +5916,11 @@ const rawName = x => esc(x).replace(/^ +| +$/g, m => "␣".repeat(m.length)).rep
 function admContent(d){
   const t = d.totals, c = d.cost;
   // Tap the spelling to keep, then tap again to rename the others in everyone's shows.
-  const dup = (rows, what, kind) => rows.length ? rows.map((r, i) => { const ok = `${kind === "band" ? "bdup" : "vdup"}|${i}`, open = ADM.open === ok;
+  const dup = (rows, what, kind) => admSplit(rows, kind + "spell", r => r.handled, (r, i) => { const ok = `${kind === "band" ? "bdup" : "vdup"}|${i}`, open = ADM.open === ok;
     return `<div class="admdup">${r.spellings.map((x, j) => { const k = `${kind}|${i}|${j}`;
       return `<button type="button" class="chip raw${ADM.arm === k ? " arm" : ""}" data-admmerge="${esc(k)}"${ADM.busy ? " disabled" : ""}>${ADM.arm === k ? `Tap again: rename all to “${rawName(x.s)}”` : `${rawName(x.s)} <span class="lbl">${x.n}</span>`}</button>`; }).join("")}
       <span class="ro admwhy">${esc(r.spellings.filter(x => x.why).map(x => x.why).filter((v, k, a) => a.indexOf(v) === k).join(", ") || "")}</span>
-      <button type="button" class="linkbtn" data-admopen="${esc(ok)}" aria-expanded="${open}">${open ? "Hide" : "Where"}</button></div>${open ? admHits(r.hits, kind === "band" ? "bdup" : "vdup") : ""}`; }).join("") : `<div class="ro">No ${what} spelled two ways. 👌</div>`;
+      <button type="button" class="linkbtn" data-admopen="${esc(ok)}" aria-expanded="${open}">${open ? "Hide" : "Where"}</button>${admHandleBtn(r)}</div>${open ? admHits(r.hits, kind === "band" ? "bdup" : "vdup") : ""}`; }, `No ${what} spelled two ways. 👌`);
   const dl = d.dupShows || [], lvl = ["Probably a two-night run", "Worth a look", "Likely duplicate", "Almost certainly a duplicate"];
   return `<div class="stats"><div class="tiles">${admTile("Bands", t.bands)}${admTile("Venues", t.venues)}${admTile("Different songs", t.songs)}${admTile("Songs in setlists", t.songPlays)}${admTile("Photos", t.photos, "", "people:media")}${admTile("Videos", t.videos, "", "people:media")}${admTile("Posters", t.posters, "", "people:media")}${admTile("Merch pics", t.merch, "", "people:media")}</div></div>
     <h3 style="margin-top:18px" id="adm-cost">Storage and cost</h3>
@@ -5932,13 +5932,13 @@ function admContent(d){
     <div class="ro" style="margin-top:14px">Tap any band, venue or song to see who logged it and on which shows.</div>
     <div class="two"><section id="adm-bands"><h3>Top bands</h3>${admRank(d.topBands.slice(0, 15), "band", r => r.people, r => `${r.name} · ${r.shows} show${r.shows > 1 ? "s" : ""}`)}</section>
       <section id="adm-venues"><h3>Top venues</h3>${admRank(d.topVenues.slice(0, 15), "venue", r => r.people, r => `${r.name}${r.city ? ", " + r.city : ""}`)}</section></div>
-    <section id="adm-songs"><h3>Most-logged songs</h3>${admRank(d.topSongs, "song", r => r.n, r => `${r.s} · ${r.people} ${r.people === 1 ? "person" : "people"}`)}</section>
+    <section id="adm-songs"><h3>Most-logged songs</h3>${admRank(d.topSongs, "song", r => r.n, r => `${r.band ? r.band + " – " : ""}${r.s} · ${r.people} ${r.people === 1 ? "person" : "people"}`)}</section>
     <h3 style="margin-top:18px">Same band, different spellings</h3><div class="ro">Most look identical in a list: the difference is capital letters ("Motionless In White" vs "Motionless in White") or a stray space (shown as ␣). Tap the spelling to keep, then tap again; every show (and public copy) is renamed, ratings and setlists included.</div>${dup(d.bandDupes, "bands", "band")}
     <h3 style="margin-top:18px">Same venue, different spellings</h3>${dup(d.venueDupes, "venues", "venue")}
-    <h3 style="margin-top:18px" id="adm-dups">Possible duplicate shows <span class="lbl">${dl.length}</span></h3><div class="ro">One person's shows that look like the same night: two on the same day, or within 3 days sharing a band even when the venue, date or rest of the bill don't match. "Not confirmed / maybe" shows and ones they marked "Not a duplicate" are skipped. Let them know puts a reminder in their Activity.</div>
-    ${dl.length ? dl.map(x => `<div class="admdl lvl${x.level}"><div class="admsld"><b>${esc(shortDate(x.date))}</b><span class="lbl">${esc(x.date.slice(0, 4))}</span></div><div class="admslt"><b>@${esc(x.handle)} · ${esc(lvl[x.level] || "")}</b>
+    <h3 style="margin-top:18px" id="adm-dups">Possible duplicate shows <span class="lbl">${dl.filter(x => !x.handled).length}</span></h3><div class="ro">One person's shows that look like the same night: two on the same day, or within 3 days sharing a band even when the venue, date or rest of the bill don't match. "Not confirmed / maybe" shows and ones they marked "Not a duplicate" are skipped. Let them know puts a reminder in their Activity.</div>
+    ${admSplit(dl, "dups", x => x.handled, x => `<div class="admdl lvl${x.level}${x.handled ? " done" : ""}"><div class="admsld"><b>${esc(shortDate(x.date))}</b><span class="lbl">${esc(x.date.slice(0, 4))}</span></div><div class="admslt"><b>@${esc(x.handle)} · ${esc(lvl[x.level] || "")}</b>
       ${x.shows.map(e => `<span class="ro">${esc(shortDate(e.date))}: ${esc(e.bill.join(", "))}${e.venue ? " @ " + esc(e.venue) : ""}</span>`).join("")}<span class="admslr">${esc(x.why.join(" · "))}</span></div>
-      ${ADM.nudged[x.uid + x.date] ? `<span class="ro">Sent ✓</span>` : `<button class="btn sm ghost" data-admnudge="${esc(x.uid + "|" + x.date)}">Let them know</button>`}</div>`).join("") : `<div class="ro">None. 👌</div>`}`;
+      <div class="admacts">${x.handled ? "" : ADM.nudged[x.uid + x.date] ? `<span class="ro">Sent ✓</span>` : `<button class="btn sm ghost" data-admnudge="${esc(x.uid + "|" + x.date)}">Let them know</button>`}${admHandleBtn(x)}</div></div>`, "None. 👌")}`;
 }
 
 function admSetlists(d){
@@ -5968,11 +5968,11 @@ function admHealth(d){
         <span>Screen</span><b>${list(e.screens)}</b><span>Browser</span><b>${(e.ua || []).map(x => esc(x.k) + (x.n > 1 ? ` (${x.n})` : "")).join(", ")}</b>
         <span>Where</span><b>${(e.where || []).map(x => esc(x.k)).join(", ") || "?"}</b><span>First seen</span><b>${esc(when(e.first))}</b></div>
         ${e.stack ? `<pre class="admstack">${esc(e.stack)}</pre>` : `<div class="ro">No stack trace (errors logged before this update don't have one).</div>`}
-        <button class="btn sm" data-admcopyerr="${i}">Copy details to send me</button>` : ""}</div>`; };
+        <button class="btn sm" data-admcopyerr="${i}">Copy details to send me</button>` : ""}<div class="admacts">${admHandleBtn(e, "err:" + e.key)}</div></div>`; };
   return `<div class="stats"><div class="tiles">${admTile("Open reports", h.openReports)}${admTile("Suspended", h.suspended)}${admTile("App errors · 24h", h.errors, `${h.errors7 || 0} this week`)}${admTile("Limits hit today", h.caps.length)}
       ${admTile("Discover catalog", h.catalogFresh ? "Fresh" : "Stale", h.catalog ? `Updated ${esc(h.catalog)}` : "Never updated")}${admTile("setlist.fm", FEAT.setlist ? "On" : "Off")}${admTile("App build", MY_BUILD)}</div></div>
     <h3 style="margin-top:18px">App errors · last 7 days</h3><div class="ro">Grouped by message, newest first. Each says what it usually means; tap one for who, which build, screen and browser, and the code location. Errors only on builds older than the current one are usually already fixed.</div>
-    ${eg.length ? eg.map(errCard).join("") : `<div class="ro">None. 🤘</div>`}
+    ${admSplit(eg, "errs", e => e.handled, errCard, "None. 🤘")}
     <h3 style="margin-top:18px">Daily limits hit today</h3><div class="ro">Limits per person per day: crew requests, plans, comments, 🤘s, reports. Hitting one now and then is fine; the same person every day is worth a look.</div>
     ${h.caps.length ? h.caps.map(c => `<div class="ro">@${esc(c.who)}: ${esc(c.kind)} (${c.n})</div>`).join("") : `<div class="ro">Nobody today.</div>`}
     <h3 style="margin-top:18px">App Check · last 7 days</h3><div class="ro">Requests with a valid app token vs. without. Turn enforcement on once nearly all are valid.${acAll ? ` ${Math.round(acSum("valid") / acAll * 100)}% valid this week.` : " Not set up yet (needs the reCAPTCHA site key)."}</div>
@@ -6080,4 +6080,32 @@ document.addEventListener("click", e => {
   const g = ((ADM.data.health || {}).errorGroups || [])[Number(t.dataset.admcopyerr)]; if (!g) return;
   const txt = [`Pit Log error: ${g.msg}`, `${g.n}x, ${g.people} people, builds ${g.builds.map(x => x.k).join(",")}`, `Screens: ${g.screens.map(x => x.k).join(",") || "?"}`, `Browsers: ${g.ua.map(x => x.k).join(", ")}`, `Where: ${g.where.map(x => x.k).join(", ")}`, g.stack || ""].join("\n");
   navigator.clipboard.writeText(txt).then(() => toast("Copied. Paste it to me in chat.")).catch(() => toast("Couldn't copy"));
+});
+
+/* ---------- Mark as handled ----------
+   Duplicate shows, spelling groups and errors can be marked handled. They drop out of the counts and alerts and
+   fold into "Show N handled" (with Undo). An error comes back if it happens again; a spelling group comes back if
+   a new spelling turns up. */
+function admSplit(rows, sec, isDone, row, empty){
+  const open = [], done = []; rows.forEach((r, i) => (isDone(r) ? done : open).push([r, i]));
+  if (!rows.length) return `<div class="ro">${empty}</div>`;
+  const show = ADM.showHandled[sec];
+  return `${open.length ? open.map(([r, i]) => row(r, i)).join("") : `<div class="ro">${empty}</div>`}
+    ${done.length ? `<button type="button" class="linkbtn admshowdone" data-admdone="${sec}" aria-expanded="${!!show}">${show ? "Hide" : "Show"} ${done.length} handled</button>${show ? `<div class="admdone">${done.map(([r, i]) => row(r, i)).join("")}</div>` : ""}` : ""}`;
+}
+const admHandleBtn = (x, key) => { key = key || x.key; if (!key) return "";
+  return x.handled ? `<button type="button" class="btn sm ghost" data-admhandle="${esc(key)}" data-undo="1">Undo handled</button>` : `<button type="button" class="btn sm ghost" data-admhandle="${esc(key)}">✓ Mark handled</button>`; };
+document.addEventListener("click", async e => {
+  const t = e.target.closest && e.target.closest("[data-admhandle],[data-admdone]"); if (!t || S.tab !== "admin") return;
+  if (t.dataset.admdone) { ADM.showHandled[t.dataset.admdone] = !ADM.showHandled[t.dataset.admdone]; renderAdmin(); return; }
+  const key = t.dataset.admhandle, undo = !!t.dataset.undo; t.disabled = true;
+  try {
+    const r = await callAccount("adminHandle", { key, undo }); if (r.error) throw new Error(r.error);
+    const d = ADM.data, h = d.health || {};
+    for (const x of [...(d.dupShows || []), ...d.bandDupes, ...d.venueDupes]) if (x.key === key) x.handled = !undo;
+    for (const g of (h.errorGroups || [])) if ("err:" + g.key === key) g.handled = !undo;
+    if (key.startsWith("dup:") && d.pulse) d.pulse.dupShows = (d.dupShows || []).filter(x => !x.handled).length;
+    if (key.startsWith("err:")) { const g = (h.errorGroups || []).find(x => "err:" + x.key === key); if (g && g.last >= Date.now() - 864e5) h.errors = Math.max(0, (h.errors || 0) + (undo ? g.n : -g.n)); if (d.pulse) d.pulse.errors = h.errors; }
+    FEAT.pulse = d.pulse; renderAdmin(); toast(undo ? "Back on the list" : "Marked handled");
+  } catch (err) { t.disabled = false; toast(err.message || "Couldn't save"); }
 });

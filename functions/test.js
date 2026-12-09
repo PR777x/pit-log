@@ -756,5 +756,14 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     r = await F.adminBroadcast({ title: "Hi", body: "Test", test: true, push: false, email: false }, "adm1"); assert.strictEqual(r.activity, 1);
     assert.ok([...store.keys()].some(k => /^users\/adm1\/activity\/news_/.test(k))); assert.ok(![...store.keys()].some(k => /^users\/adm2\/activity\/news_/.test(k)), "test only reaches you"); }
 
+  // 43. Songs are counted per band + song; handled duplicates drop out of the alert count.
+  { store.set("users/adm1/shows/so1", { date: "2024-02-02", lineup: ["Aviana"], venue: "V", songs: { Aviana: ["Oblivion"] } });
+    store.set("users/adm2/shows/so2", { date: "2024-03-03", lineup: ["Mastodon"], venue: "W", songs: { Mastodon: ["Oblivion"] } });
+    let o = await F.adminOverview(); const ob = o.topSongs.filter(x => x.s === "Oblivion");
+    assert.strictEqual(ob.length, 2, "two different songs called Oblivion"); assert.ok(ob.every(x => x.n === 1 && x.band));
+    const d = o.dupShows.find(x => !x.handled); assert.ok(d && d.key);
+    const before = o.pulse.dupShows; await store.set("admin/handled", { items: { [d.key]: Date.now() } });
+    o = await F.adminOverview(); assert.strictEqual(o.pulse.dupShows, before - 1); assert.ok(o.dupShows.find(x => x.key === d.key).handled); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

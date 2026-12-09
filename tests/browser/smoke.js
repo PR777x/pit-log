@@ -62,6 +62,8 @@ require('./run.js')(async (p, shot) => {
     await p.click('[data-anngone]'); assert.ok(!(await has('#annBar')), 'banner hides');
     await p.click('[data-admtab="content"]'); await p.click('[data-admmerge="band|0|0"]'); await p.click('[data-admmerge="band|0|0"]'); await p.waitForTimeout(400);
     assert.ok(await has('[data-admnudge]')); await p.click('[data-admnudge]'); await p.waitForTimeout(300);
+    await p.click('[data-admhandle="dup:fr1:a+b"]'); await p.waitForSelector('[data-admdone="dups"]'); assert.ok(!(await has('.admdl:not(.done)')), 'handled duplicate folds away');
+    await p.click('[data-admdone="dups"]'); await p.click('[data-admhandle="dup:fr1:a+b"][data-undo]'); await p.waitForTimeout(300); assert.ok(await has('.admdl:not(.done)'), 'undo brings it back');
     await p.click('[data-admtab="people"]'); await p.click('[data-admopen="me"]'); assert.ok(/Show details/.test(await p.textContent('.admpd')));
     await p.click('#tab-disc'); await p.waitForTimeout(400);
   });

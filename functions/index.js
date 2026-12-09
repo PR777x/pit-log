@@ -687,13 +687,15 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "traffic") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await trafficReport()); }
   if (action === "admin") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); await rememberAdmin(uid); return res.json(await adminOverview()); }
   if (action === "adminSetlist") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminSetlistNight(SETLISTFM_API_KEY.value(), String((req.body || {}).id || ""), !!(req.body || {}).recheck)); }
-  if (/^admin(Announce|Broadcast|Merge|Export|Nudge)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
+  if (/^admin(Announce|Broadcast|Merge|Export|Nudge|Handle)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
     const b = req.body || {};
     if (action === "adminAnnounce") return res.json(await adminAnnounce(b));
     if (action === "adminBroadcast") return res.json(await adminBroadcast(b, uid));
     if (action === "adminMerge") return res.json(await adminMerge(b));
     if (action === "adminExport") return res.json(await adminExport());
-    if (action === "adminNudge") return res.json(await adminNudge(b)); }
+    if (action === "adminNudge") return res.json(await adminNudge(b));
+    if (action === "adminHandle") { const k = String(b.key || "").slice(0, 300); if (!/^(dup|spell|err):/.test(k)) return res.json({ error: "bad key" });
+      await db.doc("admin/handled").set({ items: { [k]: b.undo ? FieldValue.delete() : Date.now() } }, { merge: true }); return res.json({ ok: true }); } }
   if (action === "adminReports") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminReports()); }
   if (action === "adminAct") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminAct(req.body || {}, uid)); }
   if (action === "tagAnswer") return res.json(await tagAnswer(uid, req.body || {}));
@@ -1298,7 +1300,8 @@ async function adminOverview(){
       for (const b of L.lineup(x)) { const k = nb(b); if (!k) continue; mine.bands.add(k); const e = allBands.get(k) || { name: b, spell: new Map(), shows: 0, people: new Set(), hits: [] }; e.shows++; e.people.add(uid); e.spell.set(b, (e.spell.get(b) || 0) + 1); if (e.hits.length < 150) e.hits.push(hit({ as: b })); allBands.set(k, e); }
       const vk = vKey(x.venue); if (vk) { mine.venues.add(vk); const e = allVenues.get(vk) || { name: x.venue, spell: new Map(), shows: 0, people: new Set(), city: x.city || "", hits: [] }; e.shows++; e.people.add(uid); e.spell.set(x.venue, (e.spell.get(x.venue) || 0) + 1); if (e.hits.length < 150) e.hits.push(hit({ as: x.venue })); allVenues.set(vk, e); }
       for (const [sb, arr] of Object.entries(x.songs || {})) if (Array.isArray(arr)) for (const sg of arr) { const raw = String((sg && (sg.name || sg)) || "").trim(), t = raw.toLowerCase(); if (!t) continue; mine.songs++; songPlays++;
-        const e = allSongs.get(t) || { name: raw, n: 0, people: new Set(), hits: [] }; e.n++; e.people.add(uid); if (e.hits.length < 150) e.hits.push(hit({ by: sb })); allSongs.set(t, e); }
+        // One entry per band + song: "Oblivion" by Aviana and by Mastodon are different songs.
+        const sk = nb(sb) + "|" + t, e = allSongs.get(sk) || { name: raw, band: sb, n: 0, people: new Set(), hits: [] }; e.n++; e.people.add(uid); if (e.hits.length < 150) e.hits.push(hit({ by: sb })); allSongs.set(sk, e); }
     }
     for (const k of Object.keys(media)) media[k] += mine[k];
     const b = bytes.get(uid) || { total: 0 }, gb = b.total / 1e9, us = use.get(ukOf(uid));
@@ -1310,6 +1313,7 @@ async function adminOverview(){
       bands: mine.bands.size, venues: mine.venues.size, bytes: b.total, byKind: b, cost: Math.round(cost * 1000) / 1000 });
   }
   const totalGb = [...bytes.values()].reduce((a, b) => a + b.total, 0) / 1e9;
+  const handledMap = await db.doc("admin/handled").get().then(d => (d.exists && d.data().items) || {}).catch(() => ({}));
   const hitsOut = h => h.slice().sort((a, b) => b.date.localeCompare(a.date)).map(x => ({ ...x, handle: handleOf(users.get(x.uid)), uid: undefined }));
   const top = (m, n) => [...m.values()].sort((a, b) => b.people.size - a.people.size || b.shows - a.shows).slice(0, n).map(e => ({ name: e.name, shows: e.shows, people: e.people.size, city: e.city || "", hits: hitsOut(e.hits) }));
   // Why two spellings were grouped: the difference is often invisible in a list (capital letters, a stray space).
@@ -1318,31 +1322,37 @@ async function adminOverview(){
     if (/^the\s/i.test(a) !== /^the\s/i.test(b)) return "“The” in front";
     if (a.normalize("NFKD").replace(/[\u0300-\u036f]/g, "") === b.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")) return "accents";
     return "punctuation or symbols"; };
-  const dupes = m => [...m.values()].filter(e => e.spell.size > 1).sort((a, b) => b.shows - a.shows).slice(0, 30).map(e => { const sp = [...e.spell.entries()].sort((a, b) => b[1] - a[1]);
-    return { spellings: sp.map(([s, n], i) => ({ s, n, why: i ? why(s, sp[0][0]) : "" })), hits: hitsOut(e.hits) }; });
+  // Handled spelling groups come back if a new spelling shows up (the key lists every spelling).
+  const dupes = (m, kind) => [...m.values()].filter(e => e.spell.size > 1).sort((a, b) => b.shows - a.shows).slice(0, 30).map(e => { const sp = [...e.spell.entries()].sort((a, b) => b[1] - a[1]);
+    const key = `spell:${kind}:` + crypto.createHash("sha256").update(sp.map(([x]) => x).sort().join("\u0001")).digest("hex").slice(0, 16);
+    return { key, handled: !!handledMap[key], spellings: sp.map(([s, n], i) => ({ s, n, why: i ? why(s, sp[0][0]) : "" })), hits: hitsOut(e.hits) }; });
   const { todo, none } = await setlistQueue(byUser, users);
-  const dupShows = dupListings(byUser, users);
+  // Items marked "handled" on the admin page stay out of the counts (they're still listed, folded away).
+  const handled = handledMap;
+  const dupShows = dupListings(byUser, users).map(x => ({ ...x, key: "dup:" + x.uid + ":" + x.shows.map(e => e.id).sort().join("+") })).map(x => ({ ...x, handled: !!handled[x.key] }));
   // Health.
   const ac = await Promise.all(days.slice(-7).map(d => db.doc(`appCheck/${d}`).get().then(x => ({ day: d, ...(x.exists ? x.data() : {}) })).catch(() => ({ day: d }))));
   const caps = (await db.collection("limits").where("day", "==", today).get().catch(() => ({ docs: [] }))).docs.map(d => d.data())
     .flatMap(x => Object.entries(CAPS).filter(([k, cap]) => (x[k] || 0) >= cap).map(([k]) => ({ who: handleOf(users.get(x.uid)), kind: k, n: x[k] })));
   const errs7 = (await db.collection("errors").where("at", ">=", new Date(Date.now() - 7 * 864e5)).limit(500).get().catch(() => ({ docs: [] }))).docs.map(d => d.data());
   const errs = errs7.filter(e => e.at && e.at.toMillis && e.at.toMillis() >= Date.now() - 864e5);
-  const errorGroups = errorReport(errs7, users);
+  // A handled error comes back only if it happens again after you marked it.
+  const errorGroups = errorReport(errs7, users).map(g => ({ ...g, handled: !!handled["err:" + g.key] && handled["err:" + g.key] >= g.last }));
   const months = await db.doc("catalogMeta/months").get();
   const reps = await db.collection("reports").orderBy("at", "desc").limit(100).get();
   const openReports = reps.docs.filter(d => !d.data().status).length;
-  const pulse = { at: Date.now(), setlists: todo.length, reports: openReports, errors: errs.length, caps: caps.length, dupShows: dupShows.length };
+  const errOpen = errs.filter(e => { const k = String(e.msg || "").split("\n")[0].slice(0, 200).replace(/\d+/g, "#"); const h = handled["err:" + k]; return !(h && e.at && e.at.toMillis && h >= e.at.toMillis()); });
+  const pulse = { at: Date.now(), setlists: todo.length, reports: openReports, errors: errOpen.length, caps: caps.length, dupShows: dupShows.filter(x => !x.handled).length };
   await db.doc("admin/pulse").set(pulse);
   return {
     people: people.sort((a, b) => (b.last || "").localeCompare(a.last || "") || b.shows - a.shows),
     totals: { users: users.size, shows: [...byUser.values()].reduce((a, l) => a + l.length, 0), bands: allBands.size, venues: allVenues.size, songs: allSongs.size, songPlays, ...media,
       gb: Math.round(totalGb * 1000) / 1000, kinds, active7: people.filter(p => p.last && p.last >= L.addDays(today, -6)).length, active30: people.filter(p => p.last).length },
     cost: { storage: Math.max(0, totalGb - PRICE.freeGb) * PRICE.gbMonth, download: Math.max(0, totalGb * PRICE.viewsPerMonth - PRICE.freeDownloadGb) * PRICE.gbDownload, listStorage: totalGb * PRICE.gbMonth, listDownload: totalGb * PRICE.viewsPerMonth * PRICE.gbDownload, price: PRICE },
-    topBands: top(allBands, 25), topVenues: top(allVenues, 25), topSongs: [...allSongs.values()].sort((a, b) => b.n - a.n).slice(0, 25).map(e => ({ s: e.name, n: e.n, people: e.people.size, hits: hitsOut(e.hits) })),
-    bandDupes: dupes(allBands), venueDupes: dupes(allVenues), dupShows,
+    topBands: top(allBands, 25), topVenues: top(allVenues, 25), topSongs: [...allSongs.values()].sort((a, b) => b.n - a.n || b.people.size - a.people.size).slice(0, 25).map(e => ({ s: e.name, band: e.band, n: e.n, people: e.people.size, hits: hitsOut(e.hits) })),
+    bandDupes: dupes(allBands, "band"), venueDupes: dupes(allVenues, "venue"), dupShows,
     setlists: { todo: todo.slice(0, 400), todoCount: todo.length, none: none.slice(0, 200), noneCount: none.length },
-    health: { appCheck: ac, caps, errors: errs.length, errors7: errs7.length, errorGroups,
+    health: { appCheck: ac, caps, errors: errOpen.length, errors7: errs7.length, errorGroups,
       catalog: months.exists ? months.data().updated : "", catalogFresh: months.exists && months.data().updated === today, openReports, suspended: people.filter(p => p.suspended).length },
     pulse
   };
@@ -1424,7 +1434,7 @@ function errorReport(errs, users){
     g.set(k, x);
   }
   const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => ({ k, n }));
-  return [...g.values()].sort((a, b) => b.last - a.last).slice(0, 20).map(x => ({ msg: x.msg, n: x.n, people: x.people.size, who: [...x.people].slice(0, 5).map(u => handleOf(users.get(u))),
+  return [...g.entries()].map(([key, x]) => ({ ...x, key })).sort((a, b) => b.last - a.last).slice(0, 20).map(x => ({ key: x.key, msg: x.msg, n: x.n, people: x.people.size, who: [...x.people].slice(0, 5).map(u => handleOf(users.get(u))),
     first: x.first, last: x.last, builds: top(x.builds), screens: top(x.screens), where: top(x.where), ua: top(x.ua), stack: x.stack, hint: errorHint(x.msg) }));
 }
 async function adminNudge({ uid, date }){ // date: the (first) day of the flagged pair
