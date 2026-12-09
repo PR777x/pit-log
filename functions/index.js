@@ -578,8 +578,8 @@ async function runCatalog({ apiKey, now = new Date(), fetchImpl, pause, states, 
     return out;
   } finally { await lock.set({ until: 0 }); }
 }
-// Hourly from 3 AM to noon ET: each run picks up the states not refreshed yet today.
-exports.refreshCatalog = onSchedule({ schedule: "17 3-12 * * *", timeZone: "America/New_York", secrets: [TICKETMASTER_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, () => runCatalog());
+// Hourly: each run picks up the states not refreshed yet today (most days they are all done by about 4 AM ET; later runs just catch any that failed).
+exports.refreshCatalog = onSchedule({ schedule: "17 * * * *", timeZone: "America/New_York", secrets: [TICKETMASTER_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, () => runCatalog());
 // Someone set their area: if that state hasn't been refreshed today, fetch it now (about 10–30 seconds).
 async function areaFetch(stIn){
   const st = String(stIn || "").toUpperCase(); if (!C.ALL_STATES.includes(st)) return { error: "unknown state" };
