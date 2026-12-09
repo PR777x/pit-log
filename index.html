@@ -33,7 +33,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pirata+One&family=Barlow+Condensed:wght@400;500;600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=115">
+<link rel="stylesheet" href="styles.css?v=116">
 </head>
 <body>
 
@@ -138,7 +138,7 @@
     <p class="ro" id="signinMsg" role="alert"></p>
     <p class="ro">You choose who sees what. By signing up you agree to the <a class="suplink" href="terms.html">Terms</a>, <a class="suplink" href="rules.html">Community rules</a> and <a class="suplink" href="privacy.html">Privacy policy</a>.</p>
     <p class="ro">Trouble signing in? Email <a class="suplink" href="mailto:support@thepitlog.com?subject=Pit%20Log%20sign-in%20help">support@thepitlog.com</a></p>
-    <p class="ro" style="opacity:.5">build 115</p>
+    <p class="ro" style="opacity:.5">build 116</p>
     <p class="ro" id="inapp" hidden>Opened inside another app? Use ⋮ → <b>Open in Chrome</b> (or Safari on iPhone) for sign-in to work.</p>
   </div>
   <footer class="lfoot"><span>Pit Log · Every show. Every pit.</span><span><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="rules.html">Rules</a> · <a href="mailto:support@thepitlog.com">support@thepitlog.com</a></span></footer>
@@ -150,6 +150,8 @@
     <p class="ro">Friends find you by username.</p>
     <label class="field"><span class="lbl">Your name</span><input id="setupName" maxlength="40" placeholder="Ex: Sam Rivera"></label>
     <label class="field"><span class="lbl">Username</span><input id="setupHandle" maxlength="20" autocapitalize="none" spellcheck="false" placeholder="Ex: riff_raider"></label>
+    <label class="field"><span class="lbl">Your ZIP code <span class="ro">(optional)</span></span><input id="setupZip" inputmode="numeric" maxlength="5" placeholder="Ex: 19446" autocomplete="postal-code"></label>
+    <p class="ro" style="margin-top:-4px;font-size:13px">So Discover shows tours near you and tour alerts are for shows you can get to. Only the rough area is kept, and only you see it.</p>
     <p class="ro" id="setupMsg" role="alert" style="color:var(--rust)"></p>
     <button class="btn red gbtn" id="setupGo" type="submit">Enter the pit</button>
   </form>
@@ -207,7 +209,7 @@
 <div id="modalRoot"></div>
 <div id="toastRoot"></div>
 
-<!-- app.js?v=115 (marker for older versions checking for updates) -->
+<!-- app.js?v=116 (marker for older versions checking for updates) -->
 <script>
 /* If the app can't start (bad connection, stale cache, a crash while loading), show a way out instead of a stuck screen. */
 (function(){
@@ -233,6 +235,6 @@
   setTimeout(function(){ fail("timeout"); }, 20000);
 })();
 </script>
-<script type="module" src="app.min.js?v=115"></script>
+<script type="module" src="app.min.js?v=116"></script>
 </body>
 </html>

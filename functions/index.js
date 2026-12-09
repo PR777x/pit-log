@@ -453,7 +453,12 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
     for (const s of allMine) if (s.date >= today && L.lineup(s).length) { const lu = L.lineup(s); myTours.add(tourKey(lu, s.coHead)); myTours.add("h:" + C.normBand(lu[0])); if (s.tour && C.normBand(s.tour).length >= 4) myTours.add("t:" + C.normBand(s.tour)); }
     const onMyTour = (lu, co, tour) => myTours.has(tourKey(lu, co)) || myTours.has("h:" + C.normBand(lu[0] || "")) || (!!tour && myTours.has("t:" + C.normBand(tour)));
     const bucket = new Set((Array.isArray(u.data().bucket) ? u.data().bucket : []).map(C.normBand).filter(Boolean));
-    const announced = recent.filter(r => r.f >= weekAgo && r.d >= today && r.l.some(b => myBands.has(C.normBand(b)) || bucket.has(C.normBand(b))))
+    // Only shows in reach: the person's area (their state, plus neighbors when they'll travel 40+ miles), or the
+    // original region when they haven't set one. Every state is in the catalog now.
+    const home = await db.doc(`users/${uid}/prefs/home`).get().then(d => d.exists ? d.data() : null).catch(() => null);
+    const reach = new Set(home && home.state ? C.near(String(home.state).toUpperCase(), home.radius) : C.STATES);
+    const inReach = city => reach.has(C.stateOf(city) || "PA");
+    const announced = recent.filter(r => inReach(r.y) && r.f >= weekAgo && r.d >= today && r.l.some(b => myBands.has(C.normBand(b)) || bucket.has(C.normBand(b))))
       .filter(r => !allMine.some(s => L.sameShow(s, { date: r.d, lineup: r.l, venue: r.v })) && !onMyTour(r.l, !!r.c, r.t))
       .map(r => ({ r, bk: r.l.some(b => bucket.has(C.normBand(b))) })).sort((a, b) => (b.bk - a.bk) || a.r.d.localeCompare(b.r.d))
       .slice(0, 8).map(({ r, bk }) => ({ ...L.showSummary({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y }), url: r.u, note: bk ? "On your bucket list" : "" }));
@@ -463,7 +468,7 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
       const keys = [...bucket];
       for (let i = 0; i < keys.length; i += 30) {
         const snap = await db.collection("catalog").where("bandKeys", "array-contains-any", keys.slice(i, i + 30)).limit(200).get();
-        for (const d of snap.docs) { const c = d.data(); if (c.date >= today && c.date <= L.addDays(today, 180) && c.status !== "cancelled") onSale.push(c); }
+        for (const d of snap.docs) { const c = d.data(); if (c.date >= today && c.date <= L.addDays(today, 180) && c.status !== "cancelled" && inReach(c.city)) onSale.push(c); }
       }
     }
     const shownNow = new Set(announced.map(a => a.date + "|" + a.venue));
@@ -498,50 +503,92 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
   }
   logger.info(`weekly recap sent to ${sent} people`);
 }
-/* ---------- show catalog (daily, from Ticketmaster) ---------- */
-async function runCatalog({ apiKey, now = new Date(), fetchImpl, pause } = {}){
-  const key = apiKey !== undefined ? apiKey : TICKETMASTER_API_KEY.value();
-  if (!key || key === "none") { logger.info("show catalog: no Ticketmaster key yet, skipping"); return { skipped: true }; }
-  const today = L.todayET(now);
-  const [idxDoc, recDoc] = await Promise.all([db.doc("catalogMeta/index").get(), db.doc("catalogMeta/recent").get()]);
-  let index = {}, recent = [];
-  try { index = JSON.parse((idxDoc.exists && idxDoc.data().data) || "{}"); } catch (_) {}
-  try { recent = JSON.parse((recDoc.exists && recDoc.data().data) || "[]"); } catch (_) {}
-  // States: the base region plus wherever people have set their area (Settings → Discover area).
-  let homes = [];
-  try { const hs = await db.collectionGroup("prefs").get(); homes = hs.docs.filter(d => d.id === "home").map(d => d.data()); } catch (e) { logger.warn("homes", e.message); }
-  const states = C.statesFor(homes);
-  const { shows, calls } = await C.fetchAll({ apiKey: key, today, states, fetchImpl, pause, log: m => logger.warn(m) });
+/* ---------- show catalog (from Ticketmaster), state by state ----------
+   Every US state (and DC) is refreshed once a day. A run handles states one at a time until its time budget is
+   used, so the hourly job spreads the ~50 states across the early morning instead of needing one long run.
+   Each state keeps its own index (catalogIdx/<ST>) of what's stored, its own Discover docs
+   (catalogMonths/<month>_<ST>), and its share of "just announced" (catalogMeta/recent). Someone setting their
+   area in a state that wasn't refreshed today gets that state fetched right away (account action "areaFetch"). */
+const idxOf = d => { try { return JSON.parse((d.exists && d.data().data) || "{}"); } catch (_) { return {}; } };
+async function catalogMigrate(){
+  // One-time: split the old single index (catalogMeta/index) into per-state ones, using each show's city.
+  const flag = await db.doc("catalogMeta/split").get(); if (flag.exists) return;
+  const legacy = idxOf(await db.doc("catalogMeta/index").get()), per = {};
+  if (Object.keys(legacy).length) { const all = await db.collection("catalog").get();
+    for (const d of all.docs) { const e = legacy[d.id]; if (!e) continue; const st = C.stateOf(d.data().city) || "XX"; (per[st] = per[st] || {})[d.id] = e; } }
+  for (const [st, ix] of Object.entries(per)) await db.doc(`catalogIdx/${st}`).set({ data: JSON.stringify(ix), count: Object.keys(ix).length, updated: L.todayET() });
+  await db.doc("catalogMeta/split").set({ at: Date.now(), states: Object.keys(per).length });
+}
+async function catalogState(key, st, { today, fetchImpl, pause }){
+  const ixRef = db.doc(`catalogIdx/${st}`), index = idxOf(await ixRef.get());
+  const { shows: raw, calls } = await C.fetchAll({ apiKey: key, today, states: [st], fetchImpl, pause, log: m => logger.warn(m) });
+  const shows = raw.filter(x => (C.stateOf(x.city) || st) === st);
   // If Ticketmaster hiccups and returns nothing, don't treat that as "every show was cancelled".
-  if (!shows.length && Object.keys(index).length) { logger.error(`show catalog: 0 shows from ${calls} calls; leaving the catalog alone`); return { aborted: true }; }
-  const p = C.plan({ shows, index, recent, today });
+  if (!shows.length && Object.keys(index).length) { logger.error(`show catalog ${st}: 0 shows from ${calls} calls; left alone`); return { st, calls, aborted: true }; }
+  const recDoc = await db.doc("catalogMeta/recent").get(); let recent = []; try { recent = JSON.parse((recDoc.exists && recDoc.data().data) || "[]"); } catch (_) {}
+  const mine = recent.filter(r => (C.stateOf(r.y) || "PA") === st), others = recent.filter(r => (C.stateOf(r.y) || "PA") !== st);
+  const p = C.plan({ shows, index, recent: mine, today });
   const ops = [...p.writes.map(w => ({ ref: db.doc(`catalog/${w.id}`), data: (({ isNew, isAdd, key: _k, ...rest }) => ({ ...rest, updatedAt: today }))(w) })),
                ...p.deletes.map(id => ({ ref: db.doc(`catalog/${id}`), del: true }))];
-  for (let i = 0; i < ops.length; i += 400) {
-    const b = db.batch();
-    for (const o of ops.slice(i, i + 400)) o.del ? b.delete(o.ref) : b.set(o.ref, o.data);
-    await b.commit();
-  }
-  await db.doc("catalogMeta/index").set({ data: JSON.stringify(p.nextIndex), count: Object.keys(p.nextIndex).length, updated: today });
-  // Discover page: one doc per month of upcoming shows, plus the list of months.
-  // "2026-12" keeps the original region in one doc (older app versions read it); "2026-12_PA" docs
-  // hold every fetched state separately, and the months list says which exist.
-  const shards = C.monthShards(shows, p.nextIndex, today, { only: C.STATES }), byState = C.stateShards(shows, p.nextIndex, today);
-  const months = [...new Set([...Object.keys(shards), ...Object.keys(byState).map(k => k.split("_")[0])])].sort();
-  const oldMonths = await db.doc("catalogMeta/months").get();
-  const prevList = (oldMonths.exists && oldMonths.data().list) || [];
-  const prev = new Set([...prevList.map(x => x.m), ...prevList.flatMap(x => Object.keys(x.st || {}).map(st => `${x.m}_${st}`))]);
-  const docs = { ...Object.fromEntries(Object.entries(shards)), ...byState }, ids = Object.keys(docs);
-  for (let i = 0; i < ids.length; i += 400) { const b = db.batch(); for (const id of ids.slice(i, i + 400)) b.set(db.doc(`catalogMonths/${id}`), { data: JSON.stringify(docs[id]), count: docs[id].length, updated: today }); await b.commit(); }
+  for (let i = 0; i < ops.length; i += 400) { const b = db.batch(); for (const o of ops.slice(i, i + 400)) o.del ? b.delete(o.ref) : b.set(o.ref, o.data); await b.commit(); }
+  await ixRef.set({ data: JSON.stringify(p.nextIndex), count: Object.keys(p.nextIndex).length, updated: today });
+  // Discover docs for this state, and the months list (which months have shows in which states).
+  const shards = C.stateShards(shows, p.nextIndex, today), mine2 = Object.fromEntries(Object.entries(shards).filter(([k]) => k.endsWith("_" + st)));
+  const mRef = db.doc("catalogMeta/months"), md = await mRef.get(), M = md.exists ? md.data() : {};
+  const list = new Map(((M.list || []).filter(x => x.m >= today.slice(0, 7))).map(x => [x.m, { m: x.m, st: { ...(x.st || {}) } }]));
+  const before = [...list.values()].filter(x => x.st[st]).map(x => `${x.m}_${st}`);
+  for (const x of list.values()) delete x.st[st];
+  for (const [k, rows] of Object.entries(mine2)) { const m = k.split("_")[0]; const e = list.get(m) || { m, st: {} }; e.st[st] = rows.length; list.set(m, e); }
+  const ids = Object.keys(mine2);
+  for (let i = 0; i < ids.length; i += 400) { const b = db.batch(); for (const id of ids.slice(i, i + 400)) b.set(db.doc(`catalogMonths/${id}`), { data: JSON.stringify(mine2[id]), count: mine2[id].length, updated: today }); await b.commit(); }
   const mb = db.batch();
-  for (const id of prev) if (!docs[id]) mb.delete(db.doc(`catalogMonths/${id}`));
-  mb.set(db.doc("catalogMeta/months"), { list: months.map(m => ({ m, n: (shards[m] || []).length, st: Object.fromEntries(Object.keys(byState).filter(k => k.startsWith(m + "_")).map(k => [k.split("_")[1], byState[k].length])) })), states, updated: today });
+  for (const id of before) if (!mine2[id]) mb.delete(db.doc(`catalogMonths/${id}`));
+  const months = [...list.values()].filter(x => Object.keys(x.st).length).sort((a, b) => a.m.localeCompare(b.m)).map(x => ({ m: x.m, n: Object.values(x.st).reduce((a, n) => a + n, 0), st: x.st }));
+  mb.set(mRef, { list: months, states: [...new Set(months.flatMap(x => Object.keys(x.st)))].sort(), runs: { ...(M.runs || {}), [st]: today }, updated: today });
+  mb.set(db.doc("catalogMeta/recent"), { data: JSON.stringify([...others, ...p.nextRecent].sort((a, b) => b.f.localeCompare(a.f) || a.d.localeCompare(b.d)).slice(0, 4000)), count: others.length + p.nextRecent.length, updated: today });
   await mb.commit();
-  await db.doc("catalogMeta/recent").set({ data: JSON.stringify(p.nextRecent), count: p.nextRecent.length, updated: today });
-  logger.info(`show catalog: ${shows.length} listings from ${calls} calls; ${p.added} added${p.backfill ? " (first load, not counted as announcements)" : ""}, ${p.writes.length - p.added} updated, ${p.deletes.length} removed`);
-  return { added: p.added, announced: p.announced, updated: p.writes.length - p.added, removed: p.deletes.length, total: Object.keys(p.nextIndex).length };
+  return { st, calls, added: p.added, announced: p.announced, updated: p.writes.length - p.added, removed: p.deletes.length, total: Object.keys(p.nextIndex).length, backfill: p.backfill };
 }
-exports.refreshCatalog = onSchedule({ schedule: "17 5 * * *", timeZone: "America/New_York", secrets: [TICKETMASTER_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, () => runCatalog());
+async function runCatalog({ apiKey, now = new Date(), fetchImpl, pause, states, budgetMs = 420000 } = {}){
+  const key = apiKey !== undefined ? apiKey : TICKETMASTER_API_KEY.value();
+  if (!key || key === "none") { logger.info("show catalog: no Ticketmaster key yet, skipping"); return { skipped: true }; }
+  const today = L.todayET(now), t0 = Date.now();
+  // One run at a time (the hourly job and an on-demand area fetch could overlap).
+  const lock = db.doc("catalogMeta/lock"), lk = await lock.get();
+  if (lk.exists && (lk.data().until || 0) > Date.now()) return { busy: true };
+  await lock.set({ until: Date.now() + budgetMs + 120000 });
+  try {
+    await catalogMigrate();
+    let todo = states;
+    if (!todo) {
+      let homes = []; try { const hs = await db.collectionGroup("prefs").get(); homes = hs.docs.filter(d => d.id === "home").map(d => d.data()); } catch (e) { logger.warn("homes", e.message); }
+      const md = await db.doc("catalogMeta/months").get(), runs = (md.exists && md.data().runs) || {};
+      todo = C.statesFor(homes).filter(st => runs[st] !== today);
+    }
+    const out = { added: 0, announced: 0, updated: 0, removed: 0, total: 0, calls: 0, states: [], aborted: 0 };
+    for (const st of todo) {
+      if (Date.now() - t0 > budgetMs) break;
+      const r = await catalogState(key, st, { today, fetchImpl, pause });
+      out.calls += r.calls; out.states.push(st);
+      if (r.aborted) { out.aborted++; continue; }
+      for (const k of ["added", "announced", "updated", "removed", "total"]) out[k] += r[k] || 0;
+    }
+    logger.info(`show catalog: ${out.states.length} state(s) (${out.states.join(" ")}), ${out.calls} calls; ${out.added} added, ${out.updated} updated, ${out.removed} removed`);
+    if (out.states.length && out.aborted === out.states.length) return { aborted: true };
+    return out;
+  } finally { await lock.set({ until: 0 }); }
+}
+// Hourly from 3 AM to noon ET: each run picks up the states not refreshed yet today.
+exports.refreshCatalog = onSchedule({ schedule: "17 3-12 * * *", timeZone: "America/New_York", secrets: [TICKETMASTER_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, () => runCatalog());
+// Someone set their area: if that state hasn't been refreshed today, fetch it now (about 10–30 seconds).
+async function areaFetch(stIn){
+  const st = String(stIn || "").toUpperCase(); if (!C.ALL_STATES.includes(st)) return { error: "unknown state" };
+  const md = await db.doc("catalogMeta/months").get(), runs = (md.exists && md.data().runs) || {};
+  if (runs[st] === L.todayET()) return { ready: true };
+  const r = await runCatalog({ states: [st], budgetMs: 80000 });
+  return r.busy ? { queued: true } : r.skipped ? { queued: true } : { fetched: true, shows: r.total || 0 };
+}
+module.exports.areaFetch = areaFetch;
 module.exports.runCatalog = runCatalog;
 
 exports.weeklyRecap = onSchedule({ schedule: "2 * * * *", timeZone: "UTC", secrets: [RESEND_API_KEY], timeoutSeconds: 540 }, () => runRecap(new Date(), { hourly: true }));
@@ -643,7 +690,7 @@ async function cachedPast(key, body){
   await ref.set({ at: Date.now(), data: JSON.stringify(out) });
   return out;
 }
-exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.github\.io$/], secrets: [RESEND_API_KEY, SETLISTFM_API_KEY, MERCHBABES_SYNC_SECRET], timeoutSeconds: 120, memory: "512MiB" }, async (req, res) => {
+exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.github\.io$/], secrets: [RESEND_API_KEY, SETLISTFM_API_KEY, MERCHBABES_SYNC_SECRET, TICKETMASTER_API_KEY], timeoutSeconds: 120, memory: "512MiB" }, async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   const m = String(req.headers.authorization || "").match(/^Bearer (.+)$/); if (!m) return res.status(401).json({ error: "sign in first" });
   let tok; try { tok = await getAuth().verifyIdToken(m[1]); } catch (_) { return res.status(401).json({ error: "sign in again" }); }
@@ -699,6 +746,7 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "adminReports") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminReports()); }
   if (action === "adminAct") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminAct(req.body || {}, uid)); }
   if (action === "tagAnswer") return res.json(await tagAnswer(uid, req.body || {}));
+  if (action === "areaFetch") return res.json(await areaFetch((req.body || {}).state));
   if (action === "bandInfo") {
     const band = String((req.body && req.body.band) || "").trim().slice(0, 80); if (!band) return res.status(400).json({ error: "which band?" });
     const key = "b3_" + A.norm(band).slice(0, 80); if (key.length < 3) return res.json({ found: false, name: band });
@@ -859,7 +907,9 @@ async function runPushHourly(now = new Date()){
     if (lp.hour === 10 && m.pushAnn !== lp.date && pushPrefOn(d, "announce") && Array.isArray(d.bucket) && d.bucket.length) {
       if (!recent) { const r = await db.doc("catalogMeta/recent").get(); recent = r.exists ? JSON.parse(r.data().data || "[]") : []; }
       const want = new Set(d.bucket.map(C.normBand)), today = lp.date;
-      const hits = recent.filter(r => r.f && L.daysBetween(r.f, today) <= 0 && (r.l || []).some(b => want.has(C.normBand(b))));
+      const home = await db.doc(`users/${u.id}/prefs/home`).get().then(x => x.exists ? x.data() : null).catch(() => null);
+      const reach = new Set(home && home.state ? C.near(String(home.state).toUpperCase(), home.radius) : C.STATES);
+      const hits = recent.filter(r => r.f && L.daysBetween(r.f, today) <= 0 && reach.has(C.stateOf(r.y) || "PA") && (r.l || []).some(b => want.has(C.normBand(b))));
       if (hits.length) { const b = (hits[0].l || []).find(x => want.has(C.normBand(x))) || hits[0].l[0];
         sent += await pushTo(u.id, "announce", { title: "New tour dates 🔥", body: `${b}: ${hits[0].v}, ${hits[0].d}${hits.length > 1 ? ` (+${hits.length - 1} more)` : ""}`, url: "./?go=disc", tag: "ann" }, d); }
       patch.pushAnn = lp.date;
@@ -1353,7 +1403,8 @@ async function adminOverview(){
     bandDupes: dupes(allBands, "band"), venueDupes: dupes(allVenues, "venue"), dupShows,
     setlists: { todo: todo.slice(0, 400), todoCount: todo.length, none: none.slice(0, 200), noneCount: none.length },
     health: { appCheck: ac, caps, errors: errOpen.length, errors7: errs7.length, errorGroups,
-      catalog: months.exists ? months.data().updated : "", catalogFresh: months.exists && months.data().updated === today, openReports, suspended: people.filter(p => p.suspended).length },
+      catalog: months.exists ? months.data().updated : "", catalogFresh: months.exists && months.data().updated === today,
+      catalogStates: months.exists ? Object.values(months.data().runs || {}).filter(d => d === today).length : 0, catalogTotal: C.ALL_STATES.length, openReports, suspended: people.filter(p => p.suspended).length },
     pulse
   };
 }

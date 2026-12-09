@@ -144,7 +144,7 @@ function admHealth(d){
         ${e.stack ? `<pre class="admstack">${esc(e.stack)}</pre>` : `<div class="ro">No stack trace (errors logged before this update don't have one).</div>`}
         <button class="btn sm" data-admcopyerr="${i}">Copy details to send me</button>` : ""}<div class="admacts">${admHandleBtn(e, "err:" + e.key)}</div></div>`; };
   return `<div class="stats"><div class="tiles">${admTile("Open reports", h.openReports)}${admTile("Suspended", h.suspended)}${admTile("App errors · 24h", h.errors, `${h.errors7 || 0} this week`)}${admTile("Limits hit today", h.caps.length)}
-      ${admTile("Discover catalog", h.catalogFresh ? "Fresh" : "Stale", h.catalog ? `Updated ${esc(h.catalog)}` : "Never updated")}${admTile("setlist.fm", FEAT.setlist ? "On" : "Off")}${admTile("App build", MY_BUILD)}</div></div>
+      ${admTile("Discover catalog", h.catalogTotal ? `${h.catalogStates || 0}/${h.catalogTotal}` : (h.catalogFresh ? "Fresh" : "Stale"), h.catalogTotal ? "states refreshed today" : (h.catalog ? `Updated ${esc(h.catalog)}` : "Never updated"))}${admTile("setlist.fm", FEAT.setlist ? "On" : "Off")}${admTile("App build", MY_BUILD)}</div></div>
     <h3 style="margin-top:18px">App errors · last 7 days</h3><div class="ro">Grouped by message, newest first. Each says what it usually means; tap one for who, which build, screen and browser, and the code location. Errors only on builds older than the current one are usually already fixed.</div>
     ${admSplit(eg, "errs", e => e.handled, errCard, "None. 🤘")}
     <h3 style="margin-top:18px">Daily limits hit today</h3><div class="ro">Limits per person per day: crew requests, plans, comments, 🤘s, reports. Hitting one now and then is fine; the same person every day is worth a look.</div>

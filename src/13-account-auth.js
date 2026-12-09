@@ -87,6 +87,8 @@ async function saveProfile(){
   const msg = $("#setupMsg"); msg.textContent = "";
   if (!name) { msg.textContent = "Add your name."; return; }
   if (!HANDLE_RE.test(h)) { msg.textContent = "Usernames are 3–20 lowercase letters, numbers or _."; return; }
+  const zip = ($("#setupZip") || {}).value ? $("#setupZip").value.trim() : "";
+  if (zip && !/^\d{5}$/.test(zip)) { msg.textContent = "ZIP codes are 5 digits (or leave it blank)."; return; }
   const btn = $("#setupGo"); btn.disabled = true;
   try {
     const taken = await getDoc(doc(fdb, "handles", h));
@@ -97,6 +99,9 @@ async function saveProfile(){
     b.set(doc(fdb, "users", ME.uid), prof);
     await b.commit();
     PROFILE = prof; cacheProfile(); enterApp();
+    // Area from sign-up: look up the ZIP and save it (100 mile radius; changeable in Settings).
+    if (zip) callAccount("geoZip", { zip }).then(g => g && g.state && saveHome({ zip, lat: g.lat, lng: g.lng, state: g.state, place: g.place || "", radius: 100 })).catch(() => {});
+    else try { localStorage.setItem("pitlog.areaAsk." + ME.uid, String(Date.now() + 864e5)); } catch (_) {}
   } catch (e) { console.error(e); msg.textContent = e.code === "permission-denied" ? `@${h} is taken, or the Firestore rules aren't published yet.` : "Couldn't save: " + (e.code || e.message); btn.disabled = false; }
 }
 

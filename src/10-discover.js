@@ -34,9 +34,14 @@ function discStates(st){
   if (st && st !== "near") return [st];
   return avail;
 }
+// Every state is in the catalog now, so "All states" would mean hundreds of documents. It loads the next 3 months
+// unless you ask for later ones; a set area (a few states) loads everything.
+const ALLSTATE_MONTHS = 3;
+const discLimited = st => discStates(st).length > 12 && !DISC.allMonths;
 function discKeys(st){
   if (!DISC.split) return (DISC.months || []).map(x => x.m);
-  const want = discStates(st); return (DISC.months || []).flatMap(x => want.filter(w => x.st && x.st[w]).map(w => `${x.m}_${w}`));
+  const want = discStates(st), months = discLimited(st) ? (DISC.months || []).slice(0, ALLSTATE_MONTHS) : (DISC.months || []);
+  return months.flatMap(x => want.filter(w => x.st && x.st[w]).map(w => `${x.m}_${w}`));
 }
 const discRows = st => discKeys(st).flatMap(k => DISC.data.get(k) || []);
 function loadDiscover(st){
@@ -57,7 +62,9 @@ const radiusLabel = mi => KM() ? `${Math.round(Number(mi) * 1.609344)} km` : `${
 const homeKey = () => "pitlog.home." + (ME && ME.uid);
 async function loadHome(){
   try { const c = JSON.parse(localStorage.getItem(homeKey()) || "null"); if (c && c.state) S.home = c; } catch (_) {}
-  try { const d = await getDoc(doc(fdb, "users", ME.uid, "prefs", "home")); S.home = d.exists() && d.data().state ? d.data() : null; try { localStorage.setItem(homeKey(), JSON.stringify(S.home)); } catch (_) {} } catch (e) { console.warn("home", e); }
+  try { const d = await getDoc(doc(fdb, "users", ME.uid, "prefs", "home")); S.home = d.exists() && d.data().state ? d.data() : null; try { localStorage.setItem(homeKey(), JSON.stringify(S.home)); } catch (_) {} } catch (e) { console.warn("home", e); return; }
+  // No area yet: ask once (then every 2 weeks after Not now), with why it helps.
+  if (!S.home) setTimeout(askArea, 1800);
   if (S.home && !S.disc.stSet) S.disc.st = "near";
   if (S.tab === "disc" && S.disc.view !== "past" && S.disc.view !== "bands") renderDiscover();
 }
@@ -66,22 +73,37 @@ async function saveHome(h){
   try { if (h) await setDoc(doc(fdb, "users", ME.uid, "prefs", "home"), { ...h, at: new Date().toISOString() }); else await deleteDoc(doc(fdb, "users", ME.uid, "prefs", "home")); }
   catch (e) { handleWriteErr(e); return; }
   S.disc.st = h ? "near" : ""; S.disc.stSet = true; try { localStorage.setItem("pitlog.discSt", S.disc.st); } catch (_) {}
+  if (h && h.state) fetchArea(h.state);
   if (S.tab === "disc") renderDiscover(); else if (S.tab === "settings") renderSettings();
 }
-function homeAreaModal(){
+function askArea(){
+  if (S.home || !ME || $("#modalRoot").innerHTML.trim() || S.open) return;
+  let until = 0; try { until = Number(localStorage.getItem("pitlog.areaAsk." + ME.uid) || 0); } catch (_) {}
+  if (until > Date.now()) return;
+  homeAreaModal(true);
+}
+// Area saved: if that state's tour dates weren't refreshed yet today, fetch them now instead of tomorrow morning.
+async function fetchArea(st){
+  try {
+    const r = await callAccount("areaFetch", { state: st });
+    if (r && r.fetched) { DISC.meta = null; DISC.data = new Map(); toast(`Tour dates for ${st} are in`, 2600); if (S.tab === "disc") renderDiscover(); else if (S.tab === "home") renderHome(); }
+  } catch (_) {}
+}
+function homeAreaModal(ask){
   const h = S.home || {}, root = $("#modalRoot"), states = Object.keys(NEIGHBORS).sort();
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Your area"><div class="mbox">
-    <h3>Your area</h3>
-    <div class="ro">Discover shows tours within the distance you'll travel. We only keep the rough location of your ZIP code, and only you can see it.</div>
+    <h3>${ask ? "Where do you catch shows?" : "Your area"}</h3>
+    ${ask ? `<div class="ro">Set your ZIP and how far you'll travel. Discover then shows tours near you instead of every state, and tour alerts for your bucket list only cover shows you can actually get to.</div>` : ""}
+    <div class="ro">We only keep the rough location of your ZIP code, and only you can see it.</div>
     <label class="field"><span class="lbl">ZIP code</span><input id="haZip" inputmode="numeric" maxlength="5" value="${esc(h.zip || "")}" placeholder="Ex: 19446" autocomplete="postal-code"></label>
     <label class="field"><span class="lbl">How far will you go?</span><select id="haRad">${RADII.map(r => `<option value="${r}" ${Number(h.radius || 100) === r ? "selected" : ""}>${radiusLabel(r)}</option>`).join("")}</select></label>
     <div class="ro" id="haMsg" role="status"></div>
     <details class="hastate"><summary class="ro">No ZIP? Pick a state instead</summary><select id="haState" aria-label="State"><option value="">Choose a state</option>${states.map(x => `<option ${h.state === x && !h.zip ? "selected" : ""}>${x}</option>`).join("")}</select></details>
-    <div class="mbtns">${S.home ? `<button class="btn ghost" data-haclear>Clear</button>` : ""}<button class="btn ghost" data-hax>Cancel</button><button class="btn red" data-hasave>Save</button></div>
+    <div class="mbtns">${S.home ? `<button class="btn ghost" data-haclear>Clear</button>` : ""}<button class="btn ghost" data-hax>${ask ? "Not now" : "Cancel"}</button><button class="btn red" data-hasave>Save</button></div>
   </div></div>`;
   root.onclick = async e => {
     const b = e.target.closest("button"); if (!b) return;
-    if (b.hasAttribute("data-hax")) { root.innerHTML = ""; root.onclick = null; }
+    if (b.hasAttribute("data-hax")) { root.innerHTML = ""; root.onclick = null; if (ask) try { localStorage.setItem("pitlog.areaAsk." + ME.uid, String(Date.now() + 14 * 864e5)); } catch (_) {} }
     else if (b.hasAttribute("data-haclear")) { root.innerHTML = ""; root.onclick = null; await saveHome(null); toast("Area cleared"); }
     else if (b.hasAttribute("data-hasave")) {
       const zip = $("#haZip").value.trim(), radius = Number($("#haRad").value), st = $("#haState").value, msg = $("#haMsg");
@@ -326,6 +348,7 @@ function drawDiscover0(){
   const extra = [res.hiddenGoing && !d.sameTour ? `${res.hiddenGoing} you have a date for` : "", res.hiddenByMe && !d.showHidden ? `${res.hiddenByMe} hidden` : ""].filter(Boolean);
   box.innerHTML = `<div class="dsum"><button class="dwhere" data-dfilters>📍 ${esc(discWhereLabel())}</button><span class="ro">${list.length} tour${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} dates${extra.length ? ` · <button class="linkbtn" data-dfilters>${esc(extra.join(", "))} not shown</button>` : ""}</span></div>${cards}
     ${list.length > DISC.limit ? `<button class="btn ghost dmore" data-dmore>Show more tours (${list.length - DISC.limit} left)</button>` : ""}
+    ${discLimited() && (DISC.months || []).length > ALLSTATE_MONTHS ? `<div class="ro dallnote">Showing the next ${ALLSTATE_MONTHS} months across every state. ${S.home ? "" : `<button class="linkbtn" data-homearea>Set your area</button> to see everything near you, or `}<button class="linkbtn" data-dallmonths>load later months</button>.</div>` : ""}
     <div class="ro" style="margin-top:14px">Listings from Ticketmaster, updated every morning. Smaller venues that sell elsewhere won't appear. Missing a show? <a href="mailto:support@thepitlog.com?subject=Suggest%20a%20show&body=Band%3A%0ADate%3A%0AVenue%3A%0ATicket%20link%3A">Suggest it</a>.</div>`;
 }
 const addDaysIso = (iso, n) => { const p = parse(iso), d = new Date(Date.UTC(p.y, p.m - 1, p.d + n)); return d.toISOString().slice(0, 10); };
@@ -348,13 +371,14 @@ async function setHiddenTour(g, hide){
   try { await updateDoc(doc(fdb, "users", ME.uid), { hiddenTours: list }); } catch (e) { console.warn(e); toast("Couldn't save that. Check your connection."); }
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest && e.target.closest("[data-dfilters],[data-dmode],[data-dst],[data-homearea],[data-dmore],[data-dadd],[data-dtoggle],[data-dhide],[data-dunhide],[data-dint]"); if (!t || S.tab !== "disc") return;
+  const t = e.target.closest && e.target.closest("[data-dfilters],[data-dmode],[data-dst],[data-homearea],[data-dmore],[data-dadd],[data-dtoggle],[data-dhide],[data-dunhide],[data-dint],[data-dallmonths]"); if (!t || S.tab !== "disc") return;
   if (t.matches("[data-dmore],[data-dtoggle],[data-dint],[data-dunhide]")) keepPlace(t); else if (t.matches("[data-dhide]")) keepPlace(t, "next"); else KEEP.a = null;
   if (t.hasAttribute("data-dfilters")) { discFilters(); return; }
   if (t.dataset.dmode) { S.disc.mode = t.dataset.dmode; try { localStorage.setItem("pitlog.discMode", S.disc.mode); } catch (_) {} document.querySelectorAll("[data-dmode]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); DISC.limit = 60; drawDiscover(); }
   else if (t.hasAttribute("data-homearea")) homeAreaModal();
   else if (t.dataset.dst !== undefined) { S.disc.st = t.dataset.dst; S.disc.stSet = true; try { localStorage.setItem("pitlog.discSt", S.disc.st); } catch (_) {} document.querySelectorAll("[data-dst]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); const box = $("#dres"); if (box && discKeys().some(k => !DISC.data.has(k))) box.innerHTML = `<div class="ro">Loading tours…</div>`; loadDiscover().then(drawDiscover); }
   else if (t.hasAttribute("data-dmore")) { DISC.limit += 60; drawDiscover(); }
+  else if (t.hasAttribute("data-dallmonths")) { DISC.allMonths = true; const box = $("#dres"); if (box) box.insertAdjacentHTML("beforeend", `<div class="ro">Loading later months…</div>`); loadDiscover().then(drawDiscover); }
   else if (t.dataset.dtoggle !== undefined) { const g = DISC.groups[Number(t.dataset.dtoggle)]; if (!g) return; DISC.open.has(g.key) ? DISC.open.delete(g.key) : DISC.open.add(g.key); drawDiscover(); }
   else if (t.dataset.dint !== undefined) { const g = DISC.groups[Number(t.dataset.dint)]; if (g) toggleInterested(g); }
   else if (t.dataset.dhide !== undefined) { const g = DISC.groups[Number(t.dataset.dhide)]; if (g) setHiddenTour(g, true); }

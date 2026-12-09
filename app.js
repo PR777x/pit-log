@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=115";
+import { VENUES } from "./venues.js?v=116";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -2624,7 +2624,8 @@ function gsSteps(){
     ["rate", "Rate a show you've been to", "Skulls for the night, bars for the pit.", S.shows.some(x => Number(x.rating) > 0)],
     ["photo", "Add a profile photo", "So your crew knows it's you.", !!PROFILE.photoURL],
     ["crew", "Add someone to your crew", "Send a request or a text invite.", friendList().length > 0 || REQ.out.some(r => r.status === "pending")],
-    ["bucket", "Start a bucket list", "Bands you want to see. We'll tell you when they tour.", bucketOf(PROFILE).length > 0]];
+    ["bucket", "Start a bucket list", "Bands you want to see. We'll tell you when they tour.", bucketOf(PROFILE).length > 0],
+    ["area", "Set your area", "Your ZIP and how far you'll travel, so Discover and tour alerts are about shows you can get to.", !!S.home]];
   // Phones only. Ticks itself once Pit Log is opened from the home screen; on iPhone it unlocks notifications, so it comes first.
   if (PHONE_UA.ios || PHONE_UA.android) st.push(["install", "Put Pit Log on your home screen", PHONE_UA.ios ? "Opens like an app, and turns on notifications for iPhone." : "Opens full screen like an app.", STANDALONE]);
   if (pushSupported()) st.push(["push", "Turn on phone notifications", "Tags, comments and show day reminders.", pushOnHere() || !!PROFILE.pushOn]);
@@ -2646,6 +2647,7 @@ function gsGo(k){
   else if (k === "photo") editProfile();
   else if (k === "crew") { S.tab = "crew"; S.crewSel = null; renderTab(); window.scrollTo(0, 0); }
   else if (k === "bucket") { S.tab = "me"; renderTab(); setTimeout(() => { const i = $("#bk-in"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 60); }
+  else if (k === "area") homeAreaModal();
   else if (k === "install") { if (INSTALL_EVT && !PHONE_UA.inApp) { const ev = INSTALL_EVT; ev.prompt(); ev.userChoice.then(c => { INSTALL_EVT = null; tipRerender(); }).catch(() => {}); return; }
     S.showInstall = true; renderHome(); setTimeout(() => { const c = $("#homeInstall"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60); }
   else if (k === "push") { S.tab = "settings"; S.setSec = "push"; renderTab(); window.scrollTo(0, 0); }
@@ -2938,9 +2940,14 @@ function discStates(st){
   if (st && st !== "near") return [st];
   return avail;
 }
+// Every state is in the catalog now, so "All states" would mean hundreds of documents. It loads the next 3 months
+// unless you ask for later ones; a set area (a few states) loads everything.
+const ALLSTATE_MONTHS = 3;
+const discLimited = st => discStates(st).length > 12 && !DISC.allMonths;
 function discKeys(st){
   if (!DISC.split) return (DISC.months || []).map(x => x.m);
-  const want = discStates(st); return (DISC.months || []).flatMap(x => want.filter(w => x.st && x.st[w]).map(w => `${x.m}_${w}`));
+  const want = discStates(st), months = discLimited(st) ? (DISC.months || []).slice(0, ALLSTATE_MONTHS) : (DISC.months || []);
+  return months.flatMap(x => want.filter(w => x.st && x.st[w]).map(w => `${x.m}_${w}`));
 }
 const discRows = st => discKeys(st).flatMap(k => DISC.data.get(k) || []);
 function loadDiscover(st){
@@ -2961,7 +2968,9 @@ const radiusLabel = mi => KM() ? `${Math.round(Number(mi) * 1.609344)} km` : `${
 const homeKey = () => "pitlog.home." + (ME && ME.uid);
 async function loadHome(){
   try { const c = JSON.parse(localStorage.getItem(homeKey()) || "null"); if (c && c.state) S.home = c; } catch (_) {}
-  try { const d = await getDoc(doc(fdb, "users", ME.uid, "prefs", "home")); S.home = d.exists() && d.data().state ? d.data() : null; try { localStorage.setItem(homeKey(), JSON.stringify(S.home)); } catch (_) {} } catch (e) { console.warn("home", e); }
+  try { const d = await getDoc(doc(fdb, "users", ME.uid, "prefs", "home")); S.home = d.exists() && d.data().state ? d.data() : null; try { localStorage.setItem(homeKey(), JSON.stringify(S.home)); } catch (_) {} } catch (e) { console.warn("home", e); return; }
+  // No area yet: ask once (then every 2 weeks after Not now), with why it helps.
+  if (!S.home) setTimeout(askArea, 1800);
   if (S.home && !S.disc.stSet) S.disc.st = "near";
   if (S.tab === "disc" && S.disc.view !== "past" && S.disc.view !== "bands") renderDiscover();
 }
@@ -2970,22 +2979,37 @@ async function saveHome(h){
   try { if (h) await setDoc(doc(fdb, "users", ME.uid, "prefs", "home"), { ...h, at: new Date().toISOString() }); else await deleteDoc(doc(fdb, "users", ME.uid, "prefs", "home")); }
   catch (e) { handleWriteErr(e); return; }
   S.disc.st = h ? "near" : ""; S.disc.stSet = true; try { localStorage.setItem("pitlog.discSt", S.disc.st); } catch (_) {}
+  if (h && h.state) fetchArea(h.state);
   if (S.tab === "disc") renderDiscover(); else if (S.tab === "settings") renderSettings();
 }
-function homeAreaModal(){
+function askArea(){
+  if (S.home || !ME || $("#modalRoot").innerHTML.trim() || S.open) return;
+  let until = 0; try { until = Number(localStorage.getItem("pitlog.areaAsk." + ME.uid) || 0); } catch (_) {}
+  if (until > Date.now()) return;
+  homeAreaModal(true);
+}
+// Area saved: if that state's tour dates weren't refreshed yet today, fetch them now instead of tomorrow morning.
+async function fetchArea(st){
+  try {
+    const r = await callAccount("areaFetch", { state: st });
+    if (r && r.fetched) { DISC.meta = null; DISC.data = new Map(); toast(`Tour dates for ${st} are in`, 2600); if (S.tab === "disc") renderDiscover(); else if (S.tab === "home") renderHome(); }
+  } catch (_) {}
+}
+function homeAreaModal(ask){
   const h = S.home || {}, root = $("#modalRoot"), states = Object.keys(NEIGHBORS).sort();
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Your area"><div class="mbox">
-    <h3>Your area</h3>
-    <div class="ro">Discover shows tours within the distance you'll travel. We only keep the rough location of your ZIP code, and only you can see it.</div>
+    <h3>${ask ? "Where do you catch shows?" : "Your area"}</h3>
+    ${ask ? `<div class="ro">Set your ZIP and how far you'll travel. Discover then shows tours near you instead of every state, and tour alerts for your bucket list only cover shows you can actually get to.</div>` : ""}
+    <div class="ro">We only keep the rough location of your ZIP code, and only you can see it.</div>
     <label class="field"><span class="lbl">ZIP code</span><input id="haZip" inputmode="numeric" maxlength="5" value="${esc(h.zip || "")}" placeholder="Ex: 19446" autocomplete="postal-code"></label>
     <label class="field"><span class="lbl">How far will you go?</span><select id="haRad">${RADII.map(r => `<option value="${r}" ${Number(h.radius || 100) === r ? "selected" : ""}>${radiusLabel(r)}</option>`).join("")}</select></label>
     <div class="ro" id="haMsg" role="status"></div>
     <details class="hastate"><summary class="ro">No ZIP? Pick a state instead</summary><select id="haState" aria-label="State"><option value="">Choose a state</option>${states.map(x => `<option ${h.state === x && !h.zip ? "selected" : ""}>${x}</option>`).join("")}</select></details>
-    <div class="mbtns">${S.home ? `<button class="btn ghost" data-haclear>Clear</button>` : ""}<button class="btn ghost" data-hax>Cancel</button><button class="btn red" data-hasave>Save</button></div>
+    <div class="mbtns">${S.home ? `<button class="btn ghost" data-haclear>Clear</button>` : ""}<button class="btn ghost" data-hax>${ask ? "Not now" : "Cancel"}</button><button class="btn red" data-hasave>Save</button></div>
   </div></div>`;
   root.onclick = async e => {
     const b = e.target.closest("button"); if (!b) return;
-    if (b.hasAttribute("data-hax")) { root.innerHTML = ""; root.onclick = null; }
+    if (b.hasAttribute("data-hax")) { root.innerHTML = ""; root.onclick = null; if (ask) try { localStorage.setItem("pitlog.areaAsk." + ME.uid, String(Date.now() + 14 * 864e5)); } catch (_) {} }
     else if (b.hasAttribute("data-haclear")) { root.innerHTML = ""; root.onclick = null; await saveHome(null); toast("Area cleared"); }
     else if (b.hasAttribute("data-hasave")) {
       const zip = $("#haZip").value.trim(), radius = Number($("#haRad").value), st = $("#haState").value, msg = $("#haMsg");
@@ -3230,6 +3254,7 @@ function drawDiscover0(){
   const extra = [res.hiddenGoing && !d.sameTour ? `${res.hiddenGoing} you have a date for` : "", res.hiddenByMe && !d.showHidden ? `${res.hiddenByMe} hidden` : ""].filter(Boolean);
   box.innerHTML = `<div class="dsum"><button class="dwhere" data-dfilters>📍 ${esc(discWhereLabel())}</button><span class="ro">${list.length} tour${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} dates${extra.length ? ` · <button class="linkbtn" data-dfilters>${esc(extra.join(", "))} not shown</button>` : ""}</span></div>${cards}
     ${list.length > DISC.limit ? `<button class="btn ghost dmore" data-dmore>Show more tours (${list.length - DISC.limit} left)</button>` : ""}
+    ${discLimited() && (DISC.months || []).length > ALLSTATE_MONTHS ? `<div class="ro dallnote">Showing the next ${ALLSTATE_MONTHS} months across every state. ${S.home ? "" : `<button class="linkbtn" data-homearea>Set your area</button> to see everything near you, or `}<button class="linkbtn" data-dallmonths>load later months</button>.</div>` : ""}
     <div class="ro" style="margin-top:14px">Listings from Ticketmaster, updated every morning. Smaller venues that sell elsewhere won't appear. Missing a show? <a href="mailto:support@thepitlog.com?subject=Suggest%20a%20show&body=Band%3A%0ADate%3A%0AVenue%3A%0ATicket%20link%3A">Suggest it</a>.</div>`;
 }
 const addDaysIso = (iso, n) => { const p = parse(iso), d = new Date(Date.UTC(p.y, p.m - 1, p.d + n)); return d.toISOString().slice(0, 10); };
@@ -3252,13 +3277,14 @@ async function setHiddenTour(g, hide){
   try { await updateDoc(doc(fdb, "users", ME.uid), { hiddenTours: list }); } catch (e) { console.warn(e); toast("Couldn't save that. Check your connection."); }
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest && e.target.closest("[data-dfilters],[data-dmode],[data-dst],[data-homearea],[data-dmore],[data-dadd],[data-dtoggle],[data-dhide],[data-dunhide],[data-dint]"); if (!t || S.tab !== "disc") return;
+  const t = e.target.closest && e.target.closest("[data-dfilters],[data-dmode],[data-dst],[data-homearea],[data-dmore],[data-dadd],[data-dtoggle],[data-dhide],[data-dunhide],[data-dint],[data-dallmonths]"); if (!t || S.tab !== "disc") return;
   if (t.matches("[data-dmore],[data-dtoggle],[data-dint],[data-dunhide]")) keepPlace(t); else if (t.matches("[data-dhide]")) keepPlace(t, "next"); else KEEP.a = null;
   if (t.hasAttribute("data-dfilters")) { discFilters(); return; }
   if (t.dataset.dmode) { S.disc.mode = t.dataset.dmode; try { localStorage.setItem("pitlog.discMode", S.disc.mode); } catch (_) {} document.querySelectorAll("[data-dmode]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); DISC.limit = 60; drawDiscover(); }
   else if (t.hasAttribute("data-homearea")) homeAreaModal();
   else if (t.dataset.dst !== undefined) { S.disc.st = t.dataset.dst; S.disc.stSet = true; try { localStorage.setItem("pitlog.discSt", S.disc.st); } catch (_) {} document.querySelectorAll("[data-dst]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); const box = $("#dres"); if (box && discKeys().some(k => !DISC.data.has(k))) box.innerHTML = `<div class="ro">Loading tours…</div>`; loadDiscover().then(drawDiscover); }
   else if (t.hasAttribute("data-dmore")) { DISC.limit += 60; drawDiscover(); }
+  else if (t.hasAttribute("data-dallmonths")) { DISC.allMonths = true; const box = $("#dres"); if (box) box.insertAdjacentHTML("beforeend", `<div class="ro">Loading later months…</div>`); loadDiscover().then(drawDiscover); }
   else if (t.dataset.dtoggle !== undefined) { const g = DISC.groups[Number(t.dataset.dtoggle)]; if (!g) return; DISC.open.has(g.key) ? DISC.open.delete(g.key) : DISC.open.add(g.key); drawDiscover(); }
   else if (t.dataset.dint !== undefined) { const g = DISC.groups[Number(t.dataset.dint)]; if (g) toggleInterested(g); }
   else if (t.dataset.dhide !== undefined) { const g = DISC.groups[Number(t.dataset.dhide)]; if (g) setHiddenTour(g, true); }
@@ -4885,6 +4911,8 @@ async function saveProfile(){
   const msg = $("#setupMsg"); msg.textContent = "";
   if (!name) { msg.textContent = "Add your name."; return; }
   if (!HANDLE_RE.test(h)) { msg.textContent = "Usernames are 3–20 lowercase letters, numbers or _."; return; }
+  const zip = ($("#setupZip") || {}).value ? $("#setupZip").value.trim() : "";
+  if (zip && !/^\d{5}$/.test(zip)) { msg.textContent = "ZIP codes are 5 digits (or leave it blank)."; return; }
   const btn = $("#setupGo"); btn.disabled = true;
   try {
     const taken = await getDoc(doc(fdb, "handles", h));
@@ -4895,6 +4923,9 @@ async function saveProfile(){
     b.set(doc(fdb, "users", ME.uid), prof);
     await b.commit();
     PROFILE = prof; cacheProfile(); enterApp();
+    // Area from sign-up: look up the ZIP and save it (100 mile radius; changeable in Settings).
+    if (zip) callAccount("geoZip", { zip }).then(g => g && g.state && saveHome({ zip, lat: g.lat, lng: g.lng, state: g.state, place: g.place || "", radius: 100 })).catch(() => {});
+    else try { localStorage.setItem("pitlog.areaAsk." + ME.uid, String(Date.now() + 864e5)); } catch (_) {}
   } catch (e) { console.error(e); msg.textContent = e.code === "permission-denied" ? `@${h} is taken, or the Firestore rules aren't published yet.` : "Couldn't save: " + (e.code || e.message); btn.disabled = false; }
 }
 
@@ -5232,6 +5263,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 116, date: "2026-12-09", icon: "📍", t: "Tours near you, anywhere in the US", d: "Discover now covers every state. Set your ZIP and how far you'll travel, and Discover and bucket list tour alerts stick to shows you can actually get to. New to an area? Its dates load right away." },
   { b: 108, date: "2026-12-08", icon: "🖼️", t: "Tour posters from your crew", d: "When someone in your crew adds a poster for a tour you logged without one, you get a notification and a Poster available tag on that show. Tap to preview it, then use it or say No thanks. Posters already in your crew's logs are waiting for you now too.", go: "inbox" },
   { b: 106, date: "2026-12-08", icon: "🔎", t: "Find the right night", d: "In Discover → Past shows, tap ⓘ Who played on any night to see everyone on the bill. Search more than one band at once with + Add another band, and choose whether to see only the nights they played together or all of their shows." },
   { b: 104, date: "2026-12-07", icon: "🖼️", t: "Show covers and the Wall", d: "Your shows now lead with a picture: the tour poster, or the headliner's band photo when there isn't one. Want your own shot instead? Open any of your photos and tap Use as cover. Switch Shows to Wall to scroll back through your nights as a gallery.", hero: true },
@@ -5970,7 +6002,7 @@ function admHealth(d){
         ${e.stack ? `<pre class="admstack">${esc(e.stack)}</pre>` : `<div class="ro">No stack trace (errors logged before this update don't have one).</div>`}
         <button class="btn sm" data-admcopyerr="${i}">Copy details to send me</button>` : ""}<div class="admacts">${admHandleBtn(e, "err:" + e.key)}</div></div>`; };
   return `<div class="stats"><div class="tiles">${admTile("Open reports", h.openReports)}${admTile("Suspended", h.suspended)}${admTile("App errors · 24h", h.errors, `${h.errors7 || 0} this week`)}${admTile("Limits hit today", h.caps.length)}
-      ${admTile("Discover catalog", h.catalogFresh ? "Fresh" : "Stale", h.catalog ? `Updated ${esc(h.catalog)}` : "Never updated")}${admTile("setlist.fm", FEAT.setlist ? "On" : "Off")}${admTile("App build", MY_BUILD)}</div></div>
+      ${admTile("Discover catalog", h.catalogTotal ? `${h.catalogStates || 0}/${h.catalogTotal}` : (h.catalogFresh ? "Fresh" : "Stale"), h.catalogTotal ? "states refreshed today" : (h.catalog ? `Updated ${esc(h.catalog)}` : "Never updated"))}${admTile("setlist.fm", FEAT.setlist ? "On" : "Off")}${admTile("App build", MY_BUILD)}</div></div>
     <h3 style="margin-top:18px">App errors · last 7 days</h3><div class="ro">Grouped by message, newest first. Each says what it usually means; tap one for who, which build, screen and browser, and the code location. Errors only on builds older than the current one are usually already fixed.</div>
     ${admSplit(eg, "errs", e => e.handled, errCard, "None. 🤘")}
     <h3 style="margin-top:18px">Daily limits hit today</h3><div class="ro">Limits per person per day: crew requests, plans, comments, 🤘s, reports. Hitting one now and then is fine; the same person every day is worth a look.</div>

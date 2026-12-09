@@ -4,8 +4,9 @@
 // announcements for bands people have seen.
 const crypto = require("crypto");
 
-const STATES = ["PA", "NJ", "DE", "NY"];       // always fetched; more are added for where people say they live
-const MAX_STATES = 16;                          // keeps the daily run well under Ticketmaster's 5,000 calls/day
+const STATES = ["PA", "NJ", "DE", "NY"];       // the original region: refreshed first each day
+// Every state (and DC) is covered. Each is about 15–75 Ticketmaster calls a day, so all of them together stay
+// well under the 5,000 calls/day limit, which is per API key (the whole site), not per user.
 // Bordering states (lower 48 + DC), used to cover a travel radius that crosses a state line.
 const NEIGHBORS = { AL:"FL GA MS TN", AZ:"CA CO NM NV UT", AR:"LA MO MS OK TN TX", CA:"AZ NV OR", CO:"AZ KS NE NM OK UT WY", CT:"MA NY RI", DE:"MD NJ PA", DC:"MD VA",
   FL:"AL GA", GA:"AL FL NC SC TN", ID:"MT NV OR UT WA WY", IL:"IA IN KY MO WI", IN:"IL KY MI OH", IA:"IL MN MO NE SD WI", KS:"CO MO NE OK", KY:"IL IN MO OH TN VA WV",
@@ -14,14 +15,17 @@ const NEIGHBORS = { AL:"FL GA MS TN", AZ:"CA CO NM NV UT", AR:"LA MO MS OK TN TX
   OK:"AR CO KS MO NM TX", OR:"CA ID NV WA", PA:"DE MD NJ NY OH WV", RI:"CT MA", SC:"GA NC", SD:"IA MN MT ND NE WY", TN:"AL AR GA KY MO MS NC VA", TX:"AR LA NM OK",
   UT:"AZ CO ID NM NV WY", VT:"MA NH NY", VA:"KY MD NC TN WV DC", WA:"ID OR", WV:"KY MD OH PA VA", WI:"IA IL MI MN", WY:"CO ID MT NE SD UT" };
 const near = (st, miles) => [st, ...(Number(miles) >= 40 && NEIGHBORS[st] ? NEIGHBORS[st].split(" ") : [])];
-// Which states to fetch: the base region, then each person's home state (and its neighbors when their
-// radius reaches past the line), most-requested first, capped.
+const ALL_STATES = Object.keys({ ...Object.fromEntries(Object.keys({ AL:1,AK:1,AZ:1,AR:1,CA:1,CO:1,CT:1,DE:1,DC:1,FL:1,GA:1,HI:1,ID:1,IL:1,IN:1,IA:1,KS:1,KY:1,LA:1,ME:1,MD:1,MA:1,MI:1,MN:1,MS:1,MO:1,MT:1,NE:1,NV:1,NH:1,NJ:1,NM:1,NY:1,NC:1,ND:1,OH:1,OK:1,OR:1,PA:1,RI:1,SC:1,SD:1,TN:1,TX:1,UT:1,VT:1,VA:1,WA:1,WV:1,WI:1,WY:1 }).map(k => [k, 1])) });
+const MAX_STATES = ALL_STATES.length;
+// Order to refresh states in: the base region, then where people live (and neighbors their radius reaches),
+// most-requested first, then everything else.
 function statesFor(homes){
   const score = new Map();
   for (const h of homes || []) { const st = String(h && h.state || "").toUpperCase(); if (!NEIGHBORS[st]) continue;
     near(st, h.radius).forEach((x, i) => score.set(x, (score.get(x) || 0) + (i ? 1 : 3))); }
   const extra = [...score.entries()].filter(([x]) => !STATES.includes(x)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([x]) => x);
-  return [...STATES, ...extra].slice(0, MAX_STATES);
+  const rest = ALL_STATES.filter(x => !STATES.includes(x) && !extra.includes(x)).sort();
+  return [...STATES, ...extra, ...rest];
 }
 const GENRES = "Metal,Rock,Alternative,Punk";   // Ticketmaster classification names
 const MONTHS_AHEAD = 15;
@@ -162,4 +166,4 @@ function stateShards(shows, nextIndex, today){
   return out;
 }
 
-module.exports = { stateShards, statesFor, NEIGHBORS, near, stateOf, MAX_STATES, monthShards, fromTM, fingerprint, mergeShows, windows, fetchAll, plan, normBand, tourWords, STATES, GENRES, RECENT_DAYS };
+module.exports = { ALL_STATES, stateShards, statesFor, NEIGHBORS, near, stateOf, MAX_STATES, monthShards, fromTM, fingerprint, mergeShows, windows, fetchAll, plan, normBand, tourWords, STATES, GENRES, RECENT_DAYS };

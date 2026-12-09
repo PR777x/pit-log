@@ -220,43 +220,50 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     return { ok: true, status: 200, json: async () => ({ _embedded: list.length ? { events: list } : undefined, page: { totalPages: 1, number: 0 } }) }; };
   const nop = async () => {};
   assert.deepStrictEqual(await F.runCatalog({ apiKey: "none", fetchImpl: tmFetch, pause: nop }), { skipped: true });
-  let c1 = await F.runCatalog({ apiKey: "k", fetchImpl: tmFetch, pause: nop });
+  let c1 = await F.runCatalog({ apiKey: "k", states: C.STATES, fetchImpl: tmFetch, pause: nop });
   assert.strictEqual(c1.added, 3, "presale listing merged into the same show"); assert.strictEqual(c1.announced, 0, "first load isn't 'just announced'"); assert.ok(calls.length > 40 && calls.every(k => k === "k"));
-  const cat = () => [...store.keys()].filter(k => k.startsWith("catalog/")).map(k => store.get(k));
+  const cat = () => [...store.keys()].filter(k => k.startsWith("catalog/")).map(k => store.get(k)).filter(c => !/, OH$/.test(c.city || ""));
   const goj = cat().find(c => c.bandKeys.includes("gojira"));
   assert.strictEqual(goj.lineup.length, 3); assert.strictEqual(goj.firstSeen, ""); assert.strictEqual(goj.key, undefined);
   assert.strictEqual(JSON.parse(store.get("catalogMeta/recent").data).length, 0);
   // Discover month shards
   const ml = store.get("catalogMeta/months").list; assert.ok(ml.length >= 1);
-  const allUp = ml.flatMap(x => JSON.parse(store.get(`catalogMonths/${x.m}`).data));
+  const allUp = ml.flatMap(x => JSON.parse(store.get(`catalogMonths/${x.m}_PA`).data));
   assert.strictEqual(allUp.length, 3); assert.ok(allUp.every(x => x.d >= today && x.u && x.l.length));
+  assert.strictEqual(store.get("catalogMeta/months").runs.PA, today, "each state records the day it was refreshed");
   // per-state shards carry venue coordinates; the months list says which states each month has
   const pa = ml.flatMap(x => Object.keys(x.st || {}).map(st => JSON.parse(store.get(`catalogMonths/${x.m}_${st}`).data))).flat();
   assert.strictEqual(pa.length, 3); assert.ok(pa.every(x => x.a === 39.953 && x.n === -75.165), "lat/lng on each row");
-  // someone in Ohio with a 100 mile radius: Ohio and its neighbors get fetched too; base region stays first
+  // every state is covered; order: base region, then where people live (and neighbors), then the rest
   assert.deepStrictEqual(C.statesFor([{ state: "OH", radius: 100 }]).slice(0, 5), ["PA", "NJ", "DE", "NY", "OH"]);
-  assert.ok(C.statesFor([{ state: "OH", radius: 100 }]).includes("KY")); assert.ok(!C.statesFor([{ state: "OH", radius: 25 }]).includes("KY"));
-  assert.ok(C.statesFor(Array.from({ length: 30 }, (_, i) => ({ state: Object.keys(C.NEIGHBORS)[i], radius: 200 }))).length <= C.MAX_STATES);
-  store.set("users/ohio/prefs/home", { state: "OH", radius: 25, lat: 40, lng: -83 });
-  calls.length = 0; const seenStates = new Set(); const tm2 = async url => { seenStates.add(new URL(url).searchParams.get("stateCode")); return tmFetch(url); };
-  await F.runCatalog({ apiKey: "k", fetchImpl: tm2, pause: nop, now: new Date(Date.now() + 864e5) });
-  assert.ok(seenStates.has("OH") && seenStates.has("PA") && !seenStates.has("KY")); assert.ok(store.get("catalogMeta/months").states.includes("OH"));
-  store.delete("users/ohio/prefs/home");
+  assert.ok(C.statesFor([{ state: "OH", radius: 100 }]).indexOf("KY") < C.statesFor([{ state: "OH", radius: 25 }]).indexOf("KY"));
+  assert.strictEqual(C.statesFor([]).length, 51); assert.ok(C.statesFor([]).includes("CA") && C.statesFor([]).includes("DC"));
+  // the hourly run does every state not refreshed today (Ohio's shows show up under OH)
+  tmEvents.OH = [ev("oh1", L.addDays(today, 40), "Gojira", ["Gojira"], "KEMBA Live!", "Columbus", "OH")];
+  const seenStates = new Set(); const tm2 = async url => { seenStates.add(new URL(url).searchParams.get("stateCode")); return tmFetch(url); };
+  const all = await F.runCatalog({ apiKey: "k", fetchImpl: tm2, pause: nop });
+  assert.ok(seenStates.has("OH") && seenStates.has("CA") && !seenStates.has("PA"), "PA was already done today"); assert.ok(store.get("catalogMeta/months").states.includes("OH"));
+  assert.ok(all.states.length >= 47);
+  // someone in California sets their area after today's run: already done, nothing to fetch
+  assert.deepStrictEqual(await F.areaFetch("CA"), { ready: true });
+  // a lock stops two runs at once
+  store.set("catalogMeta/lock", { until: Date.now() + 60000 }); assert.deepStrictEqual(await F.runCatalog({ apiKey: "k", states: ["PA"], fetchImpl: tmFetch, pause: nop }), { busy: true }); store.set("catalogMeta/lock", { until: 0 });
+  delete tmEvents.OH;
   // second day, nothing changed: no writes
-  let c2 = await F.runCatalog({ apiKey: "k", fetchImpl: tmFetch, pause: nop, now: new Date(Date.now() + 864e5) });
+  let c2 = await F.runCatalog({ apiKey: "k", states: C.STATES, fetchImpl: tmFetch, pause: nop, now: new Date(Date.now() + 864e5) });
   assert.strictEqual(c2.added + c2.updated + c2.removed, 0, "unchanged shows aren't rewritten");
   // a time change updates the show but keeps firstSeen; a vanished future show is removed
   tmEvents.PA[2] = { ...tmEvents.PA[2], dates: { ...tmEvents.PA[2].dates, start: { localDate: tmEvents.PA[2].dates.start.localDate, localTime: "20:00:00" } } };
   tmEvents.PA = tmEvents.PA.filter(e => e.id !== "x");
-  let c3 = await F.runCatalog({ apiKey: "k", fetchImpl: tmFetch, pause: nop });
+  let c3 = await F.runCatalog({ apiKey: "k", states: C.STATES, fetchImpl: tmFetch, pause: nop });
   assert.strictEqual(c3.updated, 1); assert.strictEqual(c3.removed, 1); assert.strictEqual(cat().length, 2);
   // a show announced after the first load is "just announced"
   tmEvents.PA.push(ev("n", L.addDays(today, 70), "Insomnium", ["Insomnium", "Omnium Gatherum"], "Union Transfer"));
-  const c4 = await F.runCatalog({ apiKey: "k", fetchImpl: tmFetch, pause: nop });
+  const c4 = await F.runCatalog({ apiKey: "k", states: C.STATES, fetchImpl: tmFetch, pause: nop });
   assert.strictEqual(c4.announced, 1); assert.strictEqual(cat().find(c => c.venue === "Union Transfer").firstSeen, today);
   // Ticketmaster returns nothing: catalog left alone
   const saved = tmEvents; tmEvents = {};
-  assert.deepStrictEqual(await F.runCatalog({ apiKey: "k", fetchImpl: tmFetch, pause: nop }), { aborted: true }); assert.strictEqual(cat().length, 3);
+  assert.strictEqual((await F.runCatalog({ apiKey: "k", states: C.STATES, fetchImpl: tmFetch, pause: nop })).aborted, 1, "PA left alone"); assert.strictEqual(cat().length, 3);
   tmEvents = saved;
   // weekly recap mentions new announcements for bands Pat has logged (Insomnium), not ones he hasn't
   store.set("users/pat/shows/old-ins", { date: L.addDays(today, -400), lineup: ["Insomnium"], venue: "Reverb" });
@@ -273,7 +280,7 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
   assert.match(sentTo("pat")[0].subject + wb, /bucket list date on sale/);
   // a brand-new Gojira date is "just announced", flagged as bucket list, and not repeated under "still on sale"
   tmEvents.PA.push(ev("g2", L.addDays(today, 90), "Gojira", ["Gojira"], "The Fillmore Philadelphia"));
-  await F.runCatalog({ apiKey: "k", fetchImpl: tmFetch, pause: nop });
+  await F.runCatalog({ apiKey: "k", states: C.STATES, fetchImpl: tmFetch, pause: nop });
   emails.length = 0; await F.runRecap();
   const wn = sentTo("pat")[0].html; assert.match(wn, /Just announced for you/); assert.match(wn, /On your bucket list/);
   assert.strictEqual(wn.split("The Fillmore Philadelphia").length - 1, 1, "new date listed once");
