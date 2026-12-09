@@ -122,6 +122,47 @@ async function bandTours(key, band, fetchImpl, pause = ms => new Promise(r => se
     .sort((p, q) => q.tours.length - p.tours.length || q.tours[0].last.localeCompare(p.tours[0].last)).slice(0, 40);
   return { artist: a.name, mbid: a.mbid, tours: tourOut, partners: out, checked: nights.length };
 }
+/* Deep tour history (admin page): the same matching as bandTours, but over a band's whole setlist.fm history,
+   run in small steps so each request stays short. `st` is plain data the caller saves between steps:
+   { artist, mbid, page, pages, nights: [[date, venueId, tour]], tours: [names], next, partners: { key: {band, t: {tour: [dates]}} } } */
+async function deepStart(key, band, fetchImpl){
+  const a = await findArtist(key, band, fetchImpl); if (!a) return null;
+  return { artist: a.name, mbid: a.mbid, page: 0, pages: 0, total: 0, nights: [], tours: [], next: 0, partners: {}, calls: 1 };
+}
+async function deepPages(key, st, fetchImpl, n = 8){
+  for (let k = 0; k < n; k++) {
+    const p = st.page + 1, j = await get(key, `/artist/${st.mbid}/setlists?p=${p}`, fetchImpl); st.calls++;
+    if (!j) { st.pages = st.page; break; }
+    st.total = j.total || 0; st.pages = Math.ceil(st.total / (j.itemsPerPage || 20)); st.page = p;
+    for (const x of (j.setlist || []).map(mapPast)) if (x.date) st.nights.push([x.date, x.venueId, x.tour]);
+    if (p >= st.pages) break;
+  }
+  if (st.page >= st.pages) { const seen = new Map(); for (const [d, , t] of st.nights) if (t) { const k = normName(t); const e = seen.get(k); if (!e || d > e.d) seen.set(k, { n: t, d }); }
+    st.tours = [...seen.values()].sort((x, y) => y.d.localeCompare(x.d)).map(x => x.n); }
+  return st;
+}
+async function deepTours(key, st, fetchImpl, n = 3){
+  const me = normName(st.artist);
+  const add = (artist, tour, date) => { const k = normName(artist); if (!k || k === me) return; const e = st.partners[k] || (st.partners[k] = { band: artist, t: {} }); const l = e.t[tour] || (e.t[tour] = []); if (!l.includes(date)) l.push(date); };
+  for (let k = 0; k < n && st.next < st.tours.length; k++, st.next++) {
+    const tour = st.tours[st.next], tk = normName(tour), mine = st.nights.filter(x => x[2] && normName(x[2]) === tk), keys = new Set(mine.map(x => x[0] + "|" + x[1]));
+    for (let p = 1; p <= 3; p++) { let j; try { j = await get(key, `/search/setlists?tourName=${encodeURIComponent(tour)}&p=${p}`, fetchImpl); } catch (_) { break; } st.calls++;
+      const sets = ((j && j.setlist) || []).map(mapPast); for (const x of sets) if (keys.has(x.date + "|" + x.venueId)) add(x.artist, tour, x.date);
+      if (!j || p * (j.itemsPerPage || 20) >= (j.total || 0)) break; }
+    // Full bills for up to 3 nights spread across the tour (start, middle, end).
+    const sorted = mine.slice().sort((x, y) => x[0].localeCompare(y[0])), pick = [...new Set([0, Math.floor(sorted.length / 2), sorted.length - 1])].map(i => sorted[i]).filter(x => x && x[1]);
+    for (const [d, v] of pick) { try { const j = await get(key, `/search/setlists?venueId=${v}&date=${dmy(d)}&p=1`, fetchImpl); st.calls++; for (const x of ((j && j.setlist) || []).map(mapPast)) add(x.artist, tour, d); } catch (_) {} }
+  }
+  return st;
+}
+function deepResult(st){
+  const by = new Map(); for (const [d, , t] of st.nights) if (t) { const k = normName(t); const e = by.get(k) || { name: t, ds: [] }; e.ds.push(d); by.set(k, e); }
+  const tours = st.tours.map(n => { const e = by.get(normName(n)) || { ds: [] }, d = e.ds.sort(); return { name: n, first: d[0] || "", last: d[d.length - 1] || "", shows: d.length }; });
+  const tb = new Map(tours.map(t => [t.name, t]));
+  const partners = Object.values(st.partners).map(e => ({ band: e.band, tours: Object.entries(e.t).map(([n, ds]) => ({ ...tb.get(n), together: ds.length })).filter(t => t.name).sort((a, b) => b.last.localeCompare(a.last)) }))
+    .filter(p => p.tours.length).sort((a, b) => b.tours.length - a.tours.length || b.tours[0].last.localeCompare(a.tours[0].last));
+  return { artist: st.artist, mbid: st.mbid, tours, partners, checked: st.nights.length, deep: true };
+}
 // Everyone who played one venue on one night (for the full bill and their setlists).
 async function pastNight(key, { venueId, date }, fetchImpl){
   if (!/^[0-9a-f]{6,12}$/i.test(String(venueId || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) { const e = new Error("need a venue and a date"); e.status = 400; throw e; }
@@ -208,4 +249,4 @@ async function nightMatch(db, key, band, date, { fetchImpl, opts, now = Date.now
   await ref.set({ data, at: now, band, date });
   return data;
 }
-module.exports = { bandTours, nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
+module.exports = { deepStart, deepPages, deepTours, deepResult, bandTours, nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };

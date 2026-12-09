@@ -283,7 +283,7 @@ function touredWith(name, dates){
     ${FEAT.setlist ? (!past ? `<button class="btn" data-twload>${list.length ? "Add their past tours" : "Look up who they've toured with"}</button><div class="ro" style="font-size:12px;margin-top:4px">From setlist.fm. The first look-up for a band takes 10–20 seconds.</div>`
       : loading ? `<div class="ro">Checking their past tours on setlist.fm… (10–20 seconds)</div>`
       : err ? `<div class="ro">${esc(err)}</div><button class="btn ghost sm" data-twload>Try again</button>`
-      : !past.partners.length && !list.length ? `<div class="ro">setlist.fm doesn't have tour names on their recent shows, so there's nothing to match yet.</div>` : `<div class="ro" style="font-size:12px">Past tours from setlist.fm (their ${past.tours.length} most recent named tours).</div>`) : ""}
+      : !past.partners.length && !list.length ? `<div class="ro">setlist.fm doesn't have tour names on their recent shows, so there's nothing to match yet.</div>` : `<div class="ro" style="font-size:12px">Past tours from setlist.fm (${past.deep ? `their full history: ${past.tours.length} named tours` : `their ${past.tours.length} most recent named tours`}).</div>`) : ""}
   </section>`;
 }
 async function loadTours(name){

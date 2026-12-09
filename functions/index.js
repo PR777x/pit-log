@@ -734,13 +734,15 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "traffic") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await trafficReport()); }
   if (action === "admin") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); await rememberAdmin(uid); return res.json(await adminOverview()); }
   if (action === "adminSetlist") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminSetlistNight(SETLISTFM_API_KEY.value(), String((req.body || {}).id || ""), !!(req.body || {}).recheck)); }
-  if (/^admin(Announce|Broadcast|Merge|Export|Nudge|Handle)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
+  if (/^admin(Announce|Broadcast|Merge|Export|Nudge|Handle|TourDeep|TourList)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
     const b = req.body || {};
     if (action === "adminAnnounce") return res.json(await adminAnnounce(b));
     if (action === "adminBroadcast") return res.json(await adminBroadcast(b, uid));
     if (action === "adminMerge") return res.json(await adminMerge(b));
     if (action === "adminExport") return res.json(await adminExport());
     if (action === "adminNudge") return res.json(await adminNudge(b));
+    if (action === "adminTourDeep") return res.json(await adminTourDeep(b));
+    if (action === "adminTourList") return res.json(await adminTourList());
     if (action === "adminHandle") { const k = String(b.key || "").slice(0, 300); if (!/^(dup|spell|err):/.test(k)) return res.json({ error: "bad key" });
       await db.doc("admin/handled").set({ items: { [k]: b.undo ? FieldValue.delete() : Date.now() } }, { merge: true }); return res.json({ ok: true }); } }
   if (action === "adminReports") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminReports()); }
@@ -1127,7 +1129,8 @@ module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowInde
 async function cachedBandTours(key, band){
   band = band.trim().slice(0, 120); if (!band) return { tours: [], partners: [] };
   const ref = db.doc(`bandTours/${nb(band) || "x"}`), d = await ref.get();
-  if (d.exists && Date.now() - (d.data().at || 0) < 30 * 864e5) { try { return JSON.parse(d.data().data); } catch (_) {} }
+  // A deep pull from the admin page doesn't expire (it can be re-run there).
+  if (d.exists && (d.data().deep || Date.now() - (d.data().at || 0) < 30 * 864e5)) { try { return JSON.parse(d.data().data); } catch (_) {} }
   const cap = db.doc(`limits/bandTours_${L.todayET()}`), c = await cap.get(), used = c.exists ? c.data().n || 0 : 0;
   if (used >= 30) return { busy: true, tours: [], partners: [] };
   await cap.set({ n: used + 1, day: L.todayET() }, { merge: true });
@@ -1438,6 +1441,33 @@ async function adminDaily(){
 /* Possible duplicate listings: one person with two or more confirmed shows on the same day. Shows marked
    "Not confirmed / maybe" don't count (people can be interested in several the same night), nor shows the person
    already said aren't duplicates (dupOk). Same headliner twice is the strong case. */
+/* Deep tour history, one step per call so the admin page can show progress and stop any time:
+   start → pages (8 setlist.fm pages per step) → tours (3 tours per step) → done (saved for the band page). */
+async function adminTourDeep({ band, step }){
+  const key = SETLISTFM_API_KEY.value(); if (!key || key === "none") return { error: "setlist.fm isn't connected" };
+  band = String(band || "").trim().slice(0, 120); const k = nb(band); if (!k) return { error: "Type a band" };
+  const ref = db.doc(`admin_tourDeep/${k}`); let st = null;
+  const usage = async n => { const u = db.doc(`limits/setlistfm_${L.todayET()}`); await u.set({ n: FieldValue.increment(n), day: L.todayET() }, { merge: true }); };
+  try {
+    if (step === "start") { st = await S.deepStart(key, band); if (!st) return { error: `setlist.fm has no artist called “${band}”` }; await usage(1); }
+    else { const d = await ref.get(); if (!d.exists) return { error: "Start again" }; st = JSON.parse(d.data().data); const c0 = st.calls;
+      if (st.pages === 0 || st.page < st.pages) await S.deepPages(key, st); else await S.deepTours(key, st);
+      await usage(st.calls - c0); }
+  } catch (e) { if (st) await ref.set({ data: JSON.stringify(st), at: Date.now() }); return { error: e.message || "setlist.fm error", ...(st ? deepProgress(st) : {}) }; }
+  const done = st.pages > 0 && st.page >= st.pages && st.next >= st.tours.length;
+  await ref.set({ data: JSON.stringify(st), at: Date.now() });
+  if (done) { const out = S.deepResult(st); await db.doc(`bandTours/${k}`).set({ at: Date.now(), deep: true, data: JSON.stringify(out) }); return { done: true, ...deepProgress(st), partners: out.partners.length, tours: out.tours.length }; }
+  return deepProgress(st);
+}
+const deepProgress = st => ({ artist: st.artist, page: st.page, pages: st.pages, shows: st.nights.length, tour: st.next, toursTotal: st.tours.length, calls: st.calls });
+// Bands for the deep pull list: everything logged on Pit Log, with whether it's been pulled already.
+async function adminTourList(){
+  const [byUser, tdocs, use] = await Promise.all([allUserShows(), db.collection("bandTours").get(), db.doc(`limits/setlistfm_${L.todayET()}`).get()]);
+  const bands = new Map();
+  for (const list of byUser.values()) for (const { x } of list) for (const b of L.lineup(x)) { const k = nb(b); if (!k) continue; const e = bands.get(k) || { band: b, shows: 0, people: new Set() }; e.shows++; bands.set(k, e); }
+  const pulled = new Map(tdocs.docs.map(d => { const v = d.data(); let n = 0, t = 0; try { const o = JSON.parse(v.data); n = (o.partners || []).length; t = (o.tours || []).length; } catch (_) {} return [d.id, { deep: !!v.deep, at: v.at || 0, partners: n, tours: t }]; }));
+  return { callsToday: use.exists ? use.data().n || 0 : 0, bands: [...bands.entries()].map(([k, e]) => ({ band: e.band, shows: e.shows, ...(pulled.get(k) || {}) })).sort((a, b) => (a.deep ? 1 : 0) - (b.deep ? 1 : 0) || b.shows - a.shows).slice(0, 400) };
+}
 /* Possible duplicate listings for one person (shows marked "Not confirmed / maybe" and ones they said aren't
    duplicates are skipped):
    - two or more shows on the same day, and

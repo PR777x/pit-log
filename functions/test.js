@@ -786,5 +786,19 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     const names = r.partners.map(p => p.band).sort(); assert.deepStrictEqual(names, ["Currents", "Varials"], "same-named tour from another year doesn't count");
     const cur = r.partners.find(p => p.band === "Currents"); assert.strictEqual(cur.tours.length, 1); assert.strictEqual(cur.tours[0].together, 1); assert.strictEqual(cur.tours[0].name, "Fatalism Tour"); }
 
+  // 45. Deep tour pull: whole history in steps, same matching rule, result saved for the band page.
+  { const SL = require("./setlists");
+    const set = (artist, date, venueId, tour) => ({ id: artist + date, eventDate: date.split("-").reverse().join("-"), artist: { name: artist }, venue: { id: venueId, name: "V", city: { name: "X", stateCode: "PA", country: { code: "US" } } }, tour: tour ? { name: tour } : undefined, sets: { set: [] } });
+    const fx = async url => { const u = new URL(url), q = u.searchParams, path = u.pathname; let body = {};
+      if (path.endsWith("/search/artists")) body = { artist: [{ name: "Polaris", mbid: "m1" }] };
+      else if (path.includes("/artist/m1/setlists")) { const p = Number(q.get("p")); body = { total: 40, itemsPerPage: 20, setlist: p === 1 ? [set("Polaris", "2023-10-22", "v1", "Fatalism Tour")] : [set("Polaris", "2017-03-03", "v5", "Mortal Tour")] }; }
+      else if (q.get("tourName") === "Mortal Tour") body = { total: 1, itemsPerPage: 20, setlist: [set("Northlane", "2017-03-03", "v5", "Mortal Tour")] };
+      else body = { setlist: [] };
+      return { ok: true, status: 200, json: async () => body }; };
+    let st = await SL.deepStart("k", "Polaris", fx); await SL.deepPages("k", st, fx);
+    assert.strictEqual(st.page, 2); assert.deepStrictEqual(st.tours, ["Fatalism Tour", "Mortal Tour"]);
+    await SL.deepTours("k", st, fx); const r = SL.deepResult(st);
+    assert.ok(r.partners.some(p => p.band === "Northlane" && p.tours[0].name === "Mortal Tour"), "older tours are covered"); assert.ok(r.deep); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

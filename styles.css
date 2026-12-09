@@ -1262,3 +1262,5 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .twrow .chev{transition:transform .15s}.twrow.open .chev{transform:rotate(90deg)}
 .twtours{display:grid;gap:8px;padding:0 2px 12px}
 .twtour{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;border-left:2px solid var(--rust);padding-left:10px}
+.admrun{border:1px solid var(--rust);padding:12px;display:grid;gap:6px;margin:10px 0}
+.admrun .track{height:6px;background:var(--iron)}.admrun .track i{display:block;height:100%;background:var(--blood)}

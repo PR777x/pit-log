@@ -4,7 +4,7 @@
    Site traffic and Reports and moderation open from here too. The server refuses all of it for anyone else. */
 const ADM = { data: null, err: "", tab: "overview", sort: "last", open: "", run: null, res: {}, showNone: false, q: "", arm: "", nudged: {}, busy: "", showHandled: {} };
 try { ADM.tab = localStorage.getItem("pitlog.admTab") || "overview"; } catch (_) {}
-const ADM_TABS = [["overview", "Overview"], ["people", "People"], ["content", "Content"], ["setlists", "Setlists"], ["health", "Health"], ["tools", "Tools"]];
+const ADM_TABS = [["overview", "Overview"], ["people", "People"], ["content", "Content"], ["setlists", "Setlists"], ["health", "Health"], ["tours", "Tours"], ["tools", "Tools"]];
 const SCREEN_NAMES = { landing: "Sign-in page", home: "Home", shows: "Shows", cal: "Calendar", disc: "Discover · Tours", "disc-bands": "Discover · Bands", "disc-past": "Discover · Past shows",
   vault: "Vault", stats: "Stats", crew: "Crew", friend: "Crew profile", me: "Profile", search: "Search", profile: "Public profile", band: "Band page", inbox: "Activity",
   settings: "Settings", showday: "Show day", show: "Show details", add: "Add / edit show", traffic: "Site traffic", admin: "Admin", other: "Other" };
@@ -27,7 +27,7 @@ async function renderAdmin(fresh){
     if (S.tab !== "admin") return;
   }
   if (ADM.err) { shell(`<div class="ro">Couldn't load: ${esc(ADM.err)}</div><button class="btn" data-admreload>Try again</button>`); return; }
-  const body = { overview: admOverview, people: admPeople, content: admContent, setlists: admSetlists, health: admHealth, tools: admTools }[ADM.tab] || admOverview;
+  const body = { overview: admOverview, people: admPeople, content: admContent, setlists: admSetlists, health: admHealth, tours: admTours, tools: admTools }[ADM.tab] || admOverview;
   shell(body(ADM.data) + `<div class="ro admfoot">Loaded ${esc(new Date(ADM.data.pulse.at).toLocaleTimeString())} · <button class="linkbtn" data-admreload>Refresh</button></div>`);
 }
 // Tiles that go somewhere: go = "people:<sort>" or a tab name.
@@ -283,3 +283,45 @@ document.addEventListener("click", async e => {
     FEAT.pulse = d.pulse; renderAdmin(); toast(undo ? "Back on the list" : "Marked handled");
   } catch (err) { t.disabled = false; toast(err.message || "Couldn't save"); }
 });
+
+/* ---------- Tours: deep tour history ----------
+   The band page's "Toured with" checks a band's 8 most recent named tours. A deep pull here reads their whole
+   setlist.fm history and checks every named tour, in small steps you can watch and stop. The result replaces
+   the band page's list and doesn't expire. setlist.fm calls are counted, since the API key has a daily limit. */
+const TD = { list: null, q: "", run: null, err: "", log: [] };
+function admTours(){
+  if (!TD.list && !TD.loading) { TD.loading = true; callAccount("adminTourList").then(r => { TD.list = r; TD.loading = false; if (ADM.tab === "tours") renderAdmin(); }).catch(e => { TD.err = e.message; TD.loading = false; if (ADM.tab === "tours") renderAdmin(); }); }
+  const r = TD.run, L0 = TD.list, q = TD.q.trim().toLowerCase();
+  const bands = L0 ? L0.bands.filter(b => !q || b.band.toLowerCase().includes(q)) : [];
+  const st = b => b.deep ? `Full history · ${b.tours} tours · ${b.partners} bands` : b.at ? `Quick look-up · ${b.tours} tours · ${b.partners} bands` : "Not looked up";
+  return `<div class="ro">A deep pull reads a band's whole setlist.fm history and checks every named tour (the band page only checks the 8 most recent). It runs in small steps; you can stop any time and pick up later. A big band can take 100–300 setlist.fm calls, so it's worth doing a few at a time.</div>
+    <div class="admbar"><span class="ro">setlist.fm calls from deep pulls today: <b>${L0 ? L0.callsToday + (r ? r.callsRun || 0 : 0) : "…"}</b></span></div>
+    ${r ? `<div class="admrun"><b>${esc(r.band)}</b><div class="ro">${esc(r.msg || "Starting…")}</div>
+      <div class="track"><i style="width:${Math.round((r.pct || 0) * 100)}%"></i></div>
+      ${r.done || r.stopped || r.error ? `<button class="btn ghost sm" data-tdclose>OK</button>` : `<button class="btn ghost sm" data-tdstop>${r.stop ? "Stopping…" : "Stop"}</button>`}</div>` : ""}
+    <div class="admbar"><input class="search" id="tdq" placeholder="Find a band, or type any band to pull" value="${esc(TD.q)}" autocomplete="off">
+      ${TD.q.trim() && !bands.some(b => b.band.toLowerCase() === q) ? `<button class="btn red sm" data-tdpull="${esc(TD.q.trim())}"${r && !r.done && !r.stopped && !r.error ? " disabled" : ""}>Deep pull “${esc(TD.q.trim())}”</button>` : ""}</div>
+    ${TD.err ? `<div class="ro">${esc(TD.err)}</div>` : !L0 ? `<div class="ro">Loading bands…</div>` : `<div class="ro">${L0.bands.length} bands in people's logs, not-yet-pulled first, then most-logged.</div>
+    <div class="admsllist">${bands.slice(0, 120).map(b => `<div class="admsl"><div class="admsld"><b class="num">${b.shows}</b><span class="lbl">shows</span></div><div class="admslt"><b>${esc(b.band)}</b><span class="ro">${esc(st(b))}</span></div>
+      <button class="btn sm${b.deep ? " ghost" : ""}" data-tdpull="${esc(b.band)}"${r && !r.done && !r.stopped && !r.error ? " disabled" : ""}>${b.deep ? "Pull again" : "Deep pull"}</button></div>`).join("")}</div>`}`;
+}
+async function tdPull(band){
+  const r = TD.run = { band, msg: "Finding them on setlist.fm…", pct: 0, callsRun: 0 }; renderAdmin();
+  const show = x => { r.callsRun = x.calls || r.callsRun;
+    if (x.pages && x.page < x.pages) { r.msg = `Reading their setlists: page ${x.page} of ${x.pages} (${x.shows} shows so far)`; r.pct = 0.4 * x.page / x.pages; }
+    else if (x.toursTotal) { r.msg = `Checking tours: ${x.tour} of ${x.toursTotal}`; r.pct = 0.4 + 0.6 * x.tour / x.toursTotal; }
+    else r.msg = `Read ${x.shows || 0} shows; no named tours found.`; if (ADM.tab === "tours") renderAdmin(); };
+  let x = await callAccount("adminTourDeep", { band, step: "start" }).catch(e => ({ error: e.message }));
+  while (x && !x.error && !x.done) { if (r.stop) { r.stopped = true; r.msg += " · stopped. Deep pull again to pick up where it left off."; break; } show(x); x = await callAccount("adminTourDeep", { band, step: "next" }).catch(e => ({ error: e.message })); }
+  if (x && x.error) { r.error = true; r.msg = x.error + (x.page ? ` (stopped at ${x.page} of ${x.pages} pages, ${x.tour || 0} of ${x.toursTotal || 0} tours; pull again to continue)` : ""); }
+  if (x && x.done) { r.done = true; r.pct = 1; r.msg = `Done: ${x.tours} named tours from ${x.shows} shows, ${x.partners} bands toured with. Their band page has the full list now.`; r.callsRun = x.calls;
+    try { TOURS.delete(normBand(band)); saveTours(); } catch (_) {} }
+  TD.list = null; if (ADM.tab === "tours") renderAdmin();
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("[data-tdpull],[data-tdstop],[data-tdclose]"); if (!t || S.tab !== "admin") return;
+  if (t.dataset.tdpull) tdPull(t.dataset.tdpull);
+  else if (t.hasAttribute("data-tdstop")) { if (TD.run) TD.run.stop = true; renderAdmin(); }
+  else { TD.run = null; renderAdmin(); }
+});
+document.addEventListener("input", e => { if (e.target.id !== "tdq") return; TD.q = e.target.value; clearTimeout(admTours.t); admTours.t = setTimeout(() => { renderAdmin(); const i = $("#tdq"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); });
