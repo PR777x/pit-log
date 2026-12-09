@@ -714,8 +714,19 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
   { const n0 = [...store.keys()].filter(k => /activity\/tag_carly_c1$/.test(k)).length;
     await write("users/carly/shows/c1", null, { date: soon, lineup: ["Insomnium"], venue: "Reverb", taggedUids: ["pat", "stacie"], copiedFrom: { uid: "pat", id: "s1", full: false } });
     assert.ok(!store.has("users/pat/activity/tag_carly_c1"), "tagger isn't asked to approve their own tag");
+    assert.strictEqual((store.get("users/pat/activity/tagok_carly_s1") || {}).type, "tagConfirmed", "tagger is told it's confirmed");
     assert.ok(!store.has("users/stacie/activity/tag_carly_c1"), "people the original show tagged aren't asked twice");
     assert.strictEqual([...store.keys()].filter(k => /activity\/tag_carly_c1$/.test(k)).length, n0); }
+
+  // 40. Not me takes the tag off the tagger's show; a yes without adding the show still tells the tagger once.
+  { store.set("friendRequests/pat_stacie", { from: "pat", to: "stacie", status: "accepted" }); store.set("friendRequests/pat_carly", { from: "pat", to: "carly", status: "accepted" });
+    store.set("users/pat/shows/s40", { date: soon, lineup: ["Amorphis"], venue: "Reverb", tagged: [{ name: "Stacie", uid: "stacie" }, { name: "Carly", uid: "carly" }], taggedUids: ["stacie", "carly"], wentWith: ["Stacie", "Carly"] });
+    let r = await F._tagAnswer("stacie", { owner: "pat", id: "s40", yes: false });
+    assert.ok(r.removed); const x = store.get("users/pat/shows/s40");
+    assert.deepStrictEqual(x.taggedUids, ["carly"]); assert.deepStrictEqual(x.wentWith, ["Carly"]);
+    r = await F._tagAnswer("carly", { owner: "pat", id: "s40", yes: true }); assert.ok(r.ok);
+    assert.strictEqual(store.get("users/pat/activity/tagok_carly_s40").type, "tagConfirmed");
+    r = await F._tagAnswer("stacie", { owner: "pat", id: "s40", yes: true }); assert.ok(!r.ok, "can't answer a tag you're no longer on"); }
 
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

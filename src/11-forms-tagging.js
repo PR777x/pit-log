@@ -322,9 +322,12 @@ function tagInboxNow(){
     if (!(Array.isArray(s.taggedUids) && s.taggedUids.includes(ME.uid))) continue;
     if (!canSee(MY(), "tagMe", f)) continue;
     const key = f.uid + "|" + s.id;
-    if (no.has(key) || seen.has(key) || sameAny(s, S.shows)) continue;
-    if (nights.has(nightOf(s))) continue; nights.add(nightOf(s));
-    out.push({ f, s, key, stage: yes.has(key) ? "add" : "ask" });
+    if (no.has(key) || seen.has(key)) continue;
+    // Already in your log: the request only asks whether you went together. Done once your show tags them back.
+    const mine = showsOn(S.shows, s.date).find(x => sameShow(x, s));
+    if (mine && (tagsOf(mine).some(t => t.uid === f.uid) || yes.has(key))) continue;
+    if (nights.has(nightOf(s) + "|" + f.uid)) continue; nights.add(nightOf(s) + "|" + f.uid);
+    out.push({ f, s, key, mine: mine ? mine.id : "", stage: !mine && yes.has(key) ? "add" : "ask" });
   }
   // Photos/videos you're tagged in (one prompt per show).
   const myes = L("mediaYes"), mno = L("mediaNo");
@@ -352,23 +355,31 @@ function crewMediaFor(d){
   }
   return out;
 }
+// Yes: the tagger is told it's confirmed, and (if the show is already in your log) your copy is tagged back to them.
+// Not me: the tag comes off their show, so it shows on neither page.
 async function answerTag(key, yes){
-  const field = yes ? "tagYes" : "tagNo";
+  const field = yes ? "tagYes" : "tagNo", [owner, id] = key.split("|");
+  const theirs = ((FR[owner] || {}).shows || []).find(x => x.id === id), mine = theirs && showsOn(S.shows, theirs.date).find(x => sameShow(x, theirs));
   PROFILE[field] = [...new Set([...(PROFILE[field] || []), key])];
   rerenderSoft(); updateAcctBadge(); updateCrewBadge();
-  try { await updateDoc(doc(fdb, "users", ME.uid), { [field]: arrayUnion(key) }); toast(yes ? "Confirmed. Add it to your log below if you want." : "Got it. They'll see you weren't there.", 3000); } catch (e) { handleWriteErr(e); }
+  try {
+    await updateDoc(doc(fdb, "users", ME.uid), { [field]: arrayUnion(key) });
+    if (yes && mine) await tagOne(mine.id, owner, true);
+    callAccount("tagAnswer", { owner, id, yes }).catch(() => {});
+    toast(yes ? (mine ? "Confirmed. It shows you went together on both pages." : "Confirmed. Add it to your log below if you want.") : "Got it. The tag's removed.", 3000);
+  } catch (e) { handleWriteErr(e); }
 }
 function tagInboxBlock(){
   const list = tagInbox(); if (!list.length) return "";
   const asks = list.filter(x => x.stage === "ask").length;
   return `<section class="sect taginbox" id="tagInbox"><h3>Tagged by your crew <span class="lbl">${list.length}</span></h3>
     <div class="ro" style="margin-bottom:8px">${asks ? "Confirm the ones you went to or are going to. Nothing shows up in your stats or on their show as you until you say yes." : "You confirmed these. Add them to your log, or skip."}</div>
-    <div class="plist">${list.map(({ f, s, key, stage, kind, media }) => {
+    <div class="plist">${list.map(({ f, s, key, stage, kind, media, mine }) => {
     const k = esc(key);
     if (kind === "media") { const m = media;
       return `<div class="tagin ask">${showRow(s, f.uid, `@${f.handle} tagged you in ${m.length} ${m.length > 1 ? "photos/videos" : m[0].type === "video" ? "video" : "photo"}`)}<div class="tagthumbs">${m.slice(0, 4).map(x => `<img src="${esc(src(x.thumb || (x.type === "video" ? "" : x.url || x.id)))}" alt="" onerror="this.remove()">`).join("")}</div>
         <div class="tagact"><button class="btn red" data-mtyes="${k}">Add to my show</button><button class="btn ghost" data-mtno="${k}">Not me</button></div></div>`; }
-    return `<div class="tagin${stage === "ask" ? " ask" : ""}">${showRow(s, f.uid, "@" + f.handle + " tagged you")}<div class="tagact">${stage === "ask"
+    return `<div class="tagin${stage === "ask" ? " ask" : ""}">${showRow(s, f.uid, "@" + f.handle + " tagged you" + (mine ? " · already in your log" : ""))}<div class="tagact">${stage === "ask"
       ? `<button class="btn red" data-tagyes="${k}">${isUpcoming(s) ? "I'm going too" : "I was there"}</button><button class="btn ghost" data-tagno="${k}">${isUpcoming(s) ? "Not going" : "Not me"}</button>`
       : `<button class="btn red" data-tagadd="${k}">Add show only</button><button class="btn" data-tagfull="${k}">Add with their details</button><button class="btn ghost" data-tagdis="${k}">Skip</button>`}</div></div>`; }).join("")}</div>
     <div class="ro" style="margin-top:8px"><b>Show only</b> adds the date, bands and venue. Your rating, notes, spend and photos start blank. <b>With their details</b> also copies their rating, notes, spend and photos, which you can edit after.</div></section>`;

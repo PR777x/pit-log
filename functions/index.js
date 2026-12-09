@@ -307,6 +307,9 @@ exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}"
   if (cf && (after.taggedUids || []).length) { try { const o = await db.doc(`users/${cf.uid}/shows/${cf.id}`).get(); srcTagged = new Set((o.exists && o.data().taggedUids) || []); } catch (_) { srcTagged = new Set(); } }
   for (const t of (after.taggedUids || [])) {
     if (t === uid || was.has(t)) continue;
+    // They tagged you on this night first: this tag is your yes, not a new request. Tell them it's confirmed.
+    const theirs = await taggedMeOn(t, uid, after);
+    if (theirs) { await tagConfirmed(t, theirs, uid, owner, show); continue; }
     if (cf && (t === cf.uid || (srcTagged && srcTagged.has(t)))) continue;
     const rel = await relation(uid, t); if (!rel.friends) continue;
     const tagged = await userDoc(t); if (!L.canSee(L.prefs(tagged), "tagMe", rel.family)) continue;
@@ -678,6 +681,7 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "traffic") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await trafficReport()); }
   if (action === "adminReports") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminReports()); }
   if (action === "adminAct") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminAct(req.body || {}, uid)); }
+  if (action === "tagAnswer") return res.json(await tagAnswer(uid, req.body || {}));
   if (action === "bandInfo") {
     const band = String((req.body && req.body.band) || "").trim().slice(0, 80); if (!band) return res.status(400).json({ error: "which band?" });
     const key = "b3_" + A.norm(band).slice(0, 80); if (key.length < 3) return res.json({ found: false, name: band });
@@ -1049,6 +1053,60 @@ async function updateShowIndex(uid, showId, after){
   await ref.set({ s: { [showId]: after ? showIndexEntry(after) : FieldValue.delete() }, at: Date.now() }, { merge: true });
 }
 module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowIndex = rebuildShowIndex; module.exports.showIndexEntry = showIndexEntry;
+
+/* ---------- Tags are one-to-one ----------
+   You tag someone; they say yes or Not me. Yes: their copy is tagged back to you only (never to anyone else you
+   tagged) and you're told it's confirmed. Not me: the tag comes off your show, so it shows on neither side. */
+async function taggedMeOn(tagger, me, show){
+  // The tagger's show for this night (same date and headliner) that tags `me`, if any. Returns its id.
+  try {
+    const idx = await db.doc(`users/${tagger}/meta/showIndex`).get(); if (!idx.exists) return "";
+    const head = nb(L.lineup(show)[0]);
+    for (const [sid, e] of Object.entries(idx.data().s || {})) if (e && e.date === show.date && (e.taggedUids || []).includes(me) && L.lineup(e).map(nb).includes(head)) return sid;
+  } catch (_) {}
+  return "";
+}
+async function tagConfirmed(tagger, taggerShowId, who, whoDoc, show){
+  const ref = db.doc(`users/${tagger}/activity/tagok_${who}_${taggerShowId}`);
+  if ((await ref.get()).exists) return; // already told them (from the yes itself, or an earlier copy)
+  await activity(tagger, `tagok_${who}_${taggerShowId}`, { type: "tagConfirmed", from: who, owner: tagger, fromHandle: handleOf(whoDoc), fromName: nameOf(whoDoc), show: { ...show, id: taggerShowId } });
+  const td = await userDoc(tagger);
+  await pushTo(tagger, "tags", { title: `@${handleOf(whoDoc)} confirmed`, body: `${(show.date || "") > L.todayET() ? "They're going" : "They were there"} with you: ${L.showLine(show)}.`, url: `./?go=show&o=${encodeURIComponent(tagger)}&s=${encodeURIComponent(taggerShowId)}`, tag: "tagok-" + taggerShowId }, td);
+}
+// Untag `who` from the tagger's show (they said Not me).
+async function removeTag(tagger, showId, who){
+  const ref = db.doc(`users/${tagger}/shows/${showId}`), d = await ref.get(); if (!d.exists) return false;
+  const x = d.data(), t = (x.tagged || []).find(y => y && y.uid === who); if (!t && !(x.taggedUids || []).includes(who)) return false;
+  const name = String((t && t.name) || "").trim().toLowerCase();
+  await ref.update({ tagged: (x.tagged || []).filter(y => y && y.uid !== who), taggedUids: (x.taggedUids || []).filter(u => u !== who),
+    wentWith: (x.wentWith || []).filter(n => !name || String(n).trim().toLowerCase() !== name) });
+  return true;
+}
+async function tagAnswer(uid, body){
+  const owner = String(body.owner || ""), id = String(body.id || ""), yes = !!body.yes;
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(owner) || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || owner === uid) return { ok: false };
+  if (!(await relation(uid, owner)).friends) return { ok: false };
+  const d = await db.doc(`users/${owner}/shows/${id}`).get(); if (!d.exists || !(d.data().taggedUids || []).includes(uid)) return { ok: false };
+  if (!yes) return { ok: true, removed: await removeTag(owner, id, uid) };
+  await tagConfirmed(owner, id, uid, await userDoc(uid), L.showSummary(d.data(), id));
+  return { ok: true };
+}
+// One-off cleanup (Maintenance → tags-one-to-one): take off tags people answered Not me to, and tags a copy picked
+// up automatically from someone else's show (anyone other than the person whose tag was accepted), unless that
+// person tagged back. Prints counts only.
+async function cleanTags(){
+  const users = await db.collection("users").get(); let declined = 0, carried = 0;
+  for (const u of users.docs) for (const key of (u.data().tagNo || [])) { const [o, sid] = String(key).split("|"); if (o && sid && await removeTag(o, sid, u.id)) declined++; }
+  for (const u of users.docs) {
+    const shows = await db.collection(`users/${u.id}/shows`).get();
+    for (const d of shows.docs) {
+      const x = d.data(), cf = x.copiedFrom; if (!cf || !cf.uid) continue;
+      for (const t of (x.taggedUids || [])) { if (t === cf.uid) continue; if (await taggedMeOn(t, u.id, x)) continue; if (await removeTag(u.id, d.id, t)) carried++; }
+    }
+  }
+  return { declined, carried };
+}
+module.exports.cleanTags = cleanTags; module.exports._tagAnswer = tagAnswer;
 
 /* ---------- Tour poster offers ----------
    When someone adds a tour poster, everyone in their crew who logged the same tour without a poster gets it

@@ -33,7 +33,8 @@ function showsOn(list, date){ if (!Array.isArray(list)) return []; let m = BYDAT
   if (!m) { m = new Map(); for (const o of list) { if (!o || !o.date) continue; (m.get(o.date) || m.set(o.date, []).get(o.date)).push(o); } BYDATE.set(list, m); }
   return m.get(date) || []; }
 const sameAny = (s, list) => showsOn(list, s.date).some(o => sameShow(s, o));
-const togetherWith = s => friendList().filter(f => sameAny(s, f.shows));
+// "Went together" only means a tag on your show (or Crew Family's linked copy). Just logging the same show doesn't count.
+const togetherWith = s => friendList().filter(f => (tagsOf(s).some(t => t.uid === f.uid) && !tagDeclined(s, f.uid, ME.uid)) || (f.family && s.linkId && (f.shows || []).some(x => x.linkId === s.linkId)));
 function togetherChips(s, opts){
   let h = "";
   if (s.addedBy && ME && s.addedBy !== ME.uid && !(opts && opts.friend)) h += `<span class="chip fam">Added by @${esc((FR[s.addedBy] && FR[s.addedBy].handle) || "family")}</span>`;
@@ -156,7 +157,7 @@ function watchFriend(uid, info){
   if (S.crewOn) friendFull(f); else friendLight(f);
   // Their live profile (name, username, photo, settings). If the live connection fails or is slow, fall back to a
   // one-time read, retry, and report the error so it can be looked into.
-  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); applyPrivacy(f); rerenderSoft(); };
+  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], tagYes: Array.isArray(d.tagYes) ? d.tagYes : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); applyPrivacy(f); rerenderSoft(); };
   const oneRead = () => { if (FR[uid] !== f || f.live) return; getDoc(doc(fdb, "users", uid)).then(p => { if (p.exists() && FR[uid] === f && !f.live) applyProfile(p.data()); }).catch(e => logError("friend profile read: " + (e.code || e.message), "watchFriend")); };
   const listen = tries => { f.unsubP = onSnapshot(doc(fdb, "users", uid), p => { if (p.exists()) applyProfile(p.data()); }, e => {
     logError("friend profile listen: " + (e.code || e.message), "watchFriend"); oneRead();

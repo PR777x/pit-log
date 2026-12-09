@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=110";
+import { VENUES } from "./venues.js?v=111";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -137,6 +137,9 @@ function personLabel(uid, fallback){
 // Someone said "Not me" to being tagged in photos/videos on this show (owner = whose show).
 const mediaDeclined = (uid, owner, showId) => { const pr = ME && uid === ME.uid ? PROFILE : FR[uid]; return !!(pr && Array.isArray(pr.mediaNo) && pr.mediaNo.includes(owner + "|" + showId)); };
 // Someone said "Not me" to a tag on this show (owner = whose log the show is in).
+// Did a tagged crew member say yes? (Their copy of the night tags you back, or they confirmed without adding it.)
+const tagConfirmedBy = (s, uid) => { const f = FR[uid]; if (!f) return true; if ((f.tagYes || []).includes(ME.uid + "|" + s.id)) return true;
+  return (f.shows || []).some(x => x.date === s.date && sameShow(x, s) && Array.isArray(x.taggedUids) && x.taggedUids.includes(ME.uid)); };
 const tagDeclined = (s, uid, owner) => { const pr = ME && uid === ME.uid ? PROFILE : FR[uid]; return !!(pr && Array.isArray(pr.tagNo) && pr.tagNo.includes(owner + "|" + s.id)); };
 function nameMatches(f, name){
   const n = String(name || "").trim().toLowerCase().replace(/^@/, ""); if (!n || !f) return false;

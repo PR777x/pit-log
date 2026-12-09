@@ -34,6 +34,7 @@ function actLine(a){
     case "comment": return ["💬", `${who} commented on${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
     case "like": return ["🤘", `${who} threw the horns on${sh}`];
     case "posterOffer": return ["🖼️", `${who} added a tour poster for${sh}. Tap to preview`];
+    case "tagConfirmed": return ["✅", `${who} confirmed ${isUpcoming(a.show || {}) ? "they're going" : "they went"} with you to${sh}`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
     case "planAnswer": return ["🙋", `${who} ${a.answer === "going" ? "is in for" : a.answer === "maybe" ? "is a maybe for" : "can't make"}${sh}`];
     default: return ["•", `${who}${sh}`];
@@ -132,10 +133,9 @@ async function copyMedia(m, showId, kind, owner){
 async function addTaggedShow(uid, id, full){
   const f = FR[uid]; const s = f && (f.shows || []).find(x => x.id === id); if (!s || busy) return;
   if (sameAny(s, S.shows)) { toast("That show is already in your log"); return; }
+  // Tags are one-to-one: your copy is tagged back to the person who tagged you, nobody else on their show.
   const tagged = [{ name: firstName(f), uid }];
-  for (const t of tagsOf(s)) if (t.uid !== ME.uid && FR[t.uid] && !tagged.some(x => x.uid === t.uid)) tagged.push({ name: firstName(FR[t.uid]), uid: t.uid });
   const names = tagged.map(t => t.name);
-  if (full) for (const n of crew(s)) if (!tagFor(s, n) && !nameMatches(PROFILE, n) && !names.some(x => ieq(x, n))) names.push(n);
   const body = { wentWith: names, tagged, taggedUids: tagged.map(t => t.uid), rating: 0, pit: 0, spot: "", best: "", highlight: "", setlist: "", notes: "",
     ticket: null, ticketQty: null, ticketTotal: null, merchSpend: null, miles: null, poster: null, photos: [], merch: [],
     copiedFrom: { uid, id, full: !!full } };

@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=110";
+import { VENUES } from "./venues.js?v=111";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -137,6 +137,9 @@ function personLabel(uid, fallback){
 // Someone said "Not me" to being tagged in photos/videos on this show (owner = whose show).
 const mediaDeclined = (uid, owner, showId) => { const pr = ME && uid === ME.uid ? PROFILE : FR[uid]; return !!(pr && Array.isArray(pr.mediaNo) && pr.mediaNo.includes(owner + "|" + showId)); };
 // Someone said "Not me" to a tag on this show (owner = whose log the show is in).
+// Did a tagged crew member say yes? (Their copy of the night tags you back, or they confirmed without adding it.)
+const tagConfirmedBy = (s, uid) => { const f = FR[uid]; if (!f) return true; if ((f.tagYes || []).includes(ME.uid + "|" + s.id)) return true;
+  return (f.shows || []).some(x => x.date === s.date && sameShow(x, s) && Array.isArray(x.taggedUids) && x.taggedUids.includes(ME.uid)); };
 const tagDeclined = (s, uid, owner) => { const pr = ME && uid === ME.uid ? PROFILE : FR[uid]; return !!(pr && Array.isArray(pr.tagNo) && pr.tagNo.includes(owner + "|" + s.id)); };
 function nameMatches(f, name){
   const n = String(name || "").trim().toLowerCase().replace(/^@/, ""); if (!n || !f) return false;
@@ -1012,7 +1015,7 @@ function renderShowView(fresh){
   const skulls = v => `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(v, i)).join("")}</span>`;
   const bars = v => `<span class="vbars">${[1,2,3,4,5].map(i => `<i class="${v >= i ? "on" : v >= i - 0.5 ? "half" : ""}"></i>`).join("")}</span>`;
   const tg = tagsOf(d), tgNames = new Set(tg.map(t => String(t.name).trim().toLowerCase()));
-  const people = [...crew(d).filter(n => !tgNames.has(n.trim().toLowerCase())).map(n => ({ n })), ...tg.map(t => ({ n: personLabel(t.uid, t.name), no: tagDeclined(d, t.uid, owner) }))];
+  const people = [...crew(d).filter(n => !tgNames.has(n.trim().toLowerCase())).map(n => ({ n })), ...tg.filter(t => !tagDeclined(d, t.uid, owner)).map(t => ({ n: personLabel(t.uid, t.name), wait: owner === ME.uid && !tagConfirmedBy(d, t.uid) }))];
   const money = [perTicket(d) != null ? `${money2(perTicket(d))} a ticket${Number(d.ticketQty) > 1 ? ` (${d.ticketQty} tickets, ${money2(Number(d.ticketTotal))})` : ""}` : "", Number(d.merchSpend) ? `${money2(Number(d.merchSpend))} on merch` : "", Number(d.miles) ? `${Math.round(dist(Number(d.miles)))} ${distLbl()} round trip` : ""].filter(Boolean);
   const pending = !ro && familyPending(d);
   const allSongs = Object.values(songs).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
@@ -1044,7 +1047,7 @@ function renderShowView(fresh){
       : d.setlist ? `<div class="sect"><h3>Setlist notes</h3><div class="vtext">${esc(d.setlist)}</div></div>` : ""}
     ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
     ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
-    ${people.length ? `<div class="sect"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.no ? " tagno" : ""}"${p.no ? ` title="${up ? "Said they're not going" : "Said they weren't there"}"` : ""}>${esc(p.n)}${p.no ? (up ? " · not going" : " · not there") : ""}</span>`).join("")}</div></div>` : ""}
+    ${people.length ? `<div class="sect"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div></div>` : ""}
     ${!up && d.id !== "__new" ? `<div id="rcmp"></div>` : ""}
     ${money.length ? `<div class="sect"><h3>The damage</h3><div class="ro vmoney">${money.map(esc).join(" · ")}</div></div>` : ""}
     ${!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
@@ -1889,7 +1892,8 @@ function showsOn(list, date){ if (!Array.isArray(list)) return []; let m = BYDAT
   if (!m) { m = new Map(); for (const o of list) { if (!o || !o.date) continue; (m.get(o.date) || m.set(o.date, []).get(o.date)).push(o); } BYDATE.set(list, m); }
   return m.get(date) || []; }
 const sameAny = (s, list) => showsOn(list, s.date).some(o => sameShow(s, o));
-const togetherWith = s => friendList().filter(f => sameAny(s, f.shows));
+// "Went together" only means a tag on your show (or Crew Family's linked copy). Just logging the same show doesn't count.
+const togetherWith = s => friendList().filter(f => (tagsOf(s).some(t => t.uid === f.uid) && !tagDeclined(s, f.uid, ME.uid)) || (f.family && s.linkId && (f.shows || []).some(x => x.linkId === s.linkId)));
 function togetherChips(s, opts){
   let h = "";
   if (s.addedBy && ME && s.addedBy !== ME.uid && !(opts && opts.friend)) h += `<span class="chip fam">Added by @${esc((FR[s.addedBy] && FR[s.addedBy].handle) || "family")}</span>`;
@@ -2012,7 +2016,7 @@ function watchFriend(uid, info){
   if (S.crewOn) friendFull(f); else friendLight(f);
   // Their live profile (name, username, photo, settings). If the live connection fails or is slow, fall back to a
   // one-time read, retry, and report the error so it can be looked into.
-  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); applyPrivacy(f); rerenderSoft(); };
+  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], tagYes: Array.isArray(d.tagYes) ? d.tagYes : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); applyPrivacy(f); rerenderSoft(); };
   const oneRead = () => { if (FR[uid] !== f || f.live) return; getDoc(doc(fdb, "users", uid)).then(p => { if (p.exists() && FR[uid] === f && !f.live) applyProfile(p.data()); }).catch(e => logError("friend profile read: " + (e.code || e.message), "watchFriend")); };
   const listen = tries => { f.unsubP = onSnapshot(doc(fdb, "users", uid), p => { if (p.exists()) applyProfile(p.data()); }, e => {
     logError("friend profile listen: " + (e.code || e.message), "watchFriend"); oneRead();
@@ -3777,9 +3781,12 @@ function tagInboxNow(){
     if (!(Array.isArray(s.taggedUids) && s.taggedUids.includes(ME.uid))) continue;
     if (!canSee(MY(), "tagMe", f)) continue;
     const key = f.uid + "|" + s.id;
-    if (no.has(key) || seen.has(key) || sameAny(s, S.shows)) continue;
-    if (nights.has(nightOf(s))) continue; nights.add(nightOf(s));
-    out.push({ f, s, key, stage: yes.has(key) ? "add" : "ask" });
+    if (no.has(key) || seen.has(key)) continue;
+    // Already in your log: the request only asks whether you went together. Done once your show tags them back.
+    const mine = showsOn(S.shows, s.date).find(x => sameShow(x, s));
+    if (mine && (tagsOf(mine).some(t => t.uid === f.uid) || yes.has(key))) continue;
+    if (nights.has(nightOf(s) + "|" + f.uid)) continue; nights.add(nightOf(s) + "|" + f.uid);
+    out.push({ f, s, key, mine: mine ? mine.id : "", stage: !mine && yes.has(key) ? "add" : "ask" });
   }
   // Photos/videos you're tagged in (one prompt per show).
   const myes = L("mediaYes"), mno = L("mediaNo");
@@ -3807,23 +3814,31 @@ function crewMediaFor(d){
   }
   return out;
 }
+// Yes: the tagger is told it's confirmed, and (if the show is already in your log) your copy is tagged back to them.
+// Not me: the tag comes off their show, so it shows on neither page.
 async function answerTag(key, yes){
-  const field = yes ? "tagYes" : "tagNo";
+  const field = yes ? "tagYes" : "tagNo", [owner, id] = key.split("|");
+  const theirs = ((FR[owner] || {}).shows || []).find(x => x.id === id), mine = theirs && showsOn(S.shows, theirs.date).find(x => sameShow(x, theirs));
   PROFILE[field] = [...new Set([...(PROFILE[field] || []), key])];
   rerenderSoft(); updateAcctBadge(); updateCrewBadge();
-  try { await updateDoc(doc(fdb, "users", ME.uid), { [field]: arrayUnion(key) }); toast(yes ? "Confirmed. Add it to your log below if you want." : "Got it. They'll see you weren't there.", 3000); } catch (e) { handleWriteErr(e); }
+  try {
+    await updateDoc(doc(fdb, "users", ME.uid), { [field]: arrayUnion(key) });
+    if (yes && mine) await tagOne(mine.id, owner, true);
+    callAccount("tagAnswer", { owner, id, yes }).catch(() => {});
+    toast(yes ? (mine ? "Confirmed. It shows you went together on both pages." : "Confirmed. Add it to your log below if you want.") : "Got it. The tag's removed.", 3000);
+  } catch (e) { handleWriteErr(e); }
 }
 function tagInboxBlock(){
   const list = tagInbox(); if (!list.length) return "";
   const asks = list.filter(x => x.stage === "ask").length;
   return `<section class="sect taginbox" id="tagInbox"><h3>Tagged by your crew <span class="lbl">${list.length}</span></h3>
     <div class="ro" style="margin-bottom:8px">${asks ? "Confirm the ones you went to or are going to. Nothing shows up in your stats or on their show as you until you say yes." : "You confirmed these. Add them to your log, or skip."}</div>
-    <div class="plist">${list.map(({ f, s, key, stage, kind, media }) => {
+    <div class="plist">${list.map(({ f, s, key, stage, kind, media, mine }) => {
     const k = esc(key);
     if (kind === "media") { const m = media;
       return `<div class="tagin ask">${showRow(s, f.uid, `@${f.handle} tagged you in ${m.length} ${m.length > 1 ? "photos/videos" : m[0].type === "video" ? "video" : "photo"}`)}<div class="tagthumbs">${m.slice(0, 4).map(x => `<img src="${esc(src(x.thumb || (x.type === "video" ? "" : x.url || x.id)))}" alt="" onerror="this.remove()">`).join("")}</div>
         <div class="tagact"><button class="btn red" data-mtyes="${k}">Add to my show</button><button class="btn ghost" data-mtno="${k}">Not me</button></div></div>`; }
-    return `<div class="tagin${stage === "ask" ? " ask" : ""}">${showRow(s, f.uid, "@" + f.handle + " tagged you")}<div class="tagact">${stage === "ask"
+    return `<div class="tagin${stage === "ask" ? " ask" : ""}">${showRow(s, f.uid, "@" + f.handle + " tagged you" + (mine ? " · already in your log" : ""))}<div class="tagact">${stage === "ask"
       ? `<button class="btn red" data-tagyes="${k}">${isUpcoming(s) ? "I'm going too" : "I was there"}</button><button class="btn ghost" data-tagno="${k}">${isUpcoming(s) ? "Not going" : "Not me"}</button>`
       : `<button class="btn red" data-tagadd="${k}">Add show only</button><button class="btn" data-tagfull="${k}">Add with their details</button><button class="btn ghost" data-tagdis="${k}">Skip</button>`}</div></div>`; }).join("")}</div>
     <div class="ro" style="margin-top:8px"><b>Show only</b> adds the date, bands and venue. Your rating, notes, spend and photos start blank. <b>With their details</b> also copies their rating, notes, spend and photos, which you can edit after.</div></section>`;
@@ -3864,6 +3879,7 @@ function actLine(a){
     case "comment": return ["💬", `${who} commented on${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
     case "like": return ["🤘", `${who} threw the horns on${sh}`];
     case "posterOffer": return ["🖼️", `${who} added a tour poster for${sh}. Tap to preview`];
+    case "tagConfirmed": return ["✅", `${who} confirmed ${isUpcoming(a.show || {}) ? "they're going" : "they went"} with you to${sh}`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
     case "planAnswer": return ["🙋", `${who} ${a.answer === "going" ? "is in for" : a.answer === "maybe" ? "is a maybe for" : "can't make"}${sh}`];
     default: return ["•", `${who}${sh}`];
@@ -3962,10 +3978,9 @@ async function copyMedia(m, showId, kind, owner){
 async function addTaggedShow(uid, id, full){
   const f = FR[uid]; const s = f && (f.shows || []).find(x => x.id === id); if (!s || busy) return;
   if (sameAny(s, S.shows)) { toast("That show is already in your log"); return; }
+  // Tags are one-to-one: your copy is tagged back to the person who tagged you, nobody else on their show.
   const tagged = [{ name: firstName(f), uid }];
-  for (const t of tagsOf(s)) if (t.uid !== ME.uid && FR[t.uid] && !tagged.some(x => x.uid === t.uid)) tagged.push({ name: firstName(FR[t.uid]), uid: t.uid });
   const names = tagged.map(t => t.name);
-  if (full) for (const n of crew(s)) if (!tagFor(s, n) && !nameMatches(PROFILE, n) && !names.some(x => ieq(x, n))) names.push(n);
   const body = { wentWith: names, tagged, taggedUids: tagged.map(t => t.uid), rating: 0, pit: 0, spot: "", best: "", highlight: "", setlist: "", notes: "",
     ticket: null, ticketQty: null, ticketTotal: null, merchSpend: null, miles: null, poster: null, photos: [], merch: [],
     copiedFrom: { uid, id, full: !!full } };
@@ -5666,12 +5681,12 @@ function togetherTagRow(theirs, f){
     : `<span class="ro">${theyTag ? `${who} tagged you.` : "Not tagged yet."}</span><button type="button" class="btn sm red" data-tagone="${esc(mine.id)}|${esc(f.uid)}">${theyTag ? "Tag them back" : `Tag ${who}`}</button>`;
   return `<div class="ttrow">${msg}</div>`;
 }
-async function tagOne(id, uid){
+async function tagOne(id, uid, quiet){
   const s = S.shows.find(x => x.id === id), f = friendList().find(x => x.uid === uid); if (!s || !f) return;
   const tagged = tagsOf(s).slice(), ww = crew(s).slice(), nm = firstName(f);
   if (!tagged.some(t => t.uid === uid)) tagged.push({ name: nm, uid }); if (!ww.some(x => ieq(x, nm))) ww.push(nm);
   const patch = { tagged, taggedUids: [...new Set(tagged.map(t => t.uid))], wentWith: ww };
-  try { await updateDoc(myShow(id), patch); Object.assign(s, patch); toast(`Tagged @${f.handle}`); if (S.tab === "crew") renderCrew(); }
+  try { await updateDoc(myShow(id), patch); Object.assign(s, patch); if (!quiet) toast(`Tagged @${f.handle}`); if (S.tab === "crew") renderCrew(); }
   catch (e) { handleWriteErr(e); }
 }
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tagone]"); if (!b) return; e.stopPropagation(); const [id, uid] = b.dataset.tagone.split("|"); b.disabled = true; tagOne(id, uid); }, true);

@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one"]
         default: "sync-crew-copies"
 
 jobs:
@@ -135,3 +135,12 @@ jobs:
           node -e '
             const F = require("./index.js");
             F.backfillPosterOffers().then(r => console.log(`posters checked: ${r.posters} | offers made: ${r.offers}`)).catch(e => { console.error(e.message); process.exit(1); });'
+      # Tags are one-to-one: removes tags people said Not me to, and tags a copied show picked up from someone else's
+      # show automatically (unless that person tagged back). Prints counts only.
+      - name: Make tags one-to-one
+        if: ${{ inputs.task == 'tags-one-to-one' }}
+        working-directory: functions
+        run: |
+          node -e '
+            const F = require("./index.js");
+            F.cleanTags().then(r => console.log(`declined tags removed: ${r.declined} | carried-over tags removed: ${r.carried}`)).catch(e => { console.error(e.message); process.exit(1); });'

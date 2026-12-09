@@ -1092,6 +1092,7 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 /* Show covers (Shows list): the poster, chosen photo or headliner photo in place of the date stub */
 .ticket.hascov{grid-template-columns:112px 1fr}
 .stub.cov{padding:0;min-height:156px;overflow:visible;background:#000;justify-content:flex-start;align-items:stretch}
+.chip.tagwait{border-style:dashed;color:var(--ash)}
 .chip.poav{border-color:var(--rust);color:var(--rust)}
 .stub.cov{display:flex;flex-direction:column;justify-content:center}
 .stub.cov>.cbg{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);object-fit:cover;filter:blur(12px) brightness(.45);clip-path:inset(12px);max-width:none;display:block}

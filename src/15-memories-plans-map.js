@@ -309,12 +309,12 @@ function togetherTagRow(theirs, f){
     : `<span class="ro">${theyTag ? `${who} tagged you.` : "Not tagged yet."}</span><button type="button" class="btn sm red" data-tagone="${esc(mine.id)}|${esc(f.uid)}">${theyTag ? "Tag them back" : `Tag ${who}`}</button>`;
   return `<div class="ttrow">${msg}</div>`;
 }
-async function tagOne(id, uid){
+async function tagOne(id, uid, quiet){
   const s = S.shows.find(x => x.id === id), f = friendList().find(x => x.uid === uid); if (!s || !f) return;
   const tagged = tagsOf(s).slice(), ww = crew(s).slice(), nm = firstName(f);
   if (!tagged.some(t => t.uid === uid)) tagged.push({ name: nm, uid }); if (!ww.some(x => ieq(x, nm))) ww.push(nm);
   const patch = { tagged, taggedUids: [...new Set(tagged.map(t => t.uid))], wentWith: ww };
-  try { await updateDoc(myShow(id), patch); Object.assign(s, patch); toast(`Tagged @${f.handle}`); if (S.tab === "crew") renderCrew(); }
+  try { await updateDoc(myShow(id), patch); Object.assign(s, patch); if (!quiet) toast(`Tagged @${f.handle}`); if (S.tab === "crew") renderCrew(); }
   catch (e) { handleWriteErr(e); }
 }
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tagone]"); if (!b) return; e.stopPropagation(); const [id, uid] = b.dataset.tagone.split("|"); b.disabled = true; tagOne(id, uid); }, true);
