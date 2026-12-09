@@ -35,6 +35,7 @@ function actLine(a){
     case "like": return ["🤘", `${who} threw the horns on${sh}`];
     case "posterOffer": return ["🖼️", `${who} added a tour poster for${sh}. Tap to preview`];
     case "tagConfirmed": return ["✅", `${who} confirmed ${isUpcoming(a.show || {}) ? "they're going" : "they went"} with you to${sh}`];
+    case "admin": return ["🛠️", `Admin: ${esc(a.text || "something needs a look")}`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
     case "planAnswer": return ["🙋", `${who} ${a.answer === "going" ? "is in for" : a.answer === "maybe" ? "is a maybe for" : "can't make"}${sh}`];
     default: return ["•", `${who}${sh}`];
@@ -103,6 +104,7 @@ function actGo(id){
   const a = ACT.find(x => x.id === id); if (!a) return;
   if (["plan", "planAnswer"].includes(a.type)) { S.tab = "inbox"; renderTab(); setTimeout(() => $(".sect.plans")?.scrollIntoView({ block: "start" }), 50); return; }
   if (["request", "familyInvite", "requestReminder"].includes(a.type)) { S.tab = "crew"; S.crewSel = null; renderTab(); return; }
+  if (a.type === "admin") { S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
   const sid = a.show && a.show.id; if (!sid) return;
   if (a.type === "posterOffer") { openPosterOffer(sid); return; }
@@ -458,8 +460,7 @@ function renderSettings(){
   if (sec) { $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-setsec="">‹ Settings</button><section class="sect settings"><h2 class="seth">${esc(sec[1])}</h2>${settingsBody(sec[0])}</section></div>`; return; }
   $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-myprofile2>‹ Profile</button><section class="sect settings"><h2 class="seth">Settings</h2>
     <div class="setmenu">${SET_SECS.map(([id, t, sub]) => `<button class="setmi" data-setsec="${id}"><span><b>${esc(t)}</b><span class="ro">${esc(sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("")}</div>
-    ${FEAT.admin ? `<button class="setmi" data-traffic><span><b>Site traffic</b><span class="ro">Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>
-      <button class="setmi" data-moderation><span><b>Reports and moderation</b><span class="ro">Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>` : ""}
+    ${FEAT.admin ? `<button class="setmi" data-admin><span><b>Admin${admPulseCount() ? ` <span class="badge-n">${admPulseCount()}</span>` : ""}</b><span class="ro">People, content, setlists, traffic, reports. Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>` : ""}
     <button class="btn warn setout" data-signout2>Sign out</button></section></div>`;
 }
 /* ---------- Band and venue name clean-up ----------
@@ -539,7 +540,7 @@ function namesClick(t){
 }
 /* ---------- Site traffic (owner only; the server checks) ---------- */
 async function renderTraffic(){
-  $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-settings>‹ Settings</button><section class="sect"><h2 class="seth">Site traffic</h2><div class="ro">Loading…</div></section></div>`;
+  $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-admin>‹ Admin</button><section class="sect"><h2 class="seth">Site traffic</h2><div class="ro">Loading…</div></section></div>`;
   let r; try { r = await callAccount("traffic"); } catch (e) { if (S.tab === "traffic") $("#view .ro").textContent = "Couldn't load traffic: " + (e.message || e); return; }
   if (S.tab !== "traffic") return;
   const D = r.days || [], sum = (k, n) => D.slice(-n).reduce((a, d) => a + (d[k] || 0), 0), max = Math.max(1, ...D.map(d => d.people || d.uniques));
@@ -547,7 +548,7 @@ async function renderTraffic(){
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
   const U = r.unique || {}, ptile = (l, x) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${x ? x.all : 0}</div><div class="ro" style="font-size:12px">${x ? `${x.signedIn} signed in · ${x.guests} signed out` : ""}</div></div>`;
   const list = (rows, fmt) => rows.length ? `<div class="rank">${rows.slice(0, 10).map(([k, v]) => `<div class="row"><span class="n">${esc(fmt ? fmt(k) : k)}</span><span class="num lbl" style="color:var(--bone)">${v}</span><div class="track"><i style="width:${(v / rows[0][1] * 100).toFixed(1)}%"></i></div></div>`).join("")}</div>` : `<div class="ro">Nothing yet.</div>`;
-  $("#view").innerHTML = `<div class="crew setscreen traffic"><button class="backlink" data-settings>‹ Settings</button><section class="sect"><h2 class="seth">Site traffic</h2>
+  $("#view").innerHTML = `<div class="crew setscreen traffic"><button class="backlink" data-admin>‹ Admin</button><section class="sect"><h2 class="seth">Site traffic</h2>
     <div class="ro">Unique people: each account counts once across all its phones and browsers, and each signed-out browser counts once. ${U.since ? `Counted since ${esc(fmtDate(U.since))}.` : "Counting starts with the next visit."} Days are Eastern time.</div>
     <div class="stats" style="margin-top:10px"><div class="tiles">${ptile("People today", U.d1)}${ptile("People · 7 days", U.d7)}${ptile("People · 30 days", U.d30)}${tile("Sign-ups · 30 days", sum("signups", 30))}${tile("Screen views · 7 days", sum("views", 7))}${tile("App opens · 7 days", sum("opens", 7))}${r.users != null ? tile("Accounts", r.users) : ""}${r.shows != null ? tile("Shows logged", r.shows) : ""}</div>
     <section><h2>People per day</h2><div class="bars tbars">${D.map(d => { const n = d.people || d.uniques; return `<div class="bar" title="${esc(d.day)}: ${n}">${n ? `<span>${n}</span>` : ""}<i style="height:${n / max * 100}%"></i></div>`; }).join("")}</div>
@@ -916,7 +917,7 @@ async function mbUnlink(btn){
 
 /* ---------- Reports and moderation (admin only) ---------- */
 async function renderModeration(){
-  const shell = body => { $("#view").innerHTML = `<div class="crew setscreen modr"><button class="backlink" data-settings>‹ Settings</button><section class="sect"><h2 class="seth">Reports and moderation</h2>${body}</section></div>`; };
+  const shell = body => { $("#view").innerHTML = `<div class="crew setscreen modr"><button class="backlink" data-admin>‹ Admin</button><section class="sect"><h2 class="seth">Reports and moderation</h2>${body}</section></div>`; };
   shell(`<div class="ro">Loading…</div>`);
   let r; try { r = await callAccount("adminReports"); } catch (e) { if (S.tab === "moderation") shell(`<div class="ro">Couldn't load reports: ${esc(e.message || e)}</div>`); return; }
   if (S.tab !== "moderation") return;

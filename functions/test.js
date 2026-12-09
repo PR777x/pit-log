@@ -18,7 +18,7 @@ function docRef(path){
 const clean = v => JSON.parse(JSON.stringify(v, (k, x) => (x && x.__ts ? "ts" : x)));
 function coll(path, filters = [], lim = 1e9){
   return { doc: id => docRef(`${path}/${id || "auto" + (++auto)}`), add: async v => docRef(`${path}/auto${++auto}`).set(v),
-    where: (f, op, v) => coll(path, [...filters, [f, op, v]], lim), limit: n => coll(path, filters, n),
+    where: (f, op, v) => coll(path, [...filters, [f, op, v]], lim), limit: n => coll(path, filters, n), orderBy: () => coll(path, filters, lim),
     get: async () => ({ docs: [...store.keys()].filter(k => k.startsWith(path + "/") && k.split("/").length === path.split("/").length + 1)
       .filter(k => filters.every(([f, op, v]) => { const x = (store.get(k) || {})[f];
         return op === "array-contains-any" ? Array.isArray(x) && x.some(y => v.includes(y)) : op === "array-contains" ? Array.isArray(x) && x.includes(v)
@@ -34,14 +34,14 @@ const fakes = {
   "firebase-functions/v2": { setGlobalOptions: () => {}, logger: { info: () => {}, warn: () => {}, error: (...a) => console.error(...a) } },
   "firebase-admin/app": { initializeApp: () => {} },
   "firebase-admin/messaging": { getMessaging: () => ({ send: async m => { if (m.token === "dead") { const e = new Error("gone"); e.code = "messaging/registration-token-not-registered"; throw e; } PUSHES.push(m); return "id"; } }) },
-  "firebase-admin/storage": { getStorage: () => ({ bucket: () => ({ deleteFiles: async o => { DELETED_PREFIX.push(o.prefix); } }) }) },
+  "firebase-admin/storage": { getStorage: () => ({ bucket: () => ({ deleteFiles: async o => { DELETED_PREFIX.push(o.prefix); }, getFiles: async () => [[{ name: "users/adm1/shows/x/photo-a.jpg", metadata: { size: "2000000" } }, { name: "users/adm1/shows/x/video-b.mp4", metadata: { size: "8000000" } }]] }) }) },
   "firebase-admin/auth": { getAuth: () => ({ getUser: async uid => AUTH[uid] || { email: uid + "@example.com", emailVerified: true },
     generateEmailVerificationLink: async (email, s) => `https://pit-log.firebaseapp.com/__/auth/action?mode=verifyEmail&oobCode=CODE-${encodeURIComponent(email)}&continueUrl=${encodeURIComponent(s.url)}`,
     deleteUser: async uid => { DELETED_USERS.push(uid); },
     updateUser: async (uid, o) => { AUTH[uid] = { ...(AUTH[uid] || {}), ...o }; }, revokeRefreshTokens: async () => {},
     getUserByEmail: async email => { const hit = Object.entries(AUTH).find(([, u]) => u.email === email); if (!hit) throw new Error("no user"); return { uid: hit[0], ...hit[1] }; },
     verifyIdToken: async t => { if (!t.startsWith("tok-")) throw new Error("bad"); return { uid: t.slice(4) }; } }) },
-  "firebase-admin/firestore": { getFirestore: id => { assert.strictEqual(id, "pit-log"); return fakeDb; }, FieldValue: { serverTimestamp: () => ({ __ts: 1 }), increment: n => ({ __inc: n }), delete: () => ({ __del: 1 }) } },
+  "firebase-admin/firestore": { getFirestore: id => { assert.strictEqual(id, "pit-log"); return fakeDb; }, FieldValue: { serverTimestamp: () => ({ __ts: 1 }), increment: n => ({ __inc: n }), delete: () => ({ __del: 1 }), arrayUnion: (...a) => a } },
   "firebase-admin/app-check": { getAppCheck: () => ({ verifyToken: async t => { if (t !== "ac-ok") throw new Error("bad"); return {}; } }) },
 };
 const PUSHES = [];
@@ -727,6 +727,19 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     r = await F._tagAnswer("carly", { owner: "pat", id: "s40", yes: true }); assert.ok(r.ok);
     assert.strictEqual(store.get("users/pat/activity/tagok_carly_s40").type, "tagConfirmed");
     r = await F._tagAnswer("stacie", { owner: "pat", id: "s40", yes: true }); assert.ok(!r.ok, "can't answer a tag you're no longer on"); }
+
+  // 41. Admin page: per-person totals, storage and cost, and the setlist queue; Get setlist fills every copy.
+  { const past = L.addDays(L.todayET(), -40);
+    store.set("users/adm1", { handle: "adm1", name: "Admin One" }); store.set("users/adm2", { handle: "adm2", name: "Admin Two" });
+    store.set("users/adm1/shows/a1", { date: past, lineup: ["Wage War", "Orthodox"], venue: "Archer Music Hall", photos: [{ url: "u", type: "image" }, { url: "v", type: "video" }] });
+    store.set("users/adm2/shows/a2", { date: past, lineup: ["Wage War"], venue: "Archer Music Hall" });
+    store.set(`setlistCache/${past}__${require("./setlists").normKey("Wage War")}`, { setlist: { songs: ["Magnetic", "Low"], url: "https://www.setlist.fm/x" }, at: Date.now() });
+    const r = await F.adminOverview();
+    const a1 = r.people.find(p => p.uid === "adm1"); assert.strictEqual(a1.photos, 1); assert.strictEqual(a1.videos, 1); assert.strictEqual(a1.bytes, 10000000); assert.ok(a1.cost > 0);
+    const night = r.setlists.todo.find(n => n.date === past && n.bands[0] === "Wage War"); assert.ok(night, "night queued"); assert.strictEqual(night.copies, 2);
+    const g = await F.adminSetlistNight("key", night.id); assert.strictEqual(g.updated, 2); assert.strictEqual(g.songs, 2);
+    assert.deepStrictEqual(store.get("users/adm2/shows/a2").songs["Wage War"], ["Magnetic", "Low"]);
+    const r2 = await F.adminOverview(); assert.ok(!r2.setlists.todo.some(n => n.id === night.id), "filled night leaves the queue"); }
 
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

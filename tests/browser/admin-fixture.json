@@ -1,0 +1,253 @@
+{
+ "people": [
+  {
+   "uid": "me",
+   "handle": "pat",
+   "name": "Pat",
+   "photo": "",
+   "joined": 1730000000000,
+   "suspended": false,
+   "pushOn": true,
+   "last": "2026-12-08",
+   "days30": 21,
+   "scr": {
+    "home": 90,
+    "shows": 140,
+    "disc": 40,
+    "show": 200
+   },
+   "crew": 4,
+   "shows": 140,
+   "upcoming": 2,
+   "photos": 30,
+   "videos": 3,
+   "posters": 8,
+   "merch": 5,
+   "setlists": 130,
+   "songs": 400,
+   "bands": 60,
+   "venues": 20,
+   "bytes": 820000000,
+   "byKind": {
+    "total": 820000000,
+    "photo": 492000000.0,
+    "video": 246000000.0,
+    "poster": 82000000.0
+   },
+   "cost": 0.218
+  },
+  {
+   "uid": "fr1",
+   "handle": "djenty",
+   "name": "Djenty Ghoul",
+   "photo": "",
+   "joined": 1730000000000,
+   "suspended": false,
+   "pushOn": true,
+   "last": "2026-12-05",
+   "days30": 9,
+   "scr": {
+    "shows": 30,
+    "crew": 12
+   },
+   "crew": 4,
+   "shows": 94,
+   "upcoming": 2,
+   "photos": 30,
+   "videos": 3,
+   "posters": 8,
+   "merch": 5,
+   "setlists": 84,
+   "songs": 400,
+   "bands": 60,
+   "venues": 20,
+   "bytes": 150000000,
+   "byKind": {
+    "total": 150000000,
+    "photo": 90000000.0,
+    "video": 45000000.0,
+    "poster": 15000000.0
+   },
+   "cost": 0.04
+  },
+  {
+   "uid": "fr2",
+   "handle": "bacon",
+   "name": "Corey",
+   "photo": "",
+   "joined": 1730000000000,
+   "suspended": false,
+   "pushOn": true,
+   "last": "",
+   "days30": 0,
+   "scr": {},
+   "crew": 4,
+   "shows": 30,
+   "upcoming": 2,
+   "photos": 30,
+   "videos": 3,
+   "posters": 8,
+   "merch": 5,
+   "setlists": 20,
+   "songs": 400,
+   "bands": 60,
+   "venues": 20,
+   "bytes": 0,
+   "byKind": {
+    "total": 0,
+    "photo": 0.0,
+    "video": 0.0,
+    "poster": 0.0
+   },
+   "cost": 0.0
+  }
+ ],
+ "totals": {
+  "users": 3,
+  "shows": 264,
+  "bands": 310,
+  "venues": 72,
+  "songs": 1830,
+  "songPlays": 4200,
+  "photos": 90,
+  "videos": 9,
+  "posters": 24,
+  "merch": 15,
+  "gb": 0.97,
+  "kinds": {
+   "photo": 580000000,
+   "video": 290000000,
+   "poster": 100000000
+  },
+  "active7": 2,
+  "active30": 2
+ },
+ "cost": {
+  "storage": 0,
+  "download": 0,
+  "listStorage": 0.025,
+  "listDownload": 0.23,
+  "price": {
+   "gbMonth": 0.026,
+   "freeGb": 5,
+   "gbDownload": 0.12,
+   "freeDownloadGb": 100,
+   "viewsPerMonth": 2
+  }
+ },
+ "topBands": [
+  {
+   "name": "Wage War",
+   "shows": 6,
+   "people": 3
+  },
+  {
+   "name": "Polaris",
+   "shows": 4,
+   "people": 2
+  }
+ ],
+ "topVenues": [
+  {
+   "name": "Franklin Music Hall",
+   "shows": 12,
+   "people": 3,
+   "city": "Philadelphia, PA"
+  }
+ ],
+ "topSongs": [
+  {
+   "s": "low",
+   "n": 5
+  }
+ ],
+ "bandDupes": [
+  {
+   "spellings": [
+    {
+     "s": "Wage War",
+     "n": 5
+    },
+    {
+     "s": "WageWar",
+     "n": 1
+    }
+   ]
+  }
+ ],
+ "venueDupes": [],
+ "setlists": {
+  "todo": [
+   {
+    "id": "n1",
+    "date": "2025-08-23",
+    "bands": [
+     "Faetooth",
+     "Die Spitz"
+    ],
+    "venue": "Union Transfer",
+    "city": "Philadelphia, PA",
+    "copies": 2,
+    "who": [
+     "pat",
+     "bacon"
+    ],
+    "borrow": false
+   },
+   {
+    "id": "n2",
+    "date": "2024-03-02",
+    "bands": [
+     "Polaris"
+    ],
+    "venue": "TLA",
+    "city": "Philadelphia, PA",
+    "copies": 1,
+    "who": [
+     "pat"
+    ],
+    "borrow": true
+   }
+  ],
+  "todoCount": 2,
+  "none": [
+   {
+    "id": "n3",
+    "date": "2019-05-01",
+    "bands": [
+     "Local Band"
+    ],
+    "venue": "Kung Fu Necktie",
+    "city": "Philadelphia, PA",
+    "copies": 1,
+    "who": [
+     "pat"
+    ],
+    "borrow": false,
+    "checkedAt": 1
+   }
+  ],
+  "noneCount": 1
+ },
+ "health": {
+  "appCheck": [
+   {
+    "day": "2026-12-08"
+   }
+  ],
+  "caps": [],
+  "errors": 0,
+  "errorTop": [],
+  "catalog": "2026-12-08",
+  "catalogFresh": true,
+  "openReports": 1,
+  "suspended": 0
+ },
+ "pulse": {
+  "at": 1765250000000,
+  "setlists": 2,
+  "reports": 1,
+  "errors": 0,
+  "caps": 0
+ }
+}

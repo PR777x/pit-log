@@ -51,6 +51,15 @@ require('./run.js')(async (p, shot) => {
     await p.click('#sheetRoot [data-close]'); await p.waitForTimeout(500);
     assert.ok(!/Poster available/i.test(await p.locator('.ticket', { hasText: 'Converge' }).first().textContent()), 'tag gone after No thanks'); await p.click('#tab-disc'); await p.waitForTimeout(400);
   });
+  await step('admin page', async () => {
+    await p.evaluate(() => { document.querySelector('[data-settings]')?.click(); }); await p.waitForTimeout(300);
+    await p.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-admin', ''); document.body.appendChild(b); b.click(); b.remove(); }); await p.waitForSelector('.admin [data-admtab]', { timeout: 8000 });
+    for (const t of ['overview', 'people', 'content', 'setlists', 'health']) { await p.click(`[data-admtab="${t}"]`); await p.waitForTimeout(200); }
+    await p.click('[data-admtab="setlists"]'); await p.click('[data-admsl="n1"]'); await p.waitForSelector('.admsl.ok', { timeout: 5000 });
+    assert.ok(/24 songs/.test(await p.textContent('.admsl.ok')));
+    await p.click('[data-admtab="people"]'); await p.click('[data-admopen="me"]'); assert.ok(/Show details/.test(await p.textContent('.admpd')));
+    await p.click('#tab-disc'); await p.waitForTimeout(400);
+  });
   await step('discover past', async () => { await p.click('[data-dview="past"]'); await p.waitForTimeout(500); assert.ok(await has('#pq')); });
   await step('past multi-band + bill', async () => {
     await p.fill('#pq', 'Varials'); await p.click('[data-paddband]'); await p.fill('#pq', 'Polaris'); await p.click('#pastForm [type=submit]'); await p.waitForFunction(() => /together/.test(document.querySelector('#pres').textContent), null, { timeout: 8000 });
@@ -65,7 +74,7 @@ require('./run.js')(async (p, shot) => {
     assert.ok(await p.evaluate(() => window.__MARKERS >= 3), 'venues on the map'); assert.ok(await p.evaluate(() => /on the map/.test(document.querySelector('#vmapmsg').textContent))); });
   await step('crew', async () => { await p.click('#tab-crew'); await p.waitForTimeout(500); });
   await step('moderation', async () => { await p.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-settings', ''); document.body.appendChild(b); b.click(); b.remove(); }); await p.waitForTimeout(400);
-    await p.click('[data-moderation]'); await p.waitForTimeout(500); assert.ok(await p.evaluate(() => /spambot/.test(document.querySelector('#view').innerText)), 'report queue');
+    await p.click('[data-admin]'); await p.waitForSelector('.admin [data-moderation]'); await p.click('.admtools [data-moderation]'); await p.waitForTimeout(500); assert.ok(await p.evaluate(() => /spambot/.test(document.querySelector('#view').innerText)), 'report queue');
     await p.click('[data-mod^="suspend"]'); assert.ok(await p.evaluate(() => /Tap again/.test(document.querySelector('[data-mod^="suspend"]').textContent)), 'asks twice');
     await p.click('[data-mod^="suspend"]'); await p.waitForTimeout(400); await p.click('#tab-crew'); await p.waitForTimeout(400); });
   await step('crew list tools', async () => { assert.ok(await has('.me-slim [data-crewadd]'), 'slim header'); assert.ok(!(await has('#addForm')), 'add form moved into the sheet');

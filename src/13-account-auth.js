@@ -140,7 +140,7 @@ const verifyDone = !VERIFY_LINK ? Promise.resolve(null) : applyActionCode(auth, 
     else if (r) $("#signinMsg").textContent = r === "expired" ? "That confirm link has expired or was already used. Sign in and tap Resend for a new one." : "Couldn't confirm that link. Sign in and tap Resend."; return r; });
 // Which server features are switched on (setlist.fm needs its API key). Asked once per launch.
 const FEAT = { setlist: null };
-async function loadFeatures(){ if (FEAT.setlist !== null) return FEAT; try { const j = await callAccount("features"); FEAT.setlist = !!j.setlist; FEAT.admin = !!j.admin; } catch (_) { FEAT.setlist = false; } if (S.tab !== "home" || S.open) { try { if (S.open) renderSheet(); else renderTab(); } catch (_) {} } return FEAT; }
+async function loadFeatures(){ if (FEAT.setlist !== null) return FEAT; try { const j = await callAccount("features"); FEAT.setlist = !!j.setlist; FEAT.admin = !!j.admin; FEAT.pulse = j.pulse || null; } catch (_) { FEAT.setlist = false; } if (S.tab !== "home" || S.open) { try { if (S.open) renderSheet(); else renderTab(); } catch (_) {} } return FEAT; }
 const SOON_SETLIST = `<div class="soon"><b>Coming soon:</b> setlists from setlist.fm. We're finishing the connection, so this will switch on by itself shortly.</div>`;
 async function callAccount(action, extra){
   const tok = await ME.getIdToken();

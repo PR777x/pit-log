@@ -72,7 +72,7 @@ async function friendsOf(uid){
    in traffic/{date}; visitor IDs are stored hashed, only to count unique visitors. Nobody else can read it. */
 const ADMIN_EMAIL_SHA = ["756dc8d665670c2e7b9550374dd0faca59ca1638be06ec438737d87fb810eae3"];
 const isAdmin = au => !!(au && au.email && au.emailVerified !== false && ADMIN_EMAIL_SHA.includes(crypto.createHash("sha256").update(String(au.email).trim().toLowerCase()).digest("hex")));
-const SCREENS = new Set(["landing", "home", "shows", "cal", "disc", "disc-bands", "disc-past", "vault", "stats", "crew", "friend", "me", "search", "profile", "band", "inbox", "settings", "showday", "show", "add", "traffic", "other"]);
+const SCREENS = new Set(["landing", "home", "shows", "cal", "disc", "disc-bands", "disc-past", "vault", "stats", "crew", "friend", "me", "search", "profile", "band", "inbox", "settings", "showday", "show", "add", "traffic", "admin", "other"]);
 const clip = (x, n) => String(x || "").replace(/[^\w.\-]/g, "").slice(0, n);
 async function recordHit(body, now = new Date()){
   const day = L.todayET(now), ref = db.doc(`traffic/${day}`), inc = FieldValue.increment;
@@ -102,6 +102,10 @@ async function recordHit(body, now = new Date()){
   let views = 0; for (const [k, c] of Object.entries(tally)) { add("screens", k, c); views += c; }
   if (views) patch.views = inc(views);
   await ref.set(patch, { merge: true });
+  // Screens per browser per day (on the same people doc as above), so the admin page can show which screens each
+  // account uses. Only touches a doc that an open/sign-in already created today.
+  if (views) { try { const pk = crypto.createHash("sha256").update("pitlog-v|" + vid).digest("hex").slice(0, 24), pref = db.doc(`traffic/${day}/p/${pk}`);
+    if ((await pref.get()).exists) await pref.set({ scr: Object.fromEntries(Object.entries(tally).map(([k, c]) => [k, inc(c)])) }, { merge: true }); } catch (_) {} }
   return { ok: true };
 }
 exports.hit = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.github\.io$/], timeoutSeconds: 20, memory: "256MiB", maxInstances: 5 }, async (req, res) => {
@@ -639,7 +643,7 @@ async function cachedPast(key, body){
   await ref.set({ at: Date.now(), data: JSON.stringify(out) });
   return out;
 }
-exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.github\.io$/], secrets: [RESEND_API_KEY, SETLISTFM_API_KEY, MERCHBABES_SYNC_SECRET], timeoutSeconds: 120 }, async (req, res) => {
+exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.github\.io$/], secrets: [RESEND_API_KEY, SETLISTFM_API_KEY, MERCHBABES_SYNC_SECRET], timeoutSeconds: 120, memory: "512MiB" }, async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   const m = String(req.headers.authorization || "").match(/^Bearer (.+)$/); if (!m) return res.status(401).json({ error: "sign in first" });
   let tok; try { tok = await getAuth().verifyIdToken(m[1]); } catch (_) { return res.status(401).json({ error: "sign in again" }); }
@@ -677,8 +681,12 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "venueGeo") return res.json(await venueGeo((req.body || {}).venues));
   // People you may know: friends of your crew, and people who logged the same shows as you.
   if (action === "suggestPeople") return res.json(await suggestPeople(uid));
-  if (action === "features") { const k = SETLISTFM_API_KEY.value(); return res.json({ setlist: !!k && k !== "none", admin: isAdmin(au) }); }
+  if (action === "features") { const k = SETLISTFM_API_KEY.value(), adm = isAdmin(au); let pulse = null;
+    if (adm) { await rememberAdmin(uid); try { const d = await db.doc("admin/pulse").get(); if (d.exists) pulse = d.data(); } catch (_) {} }
+    return res.json({ setlist: !!k && k !== "none", admin: adm, ...(pulse ? { pulse } : {}) }); }
   if (action === "traffic") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await trafficReport()); }
+  if (action === "admin") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); await rememberAdmin(uid); return res.json(await adminOverview()); }
+  if (action === "adminSetlist") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminSetlistNight(SETLISTFM_API_KEY.value(), String((req.body || {}).id || ""), !!(req.body || {}).recheck)); }
   if (action === "adminReports") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminReports()); }
   if (action === "adminAct") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminAct(req.body || {}, uid)); }
   if (action === "tagAnswer") return res.json(await tagAnswer(uid, req.body || {}));
@@ -927,7 +935,7 @@ exports.fillSetlists = onSchedule({ schedule: "23 9 * * *", timeZone: "America/N
   const r = await runFillSetlists({ key: SETLISTFM_API_KEY.value() }); logger.info(`setlists filled on ${r.filled} show(s), ${r.calls || 0} setlist.fm call(s)`);
 });
 
-exports.opsReport = onSchedule({ schedule: "37 7 * * *", timeZone: "America/New_York", secrets: [RESEND_API_KEY] }, () => runOps());
+exports.opsReport = onSchedule({ schedule: "37 7 * * *", timeZone: "America/New_York", secrets: [RESEND_API_KEY], timeoutSeconds: 300, memory: "512MiB" }, async () => { await runOps(); try { await adminDaily(); } catch (e) { logger.error("admin daily", e); } });
 module.exports.runOps = runOps;
 module.exports.deleteAccount = deleteAccount;
 
@@ -1191,6 +1199,146 @@ async function adminAct(b, adminUid){
   return { error: "unknown action" };
 }
 module.exports.adminReports = adminReports; module.exports.adminAct = adminAct;
+
+/* ---------- Admin page ----------
+   Everything the site owner needs in one call: who uses Pit Log and which screens, what's being tracked
+   (bands, venues, songs, photos and the storage they take, with a rough monthly cost), past nights that are
+   still missing a setlist, and health checks. Only for the admin account. */
+const PRICE = { gbMonth: 0.026, freeGb: 5, gbDownload: 0.12, freeDownloadGb: 100, viewsPerMonth: 2 }; // Firebase Blaze list prices (storage bucket in us-central1)
+async function rememberAdmin(uid){ try { await db.doc("admin/meta").set({ uids: FieldValue.arrayUnion(uid) }, { merge: true }); } catch (_) {} }
+const ukOf = uid => crypto.createHash("sha256").update("pitlog-u|" + uid).digest("hex").slice(0, 24);
+const nightId = x => crypto.createHash("sha256").update([x.date, nb(L.lineup(x)[0]), vKey(x.venue)].join("|")).digest("hex").slice(0, 20);
+const hasSongs = x => x.songs && typeof x.songs === "object" && Object.values(x.songs).some(a => Array.isArray(a) && a.length);
+async function allUserShows(){
+  const all = await db.collectionGroup("shows").get(), by = new Map();
+  for (const d of all.docs) { const m = /^users\/([^/]+)\/shows\//.exec(d.ref.path || ""); if (!m) continue; (by.get(m[1]) || by.set(m[1], []).get(m[1])).push({ id: d.id, path: d.ref.path, x: d.data() }); }
+  return by;
+}
+// Nights (date + headliner + venue) in the past that nobody's copy has a setlist for. Nights checked and not found
+// on setlist.fm in the last 30 days are listed separately so they don't clog the queue.
+async function setlistQueue(byUser, users){
+  const today = L.todayET(), nights = new Map();
+  for (const [uid, list] of byUser) for (const { path, x } of list) {
+    if (!x.date || x.date >= today || !L.lineup(x).length) continue;
+    const id = nightId(x), n = nights.get(id) || { id, date: x.date, bands: [], venue: x.venue || "", city: x.city || "", paths: [], people: [], has: false };
+    if (hasSongs(x)) n.has = true; else { n.paths.push(path); if (!n.people.includes(uid)) n.people.push(uid); }
+    for (const b of L.lineup(x)) if (!n.bands.some(o => nb(o) === nb(b))) n.bands.push(b);
+    nights.set(id, n);
+  }
+  const checks = await db.collection("adminSetlist").get(), checked = new Map(checks.docs.map(d => [d.id, d.data()]));
+  const todo = [], none = [];
+  for (const n of nights.values()) {
+    if (!n.paths.length) continue;
+    const c = checked.get(n.id), row = { id: n.id, date: n.date, bands: n.bands.slice(0, 6), venue: n.venue, city: n.city, copies: n.paths.length, who: n.people.slice(0, 6).map(u => handleOf(users.get(u))), borrow: n.has };
+    if (c && c.status === "none" && Date.now() - (c.at || 0) < 30 * 864e5) none.push({ ...row, checkedAt: c.at }); else todo.push(row);
+  }
+  todo.sort((a, b) => b.date.localeCompare(a.date)); none.sort((a, b) => b.date.localeCompare(a.date));
+  // Paths are kept server-side for the Get setlist button (the browser only sends the night's id).
+  const keep = {}; for (const n of nights.values()) if (n.paths.length) keep[n.id] = { date: n.date, bands: n.bands.slice(0, 6), paths: n.paths.slice(0, 60), from: n.has };
+  await db.doc("admin/setlistQueue").set({ at: Date.now(), nights: keep });
+  return { todo, none };
+}
+async function adminSetlistNight(key, id, recheck){
+  if (!key || key === "none") return { error: "setlist.fm key isn't set" };
+  const q = await db.doc("admin/setlistQueue").get(), n = q.exists && (q.data().nights || {})[id];
+  if (!n) return { error: "That night isn't in the queue anymore. Refresh the page." };
+  const songs = {}; let url = "", calls = 0;
+  // Someone already has this night's setlist: copy theirs instead of asking setlist.fm.
+  if (n.from) { const any = await allUserShows(); for (const list of any.values()) for (const { x } of list) if (x.date === n.date && hasSongs(x) && nightId(x) === id) { Object.assign(songs, x.songs); url = x.setlistUrl || ""; } }
+  if (!Object.keys(songs).length) for (const band of n.bands) {
+    const c = await S.cachedSetlist(db, key, band, n.date).catch(() => ({})); // "not found" answers are only cached 12 hours, so a re-check asks again
+    if (c && !c.cached) calls++;
+    if (c && c.setlist && c.setlist.songs && c.setlist.songs.length) { songs[band] = c.setlist.songs; url = url || c.setlist.url || ""; }
+  }
+  let updated = 0;
+  if (Object.keys(songs).length) for (const p of n.paths) { const ref = db.doc(p), d = await ref.get(); if (d.exists && !hasSongs(d.data())) { await ref.update({ songs, setlistUrl: url, setlistAuto: true }); updated++; } }
+  await db.doc(`adminSetlist/${id}`).set({ status: Object.keys(songs).length ? "found" : "none", at: Date.now(), bands: Object.keys(songs).length, updated });
+  return { found: Object.keys(songs).length, songs: Object.values(songs).reduce((a, x) => a + x.length, 0), updated, calls };
+}
+async function adminOverview(){
+  const [usersSnap, byUser] = await Promise.all([db.collection("users").get(), allUserShows()]);
+  const users = new Map(usersSnap.docs.map(d => [d.id, d.data()]));
+  // Storage: every file under users/<uid>/, by kind (from the file name).
+  const bytes = new Map(), kinds = {};
+  try {
+    const [files] = await getStorage().bucket(BUCKET).getFiles({ prefix: "users/" });
+    for (const f of files) { const m = /^users\/([^/]+)\/(?:shows\/[^/]+\/)?([a-z]+)/.exec(f.name); if (!m) continue; const n = Number(f.metadata && f.metadata.size) || 0;
+      const k = { photos: "photo", photo: "photo", merch: "merch", poster: "poster", video: "video", thumb: "thumb" }[m[2]] || "other";
+      const b = bytes.get(m[1]) || { total: 0 }; b.total += n; b[k] = (b[k] || 0) + n; bytes.set(m[1], b); kinds[k] = (kinds[k] || 0) + n; }
+  } catch (e) { logger.warn("admin storage", e.message); }
+  // Use: people docs from the last 30 days carry a scrambled account key and screens used.
+  const today = L.todayET(), days = []; for (let i = 29; i >= 0; i--) days.push(L.addDays(today, -i));
+  const use = new Map();
+  await Promise.all(days.map(async day => { const ps = await db.collection(`traffic/${day}/p`).get().catch(() => ({ docs: [] }));
+    for (const d of ps.docs) { const x = d.data(); if (!x.uk) continue; const u = use.get(x.uk) || { days: new Set(), last: "", scr: {} }; u.days.add(day); if (day > u.last) u.last = day;
+      for (const [k, v] of Object.entries(x.scr || {})) u.scr[k] = (u.scr[k] || 0) + (Number(v) || 0); use.set(x.uk, u); } }));
+  // Crew counts.
+  const fr = await db.collection("friendRequests").where("status", "==", "accepted").get(), crew = new Map();
+  for (const d of fr.docs) { const r = d.data(); for (const u of [r.from, r.to]) crew.set(u, (crew.get(u) || 0) + 1); }
+  const allBands = new Map(), allVenues = new Map(), allSongs = new Map(); let songPlays = 0;
+  const media = { photos: 0, videos: 0, posters: 0, merch: 0 };
+  const people = [];
+  for (const [uid, u] of users) {
+    const list = byUser.get(uid) || [], mine = { shows: list.length, upcoming: 0, photos: 0, videos: 0, posters: 0, merch: 0, songs: 0, bands: new Set(), venues: new Set(), setlists: 0 };
+    for (const { x } of list) {
+      if (x.date && x.date >= today) mine.upcoming++;
+      for (const m of (Array.isArray(x.photos) ? x.photos : [])) { if (m && m.type === "video") mine.videos++; else mine.photos++; }
+      mine.merch += (Array.isArray(x.merch) ? x.merch.length : 0); if (x.poster) mine.posters++;
+      if (hasSongs(x)) mine.setlists++;
+      for (const b of L.lineup(x)) { const k = nb(b); if (!k) continue; mine.bands.add(k); const e = allBands.get(k) || { name: b, spell: new Map(), shows: 0, people: new Set() }; e.shows++; e.people.add(uid); e.spell.set(b, (e.spell.get(b) || 0) + 1); allBands.set(k, e); }
+      const vk = vKey(x.venue); if (vk) { mine.venues.add(vk); const e = allVenues.get(vk) || { name: x.venue, spell: new Map(), shows: 0, people: new Set(), city: x.city || "" }; e.shows++; e.people.add(uid); e.spell.set(x.venue, (e.spell.get(x.venue) || 0) + 1); allVenues.set(vk, e); }
+      for (const arr of Object.values(x.songs || {})) if (Array.isArray(arr)) for (const sg of arr) { const t = String((sg && (sg.name || sg)) || "").trim().toLowerCase(); if (!t) continue; mine.songs++; songPlays++; allSongs.set(t, (allSongs.get(t) || 0) + 1); }
+    }
+    for (const k of Object.keys(media)) media[k] += mine[k];
+    const b = bytes.get(uid) || { total: 0 }, gb = b.total / 1e9, us = use.get(ukOf(uid));
+    const cost = gb * PRICE.gbMonth + gb * PRICE.viewsPerMonth * PRICE.gbDownload;
+    let joined = null; const snapDoc = usersSnap.docs.find(d => d.id === uid); if (snapDoc && snapDoc.createTime) joined = snapDoc.createTime.toMillis();
+    people.push({ uid, handle: handleOf(u), name: nameOf(u), photo: u.photoURL || "", joined, suspended: !!u.suspended, pushOn: !!(u.pushTokens && Object.keys(u.pushTokens).length),
+      last: us ? us.last : "", days30: us ? us.days.size : 0, scr: us ? us.scr : {}, crew: crew.get(uid) || 0,
+      shows: mine.shows, upcoming: mine.upcoming, photos: mine.photos, videos: mine.videos, posters: mine.posters, merch: mine.merch, setlists: mine.setlists, songs: mine.songs,
+      bands: mine.bands.size, venues: mine.venues.size, bytes: b.total, byKind: b, cost: Math.round(cost * 1000) / 1000 });
+  }
+  const totalGb = [...bytes.values()].reduce((a, b) => a + b.total, 0) / 1e9;
+  const top = (m, n) => [...m.values()].sort((a, b) => b.people.size - a.people.size || b.shows - a.shows).slice(0, n).map(e => ({ name: e.name, shows: e.shows, people: e.people.size, city: e.city || "" }));
+  const dupes = m => [...m.values()].filter(e => e.spell.size > 1).sort((a, b) => b.shows - a.shows).slice(0, 30).map(e => ({ spellings: [...e.spell.entries()].sort((a, b) => b[1] - a[1]).map(([s, n]) => ({ s, n })) }));
+  const { todo, none } = await setlistQueue(byUser, users);
+  // Health.
+  const ac = await Promise.all(days.slice(-7).map(d => db.doc(`appCheck/${d}`).get().then(x => ({ day: d, ...(x.exists ? x.data() : {}) })).catch(() => ({ day: d }))));
+  const caps = (await db.collection("limits").where("day", "==", today).get().catch(() => ({ docs: [] }))).docs.map(d => d.data())
+    .flatMap(x => Object.entries(CAPS).filter(([k, cap]) => (x[k] || 0) >= cap).map(([k]) => ({ who: handleOf(users.get(x.uid)), kind: k, n: x[k] })));
+  const errs = (await db.collection("errors").where("at", ">=", new Date(Date.now() - 864e5)).limit(300).get().catch(() => ({ docs: [] }))).docs.map(d => d.data());
+  const eg = new Map(); for (const e of errs) { const k = String(e.msg || "").slice(0, 140); eg.set(k, (eg.get(k) || 0) + 1); }
+  const months = await db.doc("catalogMeta/months").get();
+  const reps = await db.collection("reports").orderBy("at", "desc").limit(100).get();
+  const openReports = reps.docs.filter(d => !d.data().status).length;
+  const pulse = { at: Date.now(), setlists: todo.length, reports: openReports, errors: errs.length, caps: caps.length };
+  await db.doc("admin/pulse").set(pulse);
+  return {
+    people: people.sort((a, b) => (b.last || "").localeCompare(a.last || "") || b.shows - a.shows),
+    totals: { users: users.size, shows: [...byUser.values()].reduce((a, l) => a + l.length, 0), bands: allBands.size, venues: allVenues.size, songs: allSongs.size, songPlays, ...media,
+      gb: Math.round(totalGb * 1000) / 1000, kinds, active7: people.filter(p => p.last && p.last >= L.addDays(today, -6)).length, active30: people.filter(p => p.last).length },
+    cost: { storage: Math.max(0, totalGb - PRICE.freeGb) * PRICE.gbMonth, download: Math.max(0, totalGb * PRICE.viewsPerMonth - PRICE.freeDownloadGb) * PRICE.gbDownload, listStorage: totalGb * PRICE.gbMonth, listDownload: totalGb * PRICE.viewsPerMonth * PRICE.gbDownload, price: PRICE },
+    topBands: top(allBands, 25), topVenues: top(allVenues, 25), topSongs: [...allSongs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([s, n]) => ({ s, n })),
+    bandDupes: dupes(allBands), venueDupes: dupes(allVenues),
+    setlists: { todo: todo.slice(0, 400), todoCount: todo.length, none: none.slice(0, 200), noneCount: none.length },
+    health: { appCheck: ac, caps, errors: errs.length, errorTop: [...eg.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([m, n]) => ({ m, n })),
+      catalog: months.exists ? months.data().updated : "", catalogFresh: months.exists && months.data().updated === today, openReports, suspended: people.filter(p => p.suspended).length },
+    pulse
+  };
+}
+// Daily: refresh the admin pulse and, when something needs a look, put one line in the admin's Activity.
+async function adminDaily(){
+  const r = await adminOverview(), p = r.pulse, bits = [];
+  if (p.setlists) bits.push(`${p.setlists} past night${p.setlists > 1 ? "s" : ""} need a setlist`);
+  if (p.reports) bits.push(`${p.reports} open report${p.reports > 1 ? "s" : ""}`);
+  if (p.errors) bits.push(`${p.errors} app error${p.errors > 1 ? "s" : ""} today`);
+  if (p.caps) bits.push(`${p.caps} daily limit hit${p.caps > 1 ? "s" : ""}`);
+  if (!bits.length) return p;
+  const m = await db.doc("admin/meta").get();
+  for (const uid of (m.exists ? m.data().uids || [] : [])) await activity(uid, `admin_${L.todayET()}`, { type: "admin", text: bits.join(" · ") });
+  return p;
+}
+module.exports.adminOverview = adminOverview; module.exports.adminSetlistNight = adminSetlistNight; module.exports.adminDaily = adminDaily;
 
 /* ---------- App Check (monitor mode) ----------
    The app sends an App Check token with each request once a site key is set. For now we only count requests with and
