@@ -74,7 +74,7 @@ require('./run.js')(async (p, shot) => {
     assert.ok(await p.evaluate(() => window.__MARKERS >= 3), 'venues on the map'); assert.ok(await p.evaluate(() => /on the map/.test(document.querySelector('#vmapmsg').textContent))); });
   await step('crew', async () => { await p.click('#tab-crew'); await p.waitForTimeout(500); });
   await step('moderation', async () => { await p.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-settings', ''); document.body.appendChild(b); b.click(); b.remove(); }); await p.waitForTimeout(400);
-    await p.click('[data-admin]'); await p.waitForSelector('.admin [data-moderation]'); await p.click('.admtools [data-moderation]'); await p.waitForTimeout(500); assert.ok(await p.evaluate(() => /spambot/.test(document.querySelector('#view').innerText)), 'report queue');
+    await p.click('[data-admin]'); await p.waitForSelector('.admin [data-admtab]'); await p.click('[data-admtab="overview"]'); await p.waitForSelector('.admin [data-moderation]'); await p.click('.admtools [data-moderation]'); await p.waitForTimeout(500); assert.ok(await p.evaluate(() => /spambot/.test(document.querySelector('#view').innerText)), 'report queue');
     await p.click('[data-mod^="suspend"]'); assert.ok(await p.evaluate(() => /Tap again/.test(document.querySelector('[data-mod^="suspend"]').textContent)), 'asks twice');
     await p.click('[data-mod^="suspend"]'); await p.waitForTimeout(400); await p.click('#tab-crew'); await p.waitForTimeout(400); });
   await step('crew list tools', async () => { assert.ok(await has('.me-slim [data-crewadd]'), 'slim header'); assert.ok(!(await has('#addForm')), 'add form moved into the sheet');
