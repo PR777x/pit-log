@@ -1264,3 +1264,6 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .twtour{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;border-left:2px solid var(--rust);padding-left:10px}
 .admrun{border:1px solid var(--rust);padding:12px;display:grid;gap:6px;margin:10px 0}
 .admrun .track{height:6px;background:var(--iron)}.admrun .track i{display:block;height:100%;background:var(--blood)}
+.tdrow{display:grid;grid-template-columns:20px minmax(0,auto) 1fr;gap:6px 8px;align-items:baseline;font-size:14px}
+.tdrow .track{grid-column:2/-1;height:4px}.tdrow.done .tdic{color:#9db57a}.tdrow.error .tdic{color:var(--blood)}
+.admsl.tdsel{grid-template-columns:28px minmax(0,1fr) auto}.tdck input{width:18px;height:18px;accent-color:var(--blood)}

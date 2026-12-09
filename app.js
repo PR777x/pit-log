@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=119";
+import { VENUES } from "./venues.js?v=120";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -6218,40 +6218,60 @@ document.addEventListener("click", async e => {
    The band page's "Toured with" checks a band's 8 most recent named tours. A deep pull here reads their whole
    setlist.fm history and checks every named tour, in small steps you can watch and stop. The result replaces
    the band page's list and doesn't expire. setlist.fm calls are counted, since the API key has a daily limit. */
-const TD = { list: null, q: "", run: null, err: "", log: [] };
+const TD = { list: null, q: "", run: null, err: "", sel: new Set(), batch: null };
+const TD_MAX = 5;
 function admTours(){
   if (!TD.list && !TD.loading) { TD.loading = true; callAccount("adminTourList").then(r => { TD.list = r; TD.loading = false; if (ADM.tab === "tours") renderAdmin(); }).catch(e => { TD.err = e.message; TD.loading = false; if (ADM.tab === "tours") renderAdmin(); }); }
-  const r = TD.run, L0 = TD.list, q = TD.q.trim().toLowerCase();
+  const r = TD.run, B = TD.batch, busy = !!(B && !B.over), L0 = TD.list, q = TD.q.trim().toLowerCase();
   const bands = L0 ? L0.bands.filter(b => !q || b.band.toLowerCase().includes(q)) : [];
   const st = b => b.deep ? `Full history · ${b.tours} tours · ${b.partners} bands` : b.at ? `Quick look-up · ${b.tours} tours · ${b.partners} bands` : "Not looked up";
-  return `<div class="ro">A deep pull reads a band's whole setlist.fm history and checks every named tour (the band page only checks the 8 most recent). It runs in small steps; you can stop any time and pick up later. A big band can take 100–300 setlist.fm calls, so it's worth doing a few at a time.</div>
-    <div class="admbar"><span class="ro">setlist.fm calls from deep pulls today: <b>${L0 ? L0.callsToday + (r ? r.callsRun || 0 : 0) : "…"}</b></span></div>
-    ${r ? `<div class="admrun"><b>${esc(r.band)}</b><div class="ro">${esc(r.msg || "Starting…")}</div>
-      <div class="track"><i style="width:${Math.round((r.pct || 0) * 100)}%"></i></div>
-      ${r.done || r.stopped || r.error ? `<button class="btn ghost sm" data-tdclose>OK</button>` : `<button class="btn ghost sm" data-tdstop>${r.stop ? "Stopping…" : "Stop"}</button>`}</div>` : ""}
+  const next5 = L0 ? L0.bands.filter(b => !b.deep).slice(0, TD_MAX) : [];
+  const icon = it => ({ wait: "·", run: "⏳", done: "✓", stopped: "■", error: "✗" })[it.status] || "·";
+  return `<div class="ro">A deep pull reads a band's whole setlist.fm history and checks every named tour (the band page only checks the 8 most recent). It runs in small steps; you can stop any time and pick up later. A big band can take 100–300 setlist.fm calls, so up to ${TD_MAX} at a time.</div>
+    <div class="admbar"><span class="ro">setlist.fm calls from deep pulls today: <b>${L0 ? L0.callsToday + (B ? B.calls : 0) : "…"}</b></span></div>
+    ${B ? `<div class="admrun"><b>${B.over ? "Batch finished" : `Pulling ${B.items.length} band${B.items.length > 1 ? "s" : ""}`}</b>
+      ${B.items.map(it => `<div class="tdrow ${it.status}"><span class="tdic">${icon(it)}</span><b>${esc(it.band)}</b><span class="ro">${esc(it.msg || "Waiting")}</span>${it.status === "run" ? `<div class="track"><i style="width:${Math.round((it.pct || 0) * 100)}%"></i></div>` : ""}</div>`).join("")}
+      ${B.over ? `<button class="btn ghost sm" data-tdclose>OK</button>` : `<button class="btn ghost sm" data-tdstop>${B.stop ? "Stopping after this step…" : "Stop"}</button>`}</div>` : ""}
+    <div class="admbar">${L0 && next5.length ? `<button class="btn red" data-tdnext${busy ? " disabled" : ""}>Pull the next ${next5.length} not pulled</button>` : ""}
+      ${TD.sel.size ? `<button class="btn" data-tdsel${busy ? " disabled" : ""}>Pull ${TD.sel.size} selected</button><button class="linkbtn" data-tdclear>Clear</button>` : `<span class="ro">or tick up to ${TD_MAX} below</span>`}</div>
     <div class="admbar"><input class="search" id="tdq" placeholder="Find a band, or type any band to pull" value="${esc(TD.q)}" autocomplete="off">
-      ${TD.q.trim() && !bands.some(b => b.band.toLowerCase() === q) ? `<button class="btn red sm" data-tdpull="${esc(TD.q.trim())}"${r && !r.done && !r.stopped && !r.error ? " disabled" : ""}>Deep pull “${esc(TD.q.trim())}”</button>` : ""}</div>
+      ${TD.q.trim() && !bands.some(b => b.band.toLowerCase() === q) ? `<button class="btn red sm" data-tdpull="${esc(TD.q.trim())}"${busy ? " disabled" : ""}>Deep pull “${esc(TD.q.trim())}”</button>` : ""}</div>
     ${TD.err ? `<div class="ro">${esc(TD.err)}</div>` : !L0 ? `<div class="ro">Loading bands…</div>` : `<div class="ro">${L0.bands.length} bands in people's logs, not-yet-pulled first, then most-logged.</div>
-    <div class="admsllist">${bands.slice(0, 120).map(b => `<div class="admsl"><div class="admsld"><b class="num">${b.shows}</b><span class="lbl">shows</span></div><div class="admslt"><b>${esc(b.band)}</b><span class="ro">${esc(st(b))}</span></div>
-      <button class="btn sm${b.deep ? " ghost" : ""}" data-tdpull="${esc(b.band)}"${r && !r.done && !r.stopped && !r.error ? " disabled" : ""}>${b.deep ? "Pull again" : "Deep pull"}</button></div>`).join("")}</div>`}`;
+    <div class="admsllist">${bands.slice(0, 150).map(b => { const on = TD.sel.has(b.band);
+      return `<div class="admsl tdsel"><label class="tdck"><input type="checkbox" data-tdck="${esc(b.band)}"${on ? " checked" : ""}${!on && TD.sel.size >= TD_MAX ? " disabled" : ""}${busy ? " disabled" : ""} aria-label="Select ${esc(b.band)}"></label>
+        <div class="admslt"><b>${esc(b.band)}</b><span class="ro">${b.shows} logged show${b.shows === 1 ? "" : "s"} · ${esc(st(b))}</span></div>
+        <button class="btn sm${b.deep ? " ghost" : ""}" data-tdpull="${esc(b.band)}"${b.deep ? ' data-fresh="1"' : ""}${busy ? " disabled" : ""}>${b.deep ? "Pull again" : "Deep pull"}</button></div>`; }).join("")}</div>`}`;
 }
-async function tdPull(band){
-  const r = TD.run = { band, msg: "Finding them on setlist.fm…", pct: 0, callsRun: 0 }; renderAdmin();
-  const show = x => { r.callsRun = x.calls || r.callsRun;
-    if (x.pages && x.page < x.pages) { r.msg = `Reading their setlists: page ${x.page} of ${x.pages} (${x.shows} shows so far)`; r.pct = 0.4 * x.page / x.pages; }
-    else if (x.toursTotal) { r.msg = `Checking tours: ${x.tour} of ${x.toursTotal}`; r.pct = 0.4 + 0.6 * x.tour / x.toursTotal; }
-    else r.msg = `Read ${x.shows || 0} shows; no named tours found.`; if (ADM.tab === "tours") renderAdmin(); };
-  let x = await callAccount("adminTourDeep", { band, step: "start" }).catch(e => ({ error: e.message }));
-  while (x && !x.error && !x.done) { if (r.stop) { r.stopped = true; r.msg += " · stopped. Deep pull again to pick up where it left off."; break; } show(x); x = await callAccount("adminTourDeep", { band, step: "next" }).catch(e => ({ error: e.message })); }
-  if (x && x.error) { r.error = true; r.msg = x.error + (x.page ? ` (stopped at ${x.page} of ${x.pages} pages, ${x.tour || 0} of ${x.toursTotal || 0} tours; pull again to continue)` : ""); }
-  if (x && x.done) { r.done = true; r.pct = 1; r.msg = `Done: ${x.tours} named tours from ${x.shows} shows, ${x.partners} bands toured with. Their band page has the full list now.`; r.callsRun = x.calls;
-    try { TOURS.delete(normBand(band)); saveTours(); } catch (_) {} }
-  TD.list = null; if (ADM.tab === "tours") renderAdmin();
+// One band, start to finish (or until Stop / an error). Updates `it` for the progress list.
+async function tdOne(it, B){
+  const set = x => { if (x.calls) { B.calls += Math.max(0, x.calls - (it.calls || 0)); it.calls = x.calls; }
+    if (x.pages && x.page < x.pages) { it.msg = `Reading setlists: page ${x.page} of ${x.pages} (${x.shows} shows)`; it.pct = 0.4 * x.page / x.pages; }
+    else if (x.toursTotal) { it.msg = `Checking tours: ${x.tour} of ${x.toursTotal}`; it.pct = 0.4 + 0.6 * x.tour / x.toursTotal; }
+    if (ADM.tab === "tours") renderAdmin(); };
+  it.status = "run"; it.msg = "Finding them on setlist.fm…"; renderAdmin();
+  let x = await callAccount("adminTourDeep", { band: it.band, step: "start", fresh: !!it.fresh }).catch(e => ({ error: e.message }));
+  while (x && !x.error && !x.done) { if (B.stop) { it.status = "stopped"; it.msg = (it.msg || "") + " · stopped; pull again to continue"; return; } set(x); x = await callAccount("adminTourDeep", { band: it.band, step: "next" }).catch(e => ({ error: e.message })); }
+  if (x && x.error) { it.status = "error"; it.msg = x.error + (x.page ? ` (at ${x.page}/${x.pages} pages, ${x.tour || 0}/${x.toursTotal || 0} tours; pull again to continue)` : ""); if (/busy|429|limit/i.test(x.error)) B.stop = true; return; }
+  set(x); it.status = "done"; it.pct = 1; it.msg = x.tours ? `${x.tours} tours from ${x.shows} shows · ${x.partners} bands toured with` : `${x.shows || 0} shows, no named tours on setlist.fm`;
+  try { TOURS.delete(normBand(it.band)); saveTours(); } catch (_) {}
+}
+// Runs bands one after another (setlist.fm only allows about 2 calls a second, so in parallel wouldn't be faster).
+async function tdBatch(list){
+  if (TD.batch && !TD.batch.over) return;
+  const B = TD.batch = { items: list.slice(0, TD_MAX).map(x => ({ band: x.band, fresh: x.fresh, status: "wait" })), calls: 0 };
+  for (const it of B.items) { if (B.stop) { if (it.status === "wait") { it.status = "stopped"; it.msg = "Not started"; } continue; } await tdOne(it, B); }
+  B.over = true; TD.sel.clear(); TD.list = null; if (ADM.tab === "tours") renderAdmin();
+  const ok = B.items.filter(i => i.status === "done").length; toast(`Deep pull: ${ok} of ${B.items.length} done`, 3500);
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest && e.target.closest("[data-tdpull],[data-tdstop],[data-tdclose]"); if (!t || S.tab !== "admin") return;
-  if (t.dataset.tdpull) tdPull(t.dataset.tdpull);
-  else if (t.hasAttribute("data-tdstop")) { if (TD.run) TD.run.stop = true; renderAdmin(); }
-  else { TD.run = null; renderAdmin(); }
+  const t = e.target.closest && e.target.closest("[data-tdpull],[data-tdstop],[data-tdclose],[data-tdnext],[data-tdsel],[data-tdclear]"); if (!t || S.tab !== "admin") return;
+  if (t.dataset.tdpull) tdBatch([{ band: t.dataset.tdpull, fresh: !!t.dataset.fresh }]);
+  else if (t.hasAttribute("data-tdnext")) tdBatch((TD.list ? TD.list.bands : []).filter(b => !b.deep).slice(0, TD_MAX).map(b => ({ band: b.band })));
+  else if (t.hasAttribute("data-tdsel")) { const deep = new Set((TD.list ? TD.list.bands : []).filter(b => b.deep).map(b => b.band)); tdBatch([...TD.sel].map(b => ({ band: b, fresh: deep.has(b) }))); }
+  else if (t.hasAttribute("data-tdclear")) { TD.sel.clear(); renderAdmin(); }
+  else if (t.hasAttribute("data-tdstop")) { if (TD.batch) TD.batch.stop = true; renderAdmin(); }
+  else { TD.batch = null; renderAdmin(); }
 });
+document.addEventListener("change", e => { const c = e.target; if (!c.dataset || c.dataset.tdck === undefined) return; const b = c.dataset.tdck;
+  if (c.checked) { if (TD.sel.size >= TD_MAX) { c.checked = false; toast(`Up to ${TD_MAX} at a time`); return; } TD.sel.add(b); } else TD.sel.delete(b); renderAdmin(); });
 document.addEventListener("input", e => { if (e.target.id !== "tdq") return; TD.q = e.target.value; clearTimeout(admTours.t); admTours.t = setTimeout(() => { renderAdmin(); const i = $("#tdq"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); });

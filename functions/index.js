@@ -1443,12 +1443,16 @@ async function adminDaily(){
    already said aren't duplicates (dupOk). Same headliner twice is the strong case. */
 /* Deep tour history, one step per call so the admin page can show progress and stop any time:
    start → pages (8 setlist.fm pages per step) → tours (3 tours per step) → done (saved for the band page). */
-async function adminTourDeep({ band, step }){
+async function adminTourDeep({ band, step, fresh }){
   const key = SETLISTFM_API_KEY.value(); if (!key || key === "none") return { error: "setlist.fm isn't connected" };
   band = String(band || "").trim().slice(0, 120); const k = nb(band); if (!k) return { error: "Type a band" };
   const ref = db.doc(`admin_tourDeep/${k}`); let st = null;
   const usage = async n => { const u = db.doc(`limits/setlistfm_${L.todayET()}`); await u.set({ n: FieldValue.increment(n), day: L.todayET() }, { merge: true }); };
   try {
+    // Start picks up an unfinished pull (from a Stop or an error) unless it's a fresh "Pull again".
+    const prev = step === "start" ? await ref.get() : null, pst = prev && prev.exists ? JSON.parse(prev.data().data) : null;
+    const unfinished = pst && !(pst.pages > 0 && pst.page >= pst.pages && pst.next >= pst.tours.length);
+    if (step === "start" && unfinished && !fresh) return deepProgress(pst);
     if (step === "start") { st = await S.deepStart(key, band); if (!st) return { error: `setlist.fm has no artist called “${band}”` }; await usage(1); }
     else { const d = await ref.get(); if (!d.exists) return { error: "Start again" }; st = JSON.parse(d.data().data); const c0 = st.calls;
       if (st.pages === 0 || st.page < st.pages) await S.deepPages(key, st); else await S.deepTours(key, st);
