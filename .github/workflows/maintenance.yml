@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check"]
         default: "sync-crew-copies"
 
 jobs:
@@ -144,3 +144,11 @@ jobs:
           node -e '
             const F = require("./index.js");
             F.cleanTags().then(r => console.log(`declined tags removed: ${r.declined} | carried-over tags removed: ${r.carried}`)).catch(e => { console.error(e.message); process.exit(1); });'
+      # Builds the admin page data once and prints totals only (no names), to check it runs against real data.
+      - name: Admin page check
+        if: ${{ inputs.task == 'admin-check' }}
+        working-directory: functions
+        run: |
+          node -e '
+            const F = require("./index.js");
+            F.adminOverview().then(r => console.log(`accounts ${r.totals.users} | shows ${r.totals.shows} | bands ${r.totals.bands} | venues ${r.totals.venues} | storage ${r.totals.gb} GB | setlist queue ${r.setlists.todoCount} | not on setlist.fm ${r.setlists.noneCount} | dupes ${r.bandDupes.length}/${r.venueDupes.length} | screens tracked for ${r.people.filter(p => Object.keys(p.scr).length).length}`)).catch(e => { console.error(e.stack || e.message); process.exit(1); });'
