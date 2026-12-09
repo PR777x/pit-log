@@ -1,8 +1,8 @@
 // Pit Log — Firebase edition
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=116";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { VENUES } from "./venues.js?v=117";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -24,9 +24,15 @@ if (APPCHECK_KEY && !/localhost|127\.0\.0\.1/.test(location.hostname)) { try { A
 async function appCheckHeaders(){ if (!APPCHECK) return {}; try { return { "X-Firebase-AppCheck": (await getAppCheckToken(APPCHECK)).token }; } catch (_) { return {}; } }
 const auth = getAuth(app);
 const DB_ID = "pit-log"; // Firestore database ID (created as "pit-log", not "(default)")
+/* Two ways to talk to the database. Normal: an offline copy in the browser, shared between Pit Log tabs. Safe:
+   no offline copy and plain HTTP requests instead of a streaming connection. Safe mode is used for a day after
+   your shows fail to load (another Pit Log tab or installed-app window holding the offline copy, or a work or
+   school network that blocks streaming). See the slow-load check in startApp. */
+const DB_SAFE = (() => { try { return Number(localStorage.getItem("pitlog.dbSafe") || 0) > Date.now(); } catch (_) { return false; } })();
 let fdb;
-try { fdb = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }, DB_ID); }
-catch (_) { fdb = initializeFirestore(app, {}, DB_ID); }
+try { fdb = DB_SAFE ? initializeFirestore(app, { localCache: memoryLocalCache(), experimentalForceLongPolling: true }, DB_ID)
+  : initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }, DB_ID); }
+catch (_) { fdb = initializeFirestore(app, { experimentalForceLongPolling: true }, DB_ID); }
 const storage = getStorage(app);
 
 const $ = s => document.querySelector(s);
@@ -256,7 +262,7 @@ function ticket(s, firsts, opts){
 
 function statusBlock(){
   let html = S.error ? `<div class="note">${esc(S.error)}</div>` : "";
-  if (!S.loaded) html += S.slow ? `<div class="empty"><h3>Still loading…</h3><div>The log can't be reached yet. Check your connection.</div></div>` : skel("tickets");
+  if (!S.loaded) html += S.slow ? `<div class="empty"><h3>Still loading…</h3><div>The log can't be reached yet. Check your connection.${DB_SAFE ? " If you're on a work or school network, it may be blocking Pit Log; try your phone's data." : " Close any other Pit Log tabs or app windows, then reload."}</div></div>` : skel("tickets");
   return html;
 }
 /* Grey outlines of the page while data loads (instead of "Loading…"). */
@@ -5034,7 +5040,16 @@ function startApp(){
   // Remember this device's time zone so emails arrive at 6 PM / Sunday morning local time.
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz && (PROFILE.settings || {}).tz !== tz) { PROFILE.settings = { ...(PROFILE.settings || {}), tz }; updateDoc(doc(fdb, "users", ME.uid), { "settings.tz": tz }).catch(() => {}); } } catch (_) {}
   render();
-  const timer = setTimeout(() => { if (!S.loaded) { S.slow = true; render(); } }, 10000);
+  // Shows not loaded after 10 seconds while online: switch to safe mode (see 00-core) and reload once.
+  const timer = setTimeout(() => {
+    if (S.loaded) return;
+    let tried = false; try { tried = sessionStorage.getItem("pitlog.dbSafeTried") === "1"; } catch (_) {}
+    if (!DB_SAFE && !tried && navigator.onLine !== false) {
+      try { localStorage.setItem("pitlog.dbSafe", String(Date.now() + 864e5)); sessionStorage.setItem("pitlog.dbSafeTried", "1"); } catch (_) {}
+      logError("Shows didn't load in 10s; switched to safe mode", "load"); setTimeout(() => location.reload(), 400); return;
+    }
+    S.slow = true; render();
+  }, 10000);
   UNSUBS.push(onSnapshot(myShows(), { includeMetadataChanges: false }, snap => {
     S.shows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     if (!snap.metadata.fromCache || S.shows.length) { const first = !S.loaded; S.loaded = true; S.slow = false; clearTimeout(timer); if (first) setTimeout(restorePlace2, 0); }

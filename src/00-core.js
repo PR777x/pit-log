@@ -1,8 +1,8 @@
 // Pit Log — Firebase edition
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=116";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { VENUES } from "./venues.js?v=117";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -24,9 +24,15 @@ if (APPCHECK_KEY && !/localhost|127\.0\.0\.1/.test(location.hostname)) { try { A
 async function appCheckHeaders(){ if (!APPCHECK) return {}; try { return { "X-Firebase-AppCheck": (await getAppCheckToken(APPCHECK)).token }; } catch (_) { return {}; } }
 const auth = getAuth(app);
 const DB_ID = "pit-log"; // Firestore database ID (created as "pit-log", not "(default)")
+/* Two ways to talk to the database. Normal: an offline copy in the browser, shared between Pit Log tabs. Safe:
+   no offline copy and plain HTTP requests instead of a streaming connection. Safe mode is used for a day after
+   your shows fail to load (another Pit Log tab or installed-app window holding the offline copy, or a work or
+   school network that blocks streaming). See the slow-load check in startApp. */
+const DB_SAFE = (() => { try { return Number(localStorage.getItem("pitlog.dbSafe") || 0) > Date.now(); } catch (_) { return false; } })();
 let fdb;
-try { fdb = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }, DB_ID); }
-catch (_) { fdb = initializeFirestore(app, {}, DB_ID); }
+try { fdb = DB_SAFE ? initializeFirestore(app, { localCache: memoryLocalCache(), experimentalForceLongPolling: true }, DB_ID)
+  : initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }, DB_ID); }
+catch (_) { fdb = initializeFirestore(app, { experimentalForceLongPolling: true }, DB_ID); }
 const storage = getStorage(app);
 
 const $ = s => document.querySelector(s);

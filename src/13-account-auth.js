@@ -210,7 +210,16 @@ function startApp(){
   // Remember this device's time zone so emails arrive at 6 PM / Sunday morning local time.
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz && (PROFILE.settings || {}).tz !== tz) { PROFILE.settings = { ...(PROFILE.settings || {}), tz }; updateDoc(doc(fdb, "users", ME.uid), { "settings.tz": tz }).catch(() => {}); } } catch (_) {}
   render();
-  const timer = setTimeout(() => { if (!S.loaded) { S.slow = true; render(); } }, 10000);
+  // Shows not loaded after 10 seconds while online: switch to safe mode (see 00-core) and reload once.
+  const timer = setTimeout(() => {
+    if (S.loaded) return;
+    let tried = false; try { tried = sessionStorage.getItem("pitlog.dbSafeTried") === "1"; } catch (_) {}
+    if (!DB_SAFE && !tried && navigator.onLine !== false) {
+      try { localStorage.setItem("pitlog.dbSafe", String(Date.now() + 864e5)); sessionStorage.setItem("pitlog.dbSafeTried", "1"); } catch (_) {}
+      logError("Shows didn't load in 10s; switched to safe mode", "load"); setTimeout(() => location.reload(), 400); return;
+    }
+    S.slow = true; render();
+  }, 10000);
   UNSUBS.push(onSnapshot(myShows(), { includeMetadataChanges: false }, snap => {
     S.shows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     if (!snap.metadata.fromCache || S.shows.length) { const first = !S.loaded; S.loaded = true; S.slow = false; clearTimeout(timer); if (first) setTimeout(restorePlace2, 0); }
