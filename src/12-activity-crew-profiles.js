@@ -35,6 +35,8 @@ function actLine(a){
     case "like": return ["🤘", `${who} threw the horns on${sh}`];
     case "posterOffer": return ["🖼️", `${who} added a tour poster for${sh}. Tap to preview`];
     case "tagConfirmed": return ["✅", `${who} confirmed ${isUpcoming(a.show || {}) ? "they're going" : "they went"} with you to${sh}`];
+    case "news": return ["📣", `<b>${esc(a.title || "News from Pit Log")}</b><span class="actq">${esc(a.text || "")}</span>`];
+    case "dupShows": return ["🧹", `You have more than one show logged on ${esc(fmtDate(a.date))}. If one's a duplicate, open it and delete it.`];
     case "admin": return ["🛠️", `Admin: ${esc(a.text || "something needs a look")}`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
     case "planAnswer": return ["🙋", `${who} ${a.answer === "going" ? "is in for" : a.answer === "maybe" ? "is a maybe for" : "can't make"}${sh}`];
@@ -104,6 +106,8 @@ function actGo(id){
   const a = ACT.find(x => x.id === id); if (!a) return;
   if (["plan", "planAnswer"].includes(a.type)) { S.tab = "inbox"; renderTab(); setTimeout(() => $(".sect.plans")?.scrollIntoView({ block: "start" }), 50); return; }
   if (["request", "familyInvite", "requestReminder"].includes(a.type)) { S.tab = "crew"; S.crewSel = null; renderTab(); return; }
+  if (a.type === "news") { if (a.link) { if (a.link.startsWith("./")) location.href = a.link; else window.open(a.link, "_blank", "noopener"); } return; }
+  if (a.type === "dupShows") { const s = S.shows.find(x => x.date === a.date); if (s) openSheet(s.id); else toast("Already sorted. Thanks!"); return; }
   if (a.type === "admin") { S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
   const sid = a.show && a.show.id; if (!sid) return;
@@ -420,6 +424,7 @@ function settingsBody(id){
       selectRow("pushLikes", "🤘 on your shows", "Each time someone throws you the horns.", [["on", "On"], ["off", "Off"]], set.pushLikes),
       selectRow("pushReminders", "Show day", "Around noon on the day of a show you're going to.", [["on", "On"], ["off", "Off"]], set.pushReminders),
       selectRow("pushOnsale", "Tickets on sale", "About an hour before tickets go on sale for tours you marked Interested.", [["on", "On"], ["off", "Off"]], set.pushOnsale),
+      selectRow("pushNews", "News from Pit Log", "Rare: big new features or planned downtime.", [["on", "On"], ["off", "Off"]], set.pushNews),
       selectRow("pushAnnounce", "New tour dates", "Around 10 AM when a bucket-list band announces dates near you.", [["on", "On"], ["off", "Off"]], set.pushAnnounce),
       selectRow("pushPosters", "Tour posters", "When someone in your crew adds a poster for a tour you logged without one.", [["on", "On"], ["off", "Off"]], set.pushPosters),
       selectRow("pushPlans", "Who's in?", "When your crew asks who's going to a show, and when people answer yours.", [["on", "On"], ["off", "Off"]], set.pushPlans),
@@ -429,6 +434,7 @@ function settingsBody(id){
       selectRow("emailRequests", "Include crew requests", "Crew requests, accepts and Crew Family invites, in the digest.", [["on", "Include"], ["off", "Leave out"]], set.emailRequests),
       selectRow("emailTags", "Include tags", "When someone tags you on a show, in the digest.", [["on", "Include"], ["off", "Leave out"]], set.emailTags),
       selectRow("emailReminders", "Include show reminders", "Sent 7 days and 1 day before a show, listing every show you have in the next week.", [["on", "Include"], ["off", "Leave out"]], set.emailReminders),
+      selectRow("emailNews", "News from Pit Log", "The occasional email about big new features. Rare.", [["on", "Email me"], ["off", "Off"]], set.emailNews),
       selectRow("emailWeekly", "Weekly recap", "Sunday mornings: open crew requests, your upcoming shows, crew going too, and new tour announcements for your bucket list and bands you've seen.", [["on", "Email me"], ["off", "Off"]], set.emailWeekly)].join("");
   if (id === "display") return [
       selectRow("defaultView", "Shows opens to", "", [["list", "List"], ["cal", "Calendar"]], set.defaultView),

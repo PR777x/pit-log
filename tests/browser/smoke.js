@@ -57,6 +57,11 @@ require('./run.js')(async (p, shot) => {
     for (const t of ['overview', 'people', 'content', 'setlists', 'health']) { await p.click(`[data-admtab="${t}"]`); await p.waitForTimeout(200); }
     await p.click('[data-admtab="setlists"]'); await p.click('[data-admsl="n1"]'); await p.waitForSelector('.admsl.ok', { timeout: 5000 });
     assert.ok(/24 songs/.test(await p.textContent('.admsl.ok')));
+    await p.click('[data-admtab="tools"]'); await p.fill('#anText', 'Maintenance tonight'); await p.click('[data-admann]'); await p.waitForSelector('#annBar'); assert.ok(/Maintenance tonight/.test(await p.textContent('#annBar')));
+    await p.fill('#bcTitle', 'Hi'); await p.fill('#bcBody', 'Test'); await p.click('[data-admbc="test"]'); await p.waitForFunction(() => /Test sent/.test(document.querySelector('#bcMsg').textContent));
+    await p.click('[data-anngone]'); assert.ok(!(await has('#annBar')), 'banner hides');
+    await p.click('[data-admtab="content"]'); await p.click('[data-admmerge="band|0|0"]'); await p.click('[data-admmerge="band|0|0"]'); await p.waitForTimeout(400);
+    assert.ok(await has('[data-admnudge]')); await p.click('[data-admnudge]'); await p.waitForTimeout(300);
     await p.click('[data-admtab="people"]'); await p.click('[data-admopen="me"]'); assert.ok(/Show details/.test(await p.textContent('.admpd')));
     await p.click('#tab-disc'); await p.waitForTimeout(400);
   });

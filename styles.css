@@ -1222,3 +1222,17 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .admsld{display:grid;text-align:center;font-family:var(--f-label);line-height:1.1}
 .admslt{display:grid;gap:2px;min-width:0}.admslr{font-size:13px;color:var(--rust)}
 @media (max-width:520px){.admprow{grid-template-columns:36px minmax(0,1fr) auto auto}.admprow .admpn.days{display:none}.admpd{padding-left:4px}.admkv{grid-template-columns:auto 1fr}}
+
+/* Site-wide banner */
+.annbar{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;margin:0 auto;max-width:var(--maxw,1200px);padding:10px 14px;background:var(--crypt);border:1px solid var(--iron);border-left:3px solid var(--rust);font-size:14px;line-height:1.4}
+.annbar.warn{border-left-color:var(--blood)}
+.annbar a{color:var(--rust)}
+.annx{background:none;border:0;color:var(--ash);font-size:22px;line-height:1;padding:0 4px;cursor:pointer}
+.sameday{border-left-color:var(--rust)}
+/* Admin tools */
+.admform{display:grid;gap:10px;margin:8px 0 6px}
+.admform textarea{min-height:90px}
+.admform .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.admchecks{display:flex;flex-wrap:wrap;gap:14px;font-size:14px}.admchecks label{display:flex;gap:6px;align-items:center}
+.admdup button.chip{cursor:pointer}.admdup button.chip.arm{border-color:var(--blood);color:var(--bone);background:var(--blood)}
+.admdl{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:10px 2px;border-bottom:1px solid var(--iron)}

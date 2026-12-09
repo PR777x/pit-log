@@ -64,6 +64,11 @@ service cloud.firestore {
       allow read: if signedIn();
       allow write: if false;
     }
+    // Site-wide banner the site owner posts from the admin page (written by the server only).
+    match /config/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
     match /catalogMeta/{id} {
       allow read: if signedIn();
       allow write: if false;

@@ -248,6 +248,27 @@
   "setlists": 2,
   "reports": 1,
   "errors": 0,
-  "caps": 0
- }
+  "caps": 0,
+  "dupShows": 1
+ },
+ "dupShows": [
+  {
+   "uid": "fr1",
+   "handle": "djenty",
+   "date": "2025-09-02",
+   "same": true,
+   "shows": [
+    {
+     "id": "a",
+     "band": "Breaking Benjamin",
+     "venue": "Freedom Mortgage Pavilion"
+    },
+    {
+     "id": "b",
+     "band": "Breaking Benjamin",
+     "venue": "Camden"
+    }
+   ]
+  }
+ ]
 }

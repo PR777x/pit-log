@@ -196,7 +196,7 @@ function startApp(){
   if (ps.defaultView) S.showView = ps.defaultView;
   if (ps.defaultSort && SORTS[ps.defaultSort]) S.sort = ps.defaultSort;
   if (ps.crewDefault) S.crewOn = ps.crewDefault === "on";
-  showOnly("appRoot");
+  showOnly("appRoot"); loadAnnounce();
   const a = $("#acct"); a.hidden = false; a.innerHTML = avatar(PROFILE.photoURL, PROFILE.name);
   $("#searchBtn").hidden = false; $("#bellBtn").hidden = false;
   $("#addBtn").hidden = false;

@@ -371,3 +371,41 @@ document.addEventListener("click", e => {
   if (b.hasAttribute("data-lbcover")) { setCover(); return; }
   S.lview = b.dataset.lview; try { localStorage.setItem("pitlog.lview", S.lview); } catch (_) {} renderTab();
 });
+
+/* ---------- Site-wide banner (posted from the admin page) ---------- */
+let ANNOUNCE = null;
+async function loadAnnounce(){
+  try { const d = await getDoc(doc(fdb, "config", "announce")); ANNOUNCE = d.exists() ? d.data() : null; } catch (_) { ANNOUNCE = null; }
+  drawAnnounce();
+}
+function drawAnnounce(){
+  let bar = $("#annBar"); const a = ANNOUNCE; let gone = ""; try { gone = localStorage.getItem("pitlog.annGone") || ""; } catch (_) {}
+  const show = a && a.text && a.id !== gone && (!a.until || a.until >= todayISO);
+  if (!show) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement("div"); bar.id = "annBar"; $("#view").before(bar); }
+  bar.className = "annbar" + (a.tone === "warn" ? " warn" : "");
+  bar.innerHTML = `<span class="annic" aria-hidden="true">${a.tone === "warn" ? "⚠️" : "📣"}</span><span class="annt">${esc(a.text)}${a.link ? ` <a href="${esc(a.link)}"${a.link.startsWith("http") ? ' target="_blank" rel="noopener"' : ""}>${esc(a.linkText || "More")} ›</a>` : ""}</span><button type="button" class="annx" data-anngone aria-label="Hide this message">×</button>`;
+}
+document.addEventListener("click", e => { if (!e.target.closest || !e.target.closest("[data-anngone]")) return; try { localStorage.setItem("pitlog.annGone", (ANNOUNCE || {}).id || ""); } catch (_) {} drawAnnounce(); });
+
+/* ---------- Two confirmed shows on the same day ----------
+   "Not confirmed / maybe" shows don't count: you can be interested in several the same night. */
+function sameDayOthers(d){
+  if (!d || !d.date || d.unsure || d.dupOk) return [];
+  return S.shows.filter(x => x.id !== d.id && x.date === d.date && !x.unsure && !x.dupOk);
+}
+function sameDayNote(d){
+  const o = sameDayOthers(d); if (!o.length) return "";
+  const same = o.some(x => normBand(lineup(x)[0] || "") === normBand(lineup(d)[0] || ""));
+  return `<div class="sect dupoffer sameday"><div><b>${same ? "This looks like a duplicate." : `You have ${o.length > 1 ? o.length + " other shows" : "another show"} logged this day.`}</b>
+    <div class="ro">${o.map(x => esc(headline(x) || "A show") + (x.venue ? " at " + esc(x.venue) : "")).join(" · ")}. If one's a duplicate, delete it. Going to more than one? Mark the others "Not confirmed / maybe", or tap Not a duplicate.</div></div>
+    <div class="tagrow">${o.slice(0, 3).map(x => `<button type="button" class="btn sm" data-sdopen="${esc(x.id)}">Open ${esc(headline(x) || "it")}</button>`).join("")}<button type="button" class="btn ghost sm" data-sdok="${esc(d.id)}">Not a duplicate</button></div></div>`;
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest && e.target.closest("[data-sdopen],[data-sdok]"); if (!b) return;
+  if (b.dataset.sdopen) { openSheet(b.dataset.sdopen); return; }
+  const d = S.shows.find(x => x.id === b.dataset.sdok); if (!d) return; b.disabled = true;
+  const ids = [d.id, ...sameDayOthers(d).map(x => x.id)];
+  try { const bt = writeBatch(fdb); ids.forEach(id => bt.update(myShow(id), { dupOk: true })); await bt.commit(); ids.forEach(id => { const s = S.shows.find(x => x.id === id); if (s) s.dupOk = true; }); toast("Got it. Both stay."); if (S.open) renderSheet(); }
+  catch (err) { handleWriteErr(err); }
+});

@@ -43,7 +43,7 @@ function renderShowView(fresh){
         <div class="tagrow">${up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
       </div>
     </div>
-    ${ro || d.id === "__new" ? "" : showNudges(d) + (up ? "" : dupOffer(d))}
+    ${ro || d.id === "__new" ? "" : showNudges(d) + sameDayNote(d) + (up ? "" : dupOffer(d))}
     ${!up && (r || pv || d.highlight) ? `<div class="sect vnight">
       <div class="vstat">${r ? `<div><span class="lbl">The show</span>${skulls(r)} <b>${fmtRating(r)}</b></div>` : ""}${pv ? `<div><span class="lbl">The pit</span>${bars(pv)} <b>${fmtRating(pv)}</b></div>` : ""}</div>
       ${d.highlight ? `<blockquote class="vquote">${esc(d.highlight)}</blockquote>` : ""}

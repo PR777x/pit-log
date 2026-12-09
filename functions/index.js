@@ -170,7 +170,7 @@ async function suggestPeople(uid, { now = Date.now(), fresh = false } = {}){
 module.exports.suggestPeople = suggestPeople;
 
 /* ---------- sending ---------- */
-const KIND_PREF = { requests: "emailRequests", tags: "emailTags", digest: "emailDigest", weekly: "emailWeekly" };
+const KIND_PREF = { requests: "emailRequests", tags: "emailTags", digest: "emailDigest", weekly: "emailWeekly", news: "emailNews" };
 async function send(uid, kind, { subject, title, intro, body, button }){
   const user = await userDoc(uid); if (!user) return false;
   const p = L.prefs(user);
@@ -193,7 +193,7 @@ const handleOf = u => (u && u.handle) || "someone";
 /* ---------- Phone notifications (web push through Firebase Cloud Messaging) ----------
    Each phone that turned notifications on has a token at users/{uid}/push/{id}. Every kind can be switched off
    in Settings; 🤘 likes start off. Tokens the phone has dropped are cleaned up when a send fails. */
-const PUSH_PREF = { posters: "pushPosters", requests: "pushRequests", tags: "pushTags", comments: "pushComments", likes: "pushLikes", reminders: "pushReminders", onsale: "pushOnsale", announce: "pushAnnounce", plans: "pushPlans", memories: "pushMemories" };
+const PUSH_PREF = { news: "pushNews", posters: "pushPosters", requests: "pushRequests", tags: "pushTags", comments: "pushComments", likes: "pushLikes", reminders: "pushReminders", onsale: "pushOnsale", announce: "pushAnnounce", plans: "pushPlans", memories: "pushMemories" };
 const PUSH_OFF_BY_DEFAULT = new Set(["pushLikes"]);
 let messaging = null;
 const pushPrefOn = (u, kind) => { const k = PUSH_PREF[kind], v = ((u && u.settings) || {})[k]; return v ? v === "on" : !PUSH_OFF_BY_DEFAULT.has(k); };
@@ -687,6 +687,13 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "traffic") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await trafficReport()); }
   if (action === "admin") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); await rememberAdmin(uid); return res.json(await adminOverview()); }
   if (action === "adminSetlist") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminSetlistNight(SETLISTFM_API_KEY.value(), String((req.body || {}).id || ""), !!(req.body || {}).recheck)); }
+  if (/^admin(Announce|Broadcast|Merge|Export|Nudge)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
+    const b = req.body || {};
+    if (action === "adminAnnounce") return res.json(await adminAnnounce(b));
+    if (action === "adminBroadcast") return res.json(await adminBroadcast(b, uid));
+    if (action === "adminMerge") return res.json(await adminMerge(b));
+    if (action === "adminExport") return res.json(await adminExport());
+    if (action === "adminNudge") return res.json(await adminNudge(b)); }
   if (action === "adminReports") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminReports()); }
   if (action === "adminAct") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminAct(req.body || {}, uid)); }
   if (action === "tagAnswer") return res.json(await tagAnswer(uid, req.body || {}));
@@ -945,7 +952,7 @@ exports.unsubscribe = onRequest({ cors: false }, async (req, res) => {
   if (!u || !t) return page("That link isn't complete.");
   const d = await db.doc(`mail/${u}`).get();
   if (!d.exists || d.data().token !== t) return page("That link has expired. Change your emails in the app under Profile → Settings → Notifications.");
-  const keys = k === "all" ? ["emailRequests", "emailTags", "emailDigest", "emailReminders", "emailWeekly"] : [KIND_PREF[k] || "emailDigest"];
+  const keys = k === "all" ? ["emailRequests", "emailTags", "emailDigest", "emailReminders", "emailWeekly", "emailNews"] : [KIND_PREF[k] || "emailDigest"];
   const patch = {}; for (const key of keys) patch[`settings.${key}`] = "off";
   await db.doc(`users/${u}`).update(patch);
   page(k === "all" ? "Done. Pit Log won't email you anymore." : "Done. You won't get those emails anymore.");
@@ -1272,6 +1279,7 @@ async function adminOverview(){
   await Promise.all(days.map(async day => { const ps = await db.collection(`traffic/${day}/p`).get().catch(() => ({ docs: [] }));
     for (const d of ps.docs) { const x = d.data(); if (!x.uk) continue; const u = use.get(x.uk) || { days: new Set(), last: "", scr: {} }; u.days.add(day); if (day > u.last) u.last = day;
       for (const [k, v] of Object.entries(x.scr || {})) u.scr[k] = (u.scr[k] || 0) + (Number(v) || 0); use.set(x.uk, u); } }));
+  const pushers = new Set(); try { const ps = await db.collectionGroup("push").get(); for (const d of ps.docs) { const m = /^users\/([^/]+)\/push\//.exec(d.ref.path || ""); if (m) pushers.add(m[1]); } } catch (_) {}
   // Crew counts.
   const fr = await db.collection("friendRequests").where("status", "==", "accepted").get(), crew = new Map();
   for (const d of fr.docs) { const r = d.data(); for (const u of [r.from, r.to]) crew.set(u, (crew.get(u) || 0) + 1); }
@@ -1293,7 +1301,7 @@ async function adminOverview(){
     const b = bytes.get(uid) || { total: 0 }, gb = b.total / 1e9, us = use.get(ukOf(uid));
     const cost = gb * PRICE.gbMonth + gb * PRICE.viewsPerMonth * PRICE.gbDownload;
     let joined = null; const snapDoc = usersSnap.docs.find(d => d.id === uid); if (snapDoc && snapDoc.createTime) joined = snapDoc.createTime.toMillis();
-    people.push({ uid, handle: handleOf(u), name: nameOf(u), photo: u.photoURL || "", joined, suspended: !!u.suspended, pushOn: !!(u.pushTokens && Object.keys(u.pushTokens).length),
+    people.push({ uid, handle: handleOf(u), name: nameOf(u), photo: u.photoURL || "", joined, suspended: !!u.suspended, pushOn: pushers.has(uid),
       last: us ? us.last : "", days30: us ? us.days.size : 0, scr: us ? us.scr : {}, crew: crew.get(uid) || 0,
       shows: mine.shows, upcoming: mine.upcoming, photos: mine.photos, videos: mine.videos, posters: mine.posters, merch: mine.merch, setlists: mine.setlists, songs: mine.songs,
       bands: mine.bands.size, venues: mine.venues.size, bytes: b.total, byKind: b, cost: Math.round(cost * 1000) / 1000 });
@@ -1302,6 +1310,7 @@ async function adminOverview(){
   const top = (m, n) => [...m.values()].sort((a, b) => b.people.size - a.people.size || b.shows - a.shows).slice(0, n).map(e => ({ name: e.name, shows: e.shows, people: e.people.size, city: e.city || "" }));
   const dupes = m => [...m.values()].filter(e => e.spell.size > 1).sort((a, b) => b.shows - a.shows).slice(0, 30).map(e => ({ spellings: [...e.spell.entries()].sort((a, b) => b[1] - a[1]).map(([s, n]) => ({ s, n })) }));
   const { todo, none } = await setlistQueue(byUser, users);
+  const dupShows = dupListings(byUser, users);
   // Health.
   const ac = await Promise.all(days.slice(-7).map(d => db.doc(`appCheck/${d}`).get().then(x => ({ day: d, ...(x.exists ? x.data() : {}) })).catch(() => ({ day: d }))));
   const caps = (await db.collection("limits").where("day", "==", today).get().catch(() => ({ docs: [] }))).docs.map(d => d.data())
@@ -1311,7 +1320,7 @@ async function adminOverview(){
   const months = await db.doc("catalogMeta/months").get();
   const reps = await db.collection("reports").orderBy("at", "desc").limit(100).get();
   const openReports = reps.docs.filter(d => !d.data().status).length;
-  const pulse = { at: Date.now(), setlists: todo.length, reports: openReports, errors: errs.length, caps: caps.length };
+  const pulse = { at: Date.now(), setlists: todo.length, reports: openReports, errors: errs.length, caps: caps.length, dupShows: dupShows.length };
   await db.doc("admin/pulse").set(pulse);
   return {
     people: people.sort((a, b) => (b.last || "").localeCompare(a.last || "") || b.shows - a.shows),
@@ -1319,7 +1328,7 @@ async function adminOverview(){
       gb: Math.round(totalGb * 1000) / 1000, kinds, active7: people.filter(p => p.last && p.last >= L.addDays(today, -6)).length, active30: people.filter(p => p.last).length },
     cost: { storage: Math.max(0, totalGb - PRICE.freeGb) * PRICE.gbMonth, download: Math.max(0, totalGb * PRICE.viewsPerMonth - PRICE.freeDownloadGb) * PRICE.gbDownload, listStorage: totalGb * PRICE.gbMonth, listDownload: totalGb * PRICE.viewsPerMonth * PRICE.gbDownload, price: PRICE },
     topBands: top(allBands, 25), topVenues: top(allVenues, 25), topSongs: [...allSongs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([s, n]) => ({ s, n })),
-    bandDupes: dupes(allBands), venueDupes: dupes(allVenues),
+    bandDupes: dupes(allBands), venueDupes: dupes(allVenues), dupShows,
     setlists: { todo: todo.slice(0, 400), todoCount: todo.length, none: none.slice(0, 200), noneCount: none.length },
     health: { appCheck: ac, caps, errors: errs.length, errorTop: [...eg.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([m, n]) => ({ m, n })),
       catalog: months.exists ? months.data().updated : "", catalogFresh: months.exists && months.data().updated === today, openReports, suspended: people.filter(p => p.suspended).length },
@@ -1333,11 +1342,87 @@ async function adminDaily(){
   if (p.reports) bits.push(`${p.reports} open report${p.reports > 1 ? "s" : ""}`);
   if (p.errors) bits.push(`${p.errors} app error${p.errors > 1 ? "s" : ""} today`);
   if (p.caps) bits.push(`${p.caps} daily limit hit${p.caps > 1 ? "s" : ""}`);
+  if (p.dupShows) bits.push(`${p.dupShows} possible duplicate show${p.dupShows > 1 ? "s" : ""}`);
   if (!bits.length) return p;
   const m = await db.doc("admin/meta").get();
   for (const uid of (m.exists ? m.data().uids || [] : [])) await activity(uid, `admin_${L.todayET()}`, { type: "admin", text: bits.join(" · ") });
   return p;
 }
+/* Possible duplicate listings: one person with two or more confirmed shows on the same day. Shows marked
+   "Not confirmed / maybe" don't count (people can be interested in several the same night), nor shows the person
+   already said aren't duplicates (dupOk). Same headliner twice is the strong case. */
+function dupListings(byUser, users){
+  const out = [];
+  for (const [uid, list] of byUser) {
+    const byDay = new Map();
+    for (const { id, x } of list) { if (!x.date || x.unsure || x.dupOk) continue; (byDay.get(x.date) || byDay.set(x.date, []).get(x.date)).push({ id, band: L.lineup(x)[0] || "", venue: x.venue || "", end: x.endDate || "" }); }
+    for (const [date, l] of byDay) if (l.length > 1) {
+      const heads = l.map(e => nb(e.band)), same = heads.some((h, i) => h && heads.indexOf(h) !== i);
+      out.push({ uid, handle: handleOf(users.get(uid)), date, same, shows: l.slice(0, 5) });
+    }
+  }
+  return out.sort((a, b) => (b.same - a.same) || b.date.localeCompare(a.date)).slice(0, 200);
+}
+async function adminNudge({ uid, date }){
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(String(uid || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return { error: "bad request" };
+  await activity(uid, `dup_${date}`, { type: "dupShows", date, text: "" });
+  return { ok: true };
+}
+// Site-wide banner (config/announce, readable by everyone). Empty text clears it.
+async function adminAnnounce(b){
+  const text = String(b.text || "").trim().slice(0, 280), ref = db.doc("config/announce");
+  if (!text) { await ref.set({ text: "", id: "", at: Date.now() }); return { ok: true, cleared: true }; }
+  const link = /^https?:\/\//.test(String(b.link || "")) || /^\.\//.test(String(b.link || "")) ? String(b.link).slice(0, 300) : "";
+  const doc = { id: String(Date.now()), text, link, linkText: String(b.linkText || "").trim().slice(0, 40), tone: b.tone === "warn" ? "warn" : "info",
+    until: /^\d{4}-\d{2}-\d{2}$/.test(String(b.until || "")) ? b.until : "", at: Date.now() };
+  await ref.set(doc); return { ok: true, announce: doc };
+}
+// Message everyone: Activity item, phone alert (Settings → "News from Pit Log") and/or email (can be turned off;
+// every email has an unsubscribe link). test: only the admin who sent it.
+async function adminBroadcast(b, adminUid){
+  const title = String(b.title || "").trim().slice(0, 80), body = String(b.body || "").trim().slice(0, 600);
+  if (!title || !body) return { error: "Add a title and a message" };
+  const link = /^\.\/|^https:\/\//.test(String(b.link || "")) ? String(b.link).slice(0, 300) : "";
+  const id = String(Date.now()), counts = { people: 0, activity: 0, push: 0, email: 0 };
+  const targets = b.test ? [adminUid] : (await db.collection("users").get()).docs.filter(d => !d.data().suspended).map(d => d.id);
+  for (const uid of targets) {
+    const u = await userDoc(uid); if (!u) continue; counts.people++;
+    if (b.activity !== false) { await activity(uid, `news_${id}`, { type: "news", title, text: body, link }); counts.activity++; }
+    if (b.push) counts.push += await pushTo(uid, "news", { title, body: body.slice(0, 200), url: link && link.startsWith("./") ? link : "./?go=inbox", tag: "news-" + id }, u) ? 1 : 0;
+    if (b.email) {
+      const html = `<p style="margin:0 0 14px;line-height:1.5">${L.esc(body).replace(/\n/g, "<br>")}</p>`;
+      if (await send(uid, "news", { subject: title, title, intro: "", body: html, button: link.startsWith("https://") ? { url: link, label: "Open" } : { url: L.SITE, label: "Open Pit Log" } })) counts.email++;
+    }
+  }
+  if (!b.test) await db.collection("broadcasts").doc(id).set({ title, body, link, at: Date.now(), by: adminUid, ...counts, channels: { activity: b.activity !== false, push: !!b.push, email: !!b.email } });
+  return { ok: true, test: !!b.test, ...counts };
+}
+// Rename every spelling of a band or venue to one, in everyone's shows (and their public copies).
+async function adminMerge({ kind, to, from }){
+  to = String(to || "").trim().slice(0, 120); const fromSet = new Set((Array.isArray(from) ? from : []).map(x => String(x)).filter(x => x && x !== to));
+  if (!to || !fromSet.size || !["band", "venue"].includes(kind)) return { error: "Pick the spelling to keep" };
+  const byUser = await allUserShows(); let changed = 0;
+  for (const [uid, list] of byUser) for (const { id, path, x } of list) {
+    const patch = {};
+    if (kind === "band") {
+      const lu = Array.isArray(x.lineup) ? x.lineup : [];
+      if (lu.some(b => fromSet.has(b))) { const seen = new Set(); patch.lineup = lu.map(b => fromSet.has(b) ? to : b).filter(b => { const k = nb(b); if (seen.has(k)) return false; seen.add(k); return true; }); }
+      for (const f of ["bandRatings", "songs"]) if (x[f] && typeof x[f] === "object" && Object.keys(x[f]).some(k => fromSet.has(k))) { const o = {}; for (const [k, v] of Object.entries(x[f])) o[fromSet.has(k) ? to : k] = o[fromSet.has(k) ? to : k] || v; patch[f] = o; }
+    } else if (fromSet.has(x.venue)) patch.venue = to;
+    if (!Object.keys(patch).length) continue;
+    await db.doc(path).update(patch); changed++;
+    const pub = db.doc(`publicShows/${uid}_${id}`); try { if ((await pub.get()).exists) await pub.update(Object.fromEntries(Object.entries(patch).filter(([k]) => k === "lineup" || k === "venue"))); } catch (_) {}
+  }
+  return { ok: true, changed };
+}
+// Everything in one JSON file: profiles (no emails or phone tokens), shows, crew links, plans. Daily backups
+// and point-in-time recovery run on their own; this is a copy you can keep.
+async function adminExport(){
+  const [users, byUser, fr, plans] = await Promise.all([db.collection("users").get(), allUserShows(), db.collection("friendRequests").get(), db.collection("plans").get().catch(() => ({ docs: [] }))]);
+  return { exportedAt: new Date().toISOString(), users: users.docs.map(d => ({ uid: d.id, profile: d.data(), shows: (byUser.get(d.id) || []).map(s => ({ id: s.id, ...s.x })) })),
+    friendRequests: fr.docs.map(d => ({ id: d.id, ...d.data() })), plans: plans.docs.map(d => ({ id: d.id, ...d.data() })) };
+}
+module.exports.adminMerge = adminMerge; module.exports.adminBroadcast = adminBroadcast; module.exports.adminAnnounce = adminAnnounce; module.exports.dupListings = dupListings;
 module.exports.adminOverview = adminOverview; module.exports.adminSetlistNight = adminSetlistNight; module.exports.adminDaily = adminDaily;
 
 /* ---------- App Check (monitor mode) ----------

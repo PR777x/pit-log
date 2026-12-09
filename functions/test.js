@@ -741,5 +741,20 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.deepStrictEqual(store.get("users/adm2/shows/a2").songs["Wage War"], ["Magnetic", "Low"]);
     const r2 = await F.adminOverview(); assert.ok(!r2.setlists.todo.some(n => n.id === night.id), "filled night leaves the queue"); }
 
+  // 42. Admin tools: merge spellings everywhere, flag same-day duplicates (not maybes), banner, test broadcast.
+  { store.set("users/adm1/shows/m1", { date: "2025-01-02", lineup: ["WageWar", "Orthodox"], venue: "TLA", bandRatings: { WageWar: 4 }, songs: { WageWar: ["Low"] } });
+    store.set("users/adm1/shows/m2", { date: "2025-01-02", lineup: ["Wage War"], venue: "Theatre of Living Arts" });
+    store.set("users/adm1/shows/m3", { date: "2025-01-03", lineup: ["A"], venue: "X" }); store.set("users/adm1/shows/m4", { date: "2025-01-03", lineup: ["B"], venue: "Y", unsure: true });
+    store.set("publicShows/adm1_m1", { lineup: ["WageWar", "Orthodox"], venue: "TLA" });
+    let r = await F.adminMerge({ kind: "band", to: "Wage War", from: ["WageWar"] }); assert.ok(r.changed >= 1);
+    assert.deepStrictEqual(store.get("users/adm1/shows/m1").lineup, ["Wage War", "Orthodox"]); assert.strictEqual(store.get("users/adm1/shows/m1").bandRatings["Wage War"], 4);
+    assert.deepStrictEqual(store.get("publicShows/adm1_m1").lineup, ["Wage War", "Orthodox"]);
+    r = await F.adminMerge({ kind: "venue", to: "Theatre of Living Arts", from: ["TLA"] }); assert.strictEqual(store.get("users/adm1/shows/m1").venue, "Theatre of Living Arts");
+    const o = await F.adminOverview(), d = o.dupShows.filter(x => x.uid === "adm1");
+    assert.ok(d.some(x => x.date === "2025-01-02" && x.same), "same headliner twice is flagged"); assert.ok(!d.some(x => x.date === "2025-01-03"), "a maybe doesn't count");
+    r = await F.adminAnnounce({ text: "Maintenance tonight", tone: "warn" }); assert.strictEqual(store.get("config/announce").text, "Maintenance tonight");
+    r = await F.adminBroadcast({ title: "Hi", body: "Test", test: true, push: false, email: false }, "adm1"); assert.strictEqual(r.activity, 1);
+    assert.ok([...store.keys()].some(k => /^users\/adm1\/activity\/news_/.test(k))); assert.ok(![...store.keys()].some(k => /^users\/adm2\/activity\/news_/.test(k)), "test only reaches you"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });
