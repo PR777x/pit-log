@@ -110,6 +110,7 @@ require('./run.js')(async (p, shot) => {
     assert.ok(!global.MBLINKED && await has('#mbBox a[href*="merchbabes.com"]'), 'second tap unlinks'); await p.click('[data-setsec=""]'); });
   await step('band page', async () => { await p.evaluate(() => window.openBandForTest && 0); await p.click('#tab-disc'); await p.waitForTimeout(500); await p.click('[data-dview="bands"]'); await p.waitForTimeout(500);
     await p.click('.bandcard'); await p.waitForTimeout(900); assert.ok(await has('details.spoil:not([open])'), 'setlists hidden by default');
+    await p.waitForSelector('[data-twask]'); await p.click('[data-twask]'); await p.waitForFunction(() => /requested/i.test(document.querySelector('.twask')?.textContent || ''));
     await p.click('[data-twload]'); await p.waitForSelector('[data-twopen="currents"]', { timeout: 5000 });
     await p.click('[data-twopen="currents"]'); await p.waitForSelector('.twtour'); assert.ok(/18 nights together/.test(await p.textContent('.twtour')));
     await p.locator('.twlist').first().screenshot({ path: __dirname + '/out/toured.png' });

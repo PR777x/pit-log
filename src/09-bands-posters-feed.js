@@ -302,6 +302,7 @@ function touredWith(name, dates){
       : loading ? `<div class="ro">Checking their past tours on setlist.fm… (10–20 seconds)</div>`
       : err ? `<div class="ro">${esc(err)}</div><button class="btn ghost sm" data-twload>Try again</button>`
       : !past.partners.length && !list.length ? `<div class="ro">setlist.fm doesn't have tour names on their recent shows, so there's nothing to match yet.</div>` : `<div class="ro" style="font-size:12px">Past tours from setlist.fm (${past.deep ? `their full history: ${past.tours.length} named tours` : `their ${past.tours.length} most recent named tours`}).</div>`) : ""}
+    ${FEAT.setlist && !(past && past.deep) ? tourAskBox(name) : ""}
   </section>`;
 }
 // On opening a band page: pick up anything already saved on the server (a deep pull, or someone's earlier
@@ -311,6 +312,14 @@ function savedTours(name){
   const k = normBand(name); if (!FEAT.setlist || TOURS.has(k) || TOURS_ASKED.has(k)) return; TOURS_ASKED.add(k);
   callAccount("bandTours", { band: name, saved: true }).then(r => { if (r && !r.none && !r.busy && r.partners) { TOURS.set(k, r); saveTours(); if (S.tab === "band" && normBand(S.band) === k) renderBand(); } }).catch(() => {});
 }
+// Ask for a band's full tour history (done from the admin page, since each one uses a lot of setlist.fm calls).
+const TOURASK = new Map();
+function tourAskBox(name){
+  const k = normBand(name), a = TOURASK.get(k);
+  if (a === undefined) { TOURASK.set(k, null); callAccount("tourRequest", { band: name, check: true }).then(r => { TOURASK.set(k, r || {}); if (S.tab === "band" && normBand(S.band) === k) renderBand(); }).catch(() => TOURASK.set(k, {})); }
+  if (a && a.asked) return `<div class="ro twask">✓ Full tour history requested${a.asks > 1 ? ` (${a.asks} people asked)` : ""}. You'll get a notification in Activity when it's ready.</div>`;
+  return `<div class="twask"><button class="btn ghost sm" data-twask${a && a.busy ? " disabled" : ""}>Request their full tour history</button><div class="ro" style="font-size:12px">This only covers their most recent tours. Full histories take a lot of setlist.fm look-ups, so they're run in batches; we'll let you know when it's in.</div></div>`;
+}
 async function loadTours(name){
   const k = normBand(name); if (TOURS.get(k) instanceof Promise) return;
   const p = callAccount("bandTours", { band: name }).then(r => { TOURS.set(k, r.busy ? { err: "Too many look-ups today. Try again tomorrow." } : r); saveTours(); })
@@ -318,9 +327,12 @@ async function loadTours(name){
   TOURS.set(k, p); renderBand(); await p; if (S.tab === "band" && normBand(S.band) === k) renderBand();
 }
 document.addEventListener("click", async e => {
-  const t = e.target.closest && e.target.closest("[data-twopen],[data-twload],[data-twgo]"); if (!t || S.tab !== "band") return;
+  const t = e.target.closest && e.target.closest("[data-twopen],[data-twload],[data-twgo],[data-twask]"); if (!t || S.tab !== "band") return;
   const k = normBand(S.band);
   if (t.hasAttribute("data-twload")) { TOURS.delete(k); loadTours(S.band); return; }
+  if (t.hasAttribute("data-twask")) { TOURASK.set(k, { busy: true }); renderBand();
+    try { const r = await callAccount("tourRequest", { band: S.band }); if (r.error) throw new Error(r.error); TOURASK.set(k, r); toast("Requested. We'll let you know when it's ready."); }
+    catch (err) { TOURASK.set(k, {}); toast(err.message || "Couldn't send the request"); } renderBand(); return; }
   if (t.dataset.twopen) { const key = k + "|" + t.dataset.twopen; TOURS_OPEN.has(key) ? TOURS_OPEN.delete(key) : TOURS_OPEN.add(key); renderBand(); return; }
   let g = {}; try { g = JSON.parse(t.dataset.twgo); } catch (_) { return; }
   if (g.up) { S.disc.view = "up"; S.disc.q = g.b; S.disc.mode = "all"; S.tab = "disc"; renderTab(); window.scrollTo(0, 0); return; }

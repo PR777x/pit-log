@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=122";
+import { VENUES } from "./venues.js?v=123";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -2962,6 +2962,7 @@ function touredWith(name, dates){
       : loading ? `<div class="ro">Checking their past tours on setlist.fm… (10–20 seconds)</div>`
       : err ? `<div class="ro">${esc(err)}</div><button class="btn ghost sm" data-twload>Try again</button>`
       : !past.partners.length && !list.length ? `<div class="ro">setlist.fm doesn't have tour names on their recent shows, so there's nothing to match yet.</div>` : `<div class="ro" style="font-size:12px">Past tours from setlist.fm (${past.deep ? `their full history: ${past.tours.length} named tours` : `their ${past.tours.length} most recent named tours`}).</div>`) : ""}
+    ${FEAT.setlist && !(past && past.deep) ? tourAskBox(name) : ""}
   </section>`;
 }
 // On opening a band page: pick up anything already saved on the server (a deep pull, or someone's earlier
@@ -2971,6 +2972,14 @@ function savedTours(name){
   const k = normBand(name); if (!FEAT.setlist || TOURS.has(k) || TOURS_ASKED.has(k)) return; TOURS_ASKED.add(k);
   callAccount("bandTours", { band: name, saved: true }).then(r => { if (r && !r.none && !r.busy && r.partners) { TOURS.set(k, r); saveTours(); if (S.tab === "band" && normBand(S.band) === k) renderBand(); } }).catch(() => {});
 }
+// Ask for a band's full tour history (done from the admin page, since each one uses a lot of setlist.fm calls).
+const TOURASK = new Map();
+function tourAskBox(name){
+  const k = normBand(name), a = TOURASK.get(k);
+  if (a === undefined) { TOURASK.set(k, null); callAccount("tourRequest", { band: name, check: true }).then(r => { TOURASK.set(k, r || {}); if (S.tab === "band" && normBand(S.band) === k) renderBand(); }).catch(() => TOURASK.set(k, {})); }
+  if (a && a.asked) return `<div class="ro twask">✓ Full tour history requested${a.asks > 1 ? ` (${a.asks} people asked)` : ""}. You'll get a notification in Activity when it's ready.</div>`;
+  return `<div class="twask"><button class="btn ghost sm" data-twask${a && a.busy ? " disabled" : ""}>Request their full tour history</button><div class="ro" style="font-size:12px">This only covers their most recent tours. Full histories take a lot of setlist.fm look-ups, so they're run in batches; we'll let you know when it's in.</div></div>`;
+}
 async function loadTours(name){
   const k = normBand(name); if (TOURS.get(k) instanceof Promise) return;
   const p = callAccount("bandTours", { band: name }).then(r => { TOURS.set(k, r.busy ? { err: "Too many look-ups today. Try again tomorrow." } : r); saveTours(); })
@@ -2978,9 +2987,12 @@ async function loadTours(name){
   TOURS.set(k, p); renderBand(); await p; if (S.tab === "band" && normBand(S.band) === k) renderBand();
 }
 document.addEventListener("click", async e => {
-  const t = e.target.closest && e.target.closest("[data-twopen],[data-twload],[data-twgo]"); if (!t || S.tab !== "band") return;
+  const t = e.target.closest && e.target.closest("[data-twopen],[data-twload],[data-twgo],[data-twask]"); if (!t || S.tab !== "band") return;
   const k = normBand(S.band);
   if (t.hasAttribute("data-twload")) { TOURS.delete(k); loadTours(S.band); return; }
+  if (t.hasAttribute("data-twask")) { TOURASK.set(k, { busy: true }); renderBand();
+    try { const r = await callAccount("tourRequest", { band: S.band }); if (r.error) throw new Error(r.error); TOURASK.set(k, r); toast("Requested. We'll let you know when it's ready."); }
+    catch (err) { TOURASK.set(k, {}); toast(err.message || "Couldn't send the request"); } renderBand(); return; }
   if (t.dataset.twopen) { const key = k + "|" + t.dataset.twopen; TOURS_OPEN.has(key) ? TOURS_OPEN.delete(key) : TOURS_OPEN.add(key); renderBand(); return; }
   let g = {}; try { g = JSON.parse(t.dataset.twgo); } catch (_) { return; }
   if (g.up) { S.disc.view = "up"; S.disc.q = g.b; S.disc.mode = "all"; S.tab = "disc"; renderTab(); window.scrollTo(0, 0); return; }
@@ -3998,6 +4010,7 @@ function actLine(a){
     case "tagConfirmed": return ["✅", `${who} confirmed ${isUpcoming(a.show || {}) ? "they're going" : "they went"} with you to${sh}`];
     case "news": return ["📣", `<b>${esc(a.title || "News from Pit Log")}</b><span class="actq">${esc(a.text || "")}</span>`];
     case "dupShows": return ["🧹", `You have more than one show logged on ${esc(fmtDate(a.date))}. If one's a duplicate, open it and delete it.`];
+    case "tourReady": return ["🚌", `Full tour history for <b>${esc(a.band || "that band")}</b> is ready${a.partners ? `: ${a.partners} bands they've toured with` : ""}. Tap to see it`];
     case "admin": return ["🛠️", `Admin: ${esc(a.text || "something needs a look")}`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
     case "planAnswer": return ["🙋", `${who} ${a.answer === "going" ? "is in for" : a.answer === "maybe" ? "is a maybe for" : "can't make"}${sh}`];
@@ -4069,7 +4082,8 @@ function actGo(id){
   if (["request", "familyInvite", "requestReminder"].includes(a.type)) { S.tab = "crew"; S.crewSel = null; renderTab(); return; }
   if (a.type === "news") { if (a.link) { if (a.link.startsWith("./")) location.href = a.link; else window.open(a.link, "_blank", "noopener"); } return; }
   if (a.type === "dupShows") { const s = S.shows.find(x => x.date === a.date); if (s) openSheet(s.id); else toast("Already sorted. Thanks!"); return; }
-  if (a.type === "admin") { S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }
+  if (a.type === "tourReady") { openBand(a.band); return; }
+  if (a.type === "admin") { if (a.tab) { ADM.tab = a.tab; ADM.data = null; } S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
   const sid = a.show && a.show.id; if (!sid) return;
   if (a.type === "posterOffer") { openPosterOffer(sid); return; }
@@ -5965,7 +5979,7 @@ const SCREEN_NAMES = { landing: "Sign-in page", home: "Home", shows: "Shows", ca
   settings: "Settings", showday: "Show day", show: "Show details", add: "Add / edit show", traffic: "Site traffic", admin: "Admin", other: "Other" };
 const gb = b => b >= 1e9 ? (b / 1e9).toFixed(2) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : b >= 1e3 ? Math.round(b / 1e3) + " KB" : (b || 0) + " B";
 const usd = n => n >= 1 ? "$" + n.toFixed(2) : n > 0 ? (n < 0.01 ? "<$0.01" : "$" + n.toFixed(2)) : "$0";
-const admPulseCount = () => { const p = FEAT.pulse; return p ? (p.setlists ? 1 : 0) + (p.reports || 0) + (p.errors ? 1 : 0) + (p.caps ? 1 : 0) + (p.dupShows ? 1 : 0) : 0; };
+const admPulseCount = () => { const p = FEAT.pulse; return p ? (p.setlists ? 1 : 0) + (p.reports || 0) + (p.errors ? 1 : 0) + (p.caps ? 1 : 0) + (p.dupShows ? 1 : 0) + (p.tourAsks || 0) : 0; };
 function lastSeen(d){ if (!d) return "Not in 30 days"; const n = Math.round((Date.parse(todayISO) - Date.parse(d)) / 864e5); return n <= 0 ? "Today" : n === 1 ? "Yesterday" : `${n} days ago`; }
 
 async function renderAdmin(fresh){
@@ -6010,6 +6024,7 @@ function admOverview(d){
   if (!h.catalogFresh) att.push(["health", "📅", "Discover catalog didn't refresh today", `Last update: ${h.catalog || "never"}`]);
   const dd = (d.dupShows || []).filter(x => !x.handled), strong = dd.filter(x => x.level >= 2).length;
   if (dd.length) att.push(["content", "🧹", `${dd.length} possible duplicate show${dd.length > 1 ? "s" : ""}`, `${strong} likely · same person, same or nearby night`]);
+  if ((d.pulse || {}).tourAsks) att.unshift(["tours", "🚌", `${d.pulse.tourAsks} band tour histor${d.pulse.tourAsks > 1 ? "ies" : "y"} requested`, "People asked from band pages. They're at the top of Tours"]);
   const dupN = [...d.bandDupes, ...d.venueDupes].filter(x => !x.handled).length; if (dupN) att.push(["content", "🔤", `${dupN} band or venue name${dupN > 1 ? "s" : ""} spelled more than one way`, "Usually capital letters or a stray space. See Content"]);
   const monthly = d.cost.storage + d.cost.download;
   return `<h3>Needs attention</h3>${att.length ? `<div class="admatt">${att.map(([tab, ic, a, b]) => `<button type="button" class="tipcard admcard" ${tab === "moderation" ? "data-moderation" : `data-admtab="${tab}"`}><span class="tipic" aria-hidden="true">${ic}</span><span class="tipt"><b>${esc(a)}</b><span class="ro">${esc(b)}</span></span></button>`).join("")}</div>` : `<div class="ro">Nothing right now. 🤘</div>`}
@@ -6261,10 +6276,10 @@ function admTours(){
       ${TD.sel.size ? `<button class="btn" data-tdsel${busy ? " disabled" : ""}>Pull ${TD.sel.size} selected</button><button class="linkbtn" data-tdclear>Clear</button>` : `<span class="ro">or tick up to ${TD_MAX} below</span>`}</div>
     <div class="admbar"><input class="search" id="tdq" placeholder="Find a band, or type any band to pull" value="${esc(TD.q)}" autocomplete="off">
       ${TD.q.trim() && !bands.some(b => b.band.toLowerCase() === q) ? `<button class="btn red sm" data-tdpull="${esc(TD.q.trim())}"${busy ? " disabled" : ""}>Deep pull “${esc(TD.q.trim())}”</button>` : ""}</div>
-    ${TD.err ? `<div class="ro">${esc(TD.err)}</div>` : !L0 ? `<div class="ro">Loading bands…</div>` : `<div class="ro">${L0.bands.length} bands in people's logs, not-yet-pulled first, then most-logged.</div>
+    ${TD.err ? `<div class="ro">${esc(TD.err)}</div>` : !L0 ? `<div class="ro">Loading bands…</div>` : `<div class="ro">${L0.bands.length} bands: requested first${L0.requests ? ` (${L0.requests})` : ""}, then not-yet-pulled, then most-logged. "Pull the next 5" takes requests first.</div>
     <div class="admsllist">${bands.slice(0, 150).map(b => { const on = TD.sel.has(b.band);
       return `<div class="admsl tdsel"><label class="tdck"><input type="checkbox" data-tdck="${esc(b.band)}"${on ? " checked" : ""}${!on && TD.sel.size >= TD_MAX ? " disabled" : ""}${busy ? " disabled" : ""} aria-label="Select ${esc(b.band)}"></label>
-        <div class="admslt"><b>${esc(b.band)}</b><span class="ro">${b.shows} logged show${b.shows === 1 ? "" : "s"} · ${esc(st(b))}</span></div>
+        <div class="admslt"><b>${esc(b.band)}${b.asks ? ` <span class="chip poav">Requested by ${b.asks}</span>` : ""}</b><span class="ro">${b.shows} logged show${b.shows === 1 ? "" : "s"} · ${esc(st(b))}</span></div>
         <button class="btn sm${b.deep ? " ghost" : ""}" data-tdpull="${esc(b.band)}"${b.deep ? ' data-fresh="1"' : ""}${busy ? " disabled" : ""}>${b.deep ? "Pull again" : "Deep pull"}</button></div>`; }).join("")}</div>`}`;
 }
 // One band, start to finish (or until Stop / an error). Updates `it` for the progress list.
@@ -6277,7 +6292,7 @@ async function tdOne(it, B){
   let x = await callAccount("adminTourDeep", { band: it.band, step: "start", fresh: !!it.fresh }).catch(e => ({ error: e.message }));
   while (x && !x.error && !x.done) { if (B.stop) { it.status = "stopped"; it.msg = (it.msg || "") + " · stopped; pull again to continue"; return; } set(x); x = await callAccount("adminTourDeep", { band: it.band, step: "next" }).catch(e => ({ error: e.message })); }
   if (x && x.error) { it.status = "error"; it.msg = x.error + (x.page ? ` (at ${x.page}/${x.pages} pages, ${x.tour || 0}/${x.toursTotal || 0} tours; pull again to continue)` : ""); if (/busy|429|limit/i.test(x.error)) B.stop = true; return; }
-  set(x); it.status = "done"; it.pct = 1; it.msg = x.tours ? `${x.tours} tours from ${x.shows} shows · ${x.partners} bands toured with` : `${x.shows || 0} shows, no named tours on setlist.fm`;
+  set(x); it.status = "done"; it.pct = 1; it.msg = (x.tours ? `${x.tours} tours from ${x.shows} shows · ${x.partners} bands toured with` : `${x.shows || 0} shows, no named tours on setlist.fm`) + (x.told ? ` · told ${x.told} who asked` : "");
   try { TOURS.delete(normBand(it.band)); saveTours(); } catch (_) {}
 }
 // Runs bands one after another (setlist.fm only allows about 2 calls a second, so in parallel wouldn't be faster).

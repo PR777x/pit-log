@@ -748,6 +748,7 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "adminReports") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminReports()); }
   if (action === "adminAct") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminAct(req.body || {}, uid)); }
   if (action === "tagAnswer") return res.json(await tagAnswer(uid, req.body || {}));
+  if (action === "tourRequest") return res.json(await tourRequest(uid, req.body || {}));
   if (action === "areaFetch") return res.json(await areaFetch((req.body || {}).state));
   if (action === "bandInfo") {
     const band = String((req.body && req.body.band) || "").trim().slice(0, 80); if (!band) return res.status(400).json({ error: "which band?" });
@@ -1087,7 +1088,7 @@ exports.merchbabes = onRequest({ cors: false, secrets: [MERCHBABES_SYNC_SECRET],
 /* ---------- Daily caps (anti-spam) ----------
    Generous for real use, low enough that one bad account can't flood everyone. Anything over the cap is deleted
    on arrival and nobody is notified. Counters live in limits/{uid}_{day} (server-only) and are cleared after 3 days. */
-const CAPS = { requests: 30, plans: 10, comments: 100, likes: 300, reports: 10 };
+const CAPS = { requests: 30, plans: 10, comments: 100, likes: 300, reports: 10, tourAsks: 10 };
 async function underCap(uid, kind, cap = CAPS[kind]){
   if (!uid || !cap) return true;
   const day = L.todayET(), ref = db.doc(`limits/${uid}_${day}`);
@@ -1126,6 +1127,18 @@ module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowInde
 
 // Band page "Toured with": about 20 setlist.fm calls per band, against setlist.fm's daily allowance, so each
 // band's answer is kept for 30 days and new lookups are capped at 30 bands a day for the whole site.
+// Band page "Request full tour history": puts the band at the top of the admin's deep pull list. One request per
+// band; asking again adds you to the people told when it's done. Returns whether you've already asked.
+async function tourRequest(uid, { band, check }){
+  band = String(band || "").trim().slice(0, 120); const k = nb(band); if (!k) return { error: "no band" };
+  const ref = db.doc(`tourRequests/${k}`), d = await ref.get(), uids = d.exists ? d.data().uids || [] : [];
+  if (check) return { asked: uids.includes(uid), asks: uids.length };
+  if (uids.includes(uid)) return { asked: true, asks: uids.length };
+  if (!(await underCap(uid, "tourAsks"))) return { error: "That's a lot of requests for one day. Try again tomorrow." };
+  await ref.set({ band: d.exists ? d.data().band : band, at: d.exists ? d.data().at : Date.now(), uids: [...uids, uid].slice(-200) }, { merge: true });
+  if (!d.exists) { const m = await db.doc("admin/meta").get(); for (const a of (m.exists ? m.data().uids || [] : [])) if (a !== uid) await activity(a, `tourask_${k}`, { type: "admin", tab: "tours", text: `Tour history requested for ${band}` }); }
+  return { asked: true, asks: uids.length + 1 };
+}
 // saved: only return what's already saved (no setlist.fm calls); the band page asks this on open.
 async function cachedBandTours(key, band, saved){
   band = band.trim().slice(0, 120); if (!band) return { tours: [], partners: [] };
@@ -1411,7 +1424,8 @@ async function adminOverview(){
   const reps = await db.collection("reports").orderBy("at", "desc").limit(100).get();
   const openReports = reps.docs.filter(d => !d.data().status).length;
   const errOpen = errs.filter(e => { const k = String(e.msg || "").split("\n")[0].slice(0, 200).replace(/\d+/g, "#"); const h = handled["err:" + k]; return !(h && e.at && e.at.toMillis && h >= e.at.toMillis()); });
-  const pulse = { at: Date.now(), setlists: todo.length, reports: openReports, errors: errOpen.length, caps: caps.length, dupShows: dupShows.filter(x => !x.handled).length };
+  const tourAsks = (await db.collection("tourRequests").get().catch(() => ({ size: 0 }))).size;
+  const pulse = { at: Date.now(), setlists: todo.length, reports: openReports, errors: errOpen.length, caps: caps.length, dupShows: dupShows.filter(x => !x.handled).length, tourAsks };
   await db.doc("admin/pulse").set(pulse);
   return {
     people: people.sort((a, b) => (b.last || "").localeCompare(a.last || "") || b.shows - a.shows),
@@ -1435,6 +1449,7 @@ async function adminDaily(){
   if (p.errors) bits.push(`${p.errors} app error${p.errors > 1 ? "s" : ""} today`);
   if (p.caps) bits.push(`${p.caps} daily limit hit${p.caps > 1 ? "s" : ""}`);
   if (p.dupShows) bits.push(`${p.dupShows} possible duplicate show${p.dupShows > 1 ? "s" : ""}`);
+  if (p.tourAsks) bits.push(`${p.tourAsks} band tour histor${p.tourAsks > 1 ? "ies" : "y"} requested`);
   if (!bits.length) return p;
   const m = await db.doc("admin/meta").get();
   for (const uid of (m.exists ? m.data().uids || [] : [])) await activity(uid, `admin_${L.todayET()}`, { type: "admin", text: bits.join(" · ") });
@@ -1462,7 +1477,11 @@ async function adminTourDeep({ band, step, fresh }){
   } catch (e) { if (st) await ref.set({ data: JSON.stringify(st), at: Date.now() }); return { error: e.message || "setlist.fm error", ...(st ? deepProgress(st) : {}) }; }
   const done = st.pages > 0 && st.page >= st.pages && st.next >= st.tours.length;
   await ref.set({ data: JSON.stringify(st), at: Date.now() });
-  if (done) { const out = S.deepResult(st); await db.doc(`bandTours/${k}`).set({ at: Date.now(), deep: true, data: JSON.stringify(out) }); return { done: true, ...deepProgress(st), partners: out.partners.length, tours: out.tours.length }; }
+  if (done) { const out = S.deepResult(st); await db.doc(`bandTours/${k}`).set({ at: Date.now(), deep: true, data: JSON.stringify(out) });
+    // Let everyone who asked for this band know, then clear the request.
+    const rq = await db.doc(`tourRequests/${k}`).get(); let told = 0;
+    if (rq.exists) { for (const u of (rq.data().uids || [])) { try { await activity(u, `tourready_${k}`, { type: "tourReady", band: out.artist || band, partners: out.partners.length, tours: out.tours.length }); told++; } catch (_) {} } await rq.ref.delete(); }
+    return { done: true, ...deepProgress(st), partners: out.partners.length, tours: out.tours.length, told }; }
   return deepProgress(st);
 }
 const deepProgress = st => ({ artist: st.artist, page: st.page, pages: st.pages, shows: st.nights.length, tour: st.next, toursTotal: st.tours.length, calls: st.calls });
@@ -1472,7 +1491,12 @@ async function adminTourList(){
   const bands = new Map();
   for (const list of byUser.values()) for (const { x } of list) for (const b of L.lineup(x)) { const k = nb(b); if (!k) continue; const e = bands.get(k) || { band: b, shows: 0, people: new Set() }; e.shows++; bands.set(k, e); }
   const pulled = new Map(tdocs.docs.map(d => { const v = d.data(); let n = 0, t = 0; try { const o = JSON.parse(v.data); n = (o.partners || []).length; t = (o.tours || []).length; } catch (_) {} return [d.id, { deep: !!v.deep, at: v.at || 0, partners: n, tours: t }]; }));
-  return { callsToday: use.exists ? use.data().n || 0 : 0, bands: [...bands.entries()].map(([k, e]) => ({ band: e.band, shows: e.shows, ...(pulled.get(k) || {}) })).sort((a, b) => (a.deep ? 1 : 0) - (b.deep ? 1 : 0) || b.shows - a.shows).slice(0, 400) };
+  // Bands people asked for go first (most-asked, then oldest ask), even ones nobody has logged.
+  const reqs = await db.collection("tourRequests").get(), asked = new Map(reqs.docs.map(d => [d.id, d.data()]));
+  for (const [k, r] of asked) if (!bands.has(k)) bands.set(k, { band: r.band, shows: 0 });
+  return { callsToday: use.exists ? use.data().n || 0 : 0, requests: asked.size,
+    bands: [...bands.entries()].map(([k, e]) => { const r = asked.get(k); return { band: e.band, shows: e.shows, ...(pulled.get(k) || {}), ...(r ? { asks: (r.uids || []).length, askedAt: r.at || 0 } : {}) }; })
+      .sort((a, b) => (b.asks ? 1 : 0) - (a.asks ? 1 : 0) || (b.asks || 0) - (a.asks || 0) || (a.askedAt || 0) - (b.askedAt || 0) || (a.deep ? 1 : 0) - (b.deep ? 1 : 0) || b.shows - a.shows).slice(0, 400) };
 }
 /* Possible duplicate listings for one person (shows marked "Not confirmed / maybe" and ones they said aren't
    duplicates are skipped):
@@ -1597,6 +1621,7 @@ async function adminExport(){
   return { exportedAt: new Date().toISOString(), users: users.docs.map(d => ({ uid: d.id, profile: d.data(), shows: (byUser.get(d.id) || []).map(s => ({ id: s.id, ...s.x })) })),
     friendRequests: fr.docs.map(d => ({ id: d.id, ...d.data() })), plans: plans.docs.map(d => ({ id: d.id, ...d.data() })) };
 }
+module.exports.tourRequest = tourRequest; module.exports.adminTourDeep = adminTourDeep; module.exports.adminTourList = adminTourList;
 module.exports.adminMerge = adminMerge; module.exports.adminBroadcast = adminBroadcast; module.exports.adminAnnounce = adminAnnounce; module.exports.dupListings = dupListings;
 module.exports.adminOverview = adminOverview; module.exports.adminSetlistNight = adminSetlistNight; module.exports.adminDaily = adminDaily;
 
