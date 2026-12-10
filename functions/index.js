@@ -1131,7 +1131,7 @@ async function cachedBandTours(key, band, saved){
   band = band.trim().slice(0, 120); if (!band) return { tours: [], partners: [] };
   const ref = db.doc(`bandTours/${nb(band) || "x"}`), d = await ref.get();
   // A deep pull from the admin page doesn't expire (it can be re-run there).
-  if (d.exists && (d.data().deep || Date.now() - (d.data().at || 0) < 30 * 864e5)) { try { return JSON.parse(d.data().data); } catch (_) {} }
+  if (d.exists && (d.data().deep || Date.now() - (d.data().at || 0) < 30 * 864e5)) { try { return S.cleanTours(JSON.parse(d.data().data)); } catch (_) {} }
   if (saved) return { none: true };
   const cap = db.doc(`limits/bandTours_${L.todayET()}`), c = await cap.get(), used = c.exists ? c.data().n || 0 : 0;
   if (used >= 30) return { busy: true, tours: [], partners: [] };

@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=121";
+import { VENUES } from "./venues.js?v=122";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -2916,6 +2916,24 @@ async function fillHomeDiscover(){
    Bands this band has shared a tour with, counted in tours (not nights). Past tours come from setlist.fm (looked
    up on request, then kept for a month); upcoming ones from Discover. Tap a band to see the tours; each tour
    opens the full list of dates in Discover. */
+/* The same tour often appears under slightly different names ("Impericon Never Say Die! Tour" and "… Tour 2022",
+   "Darker Still USA 2023 Tour"). Names are compared without years, "tour", region words and punctuation, and
+   tours with the same core name within a year of each other count as one. */
+const TOUR_NOISE = /\b(?:19|20)\d{2}\b|\b(?:the|tour|tours|north|american|america|usa|us|na|eu|europe|european|uk|leg|part|pt|world|headline|headlining|dates|edition|run)\b/g;
+const tourKey = n => String(n || "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").replace(TOUR_NOISE, " ").replace(/\s+/g, " ").trim() || String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const tourDay = d => d ? Date.parse(d + "T12:00:00Z") / 864e5 : NaN;
+function mergeTours(list){
+  const out = [];
+  for (const t of list.slice().sort((a, b) => (a.first || "").localeCompare(b.first || ""))) {
+    const k = tourKey(t.name), hit = out.find(o => o._k === k && (!(o.last && t.first) || tourDay(t.first) - tourDay(o.last) <= 365));
+    if (!hit) { out.push({ ...t, _k: k, _n: { [t.name]: t.shows || 0 } }); continue; }
+    hit._n[t.name] = (hit._n[t.name] || 0) + (t.shows || 0);
+    if (t.first && (!hit.first || t.first < hit.first)) hit.first = t.first; if (t.last && (!hit.last || t.last > hit.last)) hit.last = t.last;
+    hit.shows = (hit.shows || 0) + (t.shows || 0); if (t.together || hit.together) hit.together = (hit.together || 0) + (t.together || 0); if (t.upcoming) hit.upcoming = true;
+  }
+  // Keep the name used most, or the shorter one on a tie.
+  return out.map(({ _k, _n, ...t }) => ({ ...t, name: Object.entries(_n).sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0] }));
+}
 const TOURS = new Map(), TOURS_OPEN = new Set();
 try { const c = JSON.parse(localStorage.getItem("pitlog.bandTours") || "{}"); for (const [k, v] of Object.entries(c)) if (Date.now() - (v.at || 0) < (v.d && v.d.deep ? 7 : 1) * 864e5) TOURS.set(k, v.d); } catch (_) {}
 function saveTours(){ try { const o = {}; [...TOURS.entries()].filter(([, v]) => v && !(v instanceof Promise) && !v.err).slice(-40).forEach(([k, v]) => { o[k] = { at: Date.now(), d: v }; }); localStorage.setItem("pitlog.bandTours", JSON.stringify(o)); } catch (_) {} }
@@ -2929,8 +2947,8 @@ function touredWith(name, dates){
   const all = new Map();
   for (const [bk, e] of up) all.set(bk, { band: e.band, tours: [...e.tours.values()] });
   if (past && past.partners) for (const p of past.partners) { const bk = normBand(p.band), e = all.get(bk) || { band: p.band, tours: [] };
-    for (const t of p.tours) if (!e.tours.some(x => normBand(x.name) === normBand(t.name))) e.tours.push(t); all.set(bk, e); }
-  const list = [...all.values()].map(e => ({ ...e, tours: e.tours.sort((a, b) => (b.last || "").localeCompare(a.last || "")) })).sort((a, b) => b.tours.length - a.tours.length || (b.tours[0].last || "").localeCompare(a.tours[0].last || ""));
+    for (const t of p.tours) if (!e.tours.some(x => tourKey(x.name) === tourKey(t.name) && x.first === t.first)) e.tours.push(t); all.set(bk, e); }
+  const list = [...all.values()].map(e => ({ ...e, tours: mergeTours(e.tours).sort((a, b) => (b.last || "").localeCompare(a.last || "")) })).sort((a, b) => b.tours.length - a.tours.length || (b.tours[0].last || "").localeCompare(a.tours[0].last || ""));
   const yrs = t => { const a = (t.first || "").slice(0, 4), b = (t.last || "").slice(0, 4); return a && b && a !== b ? `${a}–${b}` : a || b; };
   const row = (p, i) => { const open = TOURS_OPEN.has(k + "|" + normBand(p.band)), n = p.tours.length;
     return `<div class="twrow${open ? " open" : ""}"><button type="button" class="twhead" data-twopen="${esc(normBand(p.band))}" aria-expanded="${open}"><b>${esc(p.band)}</b><span class="lbl">${n} tour${n > 1 ? "s" : ""}</span><span class="chev" aria-hidden="true">›</span></button>

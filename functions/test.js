@@ -800,5 +800,9 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     await SL.deepTours("k", st, fx); const r = SL.deepResult(st);
     assert.ok(r.partners.some(p => p.band === "Northlane" && p.tours[0].name === "Mortal Tour"), "older tours are covered"); assert.ok(r.deep); }
 
+  // 46. Tour names that differ only by year, "tour" or region count as one tour (if within a year).
+  { const SL = require("./setlists"); const m = SL.mergeTours([{ name: "Impericon Never Say Die! Tour", first: "2022-10-01", last: "2022-11-01", shows: 18 }, { name: "Impericon Never Say Die! Tour 2022", first: "2022-10-20", last: "2022-10-22", shows: 2 }, { name: "Australia 2024", first: "2024-03-01", last: "2024-03-10" }, { name: "Australia 2026", first: "2026-03-01", last: "2026-03-10" }]);
+    assert.strictEqual(m.length, 3); assert.strictEqual(m.find(t => /Impericon/.test(t.name)).shows, 20); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

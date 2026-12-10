@@ -120,7 +120,7 @@ async function bandTours(key, band, fetchImpl, pause = ms => new Promise(r => se
   const byName = new Map(tourOut.map(t => [t.name, t]));
   const out = [...partners.values()].map(e => ({ band: e.band, tours: [...e.tours.values()].map(x => ({ ...byName.get(x.name), together: x.nights.size })).sort((p, q) => q.last.localeCompare(p.last)) }))
     .sort((p, q) => q.tours.length - p.tours.length || q.tours[0].last.localeCompare(p.tours[0].last)).slice(0, 40);
-  return { artist: a.name, mbid: a.mbid, tours: tourOut, partners: out, checked: nights.length };
+  return cleanTours({ artist: a.name, mbid: a.mbid, tours: tourOut, partners: out, checked: nights.length });
 }
 /* Deep tour history (admin page): the same matching as bandTours, but over a band's whole setlist.fm history,
    run in small steps so each request stays short. `st` is plain data the caller saves between steps:
@@ -161,7 +161,33 @@ function deepResult(st){
   const tb = new Map(tours.map(t => [t.name, t]));
   const partners = Object.values(st.partners).map(e => ({ band: e.band, tours: Object.entries(e.t).map(([n, ds]) => ({ ...tb.get(n), together: ds.length })).filter(t => t.name).sort((a, b) => b.last.localeCompare(a.last)) }))
     .filter(p => p.tours.length).sort((a, b) => b.tours.length - a.tours.length || b.tours[0].last.localeCompare(a.tours[0].last));
-  return { artist: st.artist, mbid: st.mbid, tours, partners, checked: st.nights.length, deep: true };
+  return cleanTours({ artist: st.artist, mbid: st.mbid, tours, partners, checked: st.nights.length, deep: true });
+}
+
+/* The same tour often appears under slightly different names ("Impericon Never Say Die! Tour" and "… Tour 2022",
+   "Darker Still USA 2023 Tour"). Names are compared without years, "tour", region words and punctuation, and
+   tours with the same core name within a year of each other count as one. */
+const TOUR_NOISE = /\b(?:19|20)\d{2}\b|\b(?:the|tour|tours|north|american|america|usa|us|na|eu|europe|european|uk|leg|part|pt|world|headline|headlining|dates|edition|run)\b/g;
+const tourKey = n => String(n || "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").replace(TOUR_NOISE, " ").replace(/\s+/g, " ").trim() || String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const tourDay = d => d ? Date.parse(d + "T12:00:00Z") / 864e5 : NaN;
+function mergeTours(list){
+  const out = [];
+  for (const t of list.slice().sort((a, b) => (a.first || "").localeCompare(b.first || ""))) {
+    const k = tourKey(t.name), hit = out.find(o => o._k === k && (!(o.last && t.first) || tourDay(t.first) - tourDay(o.last) <= 365));
+    if (!hit) { out.push({ ...t, _k: k, _n: { [t.name]: t.shows || 0 } }); continue; }
+    hit._n[t.name] = (hit._n[t.name] || 0) + (t.shows || 0);
+    if (t.first && (!hit.first || t.first < hit.first)) hit.first = t.first; if (t.last && (!hit.last || t.last > hit.last)) hit.last = t.last;
+    hit.shows = (hit.shows || 0) + (t.shows || 0); if (t.together || hit.together) hit.together = (hit.together || 0) + (t.together || 0); if (t.upcoming) hit.upcoming = true;
+  }
+  // Keep the name used most, or the shorter one on a tie.
+  return out.map(({ _k, _n, ...t }) => ({ ...t, name: Object.entries(_n).sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0] }));
+}
+// Apply mergeTours to a saved "Toured with" result (also fixes results saved before this existed).
+function cleanTours(r){
+  if (!r || !Array.isArray(r.partners)) return r;
+  const partners = r.partners.map(p => ({ ...p, tours: mergeTours(p.tours || []).sort((a, b) => (b.last || "").localeCompare(a.last || "")) }))
+    .sort((a, b) => b.tours.length - a.tours.length || (b.tours[0] && a.tours[0] ? (b.tours[0].last || "").localeCompare(a.tours[0].last || "") : 0));
+  return { ...r, tours: mergeTours(r.tours || []), partners };
 }
 // Everyone who played one venue on one night (for the full bill and their setlists).
 async function pastNight(key, { venueId, date }, fetchImpl){
@@ -249,4 +275,4 @@ async function nightMatch(db, key, band, date, { fetchImpl, opts, now = Date.now
   await ref.set({ data, at: now, band, date });
   return data;
 }
-module.exports = { deepStart, deepPages, deepTours, deepResult, bandTours, nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
+module.exports = { cleanTours, mergeTours, tourKey, deepStart, deepPages, deepTours, deepResult, bandTours, nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
