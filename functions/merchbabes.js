@@ -9,9 +9,18 @@ const L = require("./lib");
 const MB_URL = "https://merchbabes.com/api/pitlog/sync";
 const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
+/** Why a show doesn't sync, or "" if it does. Crew Family copies sync once the owner said "Yes, keep it" (familyOk). */
+function skipReason(s, uid){
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s.date || "")) return "noDate";
+  if (s.unsure) return "maybe";
+  if (s.addedBy && s.addedBy !== uid && !s.familyOk) return "family";
+  if (!L.lineup(s).some(x => clip(x, 60))) return "noBand";
+  return "";
+}
+
 /** The listing fields MerchBabes needs, or null if this show shouldn't sync ("maybe", unconfirmed Crew Family copy). */
-function listing(s){
-  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s.date || "") || s.unsure || s.addedBy) return null;
+function listing(s, uid){
+  if (skipReason(s, uid)) return null;
   const lineup = L.lineup(s).map(x => clip(x, 60)).filter(Boolean).slice(0, 12);
   if (!lineup.length) return null;
   return { date: s.date, endDate: s.endDate || "", lineup, venue: clip(s.venue, 100), city: clip(s.city, 60), tour: clip(s.tour, 100) };
@@ -39,7 +48,7 @@ async function push(secret, body, fetchImpl = fetch){
 async function onShow(db, { uid, showId, before, after, secret, today, fetchImpl }){
   const link = await db.doc(`mbLinks/${uid}`).get();
   if (!link.exists) return null;
-  const was = listing(before), now = listing(after);
+  const was = listing(before, uid), now = listing(after, uid);
   if (!now) return was ? (await push(secret, { op: "remove", pitlog_uid: uid, pitlog_show_id: showId }, fetchImpl), "remove") : null;
   if (!before && after && after.src === "merchbabes") return null; // MerchBabes just created it; nothing to echo
   if (was && same(was, now)) return null; // an edit that didn't touch the listing (notes, photos, setlist…)
@@ -72,8 +81,15 @@ async function handle(db, auth, req, res, secret, today = L.todayET()){
   if (op === "list") {
     // Everything logged (past and upcoming), newest first, capped so one huge log can't time out the link.
     const snap = await mine.get();
-    const shows = snap.docs.map(d => ({ id: d.id, ...listing(d.data()) })).filter(s => s.date).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 1500);
-    return res.json({ shows });
+    const skipped = { maybe: 0, family: 0, noBand: 0, noDate: 0 };
+    const shows = [];
+    for (const d of snap.docs) {
+      const why = skipReason(d.data(), uid);
+      if (why) { skipped[why]++; continue; }
+      shows.push({ id: d.id, ...listing(d.data(), uid) });
+    }
+    shows.sort((a, b) => b.date.localeCompare(a.date));
+    return res.json({ shows: shows.slice(0, 3000), total: snap.docs.length, skipped });
   }
 
   if (op === "upsert") {
@@ -100,4 +116,4 @@ async function handle(db, auth, req, res, secret, today = L.todayET()){
   return res.status(400).json({ error: "unknown op" });
 }
 
-module.exports = { listing, authorized, push, onShow, handle, MB_URL };
+module.exports = { listing, skipReason, authorized, push, onShow, handle, MB_URL };
