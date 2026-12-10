@@ -814,7 +814,7 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     if (!key || key === "none") return res.status(503).json({ error: "setlist.fm isn't connected yet" });
     try {
       if (action === "pastShows") return res.json(await cachedPast(key, req.body || {}));
-      if (action === "bandTours") return res.json(await cachedBandTours(key, String((req.body || {}).band || "")));
+      if (action === "bandTours") return res.json(await cachedBandTours(key, String((req.body || {}).band || ""), !!(req.body || {}).saved));
       if (action === "pastNight") {
         // Bills for past nights rarely change: keep a found bill a week, an empty one a day.
         const b = req.body || {}, ck = /^[0-9a-f]{6,12}$/i.test(String(b.venueId || "")) && /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || "")) ? db.doc(`pastCache/n_${b.venueId}_${b.date}`) : null;
@@ -1126,11 +1126,13 @@ module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowInde
 
 // Band page "Toured with": about 20 setlist.fm calls per band, against setlist.fm's daily allowance, so each
 // band's answer is kept for 30 days and new lookups are capped at 30 bands a day for the whole site.
-async function cachedBandTours(key, band){
+// saved: only return what's already saved (no setlist.fm calls); the band page asks this on open.
+async function cachedBandTours(key, band, saved){
   band = band.trim().slice(0, 120); if (!band) return { tours: [], partners: [] };
   const ref = db.doc(`bandTours/${nb(band) || "x"}`), d = await ref.get();
   // A deep pull from the admin page doesn't expire (it can be re-run there).
   if (d.exists && (d.data().deep || Date.now() - (d.data().at || 0) < 30 * 864e5)) { try { return JSON.parse(d.data().data); } catch (_) {} }
+  if (saved) return { none: true };
   const cap = db.doc(`limits/bandTours_${L.todayET()}`), c = await cap.get(), used = c.exists ? c.data().n || 0 : 0;
   if (used >= 30) return { busy: true, tours: [], partners: [] };
   await cap.set({ n: used + 1, day: L.todayET() }, { merge: true });

@@ -75,7 +75,7 @@ function renderBand(){
     <section class="sect"><h3>Past tours</h3><div class="ro" style="margin-bottom:8px">Find a night you were at, with the full bill and setlists.</div>${FEAT.setlist ? `<button class="btn" data-bandpast>Search past shows</button>` : `<div class="soon"><b>Coming soon:</b> past tours from setlist.fm.</div>`}</section>
     ${touredWith(name, dates)}
   </div>`;
-  S.bandDates = dates.slice(0, 8);
+  S.bandDates = dates.slice(0, 8); savedTours(name);
   if (!info) bandInfoFor(name).then(() => { if (S.tab === "band" && normBand(S.band) === k) renderBand(); });
   if (!DISC.months) loadDiscover().then(() => { if (S.tab === "band" && normBand(S.band) === k) renderBand(); });
 }
@@ -257,7 +257,7 @@ async function fillHomeDiscover(){
    up on request, then kept for a month); upcoming ones from Discover. Tap a band to see the tours; each tour
    opens the full list of dates in Discover. */
 const TOURS = new Map(), TOURS_OPEN = new Set();
-try { const c = JSON.parse(localStorage.getItem("pitlog.bandTours") || "{}"); for (const [k, v] of Object.entries(c)) if (Date.now() - (v.at || 0) < 7 * 864e5) TOURS.set(k, v.d); } catch (_) {}
+try { const c = JSON.parse(localStorage.getItem("pitlog.bandTours") || "{}"); for (const [k, v] of Object.entries(c)) if (Date.now() - (v.at || 0) < (v.d && v.d.deep ? 7 : 1) * 864e5) TOURS.set(k, v.d); } catch (_) {}
 function saveTours(){ try { const o = {}; [...TOURS.entries()].filter(([, v]) => v && !(v instanceof Promise) && !v.err).slice(-40).forEach(([k, v]) => { o[k] = { at: Date.now(), d: v }; }); localStorage.setItem("pitlog.bandTours", JSON.stringify(o)); } catch (_) {} }
 function touredWith(name, dates){
   if (!FEAT.setlist && !dates.length) return "";
@@ -285,6 +285,13 @@ function touredWith(name, dates){
       : err ? `<div class="ro">${esc(err)}</div><button class="btn ghost sm" data-twload>Try again</button>`
       : !past.partners.length && !list.length ? `<div class="ro">setlist.fm doesn't have tour names on their recent shows, so there's nothing to match yet.</div>` : `<div class="ro" style="font-size:12px">Past tours from setlist.fm (${past.deep ? `their full history: ${past.tours.length} named tours` : `their ${past.tours.length} most recent named tours`}).</div>`) : ""}
   </section>`;
+}
+// On opening a band page: pick up anything already saved on the server (a deep pull, or someone's earlier
+// look-up). Costs no setlist.fm calls; if nothing is saved the "Look up" button stays.
+const TOURS_ASKED = new Set();
+function savedTours(name){
+  const k = normBand(name); if (!FEAT.setlist || TOURS.has(k) || TOURS_ASKED.has(k)) return; TOURS_ASKED.add(k);
+  callAccount("bandTours", { band: name, saved: true }).then(r => { if (r && !r.none && !r.busy && r.partners) { TOURS.set(k, r); saveTours(); if (S.tab === "band" && normBand(S.band) === k) renderBand(); } }).catch(() => {});
 }
 async function loadTours(name){
   const k = normBand(name); if (TOURS.get(k) instanceof Promise) return;
