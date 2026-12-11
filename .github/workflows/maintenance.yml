@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check"]
         default: "sync-crew-copies"
 
 jobs:
@@ -163,3 +163,13 @@ jobs:
               if (!d.exists) { console.log(id, "no saved result", s.exists ? "deep state exists" : ""); continue; } const o = JSON.parse(d.data().data);
               const st = s.exists ? JSON.parse(s.data().data) : null;
               console.log(id, "deep", !!d.data().deep, "| checked", o.checked, "| tours", o.tours.length, (o.tours || []).slice(0, 5).map(t => t.name).join(" / "), "| partners", o.partners.length, (o.partners || []).slice(0, 6).map(p => p.band + ":" + p.tours.length).join(", "), st ? `| state page ${st.page}/${st.pages} nights ${st.nights.length} named ${st.nights.filter(n => n[2]).length} tours ${st.next}/${st.tours.length} calls ${st.calls}` : ""); } })().catch(e => { console.error(e.message); process.exit(1); });'
+      # Prints upcoming catalog listings for one band (public Ticketmaster data only).
+      - name: Catalog band check
+        if: ${{ inputs.task == 'catalog-band-check' }}
+        working-directory: functions
+        run: |
+          node -e '
+            require("firebase-admin/app").initializeApp(); const db = require("firebase-admin/firestore").getFirestore("pit-log");
+            const nb = b => String(b || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
+            (async () => { const q = await db.collection("catalogMonths").get(); const seen = new Set();
+              for (const d of q.docs) for (const r of JSON.parse(d.data().data)) if ((r.l || []).some(b => nb(b) === "dayseeker") && !seen.has(r.i)) { seen.add(r.i); console.log(d.id, "|", r.d, "|", r.v, "|", r.y, "|", r.t, "|", JSON.stringify(r.l), "|", r.u); } })().catch(e => { console.error(e.message); process.exit(1); });'
