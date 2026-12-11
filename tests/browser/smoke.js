@@ -64,7 +64,7 @@ require('./run.js')(async (p, shot) => {
     assert.ok(await has('[data-admnudge]')); await p.click('[data-admnudge]'); await p.waitForTimeout(300);
     await p.click('[data-admhandle="dup:fr1:a+b"]'); await p.waitForSelector('[data-admdone="dups"]'); assert.ok(!(await has('.admdl:not(.done)')), 'handled duplicate folds away');
     await p.click('[data-admdone="dups"]'); await p.click('[data-admhandle="dup:fr1:a+b"][data-undo]'); await p.waitForTimeout(300); assert.ok(await has('.admdl:not(.done)'), 'undo brings it back');
-    await p.click('[data-admtab="tours"]'); await p.waitForSelector('[data-tdpull="Polaris"]'); await p.click('[data-tdnext]'); await p.waitForFunction(() => /Batch finished/.test(document.querySelector('.admrun')?.textContent || ''), null, { timeout: 8000 }); assert.ok(/12 tours from 310 shows/.test(await p.textContent('.admrun'))); await p.click('[data-tdclose]');
+    await p.click('[data-admtab="tours"]'); await p.waitForSelector('[data-tdpull="Polaris"]'); assert.ok(await has('.tdold [data-tdold]') && /Re-pull: festival fix/.test(await p.textContent('.admsllist')), 'old pulls flagged'); await p.click('[data-tdnext]'); await p.waitForFunction(() => /Batch finished/.test(document.querySelector('.admrun')?.textContent || ''), null, { timeout: 8000 }); assert.ok(/12 tours from 310 shows/.test(await p.textContent('.admrun'))); await p.click('[data-tdclose]');
     await p.click('[data-admtab="people"]'); await p.click('[data-admopen="me"]'); assert.ok(/Show details/.test(await p.textContent('.admpd')));
     await p.click('#tab-disc'); await p.waitForTimeout(400);
   });

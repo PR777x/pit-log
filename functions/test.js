@@ -832,5 +832,13 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     const st = await SL.deepStart("k", "Dayseeker", fx); await SL.deepPages("k", st, fx); await SL.deepTours("k", st, fx);
     assert.strictEqual(SL.deepResult(st).partners.length, 0, "festival bill not counted (deep)"); }
 
+  // 49. Deep pulls saved before the festival fix are flagged for a re-pull and listed after requests.
+  { store.set("bandTours/oldband", { at: 1, deep: true, data: JSON.stringify({ tours: [], partners: [] }) });
+    store.set("bandTours/newband", { at: 2, deep: true, rule: 2, data: JSON.stringify({ tours: [], partners: [] }) });
+    store.set("tourRequests/oldband", { band: "Old Band", uids: ["u1"], at: 1 }); store.set("tourRequests/newband", { band: "New Band", uids: ["u2"], at: 1 });
+    const l = await F.adminTourList(); const ob = l.bands.find(b => b.band === "Old Band"), nwb = l.bands.find(b => b.band === "New Band");
+    assert.strictEqual(l.old, 1); assert.ok(ob.old, "old deep pull flagged"); assert.ok(!nwb.old, "new-rule pull not flagged");
+    store.delete("tourRequests/oldband"); store.delete("tourRequests/newband"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

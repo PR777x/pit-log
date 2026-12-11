@@ -1267,3 +1267,5 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .tdrow{display:grid;grid-template-columns:20px minmax(0,auto) 1fr;gap:6px 8px;align-items:baseline;font-size:14px}
 .tdrow .track{grid-column:2/-1;height:4px}.tdrow.done .tdic{color:#9db57a}.tdrow.error .tdic{color:var(--blood)}
 .admsl.tdsel{grid-template-columns:28px minmax(0,1fr) auto}.tdck input{width:18px;height:18px;accent-color:var(--blood)}
+.chip.tdflag{border-color:var(--blood);color:var(--bone);background:rgba(178,24,34,.18)}
+.tdold{border:1px solid var(--iron);border-left:3px solid var(--blood);padding:10px 12px;margin:8px 0;display:grid;gap:6px;justify-items:start}

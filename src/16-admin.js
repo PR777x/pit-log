@@ -296,21 +296,23 @@ function admTours(){
   const r = TD.run, B = TD.batch, busy = !!(B && !B.over), L0 = TD.list, q = TD.q.trim().toLowerCase();
   const bands = L0 ? L0.bands.filter(b => !q || b.band.toLowerCase().includes(q)) : [];
   const st = b => b.deep ? `Full history · ${b.tours} tours · ${b.partners} bands` : b.at ? `Quick look-up · ${b.tours} tours · ${b.partners} bands` : "Not looked up";
-  const next5 = L0 ? L0.bands.filter(b => !b.deep).slice(0, TD_MAX) : [];
+  const next5 = L0 ? L0.bands.filter(b => !b.deep).slice(0, TD_MAX) : [], old5 = L0 ? L0.bands.filter(b => b.old).slice(0, TD_MAX) : [];
   const icon = it => ({ wait: "·", run: "⏳", done: "✓", stopped: "■", error: "✗" })[it.status] || "·";
   return `<div class="ro">A deep pull reads a band's whole setlist.fm history and checks every named tour (the band page only checks the 8 most recent). It runs in small steps; you can stop any time and pick up later. A big band can take 100–300 setlist.fm calls, so up to ${TD_MAX} at a time.</div>
     <div class="admbar"><span class="ro">setlist.fm calls from deep pulls today: <b>${L0 ? L0.callsToday + (B ? B.calls : 0) : "…"}</b></span></div>
     ${B ? `<div class="admrun"><b>${B.over ? "Batch finished" : `Pulling ${B.items.length} band${B.items.length > 1 ? "s" : ""}`}</b>
       ${B.items.map(it => `<div class="tdrow ${it.status}"><span class="tdic">${icon(it)}</span><b>${esc(it.band)}</b><span class="ro">${esc(it.msg || "Waiting")}</span>${it.status === "run" ? `<div class="track"><i style="width:${Math.round((it.pct || 0) * 100)}%"></i></div>` : ""}</div>`).join("")}
       ${B.over ? `<button class="btn ghost sm" data-tdclose>OK</button>` : `<button class="btn ghost sm" data-tdstop>${B.stop ? "Stopping after this step…" : "Stop"}</button>`}</div>` : ""}
+    ${L0 && L0.old ? `<div class="tdold"><b>${L0.old} deep pull${L0.old > 1 ? "s" : ""} made before the festival fix</b><div class="ro">These ran before festival bills were skipped, so their "Toured with" may list bands that only shared a festival day. They're flagged below and listed right after requests; pulling again fixes them.</div>
+      <button class="btn sm" data-tdold${busy ? " disabled" : ""}>Re-pull the next ${old5.length} flagged</button></div>` : ""}
     <div class="admbar">${L0 && next5.length ? `<button class="btn red" data-tdnext${busy ? " disabled" : ""}>Pull the next ${next5.length} not pulled</button>` : ""}
       ${TD.sel.size ? `<button class="btn" data-tdsel${busy ? " disabled" : ""}>Pull ${TD.sel.size} selected</button><button class="linkbtn" data-tdclear>Clear</button>` : `<span class="ro">or tick up to ${TD_MAX} below</span>`}</div>
     <div class="admbar"><input class="search" id="tdq" placeholder="Find a band, or type any band to pull" value="${esc(TD.q)}" autocomplete="off">
       ${TD.q.trim() && !bands.some(b => b.band.toLowerCase() === q) ? `<button class="btn red sm" data-tdpull="${esc(TD.q.trim())}"${busy ? " disabled" : ""}>Deep pull “${esc(TD.q.trim())}”</button>` : ""}</div>
-    ${TD.err ? `<div class="ro">${esc(TD.err)}</div>` : !L0 ? `<div class="ro">Loading bands…</div>` : `<div class="ro">${L0.bands.length} bands: requested first${L0.requests ? ` (${L0.requests})` : ""}, then not-yet-pulled, then most-logged. "Pull the next 5" takes requests first.</div>
+    ${TD.err ? `<div class="ro">${esc(TD.err)}</div>` : !L0 ? `<div class="ro">Loading bands…</div>` : `<div class="ro">${L0.bands.length} bands: requested first${L0.requests ? ` (${L0.requests})` : ""}, then ones needing a re-pull${L0.old ? ` (${L0.old})` : ""}, then not-yet-pulled, then most-logged. "Pull the next 5" takes requests first.</div>
     <div class="admsllist">${bands.slice(0, 150).map(b => { const on = TD.sel.has(b.band);
       return `<div class="admsl tdsel"><label class="tdck"><input type="checkbox" data-tdck="${esc(b.band)}"${on ? " checked" : ""}${!on && TD.sel.size >= TD_MAX ? " disabled" : ""}${busy ? " disabled" : ""} aria-label="Select ${esc(b.band)}"></label>
-        <div class="admslt"><b>${esc(b.band)}${b.asks ? ` <span class="chip poav">Requested by ${b.asks}</span>` : ""}</b><span class="ro">${b.shows} logged show${b.shows === 1 ? "" : "s"} · ${esc(st(b))}</span></div>
+        <div class="admslt"><b>${esc(b.band)}${b.asks ? ` <span class="chip poav">Requested by ${b.asks}</span>` : ""}${b.old ? ` <span class="chip tdflag" title="Pulled before festival bills were skipped">Re-pull: festival fix</span>` : ""}</b><span class="ro">${b.shows} logged show${b.shows === 1 ? "" : "s"} · ${esc(st(b))}</span></div>
         <button class="btn sm${b.deep ? " ghost" : ""}" data-tdpull="${esc(b.band)}"${b.deep ? ' data-fresh="1"' : ""}${busy ? " disabled" : ""}>${b.deep ? "Pull again" : "Deep pull"}</button></div>`; }).join("")}</div>`}`;
 }
 // One band, start to finish (or until Stop / an error). Updates `it` for the progress list.
@@ -335,9 +337,10 @@ async function tdBatch(list){
   const ok = B.items.filter(i => i.status === "done").length; toast(`Deep pull: ${ok} of ${B.items.length} done`, 3500);
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest && e.target.closest("[data-tdpull],[data-tdstop],[data-tdclose],[data-tdnext],[data-tdsel],[data-tdclear]"); if (!t || S.tab !== "admin") return;
+  const t = e.target.closest && e.target.closest("[data-tdpull],[data-tdstop],[data-tdclose],[data-tdnext],[data-tdold],[data-tdsel],[data-tdclear]"); if (!t || S.tab !== "admin") return;
   if (t.dataset.tdpull) tdBatch([{ band: t.dataset.tdpull, fresh: !!t.dataset.fresh }]);
   else if (t.hasAttribute("data-tdnext")) tdBatch((TD.list ? TD.list.bands : []).filter(b => !b.deep).slice(0, TD_MAX).map(b => ({ band: b.band })));
+  else if (t.hasAttribute("data-tdold")) tdBatch((TD.list ? TD.list.bands : []).filter(b => b.old).slice(0, TD_MAX).map(b => ({ band: b.band, fresh: true })));
   else if (t.hasAttribute("data-tdsel")) { const deep = new Set((TD.list ? TD.list.bands : []).filter(b => b.deep).map(b => b.band)); tdBatch([...TD.sel].map(b => ({ band: b, fresh: deep.has(b) }))); }
   else if (t.hasAttribute("data-tdclear")) { TD.sel.clear(); renderAdmin(); }
   else if (t.hasAttribute("data-tdstop")) { if (TD.batch) TD.batch.stop = true; renderAdmin(); }

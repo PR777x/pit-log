@@ -687,7 +687,7 @@ async function cachedPast(key, body){
   const ref = db.doc(`pastCache/${mbid}_${year}_${page}`), c = await ref.get();
   if (c.exists && Date.now() - c.data().at < 3 * 864e5) return JSON.parse(c.data().data);
   const out = await S.pastShows(key, { artist, mbid, year, page });
-  await ref.set({ at: Date.now(), data: JSON.stringify(out) });
+  await ref.set({ at: Date.now(), rule: TOUR_RULE, data: JSON.stringify(out) });
   return out;
 }
 exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.github\.io$/], secrets: [RESEND_API_KEY, SETLISTFM_API_KEY, MERCHBABES_SYNC_SECRET, TICKETMASTER_API_KEY], timeoutSeconds: 120, memory: "512MiB" }, async (req, res) => {
@@ -1140,11 +1140,14 @@ async function tourRequest(uid, { band, check }){
   return { asked: true, asks: uids.length + 1 };
 }
 // saved: only return what's already saved (no setlist.fm calls); the band page asks this on open.
+/* Bump when the partner-matching rule changes. Quick look-ups saved under an older rule are redone on the next
+   band-page visit; deep pulls are flagged on the admin page for a re-pull. 2 = festival bills skipped. */
+const TOUR_RULE = 2;
 async function cachedBandTours(key, band, saved){
   band = band.trim().slice(0, 120); if (!band) return { tours: [], partners: [] };
   const ref = db.doc(`bandTours/${nb(band) || "x"}`), d = await ref.get();
   // A deep pull from the admin page doesn't expire (it can be re-run there).
-  if (d.exists && (d.data().deep || Date.now() - (d.data().at || 0) < 30 * 864e5)) { try { return S.cleanTours(JSON.parse(d.data().data)); } catch (_) {} }
+  if (d.exists && (d.data().deep || ((d.data().rule || 1) >= TOUR_RULE && Date.now() - (d.data().at || 0) < 30 * 864e5))) { try { return S.cleanTours(JSON.parse(d.data().data)); } catch (_) {} }
   if (saved) return { none: true };
   const cap = db.doc(`limits/bandTours_${L.todayET()}`), c = await cap.get(), used = c.exists ? c.data().n || 0 : 0;
   if (used >= 30) return { busy: true, tours: [], partners: [] };
@@ -1477,7 +1480,7 @@ async function adminTourDeep({ band, step, fresh }){
   } catch (e) { if (st) await ref.set({ data: JSON.stringify(st), at: Date.now() }); return { error: e.message || "setlist.fm error", ...(st ? deepProgress(st) : {}) }; }
   const done = st.pages > 0 && st.page >= st.pages && st.next >= st.tours.length;
   await ref.set({ data: JSON.stringify(st), at: Date.now() });
-  if (done) { const out = S.deepResult(st); await db.doc(`bandTours/${k}`).set({ at: Date.now(), deep: true, data: JSON.stringify(out) });
+  if (done) { const out = S.deepResult(st); await db.doc(`bandTours/${k}`).set({ at: Date.now(), deep: true, rule: TOUR_RULE, data: JSON.stringify(out) });
     // Let everyone who asked for this band know, then clear the request.
     const rq = await db.doc(`tourRequests/${k}`).get(); let told = 0;
     if (rq.exists) { for (const u of (rq.data().uids || [])) { try { await activity(u, `tourready_${k}`, { type: "tourReady", band: out.artist || band, partners: out.partners.length, tours: out.tours.length }); told++; } catch (_) {} } await rq.ref.delete(); }
@@ -1490,13 +1493,14 @@ async function adminTourList(){
   const [byUser, tdocs, use] = await Promise.all([allUserShows(), db.collection("bandTours").get(), db.doc(`limits/setlistfm_${L.todayET()}`).get()]);
   const bands = new Map();
   for (const list of byUser.values()) for (const { x } of list) for (const b of L.lineup(x)) { const k = nb(b); if (!k) continue; const e = bands.get(k) || { band: b, shows: 0, people: new Set() }; e.shows++; bands.set(k, e); }
-  const pulled = new Map(tdocs.docs.map(d => { const v = d.data(); let n = 0, t = 0; try { const o = JSON.parse(v.data); n = (o.partners || []).length; t = (o.tours || []).length; } catch (_) {} return [d.id, { deep: !!v.deep, at: v.at || 0, partners: n, tours: t }]; }));
+  const pulled = new Map(tdocs.docs.map(d => { const v = d.data(); let n = 0, t = 0; try { const o = JSON.parse(v.data); n = (o.partners || []).length; t = (o.tours || []).length; } catch (_) {} return [d.id, { deep: !!v.deep, at: v.at || 0, partners: n, tours: t, ...(v.deep && (v.rule || 1) < TOUR_RULE ? { old: true } : {}) }]; }));
   // Bands people asked for go first (most-asked, then oldest ask), even ones nobody has logged.
   const reqs = await db.collection("tourRequests").get(), asked = new Map(reqs.docs.map(d => [d.id, d.data()]));
   for (const [k, r] of asked) if (!bands.has(k)) bands.set(k, { band: r.band, shows: 0 });
-  return { callsToday: use.exists ? use.data().n || 0 : 0, requests: asked.size,
+  const old = [...pulled.values()].filter(p => p.old).length;
+  return { callsToday: use.exists ? use.data().n || 0 : 0, requests: asked.size, old,
     bands: [...bands.entries()].map(([k, e]) => { const r = asked.get(k); return { band: e.band, shows: e.shows, ...(pulled.get(k) || {}), ...(r ? { asks: (r.uids || []).length, askedAt: r.at || 0 } : {}) }; })
-      .sort((a, b) => (b.asks ? 1 : 0) - (a.asks ? 1 : 0) || (b.asks || 0) - (a.asks || 0) || (a.askedAt || 0) - (b.askedAt || 0) || (a.deep ? 1 : 0) - (b.deep ? 1 : 0) || b.shows - a.shows).slice(0, 400) };
+      .sort((a, b) => (b.asks ? 1 : 0) - (a.asks ? 1 : 0) || (b.asks || 0) - (a.asks || 0) || (a.askedAt || 0) - (b.askedAt || 0) || (b.old ? 1 : 0) - (a.old ? 1 : 0) || (a.deep ? 1 : 0) - (b.deep ? 1 : 0) || b.shows - a.shows).slice(0, 400) };
 }
 /* Possible duplicate listings for one person (shows marked "Not confirmed / maybe" and ones they said aren't
    duplicates are skipped):
