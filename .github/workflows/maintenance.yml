@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check", "setlistfm-check"]
         default: "sync-crew-copies"
 
 jobs:
@@ -173,3 +173,16 @@ jobs:
             const nb = b => String(b || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
             (async () => { const q = await db.collection("catalogMonths").get(); const seen = new Set();
               for (const d of q.docs) for (const r of JSON.parse(d.data().data)) if ((r.l || []).some(b => nb(b) === "dayseeker") && !seen.has(r.i)) { seen.add(r.i); console.log(d.id, "|", r.d, "|", r.v, "|", r.y, "|", r.t, "|", JSON.stringify(r.l), "|", r.u); } })().catch(e => { console.error(e.message); process.exit(1); });'
+      # One setlist.fm call: prints the status and rate-limit headers (never the key), plus Pit Log's own counters.
+      - name: setlist.fm check
+        if: ${{ inputs.task == 'setlistfm-check' }}
+        working-directory: functions
+        env:
+          SL_KEY: ${{ secrets.SETLISTFM_API_KEY }}
+        run: |
+          node -e '
+            (async () => { const r = await fetch("https://api.setlist.fm/rest/1.0/search/artists?artistName=Polaris&p=1", { headers: { "x-api-key": process.env.SL_KEY, Accept: "application/json" } });
+              console.log("status", r.status, "| body", (await r.text()).slice(0, 160).replace(/\s+/g, " "));
+              for (const [k, v] of r.headers) if (/rate|limit|retry|quota/i.test(k)) console.log("header", k, v);
+              require("firebase-admin/app").initializeApp(); const db = require("firebase-admin/firestore").getFirestore("pit-log");
+              const q = await db.collection("limits").get(); for (const d of q.docs) if (/setlist|bandTours/.test(d.id) && d.id >= "bandTours_2026-12-08" || /setlistfm_2026-12-(0[89]|1)/.test(d.id)) console.log("counter", d.id, JSON.stringify(d.data())); })().catch(e => { console.error(e.message); process.exit(1); });'
