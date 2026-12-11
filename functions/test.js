@@ -818,5 +818,19 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.strictEqual((await F.tourRequest("adm1", { band: "Spite", check: true })).asked, true);
     const l = await F.adminTourList(); assert.strictEqual(l.bands[0].band, "Spite"); assert.strictEqual(l.bands[0].asks, 2); }
 
+  // 48. A festival day on a tour isn't a tour partner list: a big bill at the same venue/date is skipped.
+  { const SL = require("./setlists");
+    const set = (artist, date, venueId, tour) => ({ id: artist + date, eventDate: date.split("-").reverse().join("-"), artist: { name: artist }, venue: { id: venueId, name: "V", city: { name: "X", stateCode: "OH", country: { code: "US" } } }, tour: tour ? { name: tour } : undefined, sets: { set: [] } });
+    const fest = ["Dayseeker", "Till Lindemann", "Falling In Reverse", "Beartooth", "The Prodigy", "Highly Suspect", "A Day To Remember", "Spiritbox"];
+    const fx = async url => { const u = new URL(url), q = u.searchParams, path = u.pathname; let body = {};
+      if (path.endsWith("/search/artists")) body = { artist: [{ name: "Dayseeker", mbid: "m2" }] };
+      else if (path.includes("/artist/m2/setlists")) body = { total: 1, itemsPerPage: 20, setlist: [set("Dayseeker", "2024-05-17", "v3", "Dark Sun Tour")] };
+      else if (q.get("tourName")) body = { total: 0, setlist: [] };
+      else if (q.get("venueId")) body = { setlist: fest.map(a => set(a, "2024-05-17", "v3", "")) };
+      return { ok: true, status: 200, json: async () => body }; };
+    const r = await SL.bandTours("k", "Dayseeker", fx, async () => {}); assert.strictEqual(r.partners.length, 0, "festival bill not counted (quick)");
+    const st = await SL.deepStart("k", "Dayseeker", fx); await SL.deepPages("k", st, fx); await SL.deepTours("k", st, fx);
+    assert.strictEqual(SL.deepResult(st).partners.length, 0, "festival bill not counted (deep)"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

@@ -277,12 +277,15 @@ function mergeTours(list){
 const TOURS = new Map(), TOURS_OPEN = new Set();
 try { const c = JSON.parse(localStorage.getItem("pitlog.bandTours") || "{}"); for (const [k, v] of Object.entries(c)) if (Date.now() - (v.at || 0) < (v.d && v.d.deep ? 7 : 1) * 864e5) TOURS.set(k, v.d); } catch (_) {}
 function saveTours(){ try { const o = {}; [...TOURS.entries()].filter(([, v]) => v && !(v instanceof Promise) && !v.err).slice(-40).forEach(([k, v]) => { o[k] = { at: Date.now(), d: v }; }); localStorage.setItem("pitlog.bandTours", JSON.stringify(o)); } catch (_) {} }
+/* A festival listing puts the whole bill on one Ticketmaster event, so sharing it doesn't mean two bands toured together. */
+const FEST_RE = /\b(festival|fest)\b/i;
+const isFestRow = r => !!(r && (r.x || FEST_RE.test(r.t || "") || (r.l || []).some(b => FEST_RE.test(b)) || (r.l || []).length >= 8));
 function touredWith(name, dates){
   if (!FEAT.setlist && !dates.length) return "";
   const k = normBand(name), past = TOURS.get(k), me = k;
   // Upcoming: whoever is on the same Discover dates, grouped by tour name (or "Upcoming dates").
   const up = new Map();
-  for (const r of dates) { const t = r.t || "Upcoming dates"; for (const b of (r.l || [])) { const bk = normBand(b); if (!bk || bk === me) continue;
+  for (const r of dates) { if (isFestRow(r)) continue; const t = r.t || "Upcoming dates"; for (const b of (r.l || [])) { const bk = normBand(b); if (!bk || bk === me) continue;
     const e = up.get(bk) || { band: b, tours: new Map() }; const x = e.tours.get(t) || { name: t, first: r.d, last: r.d, shows: 0, together: 0, upcoming: true }; x.together++; if (r.d > x.last) x.last = r.d; if (r.d < x.first) x.first = r.d; e.tours.set(t, x); up.set(bk, e); } }
   const all = new Map();
   for (const [bk, e] of up) all.set(bk, { band: e.band, tours: [...e.tours.values()] });

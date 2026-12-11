@@ -62,6 +62,9 @@ async function findArtist(key, name, fetchImpl){
   const want = normName(name);
   return list.find(a => normName(a.name) === want) || list[0] || null;
 }
+/* A night with a big bill (or a festival name) is a festival day, not a tour stop: everyone at the venue isn't a tour partner. */
+const FEST_RE = /\b(festival|fest)\b/i;
+const festNight = sets => sets.length && (new Set(sets.map(x => normName(x.artist))).size > 6 || sets.some(x => FEST_RE.test(x.venue) || FEST_RE.test(x.tour)));
 function mapPast(x){
   const v = x.venue || {}, c = v.city || {}, songs = ((x.sets || {}).set || []).reduce((n, s) => n + ((s.song || []).length), 0);
   return { id: x.id, date: iso(x.eventDate), artist: (x.artist || {}).name || "", venue: v.name || "", venueId: v.id || "",
@@ -108,13 +111,13 @@ async function bandTours(key, band, fetchImpl, pause = ms => new Promise(r => se
   const me = normName(a.name), partners = new Map();
   const add = (artist, t, date) => { const k = normName(artist); if (!k || k === me) return;
     const e = partners.get(k) || { band: artist, tours: new Map() }; const x = e.tours.get(t.name) || { name: t.name, nights: new Set() }; x.nights.add(date); e.tours.set(t.name, x); partners.set(k, e); };
-  for (const t of list) {
+  for (const t of list) { if (FEST_RE.test(t.name)) continue;
     const mine = new Set(t.nights.map(n => n.date + "|" + n.venueId));
     try { const j = await get(key, `/search/setlists?tourName=${encodeURIComponent(t.name)}&p=1`, fetchImpl);
       for (const x of ((j && j.setlist) || []).map(mapPast)) if (mine.has(x.date + "|" + x.venueId)) add(x.artist, t, x.date); } catch (_) {}
     const sorted = t.nights.slice().sort((x, y) => x.date.localeCompare(y.date)), sample = [sorted[Math.floor(sorted.length / 2)]].filter(n => n && n.venueId);
     for (const n of sample) { try { const j = await get(key, `/search/setlists?venueId=${n.venueId}&date=${dmy(n.date)}&p=1`, fetchImpl);
-      for (const x of ((j && j.setlist) || []).map(mapPast)) add(x.artist, t, n.date); } catch (_) {} }
+      const sets = ((j && j.setlist) || []).map(mapPast); if (!festNight(sets)) for (const x of sets) add(x.artist, t, n.date); } catch (_) {} }
   }
   const tourOut = list.map(t => { const d = t.nights.map(n => n.date).sort(); return { name: t.name, first: d[0], last: d[d.length - 1], shows: d.length }; });
   const byName = new Map(tourOut.map(t => [t.name, t]));
@@ -145,13 +148,13 @@ async function deepTours(key, st, fetchImpl, n = 3){
   const me = normName(st.artist);
   const add = (artist, tour, date) => { const k = normName(artist); if (!k || k === me) return; const e = st.partners[k] || (st.partners[k] = { band: artist, t: {} }); const l = e.t[tour] || (e.t[tour] = []); if (!l.includes(date)) l.push(date); };
   for (let k = 0; k < n && st.next < st.tours.length; k++, st.next++) {
-    const tour = st.tours[st.next], tk = normName(tour), mine = st.nights.filter(x => x[2] && normName(x[2]) === tk), keys = new Set(mine.map(x => x[0] + "|" + x[1]));
+    const tour = st.tours[st.next]; if (FEST_RE.test(tour)) continue; const tk = normName(tour), mine = st.nights.filter(x => x[2] && normName(x[2]) === tk), keys = new Set(mine.map(x => x[0] + "|" + x[1]));
     for (let p = 1; p <= 3; p++) { let j; try { j = await get(key, `/search/setlists?tourName=${encodeURIComponent(tour)}&p=${p}`, fetchImpl); } catch (_) { break; } st.calls++;
       const sets = ((j && j.setlist) || []).map(mapPast); for (const x of sets) if (keys.has(x.date + "|" + x.venueId)) add(x.artist, tour, x.date);
       if (!j || p * (j.itemsPerPage || 20) >= (j.total || 0)) break; }
     // Full bills for up to 3 nights spread across the tour (start, middle, end).
     const sorted = mine.slice().sort((x, y) => x[0].localeCompare(y[0])), pick = [...new Set([0, Math.floor(sorted.length / 2), sorted.length - 1])].map(i => sorted[i]).filter(x => x && x[1]);
-    for (const [d, v] of pick) { try { const j = await get(key, `/search/setlists?venueId=${v}&date=${dmy(d)}&p=1`, fetchImpl); st.calls++; for (const x of ((j && j.setlist) || []).map(mapPast)) add(x.artist, tour, d); } catch (_) {} }
+    for (const [d, v] of pick) { try { const j = await get(key, `/search/setlists?venueId=${v}&date=${dmy(d)}&p=1`, fetchImpl); st.calls++; const sets = ((j && j.setlist) || []).map(mapPast); if (!festNight(sets)) for (const x of sets) add(x.artist, tour, d); } catch (_) {} }
   }
   return st;
 }
