@@ -840,5 +840,14 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.strictEqual(l.old, 1); assert.ok(ob.old, "old deep pull flagged"); assert.ok(!nwb.old, "new-rule pull not flagged");
     store.delete("tourRequests/oldband"); store.delete("tourRequests/newband"); }
 
+  // 50. setlist.fm's daily limit: no retries, every call counted, deep pulls refuse until the day rolls over.
+  { const SL = require("./setlists"); let calls = 0;
+    const fx = async () => { calls++; return { ok: false, status: 429, clone: () => ({ text: async () => '{"message":"Limit Exceeded"}' }), json: async () => ({}) }; };
+    await assert.rejects(SL.findArtist("k", "Polaris", fx), e => e.daily && /daily limit/.test(e.message)); assert.strictEqual(calls, 1, "daily limit isn't retried");
+    await new Promise(r => setTimeout(r, 20));
+    const d = new Date().toISOString().slice(0, 10), c = store.get(`limits/slfm_${d}`); assert.ok(c && c.n >= 1 && c.out, "call counted and limit noted");
+    const r = await F.adminTourDeep({ band: "Polaris", step: "start" }); assert.ok(r.limit && /daily limit/.test(r.error));
+    const l = await F.adminTourList(); assert.ok(l.limitOut); store.delete(`limits/slfm_${d}`); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

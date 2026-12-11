@@ -6,11 +6,21 @@ const API = "https://api.setlist.fm/rest/1.0";
 const SPACING = 600; let nextSlot = 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function slot(){ const now = Date.now(), at = Math.max(now, nextSlot); nextSlot = at + SPACING; if (at > now) await sleep(at - now); }
+/* Every setlist.fm call goes through here, so the server can count them all (the key's allowance is shared by
+   every feature). The daily allowance is 1,440 calls; past it setlist.fm answers 429 "Limit Exceeded" until its
+   day rolls over (midnight UTC), so that isn't retried. */
+const DAILY = 1440; let hook = null;
+const onCall = fn => { hook = fn; };
+const dailyMsg = "setlist.fm's daily limit is used up (1,440 calls a day, shared by every feature). It resets at midnight UTC (7 PM Eastern).";
 async function get(key, path, fetchImpl = fetch, opts = {}){
   const wait = opts.sleep || sleep;
   for (let attempt = 0; ; attempt++) {
     if (!opts.sleep) await slot();
     const r = await fetchImpl(API + path, { headers: { "x-api-key": key, Accept: "application/json", "Accept-Language": "en" } });
+    let daily = false;
+    if (r.status === 429) { try { daily = /limit exceeded/i.test(await r.clone().text()); } catch (_) {} }
+    if (hook) { try { hook(r.status, daily); } catch (_) {} }
+    if (daily) { const e = new Error(dailyMsg); e.status = 429; e.daily = true; throw e; }
     if (r.status === 404) return null;
     if (r.status === 429 && attempt < 3) { await wait(1200 * (attempt + 1)); continue; }
     if (!r.ok) { const e = new Error(r.status === 429 ? "setlist.fm is busy, try again in a minute" : `setlist.fm error ${r.status}`); e.status = r.status === 429 ? 429 : 502; throw e; }
@@ -278,4 +288,4 @@ async function nightMatch(db, key, band, date, { fetchImpl, opts, now = Date.now
   await ref.set({ data, at: now, band, date });
   return data;
 }
-module.exports = { cleanTours, mergeTours, tourKey, deepStart, deepPages, deepTours, deepResult, bandTours, nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
+module.exports = { onCall, DAILY, cleanTours, mergeTours, tourKey, deepStart, deepPages, deepTours, deepResult, bandTours, nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };

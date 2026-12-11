@@ -25,6 +25,11 @@ const MB = require("./merchbabes");
 initializeApp();
 const DB_ID = "pit-log";
 const db = getFirestore(DB_ID);
+/* setlist.fm allowance: one counter per UTC day (setlist.fm's own day), fed by every call any feature makes. */
+const utcDay = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
+const SL_DEEP_CAP = 1100; // deep pulls stop here, leaving the rest of the 1,440 for everyone's setlists and band pages
+S.onCall((status, daily) => { const d = utcDay(); db.doc(`limits/slfm_${d}`).set({ n: FieldValue.increment(1), day: d, ...(daily ? { out: Date.now() } : {}) }, { merge: true }).catch(() => {}); });
+async function slfmToday(){ const d = await db.doc(`limits/slfm_${utcDay()}`).get(); const v = d.exists ? d.data() : {}; return { n: v.n || 0, out: !!v.out, cap: SL_DEEP_CAP, daily: 1440 }; }
 const RESEND_API_KEY = defineSecret("RESEND_API_KEY");
 const TICKETMASTER_API_KEY = defineSecret("TICKETMASTER_API_KEY");
 const SETLISTFM_API_KEY = defineSecret("SETLISTFM_API_KEY");
@@ -790,7 +795,7 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     for (const band of bands) {
       try { const r = await S.cachedSetlist(db, key, band, date, { cacheOnly: !!b.cacheOnly });
         if (r.setlist && r.setlist.songs && r.setlist.songs.length) sets[band] = { songs: r.setlist.songs, url: r.setlist.url || "" }; else if (r.unknown) unknown.push(band); else missing.push(band); }
-      catch (e) { logger.warn("setlist.fm", band, e.message); if (!Object.keys(sets).length && e.status === 429) return res.status(429).json({ error: "setlist.fm is busy right now. Try again in a minute." }); unknown.push(band); }
+      catch (e) { logger.warn("setlist.fm", band, e.message); if (!Object.keys(sets).length && e.status === 429) return res.status(429).json({ error: e.daily ? "setlist.fm's daily limit is used up. Setlists come back after 7 PM Eastern." : "setlist.fm is busy right now. Try again in a minute." }); unknown.push(band); }
     }
     return res.json({ sets, missing, unknown });
   }
@@ -1467,6 +1472,9 @@ async function adminTourDeep({ band, step, fresh }){
   const key = SETLISTFM_API_KEY.value(); if (!key || key === "none") return { error: "setlist.fm isn't connected" };
   band = String(band || "").trim().slice(0, 120); const k = nb(band); if (!k) return { error: "Type a band" };
   const ref = db.doc(`admin_tourDeep/${k}`); let st = null;
+  const used = await slfmToday();
+  if (used.out) return { error: "setlist.fm's daily limit is used up (1,440 calls a day, shared by every feature). It resets at midnight UTC (7 PM Eastern).", limit: true, ...(await ref.get().then(d => d.exists ? deepProgress(JSON.parse(d.data().data)) : {}).catch(() => ({}))) };
+  if (used.n >= SL_DEEP_CAP) return { error: `Deep pulls pause at ${SL_DEEP_CAP} setlist.fm calls a day (${used.n} used so far) so setlists and band pages keep working. They pick up again after midnight UTC (7 PM Eastern).`, limit: true };
   const usage = async n => { const u = db.doc(`limits/setlistfm_${L.todayET()}`); await u.set({ n: FieldValue.increment(n), day: L.todayET() }, { merge: true }); };
   try {
     // Start picks up an unfinished pull (from a Stop or an error) unless it's a fresh "Pull again".
@@ -1477,7 +1485,7 @@ async function adminTourDeep({ band, step, fresh }){
     else { const d = await ref.get(); if (!d.exists) return { error: "Start again" }; st = JSON.parse(d.data().data); const c0 = st.calls;
       if (st.pages === 0 || st.page < st.pages) await S.deepPages(key, st); else await S.deepTours(key, st);
       await usage(st.calls - c0); }
-  } catch (e) { if (st) await ref.set({ data: JSON.stringify(st), at: Date.now() }); return { error: e.message || "setlist.fm error", ...(st ? deepProgress(st) : {}) }; }
+  } catch (e) { if (st) await ref.set({ data: JSON.stringify(st), at: Date.now() }); return { error: e.message || "setlist.fm error", ...(e.daily ? { limit: true } : {}), ...(st ? deepProgress(st) : {}) }; }
   const done = st.pages > 0 && st.page >= st.pages && st.next >= st.tours.length;
   await ref.set({ data: JSON.stringify(st), at: Date.now() });
   if (done) { const out = S.deepResult(st); await db.doc(`bandTours/${k}`).set({ at: Date.now(), deep: true, rule: TOUR_RULE, data: JSON.stringify(out) });
@@ -1490,7 +1498,7 @@ async function adminTourDeep({ band, step, fresh }){
 const deepProgress = st => ({ artist: st.artist, page: st.page, pages: st.pages, shows: st.nights.length, tour: st.next, toursTotal: st.tours.length, calls: st.calls });
 // Bands for the deep pull list: everything logged on Pit Log, with whether it's been pulled already.
 async function adminTourList(){
-  const [byUser, tdocs, use] = await Promise.all([allUserShows(), db.collection("bandTours").get(), db.doc(`limits/setlistfm_${L.todayET()}`).get()]);
+  const [byUser, tdocs, use] = await Promise.all([allUserShows(), db.collection("bandTours").get(), slfmToday()]);
   const bands = new Map();
   for (const list of byUser.values()) for (const { x } of list) for (const b of L.lineup(x)) { const k = nb(b); if (!k) continue; const e = bands.get(k) || { band: b, shows: 0, people: new Set() }; e.shows++; bands.set(k, e); }
   const pulled = new Map(tdocs.docs.map(d => { const v = d.data(); let n = 0, t = 0; try { const o = JSON.parse(v.data); n = (o.partners || []).length; t = (o.tours || []).length; } catch (_) {} return [d.id, { deep: !!v.deep, at: v.at || 0, partners: n, tours: t, ...(v.deep && (v.rule || 1) < TOUR_RULE ? { old: true } : {}) }]; }));
@@ -1498,7 +1506,7 @@ async function adminTourList(){
   const reqs = await db.collection("tourRequests").get(), asked = new Map(reqs.docs.map(d => [d.id, d.data()]));
   for (const [k, r] of asked) if (!bands.has(k)) bands.set(k, { band: r.band, shows: 0 });
   const old = [...pulled.values()].filter(p => p.old).length;
-  return { callsToday: use.exists ? use.data().n || 0 : 0, requests: asked.size, old,
+  return { callsToday: use.n, limitOut: use.out, deepCap: use.cap, daily: use.daily, requests: asked.size, old,
     bands: [...bands.entries()].map(([k, e]) => { const r = asked.get(k); return { band: e.band, shows: e.shows, ...(pulled.get(k) || {}), ...(r ? { asks: (r.uids || []).length, askedAt: r.at || 0 } : {}) }; })
       .sort((a, b) => (b.asks ? 1 : 0) - (a.asks ? 1 : 0) || (b.asks || 0) - (a.asks || 0) || (a.askedAt || 0) - (b.askedAt || 0) || (b.old ? 1 : 0) - (a.old ? 1 : 0) || (a.deep ? 1 : 0) - (b.deep ? 1 : 0) || b.shows - a.shows).slice(0, 400) };
 }

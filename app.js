@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=125";
+import { VENUES } from "./venues.js?v=126";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -6271,7 +6271,8 @@ function admTours(){
   const next5 = L0 ? L0.bands.filter(b => !b.deep).slice(0, TD_MAX) : [], old5 = L0 ? L0.bands.filter(b => b.old).slice(0, TD_MAX) : [];
   const icon = it => ({ wait: "·", run: "⏳", done: "✓", stopped: "■", error: "✗" })[it.status] || "·";
   return `<div class="ro">A deep pull reads a band's whole setlist.fm history and checks every named tour (the band page only checks the 8 most recent). It runs in small steps; you can stop any time and pick up later. A big band can take 100–300 setlist.fm calls, so up to ${TD_MAX} at a time.</div>
-    <div class="admbar"><span class="ro">setlist.fm calls from deep pulls today: <b>${L0 ? L0.callsToday + (B ? B.calls : 0) : "…"}</b></span></div>
+    <div class="admbar"><span class="ro">setlist.fm calls today, every feature: <b>${L0 ? (L0.callsToday + (B ? B.calls : 0)).toLocaleString() : "…"}</b>${L0 && L0.daily ? ` of ${L0.daily.toLocaleString()}` : ""} · deep pulls pause at ${L0 && L0.deepCap ? L0.deepCap.toLocaleString() : "1,100"} · resets 7 PM Eastern (midnight UTC)</span></div>
+    ${L0 && L0.limitOut ? `<div class="tdold"><b>setlist.fm's daily limit is used up</b><div class="ro">setlist.fm is refusing calls until midnight UTC (7 PM Eastern). Deep pulls, band-page tour look-ups and new setlists will wait until then.</div></div>` : ""}
     ${B ? `<div class="admrun"><b>${B.over ? "Batch finished" : `Pulling ${B.items.length} band${B.items.length > 1 ? "s" : ""}`}</b>
       ${B.items.map(it => `<div class="tdrow ${it.status}"><span class="tdic">${icon(it)}</span><b>${esc(it.band)}</b><span class="ro">${esc(it.msg || "Waiting")}</span>${it.status === "run" ? `<div class="track"><i style="width:${Math.round((it.pct || 0) * 100)}%"></i></div>` : ""}</div>`).join("")}
       ${B.over ? `<button class="btn ghost sm" data-tdclose>OK</button>` : `<button class="btn ghost sm" data-tdstop>${B.stop ? "Stopping after this step…" : "Stop"}</button>`}</div>` : ""}
