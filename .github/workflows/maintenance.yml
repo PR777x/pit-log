@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check"]
         default: "sync-crew-copies"
 
 jobs:
@@ -199,3 +199,18 @@ jobs:
               let sug = {}; for (let i = 0; i < 12; i++) { const r = await F.adminSpell({ groups: groups.filter(g => !sug[g.key]) }); Object.assign(sug, r.sug); if (!r.left || r.quotaOut) break; }
               const v = Object.values(sug), c = {}; for (const x of v) for (const s of x.from) c[s] = (c[s] || 0) + 1;
               console.log(`groups ${groups.length} | suggested ${v.length} | backed by a source ${v.filter(x => x.from.length).length} | most-logged only ${v.filter(x => !x.from.length).length} | new spelling not in any log ${v.filter(x => !x.inLog).length} | sources ${JSON.stringify(c)}`); })().catch(e => { console.error(e.stack || e.message); process.exit(1); });'
+      # Feature adoption and screen use, totals only (no names, handles or ids).
+      - name: Usage check
+        if: ${{ inputs.task == 'usage-check' }}
+        working-directory: functions
+        run: |
+          node -e '
+            const F = require("./index.js"); const db = require("firebase-admin/firestore").getFirestore("pit-log");
+            (async () => { const o = await F.adminOverview(), P = o.people, n = f => P.filter(f).length;
+              console.log(`accounts ${P.length} | opened in 30d ${n(p => p.days30 > 0)} | 5+ days in 30d ${n(p => p.days30 >= 5)} | 0 shows ${n(p => !p.shows)} | 1-4 shows ${n(p => p.shows >= 1 && p.shows < 5)} | 5-24 ${n(p => p.shows >= 5 && p.shows < 25)} | 25+ ${n(p => p.shows >= 25)} | upcoming ${n(p => p.upcoming)} | photos ${n(p => p.photos)} | videos ${n(p => p.videos)} | posters ${n(p => p.posters)} | merch ${n(p => p.merch)} | setlists ${n(p => p.setlists)} | crew ${n(p => p.crew)} | push on ${n(p => p.pushOn)} | total shows ${o.totals.shows}`);
+              const scr = {}, who = {}; for (const p of P) for (const [k, v] of Object.entries(p.scr || {})) { scr[k] = (scr[k] || 0) + v; who[k] = (who[k] || 0) + 1; }
+              console.log("screens (views / people):", Object.entries(scr).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}/${who[k]}`).join(" | "));
+              const us = await db.collection("users").get(); let bucket = 0, area = 0, rated = 0, plans = 0;
+              for (const d of us.docs) { const u = d.data(); if ((u.bucket || []).length) bucket++; if (u.home && (u.home.zip || u.home.state)) area++; }
+              const pl = await db.collection("plans").get().catch(() => ({ size: 0 })); const ints = await db.collection("interests").get().catch(() => ({ size: 0 }));
+              console.log(`users docs ${us.size} | bucket list ${bucket} | area set ${area} | whos-in plans ${pl.size} | interested docs ${ints.size}`); })().catch(e => { console.error(e.stack || e.message); process.exit(1); });'
