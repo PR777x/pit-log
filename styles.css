@@ -1269,3 +1269,5 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .admsl.tdsel{grid-template-columns:28px minmax(0,1fr) auto}.tdck input{width:18px;height:18px;accent-color:var(--blood)}
 .chip.tdflag{border-color:var(--blood);color:var(--bone);background:rgba(178,24,34,.18)}
 .tdold{border:1px solid var(--iron);border-left:3px solid var(--blood);padding:10px 12px;margin:8px 0;display:grid;gap:6px;justify-items:start}
+.admsug{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 2px;font-size:.92em}
+.admsug .chip{padding:3px 10px}

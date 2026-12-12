@@ -88,14 +88,30 @@ function admPeople(d){
 
 // Shows a spelling as it's really stored: capitals kept and stray spaces made visible.
 const rawName = x => esc(x).replace(/^ +| +$/g, m => "␣".repeat(m.length)).replace(/ {2,}/g, m => "␣".repeat(m.length));
+/* Suggested spellings (setlist.fm, Wikipedia, Ticketmaster), fetched a few at a time and saved on the server. */
+ADM.sug = ADM.sug || {}; ADM.sugRun = false;
+async function admSpellLoad(d){
+  if (ADM.sugRun) return; const groups = [...d.bandDupes, ...d.venueDupes].filter(g => !ADM.sug[g.key]).map(g => ({ key: g.key, city: g.city || "", spellings: g.spellings.map(x => ({ s: x.s, n: x.n })) }));
+  if (!groups.length) return; ADM.sugRun = true;
+  try { for (let i = 0; i < 12; i++) { const r = await callAccount("adminSpell", { groups: groups.filter(g => !ADM.sug[g.key]) }); Object.assign(ADM.sug, r.sug || {}); ADM.sugQuota = !!r.quotaOut;
+      if (ADM.tab === "content" && S.tab === "admin") renderAdmin(); if (!r.left) break; } } catch (_) {}
+  ADM.sugRun = false;
+}
+function admSugLine(r, i, kind){
+  const g = ADM.sug[r.key]; if (!g) return `<div class="ro admsug">${ADM.sugRun ? "Looking up the right spelling…" : ""}</div>`;
+  const k = `${kind}|${i}|s`, arm = ADM.arm === k, why = g.from.length ? g.from.join(" + ") : "most-logged spelling (no outside source matched)";
+  const diff = (g.others || []).filter(o => o.name !== g.s).map(o => `${esc(o.src)}: “${rawName(o.name)}”`).join(" · ");
+  return `<div class="admsug"><span class="ro">Suggested:</span> <b class="bone">${rawName(g.s)}</b> <span class="ro">· ${esc(why)}${g.inLog ? "" : " · not used in any log yet"}${diff ? ` · ${diff}` : ""}</span>
+    <button type="button" class="chip sm${arm ? " arm" : ""}" data-admmerge="${esc(k)}"${ADM.busy ? " disabled" : ""}>${arm ? `Tap again: rename all to “${rawName(g.s)}”` : "Use this"}</button></div>`;
+}
 function admContent(d){
-  const t = d.totals, c = d.cost;
+  const t = d.totals, c = d.cost; admSpellLoad(d);
   // Tap the spelling to keep, then tap again to rename the others in everyone's shows.
   const dup = (rows, what, kind) => admSplit(rows, kind + "spell", r => r.handled, (r, i) => { const ok = `${kind === "band" ? "bdup" : "vdup"}|${i}`, open = ADM.open === ok;
     return `<div class="admdup">${r.spellings.map((x, j) => { const k = `${kind}|${i}|${j}`;
       return `<button type="button" class="chip raw${ADM.arm === k ? " arm" : ""}" data-admmerge="${esc(k)}"${ADM.busy ? " disabled" : ""}>${ADM.arm === k ? `Tap again: rename all to “${rawName(x.s)}”` : `${rawName(x.s)} <span class="lbl">${x.n}</span>`}</button>`; }).join("")}
       <span class="ro admwhy">${esc(r.spellings.filter(x => x.why).map(x => x.why).filter((v, k, a) => a.indexOf(v) === k).join(", ") || "")}</span>
-      <button type="button" class="linkbtn" data-admopen="${esc(ok)}" aria-expanded="${open}">${open ? "Hide" : "Where"}</button>${admHandleBtn(r)}</div>${open ? admHits(r.hits, kind === "band" ? "bdup" : "vdup") : ""}`; }, `No ${what} spelled two ways. 👌`);
+      <button type="button" class="linkbtn" data-admopen="${esc(ok)}" aria-expanded="${open}">${open ? "Hide" : "Where"}</button>${admHandleBtn(r)}</div>${admSugLine(r, i, kind)}${open ? admHits(r.hits, kind === "band" ? "bdup" : "vdup") : ""}`; }, `No ${what} spelled two ways. 👌`);
   const dl = d.dupShows || [], lvl = ["Probably a two-night run", "Worth a look", "Likely duplicate", "Almost certainly a duplicate"];
   return `<div class="stats"><div class="tiles">${admTile("Bands", t.bands)}${admTile("Venues", t.venues)}${admTile("Different songs", t.songs)}${admTile("Songs in setlists", t.songPlays)}${admTile("Photos", t.photos, "", "people:media")}${admTile("Videos", t.videos, "", "people:media")}${admTile("Posters", t.posters, "", "people:media")}${admTile("Merch pics", t.merch, "", "people:media")}</div></div>
     <h3 style="margin-top:18px" id="adm-cost">Storage and cost</h3>
@@ -209,7 +225,7 @@ function admTools(){
 async function admMerge(key){
   const [kind, i, j] = key.split("|"), rows = kind === "band" ? ADM.data.bandDupes : ADM.data.venueDupes, r = rows[Number(i)]; if (!r) return;
   if (ADM.arm !== key) { ADM.arm = key; renderAdmin(); return; }
-  const to = r.spellings[Number(j)].s, from = r.spellings.map(x => x.s).filter(x => x !== to);
+  const to = j === "s" ? (ADM.sug[r.key] || {}).s : r.spellings[Number(j)].s, from = r.spellings.map(x => x.s).filter(x => x !== to); if (!to) return;
   ADM.arm = ""; ADM.busy = "merge"; renderAdmin();
   try { const res = await callAccount("adminMerge", { kind, to, from }); if (res.error) throw new Error(res.error); toast(`Renamed in ${res.changed} show${res.changed === 1 ? "" : "s"}`, 3500); ADM.busy = ""; renderAdmin(true); }
   catch (e) { ADM.busy = ""; toast(e.message || "Couldn't rename"); renderAdmin(); }

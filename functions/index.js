@@ -739,7 +739,7 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "traffic") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await trafficReport()); }
   if (action === "admin") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); await rememberAdmin(uid); return res.json(await adminOverview()); }
   if (action === "adminSetlist") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminSetlistNight(SETLISTFM_API_KEY.value(), String((req.body || {}).id || ""), !!(req.body || {}).recheck)); }
-  if (/^admin(Announce|Broadcast|Merge|Export|Nudge|Handle|TourDeep|TourList)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
+  if (/^admin(Announce|Broadcast|Merge|Export|Nudge|Handle|TourDeep|TourList|Spell)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
     const b = req.body || {};
     if (action === "adminAnnounce") return res.json(await adminAnnounce(b));
     if (action === "adminBroadcast") return res.json(await adminBroadcast(b, uid));
@@ -748,6 +748,7 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     if (action === "adminNudge") return res.json(await adminNudge(b));
     if (action === "adminTourDeep") return res.json(await adminTourDeep(b));
     if (action === "adminTourList") return res.json(await adminTourList());
+    if (action === "adminSpell") return res.json(await adminSpell(b));
     if (action === "adminHandle") { const k = String(b.key || "").slice(0, 300); if (!/^(dup|spell|err):/.test(k)) return res.json({ error: "bad key" });
       await db.doc("admin/handled").set({ items: { [k]: b.undo ? FieldValue.delete() : Date.now() } }, { merge: true }); return res.json({ ok: true }); } }
   if (action === "adminReports") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminReports()); }
@@ -1415,7 +1416,7 @@ async function adminOverview(){
   // Handled spelling groups come back if a new spelling shows up (the key lists every spelling).
   const dupes = (m, kind) => [...m.values()].filter(e => e.spell.size > 1).sort((a, b) => b.shows - a.shows).slice(0, 30).map(e => { const sp = [...e.spell.entries()].sort((a, b) => b[1] - a[1]);
     const key = `spell:${kind}:` + crypto.createHash("sha256").update(sp.map(([x]) => x).sort().join("\u0001")).digest("hex").slice(0, 16);
-    return { key, handled: !!handledMap[key], spellings: sp.map(([s, n], i) => ({ s, n, why: i ? why(s, sp[0][0]) : "" })), hits: hitsOut(e.hits) }; });
+    return { key, handled: !!handledMap[key], ...(kind === "venue" && e.city ? { city: e.city } : {}), spellings: sp.map(([s, n], i) => ({ s, n, why: i ? why(s, sp[0][0]) : "" })), hits: hitsOut(e.hits) }; });
   const { todo, none } = await setlistQueue(byUser, users);
   // Items marked "handled" on the admin page stay out of the counts (they're still listed, folded away).
   const handled = handledMap;
@@ -1609,6 +1610,52 @@ async function adminBroadcast(b, adminUid){
   return { ok: true, test: !!b.test, ...counts };
 }
 // Rename every spelling of a band or venue to one, in everyone's shows (and their public copies).
+/* Suggested spelling for a band or venue spelled more than one way, from outside sources:
+   bands: setlist.fm (3 votes), Wikipedia/Wikidata (2), Ticketmaster listings in the catalog (1);
+   venues: Ticketmaster (2), setlist.fm (2). Ties go to the spelling most people logged.
+   Saved per group in adminSpell/{key}, so each is looked up once. Up to 6 new look-ups per request. */
+let CAT_NAMES = null;
+async function catalogNames(){
+  if (CAT_NAMES && Date.now() - CAT_NAMES.at < 10 * 60e3) return CAT_NAMES;
+  const bands = new Map(), venues = new Map(), add = (m, k, s, extra) => { if (!k || !s) return; const e = m.get(k) || new Map(); const id = s + (extra ? "\u0001" + extra : ""); e.set(id, (e.get(id) || 0) + 1); m.set(k, e); };
+  const q = await db.collection("catalogMonths").get().catch(() => ({ docs: [] }));
+  for (const d of q.docs) { let rows = []; try { rows = JSON.parse(d.data().data); } catch (_) {} for (const r of rows) { for (const b of (r.l || [])) add(bands, nb(b), String(b).trim()); add(venues, vKey(r.v), String(r.v || "").trim(), r.y || ""); } }
+  return (CAT_NAMES = { at: Date.now(), bands, venues });
+}
+const tidy = s => String(s || "").replace(/\s+/g, " ").trim();
+async function spellSuggest(g, key, quota){
+  const sp = (g.spellings || []).map(x => ({ s: String(x.s || ""), n: Number(x.n) || 0 })).filter(x => x.s).slice(0, 8); if (!sp.length) return null;
+  const cat = await catalogNames(), src = [];
+  const top = m => m && m.size ? [...m.entries()].sort((a, b) => b[1] - a[1])[0][0] : "";
+  if (g.kind === "band") {
+    const k = nb(sp[0].s);
+    if (key && quota.ok) { try { const a = await S.findArtist(key, sp[0].s); if (a && nb(a.name) === k) src.push({ src: "setlist.fm", name: tidy(a.name), w: 3 }); quota.used++; } catch (e) { if (e.daily) quota.ok = false; } }
+    try { const w = await A.wikiName(sp[0].s); if (w && nb(w) === k) src.push({ src: "Wikipedia", name: tidy(w), w: 2 }); } catch (_) {}
+    const t = top(cat.bands.get(k)); if (t) src.push({ src: "Ticketmaster", name: tidy(t), w: 1 });
+  } else {
+    const k = vKey(sp[0].s), city = String(g.city || "").split(",")[0].trim().toLowerCase();
+    const m = cat.venues.get(k), here = m ? new Map([...m.entries()].filter(([id]) => !city || String(id.split("\u0001")[1] || "").toLowerCase().startsWith(city))) : null;
+    const t = top(here && here.size ? here : null); if (t) src.push({ src: "Ticketmaster", name: tidy(t.split("\u0001")[0]), w: 2 });
+    if (key && quota.ok) { try { const v = await S.findVenue(key, sp[0].s, g.city); if (v) src.push({ src: "setlist.fm", name: tidy(v.name), w: 2 }); quota.used++; } catch (e) { if (e.daily) quota.ok = false; } }
+  }
+  // Votes per exact spelling; the logged count breaks ties (and decides when no source knows it).
+  const votes = new Map(); for (const x of src) votes.set(x.name, (votes.get(x.name) || 0) + x.w);
+  const logged = new Map(); for (const x of sp) logged.set(tidy(x.s), (logged.get(tidy(x.s)) || 0) + x.n);
+  const names = [...new Set([...votes.keys(), ...logged.keys()])].sort((a, b) => (votes.get(b) || 0) - (votes.get(a) || 0) || (logged.get(b) || 0) - (logged.get(a) || 0));
+  const s = names[0];
+  return { s, from: src.filter(x => x.name === s).map(x => x.src), others: src.filter(x => x.name !== s).map(x => ({ src: x.src, name: x.name })),
+    basis: src.some(x => x.name === s) ? "sources" : "most-logged", inLog: sp.some(x => x.s === s), at: Date.now() };
+}
+async function adminSpell({ groups }){
+  const list = (Array.isArray(groups) ? groups : []).filter(g => g && /^spell:(band|venue):[0-9a-f]{16}$/.test(String(g.key || ""))).slice(0, 60);
+  const out = {}, todo = [];
+  const docs = await Promise.all(list.map(g => db.doc(`adminSpell/${g.key.replace(/:/g, "_")}`).get().catch(() => null)));
+  list.forEach((g, i) => { const d = docs[i]; if (d && d.exists) out[g.key] = d.data(); else todo.push(g); });
+  const used = await slfmToday(), key = SETLISTFM_API_KEY.value(), quota = { ok: !used.out && used.n < SL_DEEP_CAP, used: 0 };
+  for (const g of todo.slice(0, 6)) { g.kind = g.key.split(":")[1]; const r = await spellSuggest(g, key && key !== "none" ? key : "", quota).catch(() => null); if (!r) continue;
+    out[g.key] = r; if (r.from.length || quota.ok) await db.doc(`adminSpell/${g.key.replace(/:/g, "_")}`).set(r); }
+  return { sug: out, left: Math.max(0, todo.length - 6), quotaOut: !quota.ok };
+}
 async function adminMerge({ kind, to, from }){
   to = String(to || "").trim().slice(0, 120); const fromSet = new Set((Array.isArray(from) ? from : []).map(x => String(x)).filter(x => x && x !== to));
   if (!to || !fromSet.size || !["band", "venue"].includes(kind)) return { error: "Pick the spelling to keep" };
@@ -1633,7 +1680,7 @@ async function adminExport(){
   return { exportedAt: new Date().toISOString(), users: users.docs.map(d => ({ uid: d.id, profile: d.data(), shows: (byUser.get(d.id) || []).map(s => ({ id: s.id, ...s.x })) })),
     friendRequests: fr.docs.map(d => ({ id: d.id, ...d.data() })), plans: plans.docs.map(d => ({ id: d.id, ...d.data() })) };
 }
-module.exports.tourRequest = tourRequest; module.exports.adminTourDeep = adminTourDeep; module.exports.adminTourList = adminTourList;
+module.exports.tourRequest = tourRequest; module.exports.adminTourDeep = adminTourDeep; module.exports.adminTourList = adminTourList; module.exports.adminSpell = adminSpell;
 module.exports.adminMerge = adminMerge; module.exports.adminBroadcast = adminBroadcast; module.exports.adminAnnounce = adminAnnounce; module.exports.dupListings = dupListings;
 module.exports.adminOverview = adminOverview; module.exports.adminSetlistNight = adminSetlistNight; module.exports.adminDaily = adminDaily;
 

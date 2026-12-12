@@ -114,4 +114,6 @@ async function fillFromEntity(out, e, id, name, fetchImpl){
     const p18 = claim(e, "P18")[0]; if (p18 && !out.image) out.image = out.imageSmall = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(p18)}?width=960`;
   }
 }
-module.exports = { lookup, norm, bandInfo };
+// The band's name as Wikidata/Wikipedia write it (English label), or "" if no band entity matches.
+async function wikiName(name, { fetchImpl = fetch } = {}){ const hit = await findBandEntity(name, fetchImpl); const l = hit && hit.e && hit.e.labels && hit.e.labels.en; return l && l.value || ""; }
+module.exports = { lookup, norm, bandInfo, wikiName };

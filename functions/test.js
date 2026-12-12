@@ -849,5 +849,21 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     const r = await F.adminTourDeep({ band: "Polaris", step: "start" }); assert.ok(r.limit && /daily limit/.test(r.error));
     const l = await F.adminTourList(); assert.ok(l.limitOut); store.delete(`limits/slfm_${d}`); }
 
+  // 51. Suggested spellings: setlist.fm + Wikipedia outvote Ticketmaster; venues use Ticketmaster in the same city.
+  { const saved = global.fetch; const J = b => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) });
+    global.fetch = async url => { const u = String(url);
+      if (u.includes("/search/artists")) return J({ artist: [{ name: "Motionless in White", mbid: "x" }] });
+      if (u.includes("/search/venues")) return J({ venue: [{ name: "The Fillmore Philadelphia", city: { name: "Philadelphia" } }] });
+      if (u.includes("wbsearchentities")) return J({ search: [{ id: "Q1", label: "Motionless in White", description: "American metalcore band" }] });
+      if (u.includes("wbgetentities")) return J({ entities: { Q1: { labels: { en: { value: "Motionless in White" } }, claims: { P31: [{ mainsnak: { datavalue: { value: { id: "Q215380" } } } }] }, sitelinks: {} } } });
+      return J({}); };
+    store.set("catalogMonths/2027-01_PA", { data: JSON.stringify([{ l: ["Motionless In White"], v: "The Fillmore Philadelphia", y: "Philadelphia, PA" }]) });
+    const bk = "spell:band:" + "a".repeat(16), vk = "spell:venue:" + "b".repeat(16);
+    const r = await F.adminSpell({ groups: [{ key: bk, spellings: [{ s: "Motionless In White", n: 5 }, { s: "Motionless in white", n: 1 }] }, { key: vk, city: "Philadelphia, PA", spellings: [{ s: "the fillmore philadelphia", n: 3 }, { s: "Fillmore Philadelphia", n: 1 }] }] });
+    global.fetch = saved;
+    assert.strictEqual(r.sug[bk].s, "Motionless in White"); assert.deepStrictEqual(r.sug[bk].from.sort(), ["Wikipedia", "setlist.fm"]); assert.strictEqual(r.sug[bk].inLog, false);
+    assert.strictEqual(r.sug[vk].s, "The Fillmore Philadelphia"); assert.ok(store.has("adminSpell/" + bk.replace(/:/g, "_")), "saved");
+    store.delete("catalogMonths/2027-01_PA"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

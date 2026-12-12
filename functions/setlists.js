@@ -288,4 +288,11 @@ async function nightMatch(db, key, band, date, { fetchImpl, opts, now = Date.now
   await ref.set({ data, at: now, band, date });
   return data;
 }
-module.exports = { onCall, DAILY, cleanTours, mergeTours, tourKey, deepStart, deepPages, deepTours, deepResult, bandTours, nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
+// A venue as setlist.fm names it: same name (ignoring case, punctuation and "The") and, when given, the same city.
+async function findVenue(key, name, city, fetchImpl){
+  const vk = v => String(v || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
+  const j = await get(key, `/search/venues?name=${encodeURIComponent(name)}&p=1`, fetchImpl), cityName = String(city || "").split(",")[0].trim().toLowerCase();
+  const list = ((j && j.venue) || []).filter(v => vk(v.name) === vk(name));
+  return list.find(v => cityName && String((v.city || {}).name || "").toLowerCase() === cityName) || (cityName ? null : list[0]) || null;
+}
+module.exports = { findVenue, onCall, DAILY, cleanTours, mergeTours, tourKey, deepStart, deepPages, deepTours, deepResult, bandTours, nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
