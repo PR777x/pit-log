@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check", "setlistfm-check"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check"]
         default: "sync-crew-copies"
 
 jobs:
@@ -186,3 +186,16 @@ jobs:
               for (const [k, v] of r.headers) if (/rate|limit|retry|quota/i.test(k)) console.log("header", k, v);
               require("firebase-admin/app").initializeApp(); const db = require("firebase-admin/firestore").getFirestore("pit-log");
               const q = await db.collection("limits").get(); for (const d of q.docs) if (/setlist|bandTours/.test(d.id) && d.id >= "bandTours_2026-12-08" || /setlistfm_2026-12-(0[89]|1)/.test(d.id)) console.log("counter", d.id, JSON.stringify(d.data())); })().catch(e => { console.error(e.message); process.exit(1); });'
+      # Fills the suggested spellings for the admin page and prints counts only.
+      - name: Spelling suggestions
+        if: ${{ inputs.task == 'spell-check' }}
+        working-directory: functions
+        env:
+          SETLISTFM_API_KEY: ${{ secrets.SETLISTFM_API_KEY }}
+        run: |
+          node -e '
+            const F = require("./index.js");
+            (async () => { const o = await F.adminOverview(); const groups = [...o.bandDupes, ...o.venueDupes].map(g => ({ key: g.key, city: g.city || "", spellings: g.spellings }));
+              let sug = {}; for (let i = 0; i < 12; i++) { const r = await F.adminSpell({ groups: groups.filter(g => !sug[g.key]) }); Object.assign(sug, r.sug); if (!r.left || r.quotaOut) break; }
+              const v = Object.values(sug), c = {}; for (const x of v) for (const s of x.from) c[s] = (c[s] || 0) + 1;
+              console.log(`groups ${groups.length} | suggested ${v.length} | backed by a source ${v.filter(x => x.from.length).length} | most-logged only ${v.filter(x => !x.from.length).length} | new spelling not in any log ${v.filter(x => !x.inLog).length} | sources ${JSON.stringify(c)}`); })().catch(e => { console.error(e.stack || e.message); process.exit(1); });'
