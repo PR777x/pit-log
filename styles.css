@@ -1271,3 +1271,60 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 .tdold{border:1px solid var(--iron);border-left:3px solid var(--blood);padding:10px 12px;margin:8px 0;display:grid;gap:6px;justify-items:start}
 .admsug{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 2px;font-size:.92em}
 .admsug .chip{padding:3px 10px}
+
+/* ===================== Build 128: calmer, cleaner chrome ===================== */
+/* The countdown banner and the "Est. · shows deep" line only show on Home; other tabs get a slim header. */
+body:not(.tab-home) header.hero .year,body:not(.tab-home) header.hero .next{display:none}
+body:not(.tab-home) header.hero{gap:0;padding-block:4px 10px}
+@media (max-width:759px){
+  body:not(.tab-home) h1.wm .em-app{height:42px}
+  body:not(.tab-home) h1.wm .brandbtn img:not(.em-app){height:30px}
+}
+/* Desktop: the tabs sit in the header row, so content starts near the top. */
+@media (min-width:760px){
+  .wrap{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:22px;align-items:center}
+  .wrap>header.hero,.wrap>header.hero>.brand{display:contents}
+  header.hero h1.wm{grid-area:1/1/2/2;margin:0}
+  header.hero .brand-r{grid-area:1/3/2/4}
+  .wrap>nav.tabs{grid-area:1/2/2/3;margin:0;align-self:center}
+  header.hero .year{grid-area:2/1/3/-1;margin-top:16px}
+  header.hero .next{grid-area:3/1/4/-1;margin-top:12px}
+  .wrap>#annBar{grid-area:4/1/5/-1;margin-top:12px}
+  .wrap>#view{grid-area:5/1/6/-1;margin-top:18px;align-self:start}
+  nav.tabs .navhome{border-right:0;padding:10px 12px;margin:0}
+  nav.tabs .navhome img{display:none}
+  nav.tabs .navhome .tl{display:block!important;font-family:var(--f-label);font-weight:700;text-transform:uppercase;letter-spacing:.12em;font-size:14px;color:var(--dim)}
+  nav.tabs .navhome.on .tl{color:var(--bone)}
+  nav.tabs .navhome.on{border-bottom:2px solid var(--blood)}
+  h1.wm .em-app{height:50px}
+  h1.wm .brandbtn img:not(.em-app){height:40px}
+  body:not(.tab-home) h1.wm .em-app{height:44px}
+  body:not(.tab-home) h1.wm .brandbtn img:not(.em-app){height:34px}
+}
+/* Capitals only for short labels and tabs; buttons, tags and messages read in normal case. */
+.btn,.chip,.tagbtn,.tact,.crewtog,.dfbtn,.dchip,.upl,.sup,.vsum,.vgh .w,.vgh button,.lbcap .c2,.psub,.bmeta,.pwith,.idx .meta,.ticket .ttour,.vtour,.tourhead .tn,.sdgo,.sdsup,.backlink,.toast,.toast.undo button,.sortsel select,.vband .bestn{text-transform:none!important;letter-spacing:.02em!important}
+.btn{font-weight:600;font-size:15px}
+.chip{font-size:12.5px;font-weight:600}
+.vtour,.tourhead .tn,.ticket .ttour{font-size:14px}
+/* Messages: bottom left, above the tab bar, clear of the + button; normal case, one or two lines. */
+.toast{left:max(16px,env(safe-area-inset-left,0px));right:auto;transform:none;max-width:min(460px,calc(100% - 112px));text-align:left;font-family:var(--f-body);font-size:14px;line-height:1.35;padding:10px 14px;border:1px solid var(--iron);border-left:3px solid var(--blood);box-shadow:0 8px 24px rgba(0,0,0,.55);animation:toastin .18s ease-out;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.toast.undo{display:flex;-webkit-line-clamp:unset;overflow:visible}
+.toast.undo button{font-family:var(--f-label);font-weight:700;font-size:14px}
+@keyframes toastin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (min-width:760px){.toast{bottom:24px}}
+/* Get started: only the next steps show; "See all" opens the rest. */
+.gsmore{margin-top:8px;font-size:14px}
+/* Stats: one row of views, then a small year menu and crew switch. */
+.statseg{margin:14px 0 10px}
+.statbar2{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+.yearpick select{background:var(--crypt);border:1px solid var(--iron);color:var(--bone);padding:7px 30px 7px 10px;font-family:var(--f-label);font-weight:600;font-size:14px;letter-spacing:.02em}
+.crewtog.sw{gap:8px;padding:6px 10px;font-size:14px;color:var(--ash);background:none}
+.crewtog.sw .swk{position:relative;width:30px;height:17px;border-radius:9px;background:var(--iron);flex:none;transition:background .15s}
+.crewtog.sw .swk::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--bone);transition:transform .15s}
+.crewtog.sw[aria-checked="true"] .swk{background:var(--blood)}
+.crewtog.sw[aria-checked="true"] .swk::after{transform:translateX(13px)}
+.crewtog.sw[aria-checked="true"]{color:var(--bone)}
+.seg.statseg{display:flex!important;flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none}
+.seg.statseg::-webkit-scrollbar{display:none}
+.seg.statseg button{flex:1 1 auto!important;min-width:0;font-size:13px!important;padding:9px 6px!important;letter-spacing:.04em!important;border-bottom:0!important}
+.crewtog.sw{border:0}

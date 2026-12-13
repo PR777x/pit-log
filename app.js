@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=127";
+import { VENUES } from "./venues.js?v=128";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -155,6 +155,9 @@ function nameMatches(f, name){
 const sorted = () => [...S.shows].sort((a,b) => (a.date||"").localeCompare(b.date||""));
 const inYear = s => S.year === "all" || parse(s.date).y === Number(S.year);
 const years = () => [...new Set([new Date().getFullYear(), ...S.shows.map(s=>parse(s.date).y).filter(Boolean)])].sort((a,b)=>b-a);
+// Compact year menu (Stats): one small control instead of a row of buttons.
+const yearPick = () => `<label class="yearpick"><select data-yearsel aria-label="Year"><option value="all"${S.year === "all" ? " selected" : ""}>All years</option>${years().map(y => `<option value="${y}"${String(S.year) === String(y) ? " selected" : ""}>${y}</option>`).join("")}</select></label>`;
+document.addEventListener("change", e => { if (e.target.matches && e.target.matches("select[data-yearsel]")) { S.year = e.target.value; renderTab(); } });
 const yearSeg = () => `<div class="seg" role="group" aria-label="Year"><button data-year="all" aria-pressed="${S.year==="all"}">All years</button>${years().map(y=>`<button data-year="${y}" aria-pressed="${String(S.year)===String(y)}">${y}</button>`).join("")}</div>`;
 // The Shows list has its own year (starts on this year) with the choices always in view.
 const inListYear = s => S.listYear === "all" || parse(s.date).y === Number(S.listYear);
@@ -558,7 +561,7 @@ function checkNewPatches(){
 }
 function renderStats(){
   const all = sorted().filter(inYear), done = all.filter(s=>!isUpcoming(s)), up = all.filter(isUpcoming);
-  if (!S.loaded || !all.length) { $("#view").innerHTML = `<div class="filters">${yearSeg()}${crewToggle()}</div><div class="empty" style="margin-top:16px"><h3>No stats yet</h3><div>Stats build up as shows are logged.</div></div>`; return; }
+  if (!S.loaded || !all.length) { $("#view").innerHTML = `<div class="statbar2">${yearPick()}${crewToggle()}</div><div class="empty" style="margin-top:16px"><h3>No stats yet</h3><div>Stats build up as shows are logged.</div></div>`; return; }
   const bands = counts(done.flatMap(lineup)), venues = counts(done.map(s=>s.venue||"")), people = counts(done.flatMap(companions));
   const miles = done.reduce((a,s)=>a+(Number(s.miles)||0),0), tix = done.reduce((a,s)=>a+orderSpend(s),0), share = done.reduce((a,s)=>a+(perTicket(s)||0),0), withQty = done.filter(s=>Number(s.ticketQty)>0&&Number(s.ticketTotal)>0), qtySum = withQty.reduce((a,s)=>a+Number(s.ticketQty),0), avgTix = qtySum ? withQty.reduce((a,s)=>a+Number(s.ticketTotal),0)/qtySum : 0, merch = done.reduce((a,s)=>a+(Number(s.merchSpend)||0),0);
   const rated = done.filter(s=>Number(s.rating)>0);
@@ -607,7 +610,7 @@ function renderStats(){
     ${tix || merch ? "" : `<div class="ro" style="margin-top:10px">Add ticket totals and merch on your shows (under Spend and travel) and this fills in.</div>`}`;
   const body = V === "all" ? [["Overview", parts.overview], ["Bands", parts.bands], ["Map", venueMapSection()], ["Spend", parts.money], ["", patchesSection()]].map(([h, b], i) => `${i && h ? `<h2 class="stath">${h}</h2>` : ""}${b}`).join("")
     : V === "patches" ? patchesSection() : V === "map" ? venueMapSection() : parts[V];
-  $("#view").innerHTML = `<div class="filters">${yearSeg()}${crewToggle()}</div>${seg}<div class="stats" style="margin-top:0">${body}</div>`;
+  $("#view").innerHTML = `${seg}<div class="statbar2">${yearPick()}${crewToggle()}</div><div class="stats" style="margin-top:0">${body}</div>`;
   if (V === "map" || V === "all") drawVenueMap(done);
 }
 
@@ -656,6 +659,7 @@ function renderTab(){
   updateCrewBadge(); setTimeout(savePlace, 0);
   if (S.tab === "cal") { S.tab = "shows"; S.showView = "cal"; }
   for (const t of ["shows","disc","vault","stats","crew"]) $("#tab-"+t).setAttribute("aria-selected", S.tab===t);
+  document.body.classList.toggle("tab-home", S.tab === "home"); // the countdown banner and tagline only show on Home
   $("#navHome")?.classList.toggle("on", S.tab === "home"); $("#bellBtn")?.classList.toggle("on", S.tab === "inbox");
   // Keep the current tab in view (measured on the next frame, so drawing the screen isn't held up by a layout).
   requestAnimationFrame(() => { const cur = $("#tab-" + S.tab), sc = $("#tabScroll");
@@ -1797,6 +1801,7 @@ document.addEventListener("click", e => {
   else if (t.dataset.actgo) actGo(t.dataset.actgo);
   else if (t.dataset.gs) gsGo(t.dataset.gs);
   else if (t.hasAttribute("data-gshide")) gsHide();
+  else if (t.hasAttribute("data-gsall")) { S.gsAll = !S.gsAll; renderHome(); }
   else if (t.hasAttribute("data-myprofile") && S.tab === "search") { S.search.profile = null; S.search.pub = null; S.pubView = "public"; S.tab = "me"; renderTab(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-myprofile2")) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-crewtoggle")) { S.crewOn = !S.crewOn; if (S.crewOn) ensureCrewFull(); try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} renderTab(); }
@@ -1914,7 +1919,7 @@ function togetherChips(s, opts){
 /* ---------- Crew overlay (toggle) ---------- */
 function crewToggle(){
   if (!friendList().length) return "";
-  return `<button class="crewtog" data-crewtoggle aria-pressed="${!!S.crewOn}" title="Show your crew's shows">${SKULLC(S.crewOn ? "var(--moss)" : "var(--dim)")}<span>Crew shows: ${S.crewOn ? "On" : "Off"}</span></button>`;
+  return `<button class="crewtog sw" data-crewtoggle role="switch" aria-checked="${!!S.crewOn}" aria-pressed="${!!S.crewOn}" title="Include shows your crew logged that you aren't in"><span class="swk" aria-hidden="true"></span><span>Include crew shows</span></button>`;
 }
 // Friends' shows that aren't already in your log (tagged with _f = friend uid)
 function crewOverlay(){
@@ -2640,10 +2645,11 @@ function gsSteps(){
 function startChecklist(){
   if (!PROFILE || PROFILE.gsHidden || S.shows.length >= 10) return "";
   const st = gsSteps(), done = st.filter(x => x[3]).length; if (done === st.length) return "";
-  const next = st.find(x => !x[3]);
-  return `<section class="gstart" aria-label="Get started"><div class="gshead"><h3>Get started</h3><span class="lbl">${done} of ${st.length}</span><button class="linkbtn" data-gshide>Hide</button></div>
+  const next = st.find(x => !x[3]), todo = st.filter(x => !x[3]), shown = S.gsAll ? st : todo.slice(0, 2), more = st.length - shown.length;
+  return `<section class="gstart" aria-label="Get started"><div class="gshead"><h3>Get started</h3><span class="lbl">${done} of ${st.length} done</span><button class="linkbtn" data-gshide>Hide</button></div>
     <div class="gsbar"><i style="width:${Math.round(done / st.length * 100)}%"></i></div>
-    <div class="gslist">${st.map(([k, t, sub, ok]) => `<button class="gsi${ok ? " ok" : ""}${k === next[0] ? " nx" : ""}" data-gs="${k}" ${ok ? "disabled" : ""}><span class="gsck" aria-hidden="true">${ok ? "✓" : ""}</span><span><b>${esc(t)}</b>${ok ? "" : `<span class="ro">${esc(sub)}</span>`}</span>${ok ? "" : `<span class="chev" aria-hidden="true">›</span>`}</button>`).join("")}</div></section>`;
+    <div class="gslist">${shown.map(([k, t, sub, ok]) => `<button class="gsi${ok ? " ok" : ""}${k === next[0] ? " nx" : ""}" data-gs="${k}" ${ok ? "disabled" : ""}><span class="gsck" aria-hidden="true">${ok ? "✓" : ""}</span><span><b>${esc(t)}</b>${ok ? "" : `<span class="ro">${esc(sub)}</span>`}</span>${ok ? "" : `<span class="chev" aria-hidden="true">›</span>`}</button>`).join("")}</div>
+    ${more > 0 || S.gsAll ? `<button type="button" class="linkbtn gsmore" data-gsall>${S.gsAll ? "Show less" : `See all ${st.length} steps`}</button>` : ""}</section>`;
 }
 async function gsHide(){ PROFILE.gsHidden = true; cacheProfile(); renderHome(); toastUndo("Checklist hidden", async () => { PROFILE.gsHidden = false; cacheProfile(); renderHome(); await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: false }); });
   try { await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: true }); } catch (_) {} }

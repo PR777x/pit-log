@@ -396,10 +396,11 @@ function gsSteps(){
 function startChecklist(){
   if (!PROFILE || PROFILE.gsHidden || S.shows.length >= 10) return "";
   const st = gsSteps(), done = st.filter(x => x[3]).length; if (done === st.length) return "";
-  const next = st.find(x => !x[3]);
-  return `<section class="gstart" aria-label="Get started"><div class="gshead"><h3>Get started</h3><span class="lbl">${done} of ${st.length}</span><button class="linkbtn" data-gshide>Hide</button></div>
+  const next = st.find(x => !x[3]), todo = st.filter(x => !x[3]), shown = S.gsAll ? st : todo.slice(0, 2), more = st.length - shown.length;
+  return `<section class="gstart" aria-label="Get started"><div class="gshead"><h3>Get started</h3><span class="lbl">${done} of ${st.length} done</span><button class="linkbtn" data-gshide>Hide</button></div>
     <div class="gsbar"><i style="width:${Math.round(done / st.length * 100)}%"></i></div>
-    <div class="gslist">${st.map(([k, t, sub, ok]) => `<button class="gsi${ok ? " ok" : ""}${k === next[0] ? " nx" : ""}" data-gs="${k}" ${ok ? "disabled" : ""}><span class="gsck" aria-hidden="true">${ok ? "✓" : ""}</span><span><b>${esc(t)}</b>${ok ? "" : `<span class="ro">${esc(sub)}</span>`}</span>${ok ? "" : `<span class="chev" aria-hidden="true">›</span>`}</button>`).join("")}</div></section>`;
+    <div class="gslist">${shown.map(([k, t, sub, ok]) => `<button class="gsi${ok ? " ok" : ""}${k === next[0] ? " nx" : ""}" data-gs="${k}" ${ok ? "disabled" : ""}><span class="gsck" aria-hidden="true">${ok ? "✓" : ""}</span><span><b>${esc(t)}</b>${ok ? "" : `<span class="ro">${esc(sub)}</span>`}</span>${ok ? "" : `<span class="chev" aria-hidden="true">›</span>`}</button>`).join("")}</div>
+    ${more > 0 || S.gsAll ? `<button type="button" class="linkbtn gsmore" data-gsall>${S.gsAll ? "Show less" : `See all ${st.length} steps`}</button>` : ""}</section>`;
 }
 async function gsHide(){ PROFILE.gsHidden = true; cacheProfile(); renderHome(); toastUndo("Checklist hidden", async () => { PROFILE.gsHidden = false; cacheProfile(); renderHome(); await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: false }); });
   try { await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: true }); } catch (_) {} }

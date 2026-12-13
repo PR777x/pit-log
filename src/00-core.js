@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=127";
+import { VENUES } from "./venues.js?v=128";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -155,6 +155,9 @@ function nameMatches(f, name){
 const sorted = () => [...S.shows].sort((a,b) => (a.date||"").localeCompare(b.date||""));
 const inYear = s => S.year === "all" || parse(s.date).y === Number(S.year);
 const years = () => [...new Set([new Date().getFullYear(), ...S.shows.map(s=>parse(s.date).y).filter(Boolean)])].sort((a,b)=>b-a);
+// Compact year menu (Stats): one small control instead of a row of buttons.
+const yearPick = () => `<label class="yearpick"><select data-yearsel aria-label="Year"><option value="all"${S.year === "all" ? " selected" : ""}>All years</option>${years().map(y => `<option value="${y}"${String(S.year) === String(y) ? " selected" : ""}>${y}</option>`).join("")}</select></label>`;
+document.addEventListener("change", e => { if (e.target.matches && e.target.matches("select[data-yearsel]")) { S.year = e.target.value; renderTab(); } });
 const yearSeg = () => `<div class="seg" role="group" aria-label="Year"><button data-year="all" aria-pressed="${S.year==="all"}">All years</button>${years().map(y=>`<button data-year="${y}" aria-pressed="${String(S.year)===String(y)}">${y}</button>`).join("")}</div>`;
 // The Shows list has its own year (starts on this year) with the choices always in view.
 const inListYear = s => S.listYear === "all" || parse(s.date).y === Number(S.listYear);

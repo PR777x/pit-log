@@ -49,7 +49,7 @@ function togetherChips(s, opts){
 /* ---------- Crew overlay (toggle) ---------- */
 function crewToggle(){
   if (!friendList().length) return "";
-  return `<button class="crewtog" data-crewtoggle aria-pressed="${!!S.crewOn}" title="Show your crew's shows">${SKULLC(S.crewOn ? "var(--moss)" : "var(--dim)")}<span>Crew shows: ${S.crewOn ? "On" : "Off"}</span></button>`;
+  return `<button class="crewtog sw" data-crewtoggle role="switch" aria-checked="${!!S.crewOn}" aria-pressed="${!!S.crewOn}" title="Include shows your crew logged that you aren't in"><span class="swk" aria-hidden="true"></span><span>Include crew shows</span></button>`;
 }
 // Friends' shows that aren't already in your log (tagged with _f = friend uid)
 function crewOverlay(){
