@@ -1445,16 +1445,16 @@ body:has(#pselbar) nav.tabs .add{display:none!important}
 .feedsort select{background:var(--crypt);border:1px solid var(--iron);color:var(--bone);padding:7px 28px 7px 10px;font-family:var(--f-label);font-weight:600;font-size:14px;max-width:220px}
 .tixwarn{font-size:13px;line-height:1.4;color:#e09a5a;border-left:3px solid rgba(201,118,47,.8);background:rgba(201,118,47,.08);padding:6px 10px;margin:6px 0}
 
-/* Follow / Bucket list control (trackBtns): Bucket list is the elevated, red state; Follow is the outlined one. */
+/* Follow / Bucket list control (trackBtns): at most one button is lit. Following = solid bone, Bucket list = solid red,
+   unlit = dim outline, so the state reads at a glance. */
 .track{display:inline-flex;gap:6px;align-items:stretch;flex-wrap:nowrap}
-.track .btn.tkb{white-space:nowrap;text-align:center;justify-content:center}
-.track .tkb.on{border-color:var(--bone);color:var(--bone)}
-.track .tkb.inc{opacity:.75}
-.track .tkb.bk.on,.track .btn.tkb.bk.on{background:var(--blood);border-color:var(--blood);color:#fff}
-.track.mini .tkb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:56px;min-height:48px;padding:4px 2px;background:none;border:1px solid var(--iron);color:var(--ash);font:inherit;cursor:pointer}
+.track .btn.tkb{white-space:nowrap;text-align:center;justify-content:center;color:var(--ash);border-color:var(--iron)}
+.track .tkb.on{background:var(--bone);border-color:var(--bone);color:#140f10}
+.track .tkb.bk.on{background:var(--blood);border-color:var(--blood);color:#fff}
+.track.mini .tkb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:60px;min-height:48px;padding:4px 2px;background:none;border:1px dashed var(--iron);color:var(--ash);font:inherit;cursor:pointer}
 .track.mini .tkb i{font-style:normal;font-size:18px;line-height:1}
-.track.mini .tkb span{font-family:var(--f-label);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
-.track.mini .tkb.on{color:var(--bone);border-color:var(--bone)}
+.track.mini .tkb span{font-family:var(--f-label);font-size:10px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.track.mini .tkb.on{background:var(--bone);border:1px solid var(--bone);color:#140f10}
 .track.mini .tkb.bk.on{background:var(--blood);border-color:var(--blood);color:#fff}
 .bandcard{display:flex;align-items:center;gap:8px;cursor:default}
 .bandcard .bc-main{flex:1;min-width:0;display:grid;gap:4px;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer}

@@ -894,15 +894,11 @@ exports.onLike = onDocumentCreated({ document: "showLikes/{key}/u/{uid}", databa
 });
 // Hourly, in each person's own time zone: "tonight" at noon, tickets going on sale within the hour,
 // and new tour dates for bucket-list and followed bands at 10 AM. Only for people with notifications on.
-/* Bands someone wants new-date alerts for: bucket list, bands they follow, and bands they rated 4+ skulls
-   (unless they unfollowed them). */
+/* Bands someone wants new-date alerts for: their bucket list and the bands they follow. (Bands rated 4+ skulls used
+   to be followed automatically; that followed too many good-but-not-must-see bands, so following is only by choice.) */
 async function alertBands(uid, d){
   const off = new Set(Array.isArray(d.followOff) ? d.followOff : []), want = new Set();
   for (const b of [...(Array.isArray(d.bucket) ? d.bucket : []), ...(Array.isArray(d.follow) ? d.follow : [])]) { const k = C.normBand(b); if (k && !off.has(k)) want.add(k); }
-  const s = await db.collection(`users/${uid}/shows`).get(), sum = new Map();
-  for (const x of s.docs.map(y => y.data())) { const br = x.bandRatings || {};
-    for (const b of L.lineup(x)) { const r = Number(br[b]) || 0; if (!r) continue; const k = C.normBand(b), e = sum.get(k) || [0, 0]; e[0] += r; e[1]++; sum.set(k, e); } }
-  for (const [k, [t, n]] of sum) if (t / n >= 4 && !off.has(k)) want.add(k);
   return want;
 }
 module.exports.alertBands = alertBands;

@@ -56,9 +56,11 @@ require('./run.js')(async (p, shot) => {
     const st = () => p.evaluate(n => ({ f: (window.__STORE['users/me'].follow || []).includes(n), b: window.__STORE['users/me'].bucket.includes(n) }), b), sel = k => `.bandcard .track[data-tband="${b}"] [data-trk="${k}"]`;
     await p.click(sel('follow')); await p.waitForTimeout(300); assert.deepStrictEqual(await st(), { f: true, b: false }, 'follow from the list');
     await p.click(sel('bucket')); await p.waitForTimeout(300); assert.deepStrictEqual(await st(), { f: false, b: true }, 'bucket list replaces follow');
-    assert.ok(await has(sel('follow') + '[aria-pressed="true"]'), 'bucket list counts as following'); await shot('bands-track');
-    await p.click(sel('bucket')); await p.waitForTimeout(300); assert.deepStrictEqual(await st(), { f: true, b: false }, 'off the bucket list: still following');
-    await p.click(sel('follow')); await p.waitForTimeout(300); assert.deepStrictEqual(await st(), { f: false, b: false }, 'unfollow'); });
+    assert.ok(await has(sel('follow') + '[aria-pressed="false"]') && await has(sel('bucket') + '[aria-pressed="true"]'), 'only one state lit'); await shot('bands-track');
+    await p.click(sel('follow')); await p.waitForTimeout(300); assert.deepStrictEqual(await st(), { f: true, b: false }, 'switch down to Following');
+    await p.click(sel('follow')); await p.waitForTimeout(300); assert.deepStrictEqual(await st(), { f: false, b: false }, 'unfollow');
+    await p.click(sel('bucket')); await p.waitForTimeout(300); await p.click(sel('bucket')); await p.waitForTimeout(300); assert.deepStrictEqual(await st(), { f: false, b: false }, 'bucket list off: neither');
+    assert.ok(await p.evaluate(() => !document.querySelector('.bandcard .track.mini[data-tband="Imminence"] .on')), 'a 5-skull band is not followed on its own'); });
   await step('poster offer tag + accept', async () => {
     await p.click('#tab-shows'); await p.waitForTimeout(400); await p.evaluate(() => document.querySelector('[data-lyear="all"]')?.click()); await p.waitForTimeout(400);
     const card = p.locator('.ticket', { hasText: 'Converge' }).first(); assert.ok(/Poster available/i.test(await card.textContent()));
@@ -164,7 +166,7 @@ require('./run.js')(async (p, shot) => {
     assert.ok(await p.evaluate(() => window.__STORE['users/me'].bucket.includes('Band 3') && !window.__STORE['users/me'].follow.includes('Band 3')), 'moved to bucket list, no longer followed');
     assert.ok(!(await has('.follow .track[data-tband="Band 3"]')), 'gone from Following');
     await p.click('.follow .track[data-tband="Spiritbox"] [data-trk="follow"]'); await p.waitForTimeout(400);
-    assert.ok(await p.evaluate(() => !window.__STORE['users/me'].follow.includes('Spiritbox') && window.__STORE['users/me'].followOff.includes('spiritbox')), 'unfollowed from the list'); await p.click('[data-undo]'); await p.waitForTimeout(400);
+    assert.ok(await p.evaluate(() => !window.__STORE['users/me'].follow.includes('Spiritbox')), 'unfollowed from the list'); await p.click('[data-undo]'); await p.waitForTimeout(400);
     assert.ok(await p.evaluate(() => window.__STORE['users/me'].follow.includes('Spiritbox')), 'undo brings it back'); });
   await step('hidden suggestions', async () => { await p.click('#acct'); await p.click('[data-msettings]'); await p.waitForTimeout(400); await p.click('[data-setsec="display"]'); await p.waitForTimeout(400);
     assert.ok(await has('[data-likeun="Band 9"]'), 'hidden band listed'); await p.click('[data-likeun="Band 9"]'); await p.waitForTimeout(400);

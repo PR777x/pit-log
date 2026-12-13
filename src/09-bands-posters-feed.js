@@ -30,41 +30,42 @@ document.addEventListener("toggle", e => { const d = e.target; if (!d || !d.data
   if (d.open) { RECENT.open.add(k); const box = d.querySelector(".brecent"); if (box && !box.innerHTML.trim()) box.innerHTML = recentBody(name); } else RECENT.open.delete(k); }, true);
 /* Following a band: new tour dates near you as a phone alert. Bands you rate 4+ skulls are followed unless you unfollow them. */
 function bandAvg(name){ const k = normBand(name); const r = S.shows.filter(s => !isUpcoming(s)).map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean); return r.length ? r.reduce((a, b) => a + b, 0) / r.length : 0; }
-function follows(name, avg){ const k = normBand(name); if ((PROFILE.followOff || []).includes(k)) return false; return (PROFILE.follow || []).some(b => normBand(b) === k) || (avg || 0) >= 4; }
+// Followed = you chose to follow them (a high rating no longer follows a band on its own).
+function follows(name){ const k = normBand(name); if ((PROFILE.followOff || []).includes(k)) return false; return (PROFILE.follow || []).some(b => normBand(b) === k); }
 /* ---------- Follow and Bucket list: one control, everywhere a band shows up ----------
-   Bucket list is an elevated Follow: it gets everything Follow does (new tour dates near you, in Discover, Just
-   announced, the Sunday recap and on your phone), plus the top spot in those lists and the On sale now tracker.
-   States: "" (neither), "follow", "bucket". Follow tap: on/off (from Bucket list it turns both off).
-   Bucket list tap: on, or off back down to Follow. Bands rated 4+ skulls count as followed until you unfollow them. */
-function trackOf(name, avg){ const k = normBand(name);
+   A band is exactly one of: neither, Following, or Bucket list, and only that one button is lit. Bucket list is the
+   step up from Following: it gets everything Following does (new tour dates near you in Discover, Just announced,
+   the Sunday recap and on your phone) plus the top of every list and the On sale now tracker. Tap the lit button to
+   turn it off; tap the other one to switch. */
+function trackOf(name){ const k = normBand(name);
   if (bucketOf(PROFILE).some(b => normBand(b) === k)) return "bucket";
-  return follows(name, avg == null ? bandAvg(name) : avg) ? "follow" : ""; }
-function trackBtns(name, v, avg){
-  const st = trackOf(name, avg), f = st !== "", b = st === "bucket", n = esc(name);
-  const fl = b ? "★ Following" : f ? "★ Following" : "☆ Follow", bl = b ? "✓ Bucket list" : "+ Bucket list";
-  if (v === "mini") return `<span class="track mini" data-tband="${n}" data-tv="mini" role="group" aria-label="${n}">
-    <button type="button" class="tkb${f ? " on" : ""}${b ? " inc" : ""}" data-trk="follow" aria-pressed="${f}" aria-label="${f ? "Unfollow" : "Follow"} ${n}"><i>${f ? "★" : "☆"}</i><span>${f ? "Following" : "Follow"}</span></button>
-    <button type="button" class="tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${b ? "Take " + n + " off your bucket list" : "Add " + n + " to your bucket list"}"><i>${b ? "✓" : "+"}</i><span>Bucket</span></button></span>`;
-  return `<span class="track" data-tband="${n}" data-tv="${v || "full"}" role="group" aria-label="${n}">
-    <button type="button" class="btn sm tkb${f ? " on" : ""}${b ? " inc" : ""}" data-trk="follow" aria-pressed="${f}">${fl}</button>
-    <button type="button" class="btn sm tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}">${bl}</button></span>`;
+  return follows(name) ? "follow" : ""; }
+function trackBtns(name, v){
+  const st = trackOf(name), f = st === "follow", b = st === "bucket", n = esc(name);
+  const fa = f ? `Stop following ${n}` : b ? `Move ${n} from your bucket list to Following` : `Follow ${n}`, ba = b ? `Take ${n} off your bucket list` : `Add ${n} to your bucket list`;
+  if (v === "mini") return `<span class="track mini st-${st || "none"}" data-tband="${n}" data-tv="mini" role="group" aria-label="${n}">
+    <button type="button" class="tkb${f ? " on" : ""}" data-trk="follow" aria-pressed="${f}" aria-label="${fa}"><i>${f ? "★" : "☆"}</i><span>${f ? "Following" : "Follow"}</span></button>
+    <button type="button" class="tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${ba}"><i>${b ? "✓" : "+"}</i><span>${b ? "Bucket list" : "Bucket"}</span></button></span>`;
+  return `<span class="track st-${st || "none"}" data-tband="${n}" data-tv="${v || "full"}" role="group" aria-label="${n}">
+    <button type="button" class="btn sm tkb${f ? " on" : ""}" data-trk="follow" aria-pressed="${f}" aria-label="${fa}">${f ? "★ Following" : "☆ Follow"}</button>
+    <button type="button" class="btn sm tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${ba}">${b ? "✓ Bucket list" : "+ Bucket list"}</button></span>`;
 }
-const TRACK_HELP = "Follow: new tour dates near you. Bucket list: the same, plus top of every list and the On sale now tracker.";
+const TRACK_HELP = "Following: new tour dates near you. Bucket list: a step up, with the same alerts plus the top of every list and the On sale now tracker.";
 async function setTrack(name, next, quiet){
   const k = normBand(name), old = { bucket: bucketOf(PROFILE).slice(), follow: (PROFILE.follow || []).slice(), followOff: (PROFILE.followOff || []).slice() };
   const was = trackOf(name);
   let bucket = old.bucket.filter(b => normBand(b) !== k), follow = old.follow.filter(b => normBand(b) !== k), off = old.followOff.filter(x => x !== k);
   if (next === "bucket") { if (bucket.length >= 50) { toast("Bucket list is full (50 bands)"); return; } bucket.push(name); }
   else if (next === "follow") follow.push(name);
-  else off.push(k); // neither: also stops the automatic follow for bands rated 4+
   const v = { bucket, follow: follow.slice(-300), followOff: off.slice(-300) };
   const put = async val => { Object.assign(PROFILE, val); cacheProfile(); refreshTrack(name);
     try { await updateDoc(doc(fdb, "users", ME.uid), val); } catch (e) { handleWriteErr(e); } };
   await put(v);
   if (quiet) return;
   const where = alertsOn() ? "New tour dates near you go to your phone" : "New dates show in Discover and your Sunday recap";
-  const msg = next === "bucket" ? `${name} is on your bucket list. ${where}.` : next === "follow" ? (was === "bucket" ? `${name} is off your bucket list. Still following.` : `Following ${name}. ${where}.`)
-    : was === "bucket" ? `${name} is off your bucket list and unfollowed` : `Unfollowed ${name}`;
+  const msg = next === "bucket" ? (was === "follow" ? `${name} moved up to your bucket list` : `${name} is on your bucket list. ${where}.`)
+    : next === "follow" ? (was === "bucket" ? `${name} moved from your bucket list to Following` : `Following ${name}. ${where}.`)
+    : was === "bucket" ? `${name} is off your bucket list` : `Not following ${name}`;
   toastUndo(msg, () => put(old));
 }
 // Redraw every control for that band in place (keeps scroll), then the screens whose lists depend on it.
@@ -77,8 +78,8 @@ document.addEventListener("click", e => {
   const b = e.target.closest && e.target.closest("[data-trk]"); if (!b) return; const box = b.closest(".track"); if (!box) return;
   e.preventDefault(); e.stopPropagation();
   const name = box.dataset.tband, st = trackOf(name);
-  if (b.dataset.trk === "follow") setTrack(name, st ? "" : "follow");
-  else setTrack(name, st === "bucket" ? "follow" : "bucket");
+  const want = b.dataset.trk === "follow" ? "follow" : "bucket";
+  setTrack(name, st === want ? "" : want);
 }, true);
 
 function renderBand(){
@@ -111,7 +112,7 @@ function renderBand(){
         ${I && I.genres && I.genres.length ? `<div class="tagrow">${I.genres.map(g => `<span class="chip dim">${esc(g)}</span>`).join("")}</div>` : ""}</div></section>
     <div class="tagrow">${link(spotifyUrl(name) && (I && I.links && I.links.spotify || spotifyUrl(name)), "▶ Spotify")}${I && I.links ? link(I.links.site, "Website") + link(I.links.instagram, "Instagram") + link(I.links.bandcamp, "Bandcamp") + link(I.links.youtube, "YouTube") : ""}
 </div>
-    <div class="btrack">${trackBtns(name, "full", avgB)}<div class="ro">${!inBucket && seen.length && follows(name, avgB) && !(PROFILE.follow || []).some(b => normBand(b) === k) ? `Following because you rated them ${fmtRating(avgB)}. ` : ""}${TRACK_HELP}</div></div>
+    <div class="btrack">${trackBtns(name, "full")}<div class="ro">${TRACK_HELP}</div></div>
     ${I && I.about ? `<section class="sect"><h3>About</h3><p class="babout">${esc(I.about)}</p>${I.wiki ? `<div class="ro">From <a href="${esc(I.wiki)}" target="_blank" rel="noopener">Wikipedia</a>${I.image ? `, photo ${I.imageCredit === "your Vault" ? "from your Vault" : "via " + esc(I.imageCredit || "Wikimedia Commons")}` : ""}.</div>` : ""}</section>` : ready && !I.found ? `<div class="ro" style="margin-top:8px">No profile found for this band yet.</div>` : ""}
     <section class="sect"><h3>You and ${esc((I && I.name) || name)}</h3>
       ${seen.length || coming.length ? `<div class="tiles">${tile("Times seen", seen.length)}${tile("As headliner", head)}${tile("First seen", seen.length ? parse(seen[seen.length - 1].date).y : "–")}${tile("Your rating", avgB ? fmtRating(avgB) : "–")}</div>
