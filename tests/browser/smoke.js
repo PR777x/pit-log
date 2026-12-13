@@ -87,6 +87,10 @@ require('./run.js')(async (p, shot) => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     await p.setInputFiles('[data-tixfile]', { name: 'ticket.png', mimeType: 'image/png', buffer: png });
     await p.waitForSelector('[data-tixopen]', { timeout: 8000 }); assert.ok(/Ticket 1/.test(await p.textContent('.tixstrip')));
+    await p.selectOption('[data-tixfrom]', 'AXS'); await p.waitForTimeout(300); await p.evaluate(() => document.getElementById('vj-tix').scrollIntoView()); await shot('ticket-box');
+    const priv = await p.evaluate(() => Object.entries(window.__STORE).filter(([k]) => /^users\/me\/private\/tix_/.test(k)).map(([, v]) => v));
+    assert.ok(priv.length === 1 && priv[0].from === 'AXS' && priv[0].tickets.length === 1, 'ticket and source in the private doc');
+    assert.ok(await p.evaluate(() => Object.entries(window.__STORE).filter(([k]) => /^users\/me\/shows\//.test(k)).every(([, v]) => !(v.tickets || []).length && !v.from)), 'nothing on the show doc crew can read');
     await p.click('[data-tixopen]'); await p.waitForSelector('.tixview img'); await shot('ticket-view'); await p.click('[data-tixclose]'); await p.click('[data-close]');
   });
   await step('venue page', async () => {

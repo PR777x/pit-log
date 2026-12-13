@@ -272,12 +272,32 @@ async function lbRemove(){
 
 
 /* ---------- Ticket wallet ----------
-   A screenshot or PDF of your ticket, kept with an upcoming show and only visible to you. Images are kept sharp
-   (barcodes need it); HEIC photos are converted to JPEG. Show day opens it full screen. */
+   A screenshot or PDF of your ticket and where you bought it, kept in a private document (users/{uid}/private/tix_<show>)
+   that only you can read: your crew can read your shows, but never this. Images are kept sharp (barcodes need it);
+   HEIC photos become JPEG. Show day opens the ticket full screen. */
 const MAX_TICKET = 10 * 1024 * 1024;
+const TIX_FROM = ["Ticketmaster", "Live Nation", "AXS", "DICE", "Eventbrite", "See Tickets", "Etix", "Ticketweb", "Tixr", "SeatGeek", "StubHub", "Vivid Seats", "Venue box office", "From a friend"];
+const TIXP = new Map();
+const tixRef = id => doc(fdb, "users", ME.uid, "private", "tix_" + id);
+function tixOf(id){
+  if (TIXP.has(id)) { const v = TIXP.get(id); return v === "loading" ? null : v; }
+  TIXP.set(id, "loading");
+  (async () => {
+    let v = {}; try { const d = await getDoc(tixRef(id)); v = d.exists() ? d.data() : {}; } catch (_) {}
+    // Tickets saved on the show itself (Build 132, before they moved here) are moved into the private document.
+    const s = S.shows.find(x => x.id === id);
+    if (s && Array.isArray(s.tickets) && s.tickets.length) { v = { ...v, tickets: [...(v.tickets || []), ...s.tickets] }; try { await setDoc(tixRef(id), v, { merge: true }); await updateDoc(myShow(id), { tickets: [] }); s.tickets = []; } catch (_) {} }
+    TIXP.set(id, v); tixRedraw(id);
+  })();
+  return null;
+}
+function tixRedraw(id){ if (S.tab === "showday" && S.showDayId === id) renderShowDay(); else if (S.open === id && draft && !S.editing) renderSheet(); }
+async function saveTix(id, patch){
+  const cur = tixOf(id) || {}, v = { ...cur, ...patch }; TIXP.set(id, v); tixRedraw(id);
+  try { await setDoc(tixRef(id), v); return true; } catch (e) { handleWriteErr(e); return false; }
+}
 async function addTickets(showId, files){
-  const s = S.shows.find(x => x.id === showId); if (!s || !files.length) return;
-  const out = [];
+  if (!files.length) return; const out = [];
   for (const f0 of files.slice(0, 6)) {
     try {
       const pdf = f0.type === "application/pdf" || /\.pdf$/i.test(f0.name || "");
@@ -292,32 +312,37 @@ async function addTickets(showId, files){
     } catch (e) { console.error(e); toast(e && e.code === "storage/unauthorized" ? "Couldn't save that file type yet. Try a screenshot." : "Couldn't save the ticket. Check your connection."); }
   }
   if (!out.length) return;
-  const tickets = [...(s.tickets || []), ...out];
-  try { await updateDoc(myShow(s.id), { tickets }); s.tickets = tickets; if (draft && draft.id === s.id) { draft.tickets = tickets; renderSheet(); } if (S.tab === "showday") renderShowDay(); toast(out.length > 1 ? `${out.length} tickets saved` : "Ticket saved. It'll be on Show day."); }
-  catch (e) { handleWriteErr(e); }
+  const cur = tixOf(showId) || {};
+  if (await saveTix(showId, { tickets: [...(cur.tickets || []), ...out] })) toast(out.length > 1 ? `${out.length} tickets saved` : "Ticket saved. It'll be on Show day.");
 }
 async function removeTicket(showId, i){
-  const s = S.shows.find(x => x.id === showId); if (!s) return; const t = (s.tickets || [])[i]; if (!t) return;
-  const tickets = s.tickets.filter((_, j) => j !== i);
-  try { await updateDoc(myShow(s.id), { tickets }); s.tickets = tickets; if (draft && draft.id === s.id) { draft.tickets = tickets; renderSheet(); } if (S.tab === "showday") renderShowDay(); removeFile(t.path); toast("Ticket removed"); }
-  catch (e) { handleWriteErr(e); }
+  const cur = tixOf(showId) || {}, t = (cur.tickets || [])[i]; if (!t) return;
+  if (await saveTix(showId, { tickets: cur.tickets.filter((_, j) => j !== i) })) { removeFile(t.path); toast("Ticket removed"); }
 }
 function openTicket(showId, i){
-  const s = S.shows.find(x => x.id === showId); const list = (s && s.tickets) || []; const t = list[i || 0]; if (!t) return;
+  const s = S.shows.find(x => x.id === showId), list = ((tixOf(showId) || {}).tickets) || [], t = list[i || 0]; if (!t) return;
   if (t.type === "pdf") { window.open(t.url, "_blank", "noopener"); return; }
   const root = $("#modalRoot");
-  root.innerHTML = `<div class="modal tixview" role="dialog" aria-modal="true" aria-label="Your ticket"><div class="tixbox"><div class="tixtop"><span class="lbl">${esc(headline(s))} · ticket ${(i || 0) + 1} of ${list.length}</span><button class="btn ghost sm" data-tixclose>Close</button></div>
+  root.innerHTML = `<div class="modal tixview" role="dialog" aria-modal="true" aria-label="Your ticket"><div class="tixbox"><div class="tixtop"><span class="lbl">${esc(headline(s || {}))} · ticket ${(i || 0) + 1} of ${list.length}</span><button class="btn ghost sm" data-tixclose>Close</button></div>
     <img src="${esc(t.url)}" alt="Your ticket"><div class="ro">Turn your screen brightness up so the scanner can read it.</div>
     ${list.length > 1 ? `<div class="tagrow">${list.map((_, j) => `<button class="chip${j === (i || 0) ? " on" : ""}" data-tixgo="${j}">Ticket ${j + 1}</button>`).join("")}</div>` : ""}</div></div>`;
   root.onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.hasAttribute("data-tixclose")) { root.innerHTML = ""; root.onclick = null; } else if (b.dataset.tixgo) openTicket(showId, Number(b.dataset.tixgo)); };
 }
-// The wallet strip on a show page and on Show day.
+const hasTickets = s => !!(((tixOf(s.id) || {}).tickets || []).length);
+// The private ticket box on a show page and on Show day: where you bought it, plus the ticket files (upcoming shows).
 function ticketStrip(s, opts = {}){
-  const list = s.tickets || [];
-  return `<div class="tixstrip">${list.map((t, i) => `<span class="tixitem"><button class="chip tixopen" data-tixopen="${esc(s.id)}:${i}">${t.type === "pdf" ? "PDF" : "Ticket"} ${i + 1}</button>${opts.edit ? `<button class="tixdel" data-tixdel="${esc(s.id)}:${i}" aria-label="Remove ticket ${i + 1}">×</button>` : ""}</span>`).join("")}
-    <label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : "Add your ticket"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Add a ticket screenshot or PDF"></label></div>`;
+  const v = tixOf(s.id); if (!v) return `<div class="ro">Loading…</div>`;
+  const list = v.tickets || [], from = v.from || "", known = !from || TIX_FROM.includes(from), up = isUpcoming(s) || s.date === todayISO;
+  return `<label class="field tixfrom"><span class="lbl">Bought from</span><select data-tixfrom="${esc(s.id)}" aria-label="Where you bought the tickets"><option value="">Not set</option>${TIX_FROM.map(x => `<option${x === from ? " selected" : ""}>${esc(x)}</option>`).join("")}<option value="__other"${!known ? " selected" : ""}>Somewhere else…</option></select></label>
+    ${!known ? `<input class="tixother" data-tixother="${esc(s.id)}" value="${esc(from)}" maxlength="60" placeholder="Where?" aria-label="Where you bought the tickets">` : ""}
+    ${up || list.length ? `<div class="tixstrip">${list.map((t, i) => `<span class="tixitem"><button class="chip tixopen" data-tixopen="${esc(s.id)}:${i}">${t.type === "pdf" ? "PDF" : "Ticket"} ${i + 1}</button>${opts.edit ? `<button class="tixdel" data-tixdel="${esc(s.id)}:${i}" aria-label="Remove ticket ${i + 1}">×</button>` : ""}</span>`).join("")}
+      ${up ? `<label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : "Add your ticket"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Add a ticket screenshot or PDF"></label>` : ""}</div>` : ""}`;
 }
-document.addEventListener("change", e => { const id = e.target.dataset && e.target.dataset.tixfile; if (!id) return; const files = [...(e.target.files || [])]; e.target.value = ""; addTickets(id, files); });
+document.addEventListener("change", e => { const t = e.target, ds = t.dataset || {};
+  if (ds.tixfile) { const files = [...(t.files || [])]; t.value = ""; addTickets(ds.tixfile, files); }
+  else if (ds.tixfrom) { if (t.value === "__other") { const cur = tixOf(ds.tixfrom) || {}; TIXP.set(ds.tixfrom, { ...cur, from: cur.from && !TIX_FROM.includes(cur.from) ? cur.from : " " }); tixRedraw(ds.tixfrom); setTimeout(() => { const i = document.querySelector(`[data-tixother="${CSS.escape(ds.tixfrom)}"]`); if (i) { i.value = ""; i.focus(); } }, 50); }
+    else saveTix(ds.tixfrom, { from: t.value }).then(ok => ok && toast("Saved")); }
+  else if (ds.tixother) saveTix(ds.tixother, { from: t.value.trim().slice(0, 60) }).then(ok => ok && toast("Saved")); });
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tixopen],[data-tixdel]"); if (!b || b.closest("#modalRoot")) return;
   const [id, i] = (b.dataset.tixopen || b.dataset.tixdel).split(":"); if (b.dataset.tixopen) openTicket(id, Number(i)); else removeTicket(id, Number(i)); });
 

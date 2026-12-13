@@ -1364,7 +1364,7 @@ body[data-tab="settings"] nav.tabs .add,body[data-tab="inbox"] nav.tabs .add,bod
 .vjump::-webkit-scrollbar{display:none}
 .vjump button{flex:none;background:var(--void);border:1px solid var(--iron);border-radius:999px;padding:6px 14px;color:var(--ash);font-family:var(--f-label);font-weight:600;font-size:14px}
 .vjump button:hover{color:var(--bone);border-color:var(--blood)}
-#vj-bill,#vj-setlist,#vj-media,#vj-crew,#vj-cmts{scroll-margin-top:56px}
+#vj-bill,#vj-setlist,#vj-media,#vj-crew,#vj-cmts,#vj-tix{scroll-margin-top:56px}
 .tourcard.haspv{border-left-color:rgba(236,228,212,.35)!important}
 
 /* ===================== Build 130: backfill and multi-select ===================== */
@@ -1422,3 +1422,5 @@ body:has(#pselbar) nav.tabs .add{display:none!important}
 .slcand .chip{cursor:pointer;color:var(--bone)}
 .sdslform{margin-top:6px}
 .vaddp{margin-top:8px}
+.tixfrom{max-width:320px;margin:4px 0 8px}
+.tixother{max-width:320px;margin:0 0 8px}

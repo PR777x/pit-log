@@ -667,6 +667,8 @@ async function deleteAccount(uid){
   await wipe(db.collection(`users/${uid}/inbox`));
   await wipe(db.collection(`users/${uid}/activity`));
   await wipe(db.collection(`users/${uid}/push`));
+  await wipe(db.collection(`users/${uid}/private`));
+  await wipe(db.collection(`users/${uid}/prefs`));
   await wipe(db.collection("publicShows").where("ownerUid", "==", uid));
   await wipe(db.collection("handles").where("uid", "==", uid));
   await wipe(db.collection("friendRequests").where("from", "==", uid));

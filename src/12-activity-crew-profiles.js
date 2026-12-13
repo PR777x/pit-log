@@ -957,11 +957,12 @@ document.addEventListener("click", async e => {
 });
 
 /* ---------- Spreadsheet export: one row per show ---------- */
-function downloadCsv(){
+async function downloadCsv(){
+  const from = new Map(); try { const q = await getDocs(collection(fdb, "users", ME.uid, "private")); q.docs.forEach(d => { if (d.id.startsWith("tix_") && d.data().from) from.set(d.id.slice(4), String(d.data().from).trim()); }); } catch (_) {}
   const q = v => { const t = v == null ? "" : String(v); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-  const head = ["Date", "Headliner", "Support", "Venue", "City", "Tour", "Status", "Rating", "Pit", "Ticket total", "Tickets", "Merch spend", "Went with", "Songs in setlist", "Moment to remember", "Notes"];
+  const head = ["Date", "Headliner", "Support", "Venue", "City", "Tour", "Status", "Rating", "Pit", "Ticket total", "Tickets", "Bought from", "Merch spend", "Went with", "Songs in setlist", "Moment to remember", "Notes"];
   const rows = sorted().map(s => { const lu = lineup(s), songs = Object.values(s.songs || {}).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
-    return [s.date || "", lu[0] || "", lu.slice(1).join("; "), s.venue || "", s.city || "", s.tour || "", isUpcoming(s) ? "Upcoming" : "Went", Number(s.rating) || "", Number(s.pit) || "", Number(s.ticketTotal) || "", Number(s.ticketQty) || "", Number(s.merchSpend) || "", companions(s).join("; "), songs || "", s.highlight || "", s.notes || ""]; });
+    return [s.date || "", lu[0] || "", lu.slice(1).join("; "), s.venue || "", s.city || "", s.tour || "", isUpcoming(s) ? "Upcoming" : "Went", Number(s.rating) || "", Number(s.pit) || "", Number(s.ticketTotal) || "", Number(s.ticketQty) || "", from.get(s.id) || "", Number(s.merchSpend) || "", companions(s).join("; "), songs || "", s.highlight || "", s.notes || ""]; });
   const csv = "\ufeff" + [head, ...rows].map(r => r.map(q).join(",")).join("\r\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = `pit-log-shows-${todayISO}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   toast(`Downloaded ${rows.length} show${rows.length === 1 ? "" : "s"}`);
