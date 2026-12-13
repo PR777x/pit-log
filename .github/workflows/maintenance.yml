@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "fetch-fonts"]
         default: "sync-crew-copies"
 
 jobs:
@@ -214,3 +214,20 @@ jobs:
               for (const d of us.docs) { const u = d.data(); if ((u.bucket || []).length) bucket++; if (u.home && (u.home.zip || u.home.state)) area++; }
               const pl = await db.collection("plans").get().catch(() => ({ size: 0 })); const ints = await db.collection("interests").get().catch(() => ({ size: 0 }));
               console.log(`users docs ${us.size} | bucket list ${bucket} | area set ${area} | whos-in plans ${pl.size} | interested docs ${ints.size}`); })().catch(e => { console.error(e.stack || e.message); process.exit(1); });'
+      # Downloads the app's fonts (Open Font License) from npm so the site can serve them itself.
+      - name: Fetch fonts
+        if: ${{ inputs.task == 'fetch-fonts' }}
+        run: |
+          mkdir -p /tmp/f && cd /tmp/f && npm init -y >/dev/null && npm i --silent @fontsource/pirata-one @fontsource/barlow-condensed @fontsource/barlow
+          mkdir -p out
+          cp node_modules/@fontsource/pirata-one/files/pirata-one-latin-400-normal.woff2 out/
+          for w in 400 500 600 700; do cp node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-$w-normal.woff2 out/; done
+          for w in 400 500 600; do cp node_modules/@fontsource/barlow/files/barlow-latin-$w-normal.woff2 out/; done
+          cp node_modules/@fontsource/barlow/LICENSE out/OFL-barlow.txt || true; cp node_modules/@fontsource/pirata-one/LICENSE out/OFL-pirata-one.txt || true
+          ls -la out
+      - name: Upload fonts
+        if: ${{ inputs.task == 'fetch-fonts' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fonts
+          path: /tmp/f/out
