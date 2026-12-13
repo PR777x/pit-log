@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=135";
+import { VENUES } from "./venues.js?v=136";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -78,8 +78,14 @@ const isUpcoming = s => (s.date||"") > todayISO;
 const lineup = s => Array.isArray(s.lineup) ? s.lineup.filter(Boolean) : [];
 // Co-headliner: band #2 shares top billing ("A & B"); support starts at band #3.
 const isCoHead = s => !!(s && s.coHead) && lineup(s).length > 1;
-const headline = s => { const lu = lineup(s); return isCoHead(s) ? lu[0] + " & " + lu[1] : (lu[0] || ""); };
-const support = s => lineup(s).slice(isCoHead(s) ? 2 : 1);
+/* Festivals: one entry (date to endDate, or a one-day festival) with the whole bill. Only the bands you mark as seen
+   (watched) count toward stats, and a past festival counts toward nothing until you've marked them. */
+const isFest = s => !!(s && (s.fest || (s.endDate && s.endDate > s.date)));
+const festPending = s => isFest(s) && !isUpcoming(s) && !(s.watched || []).length;
+const counted = s => { const lu = lineup(s); if (!isFest(s)) return lu; const w = new Set((s.watched || []).map(normBand)); return lu.filter(b => w.has(normBand(b))); };
+const countsAsShow = s => !isUpcoming(s) && !festPending(s);
+const headline = s => { if (isFest(s) && s.festName) return s.festName; const lu = lineup(s); return isCoHead(s) ? lu[0] + " & " + lu[1] : (lu[0] || ""); };
+const support = s => isFest(s) && s.festName ? (counted(s).length ? counted(s) : lineup(s)).slice(0, 6) : lineup(s).slice(isCoHead(s) ? 2 : 1);
 const crew = s => Array.isArray(s.wentWith) ? s.wentWith.filter(Boolean) : [];
 // A show your Crew Family added to your log that you haven't said you went to yet.
 const familyPending = s => !!(s && s.addedBy && ME && s.addedBy !== ME.uid && !s.familyOk && FR[s.addedBy] && FR[s.addedBy].family);
@@ -192,7 +198,7 @@ let FIRSTS = null;
 function firstSightings(){
   if (FIRSTS && FIRSTS.src === S.shows) return FIRSTS.out;
   const seen = new Set(), firsts = {};
-  for (const s of sorted()) { if (isUpcoming(s)) continue; const f = []; for (const b of lineup(s)) { const k = b.toLowerCase(); if (!seen.has(k)) { seen.add(k); f.push(b); } } firsts[s.id] = f; }
+  for (const s of sorted()) { if (isUpcoming(s)) continue; const f = []; for (const b of counted(s)) { const k = b.toLowerCase(); if (!seen.has(k)) { seen.add(k); f.push(b); } } firsts[s.id] = f; }
   FIRSTS = { src: S.shows, out: firsts };
   return firsts;
 }

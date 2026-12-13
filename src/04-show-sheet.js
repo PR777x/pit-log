@@ -99,10 +99,12 @@ function renderSheet(fresh){
         <label class="field acwrap"><span class="lbl">Venue</span><input id="f-venue" data-ac="venue" autocomplete="off" value="${esc(d.venue||"")}" placeholder="Search or type a venue" ${ro?"disabled":""}><div class="acbox" hidden></div></label>
         <label class="field"><span class="lbl">City</span><input id="f-city" value="${esc(d.city||"")}" ${ro?"disabled":""}></label>
       </div>
-      ${fsec("billmore", "More options", "Maybe, festival dates" + (up && !isNew ? ", add to calendar" : ""), d.unsure || !!d.endDate || S.multiOpen, `
+      ${fsec("billmore", "More options", "Maybe, festival" + (up && !isNew ? ", add to calendar" : ""), d.unsure || isFest(d) || S.multiOpen, `
       <label style="display:flex;gap:8px;align-items:center"><input id="f-unsure" type="checkbox" ${d.unsure?"checked":""} ${ro?"disabled":""}> <span class="lbl">Not confirmed / maybe</span></label>
-      <label style="display:flex;gap:8px;align-items:center"><input id="f-multi" type="checkbox" ${d.endDate?"checked":""} ${ro?"disabled":""}> <span class="lbl">Multi-day (festival)</span></label>
-      ${d.endDate || S.multiOpen ? `<label class="field"><span class="lbl">Last day</span><input id="f-endDate" type="date" min="${esc(d.date)}" value="${esc(d.endDate||"")}" ${ro?"disabled":""}></label>` : ""}
+      <label style="display:flex;gap:8px;align-items:center"><input id="f-multi" type="checkbox" ${isFest(d)?"checked":""} ${ro?"disabled":""}> <span class="lbl">This is a festival</span></label>
+      ${isFest(d) || S.multiOpen ? `<label class="field"><span class="lbl">Festival name</span><input id="f-festName" value="${esc(d.festName || "")}" placeholder="Ex: Sonic Temple" maxlength="80" ${ro?"disabled":""}></label>
+        <label class="field"><span class="lbl">Last day (leave empty for a one-day festival)</span><input id="f-endDate" type="date" min="${esc(d.date)}" value="${esc(d.endDate||"")}" ${ro?"disabled":""}></label>
+        <div class="ro">Add the whole bill above. After the festival you'll tick the bands you actually saw; only those count in your stats.</div>` : ""}
       ${!isNew && d.date && up ? `<div class="field"><span class="lbl">Add to calendar</span><div class="tagrow"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button></div></div>` : ""}`)}
     </div>
 
@@ -129,9 +131,9 @@ function renderSheet(fresh){
       ${ro ? "" : `<div class="ro" style="margin-top:-4px">Tap a skull or bar again for a half, a third time to clear.</div>`}
       <div class="grid2">
         <label class="field"><span class="lbl">Where you stood</span><select id="f-spot" ${ro?"disabled":""}>${SPOTS.map(o=>`<option value="${esc(o)}" ${d.spot===o?"selected":""}>${o||"—"}</option>`).join("")}</select></label>
-        <label class="field"><span class="lbl">Best band of the night</span><select id="f-best" ${ro?"disabled":""}><option value="">—</option>${lineup(d).map(b=>`<option ${d.best===b?"selected":""}>${esc(b)}</option>`).join("")}</select></label>
+        <label class="field"><span class="lbl">Best band of the night</span><select id="f-best" ${ro?"disabled":""}><option value="">—</option>${(isFest(d) ? counted(d) : lineup(d)).map(b=>`<option ${d.best===b?"selected":""}>${esc(b)}</option>`).join("")}</select></label>
       </div>
-      ${lineup(d).length > 1 ? `<div class="field"><span class="lbl">Rate each band</span><div class="brates">${lineup(d).map(b => { const r = Number((d.bandRatings || {})[b]) || 0;
+      ${(isFest(d) ? counted(d) : lineup(d)).length > (isFest(d) ? 0 : 1) ? `<div class="field"><span class="lbl">Rate each band</span><div class="brates">${(isFest(d) ? counted(d) : lineup(d)).map(b => { const r = Number((d.bandRatings || {})[b]) || 0;
         return `<div class="brate"><span class="bn">${esc(b)}</span><span class="picker sm" role="group" aria-label="Rate ${esc(b)}">${[1,2,3,4,5].map(i => `<button data-brate="${esc(b)}|${i}" aria-pressed="${r>=i-0.5}" aria-label="${esc(b)} ${i}">${SKULLV(r, i)}</button>`).join("")}</span></div>`; }).join("")}</div></div>` : ""}
       <label class="field"><span class="lbl">Highlight moment</span><input id="f-highlight" value="${esc(d.highlight||"")}" placeholder="Ex: Wall of death during…" ${ro?"disabled":""}></label>
       <label class="field"><span class="lbl">Setlist notes</span><textarea id="f-setlist" placeholder="Ex: Opened with… closed with…" ${ro?"disabled":""}>${esc(d.setlist||"")}</textarea></label>
@@ -143,9 +145,9 @@ function renderSheet(fresh){
       ${ro ? "" : `<div class="ro" style="margin-top:-4px">Tap a skull or bar again for a half, a third time to clear.</div>`}
       <div class="grid2">
         <label class="field"><span class="lbl">Where you stood</span><select id="f-spot" ${ro?"disabled":""}>${SPOTS.map(o=>`<option value="${esc(o)}" ${d.spot===o?"selected":""}>${o||"—"}</option>`).join("")}</select></label>
-        <label class="field"><span class="lbl">Best band of the night</span><select id="f-best" ${ro?"disabled":""}><option value="">—</option>${lineup(d).map(b=>`<option ${d.best===b?"selected":""}>${esc(b)}</option>`).join("")}</select></label>
+        <label class="field"><span class="lbl">Best band of the night</span><select id="f-best" ${ro?"disabled":""}><option value="">—</option>${(isFest(d) ? counted(d) : lineup(d)).map(b=>`<option ${d.best===b?"selected":""}>${esc(b)}</option>`).join("")}</select></label>
       </div>
-      ${lineup(d).length > 1 ? `<div class="field"><span class="lbl">Rate each band</span><div class="brates">${lineup(d).map(b => { const r = Number((d.bandRatings || {})[b]) || 0;
+      ${(isFest(d) ? counted(d) : lineup(d)).length > (isFest(d) ? 0 : 1) ? `<div class="field"><span class="lbl">Rate each band</span><div class="brates">${(isFest(d) ? counted(d) : lineup(d)).map(b => { const r = Number((d.bandRatings || {})[b]) || 0;
         return `<div class="brate"><span class="bn">${esc(b)}</span><span class="picker sm" role="group" aria-label="Rate ${esc(b)}">${[1,2,3,4,5].map(i => `<button data-brate="${esc(b)}|${i}" aria-pressed="${r>=i-0.5}" aria-label="${esc(b)} ${i}">${SKULLV(r, i)}</button>`).join("")}</span></div>`; }).join("")}</div></div>` : ""}
       <label class="field"><span class="lbl">Highlight moment</span><input id="f-highlight" value="${esc(d.highlight||"")}" placeholder="Ex: Wall of death during…" ${ro?"disabled":""}></label>
     </div>
@@ -184,7 +186,7 @@ function readForm(){
   const n = s => s === "" ? null : Number(s);
   Object.assign(draft, {
     date: v("f-date"), tour: v("f-tour").trim(), lineup: [...document.querySelectorAll(".lu-in")].map(x => x.value.trim()).filter(Boolean), venue: v("f-venue").trim(), city: v("f-city").trim(),
-    unsure: !!$("#f-unsure")?.checked, coHead: !!$("#f-cohead")?.checked, endDate: ($("#f-multi")?.checked && v("f-endDate") > v("f-date")) ? v("f-endDate") : "", wentWith: list(v("f-crew")), spot: v("f-spot"), best: v("f-best"),
+    unsure: !!$("#f-unsure")?.checked, coHead: !!$("#f-cohead")?.checked, endDate: ($("#f-multi")?.checked && v("f-endDate") > v("f-date")) ? v("f-endDate") : "", fest: !!$("#f-multi")?.checked, festName: $("#f-multi")?.checked ? (v("f-festName") || "").trim().slice(0, 80) : "", wentWith: list(v("f-crew")), spot: v("f-spot"), best: v("f-best"),
     highlight: v("f-highlight").trim(), setlist: v("f-setlist"), notes: v("f-notes"),
     ticketQty: n(v("f-ticketQty")), ticketTotal: n(v("f-ticketTotal")), merchSpend: n(v("f-merchSpend")), miles: (x => x == null ? null : KM() ? Math.round(x / 1.609344) : x)(n(v("f-miles"))),
   });

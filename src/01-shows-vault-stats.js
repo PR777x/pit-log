@@ -18,7 +18,7 @@ function ticket(s, firsts, opts){
       ${s.tour ? `<div class="ttour">${esc(s.tour)}</div>` : ""}
       <div class="venue">${esc([s.venue, s.city].filter(Boolean).join(" — ") || "Venue unknown")}</div>
       <div class="chips">
-        ${up ? `<span class="chip up">Upcoming</span>` : ""}${s.endDate && s.endDate > s.date ? `<span class="chip">Festival · ${daysBetweenIso(s.date, s.endDate) + 1} days</span>` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
+        ${up ? `<span class="chip up">Upcoming</span>` : ""}${isFest(s) ? `<span class="chip">Festival${s.endDate && s.endDate > s.date ? ` · ${daysBetweenIso(s.date, s.endDate) + 1} days` : ""}</span>${up ? "" : festPending(s) ? `<span class="chip up">Tick who you saw</span>` : `<span class="chip">Saw ${counted(s).length} of ${lineup(s).length}</span>`}` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
         ${s.unsure ? `<span class="chip unsure">Unconfirmed</span>` : ""}
         ${!up && rating ? `<span class="skulls" aria-label="${fmtRating(rating)} of 5">${[1,2,3,4,5].map(i=>SKULLV(rating, i)).join("")}</span>` : ""}
         ${crew(s).map(c=>{ const tg = tagFor(s, c); const h = tg && FR[tg.uid] ? FR[tg.uid].handle : ""; return `<span class="chip crew${tg?" tg":""}"${h?` title="@${esc(h)}"`:""}>${esc(c)}</span>`; }).join("")}
@@ -277,8 +277,8 @@ const LADDERS = [
   { id: "fest", icon: "⛺", t: "Festivals", unit: "festivals", tiers: [[1, "Festival Survivor"], [3, "Mud Veteran"], [5, "Field General"]] },
 ];
 function patchStats(){
-  const done = S.shows.filter(s => !isUpcoming(s) && s.date).sort((a, b) => a.date.localeCompare(b.date));
-  const bandN = counts(done.flatMap(lineup)), venueN = counts(done.map(s => s.venue || "")).filter(v => v.name);
+  const done = S.shows.filter(s => countsAsShow(s) && s.date).sort((a, b) => a.date.localeCompare(b.date));
+  const bandN = counts(done.flatMap(counted)), venueN = counts(done.map(s => s.venue || "")).filter(v => v.name);
   const states = new Set(done.map(s => ((s.city || "").split(",")[1] || "").trim().toUpperCase()).filter(x => /^[A-Z]{2}$/.test(x)));
   const perYear = counts(done.map(s => String(parse(s.date).y)));
   const vault = done.reduce((n, s) => n + (s.poster ? 1 : 0) + items(s, "photos").length + items(s, "merch").length, 0);
@@ -335,9 +335,9 @@ function checkNewPatches(){
   if (name) toast(`New patch: ${name}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ""}`, 4500);
 }
 function renderStats(){
-  const all = sorted().filter(inYear), done = all.filter(s=>!isUpcoming(s)), up = all.filter(isUpcoming);
+  const all = sorted().filter(inYear), done = all.filter(countsAsShow), up = all.filter(isUpcoming);
   if (!S.loaded || !all.length) { $("#view").innerHTML = `<div class="statbar2">${yearPick()}${crewToggle()}</div><div class="empty" style="margin-top:16px"><h3>No stats yet</h3><div>Stats build up as shows are logged.</div></div>`; return; }
-  const bands = counts(done.flatMap(lineup)), venues = counts(done.map(s=>s.venue||"")), people = counts(done.flatMap(companions));
+  const bands = counts(done.flatMap(counted)), venues = counts(done.map(s=>s.venue||"")), people = counts(done.flatMap(companions));
   const miles = done.reduce((a,s)=>a+(Number(s.miles)||0),0), tix = done.reduce((a,s)=>a+orderSpend(s),0), share = done.reduce((a,s)=>a+(perTicket(s)||0),0), withQty = done.filter(s=>Number(s.ticketQty)>0&&Number(s.ticketTotal)>0), qtySum = withQty.reduce((a,s)=>a+Number(s.ticketQty),0), avgTix = qtySum ? withQty.reduce((a,s)=>a+Number(s.ticketTotal),0)/qtySum : 0, merch = done.reduce((a,s)=>a+(Number(s.merchSpend)||0),0);
   const rated = done.filter(s=>Number(s.rating)>0);
   const avg = rated.length ? (rated.reduce((a,s)=>a+Number(s.rating),0)/rated.length).toFixed(1) : "–";
@@ -395,7 +395,7 @@ function firstsStreaks(done){
   if (done.length < 2) return "";
   const firsts = firstSightings(), nFirst = done.reduce((n, s) => n + (firsts[s.id] || []).length, 0);
   const ids = new Set(done.map(s => s.id)), last = new Map(); let gap = null;
-  for (const s of sorted().filter(x => !isUpcoming(x) && x.date)) for (const b of lineup(s)) { const k = normBand(b), prev = last.get(k);
+  for (const s of sorted().filter(x => countsAsShow(x) && x.date)) for (const b of counted(s)) { const k = normBand(b), prev = last.get(k);
     if (prev && ids.has(s.id)) { const d = Math.round((parse(s.date).dt - parse(prev).dt) / 864e5); if (d > 365 && (!gap || d > gap.d)) gap = { b, d, date: s.date }; }
     last.set(k, s.date); }
   const months = [...new Set(done.map(s => s.date.slice(0, 7)))].sort(); let run = 1, best = 1, bestEnd = months[0];

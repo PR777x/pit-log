@@ -133,7 +133,7 @@ const hiddenTours = () => (PROFILE && Array.isArray(PROFILE.hiddenTours) ? PROFI
 const venueKey = v => normV(String(v || "").replace(/\(.*?\)/g, ""));
 function discContext(){
   const bucket = new Set(bucketOf(PROFILE).map(normBand)), past = S.shows.filter(s => !isUpcoming(s));
-  const mine = new Set(past.flatMap(lineup).map(normBand));
+  const mine = new Set(past.flatMap(counted).map(normBand));
   const venues = myVenues();
   const crewSeen = new Map(), crewUp = [];
   for (const f of friendList()) for (const sh of (f.shows || [])) { for (const b of lineup(sh)) if (!crewSeen.has(normBand(b))) crewSeen.set(normBand(b), f.handle); if (isUpcoming(sh)) crewUp.push({ sh, handle: f.handle }); }
@@ -420,7 +420,7 @@ function pastPicked(){
 }
 const vkey = v => String(v || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
 function pastQuickBands(){
-  const seen = counts(S.shows.filter(x => !isUpcoming(x)).flatMap(lineup)).map(b => b.name);
+  const seen = counts(S.shows.filter(countsAsShow).flatMap(counted)).map(b => b.name);
   return [...new Set([...(Array.isArray(PROFILE && PROFILE.bucket) ? PROFILE.bucket : []), ...seen])].filter(Boolean).slice(0, 14);
 }
 function renderPast(){

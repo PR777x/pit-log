@@ -33,7 +33,7 @@ function bandAvg(name){ const k = normBand(name); const r = S.shows.filter(s => 
 function follows(name, avg){ const k = normBand(name); if ((PROFILE.followOff || []).includes(k)) return false; return (PROFILE.follow || []).some(b => normBand(b) === k) || (avg || 0) >= 4; }
 function renderBand(){
   const name = S.band || "", k = normBand(name);
-  const has = s => lineup(s).some(b => normBand(b) === k);
+  const has = s => (isUpcoming(s) ? lineup(s) : counted(s)).some(b => normBand(b) === k);
   const mine = S.shows.filter(has).sort((a, b) => (b.date || "").localeCompare(a.date || "")), seen = mine.filter(s => !isUpcoming(s)), coming = mine.filter(isUpcoming);
   const brs = seen.map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean);
   const avgB = brs.length ? brs.reduce((a, b) => a + b, 0) / brs.length : 0;
@@ -88,7 +88,7 @@ const BANDQ = { q: "", list: "all" };
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-blist]"); if (!b || S.tab !== "disc") return; BANDQ.list = b.dataset.blist; drawBands(); window.scrollTo({ top: 0, behavior: "smooth" }); });
 function bandDirectory(){
   const m = new Map(), add = (name, f) => { const k = normBand(name); if (!k) return; const e = m.get(k) || { name, k, seen: 0, up: 0, crew: new Set(), bucket: false, dates: 0 }; f(e); m.set(k, e); };
-  for (const s of S.shows) for (const b of lineup(s)) add(b, e => isUpcoming(s) ? e.up++ : e.seen++);
+  for (const s of S.shows) for (const b of (isUpcoming(s) ? lineup(s) : counted(s))) add(b, e => isUpcoming(s) ? e.up++ : e.seen++);
   for (const b of (PROFILE.bucket || [])) add(b, e => { e.bucket = true; });
   for (const f of friendList()) for (const s of (f.shows || [])) for (const b of lineup(s)) add(b, e => e.crew.add(f.uid));
   for (const r of discRows()) if (r.d >= todayISO) for (const b of (r.l || []).slice(0, 4)) add(b, e => { e.dates++; });
@@ -369,7 +369,7 @@ function renderVenue(){
   const mine = S.shows.filter(s => atVenue(s, V)).sort((a, b) => (b.date || "").localeCompare(a.date || "")), seen = mine.filter(s => !isUpcoming(s)), coming = mine.filter(isUpcoming);
   const city = V.city || (mine.find(s => s.city) || {}).city || "";
   const rated = seen.filter(s => Number(s.rating) > 0), avg = rated.length ? rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length : 0;
-  const bands = counts(seen.flatMap(lineup)).slice(0, 10);
+  const bands = counts(seen.filter(countsAsShow).flatMap(counted)).slice(0, 10);
   const crew = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && atVenue(s, { name: V.name, city })).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
   const dates = discRows().filter(r => r.d >= todayISO && vkey(r.v) === vkey(V.name) && (!city || cityKey(r.y) === cityKey(city))).sort((a, b) => a.d.localeCompare(b.d));
   const pics = seen.flatMap(s => items(s, "photos").filter(m => m.type !== "video").map(m => ({ m, s }))).slice(0, 12);

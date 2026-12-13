@@ -1424,3 +1424,15 @@ body:has(#pselbar) nav.tabs .add{display:none!important}
 .vaddp{margin-top:8px}
 .tixfrom{max-width:320px;margin:4px 0 8px}
 .tixother{max-width:320px;margin:0 0 8px}
+
+/* ===================== Build 136: festivals ===================== */
+.fbox{border-left:3px solid var(--iron);padding:8px 12px;background:rgba(236,228,212,.04)}
+.fbox.pending{border-left-color:rgba(201,118,47,.8);background:rgba(201,118,47,.08)}
+.fbox.pending b{color:#e09a5a}
+.vband .psel{margin-right:10px}
+.vband.fwoff .bn{opacity:.55}
+.fwtools{margin:-4px 0 6px}
+.fnudge .sdk{color:#e09a5a}
+.vband .psel + .bn{flex:1;text-align:left}
+.fday{margin:10px 0 2px;color:var(--ash)}
+.fdaysel{display:block;margin-top:6px;background:var(--void);border:1px solid var(--iron);color:var(--ash);padding:3px 6px;font-size:13px;font-family:var(--f-body)}

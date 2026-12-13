@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=135";
+import { VENUES } from "./venues.js?v=136";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -78,8 +78,14 @@ const isUpcoming = s => (s.date||"") > todayISO;
 const lineup = s => Array.isArray(s.lineup) ? s.lineup.filter(Boolean) : [];
 // Co-headliner: band #2 shares top billing ("A & B"); support starts at band #3.
 const isCoHead = s => !!(s && s.coHead) && lineup(s).length > 1;
-const headline = s => { const lu = lineup(s); return isCoHead(s) ? lu[0] + " & " + lu[1] : (lu[0] || ""); };
-const support = s => lineup(s).slice(isCoHead(s) ? 2 : 1);
+/* Festivals: one entry (date to endDate, or a one-day festival) with the whole bill. Only the bands you mark as seen
+   (watched) count toward stats, and a past festival counts toward nothing until you've marked them. */
+const isFest = s => !!(s && (s.fest || (s.endDate && s.endDate > s.date)));
+const festPending = s => isFest(s) && !isUpcoming(s) && !(s.watched || []).length;
+const counted = s => { const lu = lineup(s); if (!isFest(s)) return lu; const w = new Set((s.watched || []).map(normBand)); return lu.filter(b => w.has(normBand(b))); };
+const countsAsShow = s => !isUpcoming(s) && !festPending(s);
+const headline = s => { if (isFest(s) && s.festName) return s.festName; const lu = lineup(s); return isCoHead(s) ? lu[0] + " & " + lu[1] : (lu[0] || ""); };
+const support = s => isFest(s) && s.festName ? (counted(s).length ? counted(s) : lineup(s)).slice(0, 6) : lineup(s).slice(isCoHead(s) ? 2 : 1);
 const crew = s => Array.isArray(s.wentWith) ? s.wentWith.filter(Boolean) : [];
 // A show your Crew Family added to your log that you haven't said you went to yet.
 const familyPending = s => !!(s && s.addedBy && ME && s.addedBy !== ME.uid && !s.familyOk && FR[s.addedBy] && FR[s.addedBy].family);
@@ -192,7 +198,7 @@ let FIRSTS = null;
 function firstSightings(){
   if (FIRSTS && FIRSTS.src === S.shows) return FIRSTS.out;
   const seen = new Set(), firsts = {};
-  for (const s of sorted()) { if (isUpcoming(s)) continue; const f = []; for (const b of lineup(s)) { const k = b.toLowerCase(); if (!seen.has(k)) { seen.add(k); f.push(b); } } firsts[s.id] = f; }
+  for (const s of sorted()) { if (isUpcoming(s)) continue; const f = []; for (const b of counted(s)) { const k = b.toLowerCase(); if (!seen.has(k)) { seen.add(k); f.push(b); } } firsts[s.id] = f; }
   FIRSTS = { src: S.shows, out: firsts };
   return firsts;
 }
@@ -248,7 +254,7 @@ function ticket(s, firsts, opts){
       ${s.tour ? `<div class="ttour">${esc(s.tour)}</div>` : ""}
       <div class="venue">${esc([s.venue, s.city].filter(Boolean).join(" — ") || "Venue unknown")}</div>
       <div class="chips">
-        ${up ? `<span class="chip up">Upcoming</span>` : ""}${s.endDate && s.endDate > s.date ? `<span class="chip">Festival · ${daysBetweenIso(s.date, s.endDate) + 1} days</span>` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
+        ${up ? `<span class="chip up">Upcoming</span>` : ""}${isFest(s) ? `<span class="chip">Festival${s.endDate && s.endDate > s.date ? ` · ${daysBetweenIso(s.date, s.endDate) + 1} days` : ""}</span>${up ? "" : festPending(s) ? `<span class="chip up">Tick who you saw</span>` : `<span class="chip">Saw ${counted(s).length} of ${lineup(s).length}</span>`}` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
         ${s.unsure ? `<span class="chip unsure">Unconfirmed</span>` : ""}
         ${!up && rating ? `<span class="skulls" aria-label="${fmtRating(rating)} of 5">${[1,2,3,4,5].map(i=>SKULLV(rating, i)).join("")}</span>` : ""}
         ${crew(s).map(c=>{ const tg = tagFor(s, c); const h = tg && FR[tg.uid] ? FR[tg.uid].handle : ""; return `<span class="chip crew${tg?" tg":""}"${h?` title="@${esc(h)}"`:""}>${esc(c)}</span>`; }).join("")}
@@ -507,8 +513,8 @@ const LADDERS = [
   { id: "fest", icon: "⛺", t: "Festivals", unit: "festivals", tiers: [[1, "Festival Survivor"], [3, "Mud Veteran"], [5, "Field General"]] },
 ];
 function patchStats(){
-  const done = S.shows.filter(s => !isUpcoming(s) && s.date).sort((a, b) => a.date.localeCompare(b.date));
-  const bandN = counts(done.flatMap(lineup)), venueN = counts(done.map(s => s.venue || "")).filter(v => v.name);
+  const done = S.shows.filter(s => countsAsShow(s) && s.date).sort((a, b) => a.date.localeCompare(b.date));
+  const bandN = counts(done.flatMap(counted)), venueN = counts(done.map(s => s.venue || "")).filter(v => v.name);
   const states = new Set(done.map(s => ((s.city || "").split(",")[1] || "").trim().toUpperCase()).filter(x => /^[A-Z]{2}$/.test(x)));
   const perYear = counts(done.map(s => String(parse(s.date).y)));
   const vault = done.reduce((n, s) => n + (s.poster ? 1 : 0) + items(s, "photos").length + items(s, "merch").length, 0);
@@ -565,9 +571,9 @@ function checkNewPatches(){
   if (name) toast(`New patch: ${name}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ""}`, 4500);
 }
 function renderStats(){
-  const all = sorted().filter(inYear), done = all.filter(s=>!isUpcoming(s)), up = all.filter(isUpcoming);
+  const all = sorted().filter(inYear), done = all.filter(countsAsShow), up = all.filter(isUpcoming);
   if (!S.loaded || !all.length) { $("#view").innerHTML = `<div class="statbar2">${yearPick()}${crewToggle()}</div><div class="empty" style="margin-top:16px"><h3>No stats yet</h3><div>Stats build up as shows are logged.</div></div>`; return; }
-  const bands = counts(done.flatMap(lineup)), venues = counts(done.map(s=>s.venue||"")), people = counts(done.flatMap(companions));
+  const bands = counts(done.flatMap(counted)), venues = counts(done.map(s=>s.venue||"")), people = counts(done.flatMap(companions));
   const miles = done.reduce((a,s)=>a+(Number(s.miles)||0),0), tix = done.reduce((a,s)=>a+orderSpend(s),0), share = done.reduce((a,s)=>a+(perTicket(s)||0),0), withQty = done.filter(s=>Number(s.ticketQty)>0&&Number(s.ticketTotal)>0), qtySum = withQty.reduce((a,s)=>a+Number(s.ticketQty),0), avgTix = qtySum ? withQty.reduce((a,s)=>a+Number(s.ticketTotal),0)/qtySum : 0, merch = done.reduce((a,s)=>a+(Number(s.merchSpend)||0),0);
   const rated = done.filter(s=>Number(s.rating)>0);
   const avg = rated.length ? (rated.reduce((a,s)=>a+Number(s.rating),0)/rated.length).toFixed(1) : "–";
@@ -625,7 +631,7 @@ function firstsStreaks(done){
   if (done.length < 2) return "";
   const firsts = firstSightings(), nFirst = done.reduce((n, s) => n + (firsts[s.id] || []).length, 0);
   const ids = new Set(done.map(s => s.id)), last = new Map(); let gap = null;
-  for (const s of sorted().filter(x => !isUpcoming(x) && x.date)) for (const b of lineup(s)) { const k = normBand(b), prev = last.get(k);
+  for (const s of sorted().filter(x => countsAsShow(x) && x.date)) for (const b of counted(s)) { const k = normBand(b), prev = last.get(k);
     if (prev && ids.has(s.id)) { const d = Math.round((parse(s.date).dt - parse(prev).dt) / 864e5); if (d > 365 && (!gap || d > gap.d)) gap = { b, d, date: s.date }; }
     last.set(k, s.date); }
   const months = [...new Set(done.map(s => s.date.slice(0, 7)))].sort(); let run = 1, best = 1, bestEnd = months[0];
@@ -888,21 +894,21 @@ function containDraw(x, im, cx, top, maxW, maxH){
 const fitFont = (x, text, font, maxW, start, min) => { let n = start; do { x.font = font.replace("@", n + "px"); if (x.measureText(text).width <= maxW) break; n -= 6; } while (n > min); return n; };
 async function openWrapped(year){
   const yr = String(year === "all" ? parse(todayISO).y : year);
-  const done = S.shows.filter(s => !isUpcoming(s) && (s.date || "").startsWith(yr)).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+  const done = S.shows.filter(s => countsAsShow(s) && (s.date || "").startsWith(yr)).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   if (!done.length) { toast(`No shows logged in ${yr} yet.`); return; }
   const root = $("#modalRoot");
   root.innerHTML = `<div class="modal wrapped" role="dialog" aria-modal="true" aria-label="Your ${yr} in review"><div class="wbox"><div class="wtop"><span class="lbl">Your ${yr} in review</span><button class="btn ghost sm" data-wclose>Close</button></div><div class="wload"><div class="spin"></div><div class="ro">Pulling your posters and photos…</div></div></div></div>`;
   let closed = false;
   root.onclick = e => { const b = e.target.closest("button"); if (b && b.hasAttribute("data-wclose")) { closed = true; root.innerHTML = ""; root.onclick = null; } };
 
-  const bands = counts(done.flatMap(lineup)), venues = counts(done.map(s => s.venue || "")).filter(v => v.name), people = counts(done.flatMap(companions));
+  const bands = counts(done.flatMap(counted)), venues = counts(done.map(s => s.venue || "")).filter(v => v.name), people = counts(done.flatMap(companions));
   const cities = new Set(done.map(s => (s.city || "").trim()).filter(Boolean));
   const rated = done.filter(s => Number(s.rating) > 0).sort((a, b) => Number(b.rating) - Number(a.rating) || (Number(b.pit) || 0) - (Number(a.pit) || 0) || (b.date || "").localeCompare(a.date || ""));
   const pit = done.filter(s => Number(s.pit) > 0).sort((a, b) => Number(b.pit) - Number(a.pit));
   const months = Array(12).fill(0); done.forEach(s => months[parse(s.date).m - 1]++); const bm = months.indexOf(Math.max(...months));
   const songs = done.reduce((n, s) => n + Object.values(s.songs || {}).reduce((a, l) => a + (Array.isArray(l) ? l.length : 0), 0), 0);
   const spend = done.reduce((a, s) => a + orderSpend(s) + (Number(s.merchSpend) || 0), 0), miles = done.reduce((a, s) => a + (Number(s.miles) || 0), 0);
-  const firstYear = {}; for (const s of S.shows) if (!isUpcoming(s)) for (const b of lineup(s)) { const k = b.toLowerCase(), y = parse(s.date).y; if (!firstYear[k] || y < firstYear[k]) firstYear[k] = y; }
+  const firstYear = {}; for (const s of S.shows) if (countsAsShow(s)) for (const b of counted(s)) { const k = b.toLowerCase(), y = parse(s.date).y; if (!firstYear[k] || y < firstYear[k]) firstYear[k] = y; }
   const newBands = bands.filter(b => firstYear[b.name.toLowerCase()] === Number(yr)).length;
 
   // Pictures: posters first (they look best in a collage), then photos.
@@ -913,7 +919,7 @@ async function openWrapped(year){
 
   const top = rated[0];
   const topPic = top ? (top.poster ? src(pid(top.poster)) : src((items(top, "photos").find(m => m.type !== "video") || {}).url)) : null;
-  const bandShows = new Set(done.filter(s => lineup(s).some(b => b.toLowerCase() === (bands[0] || {}).name?.toLowerCase())).map(s => s.id));
+  const bandShows = new Set(done.filter(s => counted(s).some(b => b.toLowerCase() === (bands[0] || {}).name?.toLowerCase())).map(s => s.id));
   const bandPic = (photos.find(p => (p.bands || []).some(b => b.toLowerCase() === (bands[0] || {}).name?.toLowerCase())) || photos.find(p => bandShows.has(p.show.id)) || posters.find(p => bandShows.has(p.show.id)) || {}).url;
   const [collage, strip, topIm, bandIm] = await Promise.all([loadAll([...posters, ...photos].slice(0, 9)), loadAll([...photos, ...posters].slice(0, 4)), get(topPic), get(bandPic)]);
   if (closed) return;
@@ -1053,6 +1059,7 @@ function renderShowView(fresh){
   const money = [perTicket(d) != null ? `${money2(perTicket(d))} a ticket${Number(d.ticketQty) > 1 ? ` (${d.ticketQty} tickets, ${money2(Number(d.ticketTotal))})` : ""}` : "", Number(d.merchSpend) ? `${money2(Number(d.merchSpend))} on merch` : "", Number(d.miles) ? `${Math.round(dist(Number(d.miles)))} ${distLbl()} round trip` : ""].filter(Boolean);
   const pending = !ro && familyPending(d);
   const allSongs = Object.values(songs).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+  const fw = isFest(d), wset = new Set((d.watched || []).map(normBand));
   // Jump links for long show pages: only the sections this show has.
   const jl = [["bill", "Bill"], allSongs && ["setlist", "Setlist"], media && ["media", "Photos"], people.length && ["crew", up ? "Going" : "Crew"], up && !ro && d.id !== "__new" && ["tix", "Tickets"], d.id !== "__new" && ["cmts", "Comments"]].filter(Boolean);
   const vjump = jl.length > 2 ? `<nav class="vjump" aria-label="Jump to">${jl.map(([k, l]) => `<button type="button" data-vjump="${k}">${l}</button>`).join("")}</nav>` : "";
@@ -1076,8 +1083,8 @@ function renderShowView(fresh){
       <div class="vstat">${r ? `<div><span class="lbl">The show</span>${skulls(r)} <b>${fmtRating(r)}</b></div>` : ""}${pv ? `<div><span class="lbl">The pit</span>${bars(pv)} <b>${fmtRating(pv)}</b></div>` : ""}</div>
       ${d.highlight ? `<blockquote class="vquote">${esc(d.highlight)}</blockquote>` : ""}
     </div>` : ""}
-    ${vjump}<div class="sect" id="vj-bill"><h3>The bill</h3><div class="vbands">${lu.map(b => `<div class="vband"><span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}<span class="bchev" aria-hidden="true">›</span></button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}${!up && !ro && d.date ? (p => p ? `<span class="seenb">Last saw them ${esc(fmtDate(p))}</span>` : `<span class="seenb first">First time seeing them</span>`)(prevSighting(b, d)) : ""}</span>
-      <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify" title="Listen on Spotify"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg></a></span></div>`).join("")}</div>
+    ${vjump}${festBox(d, ro, up)}<div class="sect" id="vj-bill"><h3>${fw ? (up ? "The lineup" : ro ? "Who they saw" : "Who you saw") : "The bill"}${fw && !up ? ` <span class="lbl">${counted(d).length} of ${lu.length}</span>` : ""}</h3>${fw && !up && !ro && d.id !== "__new" ? `<div class="tagrow fwtools"><button type="button" class="linkbtn" data-fwall="1">I saw them all</button>${(d.watched || []).length ? `<button type="button" class="linkbtn" data-fwall="0">Clear</button>` : ""}</div>` : ""}<div class="vbands">${festDays(d, fw && ro && !up ? counted(d) : lu, ro).map(([day, list]) => `${day ? `<div class="fday lbl">${esc(day)}</div>` : ""}${list.map(b => `<div class="vband${fw && !up && !wset.has(normBand(b)) ? " fwoff" : ""}">${fw && !up && !ro && d.id !== "__new" ? `<button type="button" class="psel${wset.has(normBand(b)) ? " on" : ""}" data-fwatch="${esc(b)}" role="checkbox" aria-checked="${wset.has(normBand(b))}" aria-label="I saw ${esc(b)}">${wset.has(normBand(b)) ? "✓" : ""}</button>` : ""}<span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}<span class="bchev" aria-hidden="true">›</span></button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}${fw && !ro && d.endDate && d.endDate > d.date && d.id !== "__new" ? festDaySel(d, b) : ""}${!up && !ro && d.date && (!fw || wset.has(normBand(b))) ? (p => p ? `<span class="seenb">Last saw them ${esc(fmtDate(p))}</span>` : `<span class="seenb first">First time seeing them</span>`)(prevSighting(b, d)) : ""}</span>
+      <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify" title="Listen on Spotify"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg></a></span></div>`).join("")}`).join("")}</div>
       ${up && d.date && d.id !== "__new" ? wxLine(d) : ""}
       ${up && d.date ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}</div>` : ""}
     </div>
@@ -1255,7 +1262,41 @@ async function fetchSetlists(d){
 
 
 // The last time you saw a band before this show (date), or "" for the first time.
-function prevSighting(b, d){ const k = normBand(b); let best = ""; for (const s of S.shows) { if (s.id === d.id || !s.date || s.date >= d.date || isUpcoming(s)) continue; if (lineup(s).some(x => normBand(x) === k) && s.date > best) best = s.date; } return best; }
+function prevSighting(b, d){ const k = normBand(b); let best = ""; for (const s of S.shows) { if (s.id === d.id || !s.date || s.date >= d.date || !countsAsShow(s)) continue; if (counted(s).some(x => normBand(x) === k) && s.date > best) best = s.date; } return best; }
+
+/* ---------- Festivals on the show page ---------- */
+function festBox(d, ro, up){
+  if (!isFest(d) || ro || d.id === "__new") return "";
+  if (up) return `<div class="sect fbox"><div class="ro"><b class="bone">Festival.</b> After it's over, tick the bands you actually saw. Only those count in your stats.</div></div>`;
+  if ((d.watched || []).length) return "";
+  return `<div class="sect fbox pending"><b>Who did you see?</b><div class="ro">Tick the bands you watched below. Until you do, this festival doesn't count toward your stats, Year in review or patches.</div></div>`;
+}
+async function setWatched(id, list){
+  const s = S.shows.find(x => x.id === id); if (!s) return;
+  s.watched = list; if (draft && draft.id === id) draft.watched = list; renderSheet();
+  try { await updateDoc(myShow(id), { watched: list }); } catch (e) { handleWriteErr(e); }
+}
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-fwatch],[data-fwall]"); if (!b || !draft || !S.open) return;
+  const s = S.shows.find(x => x.id === draft.id); if (!s) return; const lu = lineup(s);
+  if (b.dataset.fwall !== undefined) { setWatched(s.id, b.dataset.fwall === "1" ? lu.slice() : []); return; }
+  const k = normBand(b.dataset.fwatch), cur = (s.watched || []).filter(x => lu.some(y => normBand(y) === normBand(x)));
+  const next = cur.some(x => normBand(x) === k) ? cur.filter(x => normBand(x) !== k) : [...cur, b.dataset.fwatch];
+  setWatched(s.id, lu.filter(y => next.some(x => normBand(x) === normBand(y)))); });
+
+// Multi-day festivals: each band can be put on its day; the bill is then grouped by day.
+function festDates(d){ const out = []; if (!d.endDate || d.endDate <= d.date) return out; const x = new Date(d.date + "T12:00:00"), end = d.endDate; for (let i = 0; i < 10; i++) { const iso = x.toISOString().slice(0, 10); if (iso > end) break; out.push(iso); x.setDate(x.getDate() + 1); } return out; }
+const dayLabel = iso => new Date(iso + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+function festDays(d, bands, ro){
+  const dates = festDates(d), bd = d.bandDay || {}; if (!dates.length || !bands.some(b => bd[b])) return [["", bands]];
+  const groups = dates.map(x => [dayLabel(x), bands.filter(b => bd[b] === x)]).filter(g => g[1].length), rest = bands.filter(b => !dates.includes(bd[b]));
+  if (rest.length && !ro) groups.push(["Day not set", rest]); else if (rest.length) groups.push(["", rest]);
+  return groups;
+}
+function festDaySel(d, b){ const dates = festDates(d), cur = (d.bandDay || {})[b] || "";
+  return `<select class="fdaysel" data-fday="${esc(b)}" aria-label="Which day ${esc(b)} played"><option value="">Which day?</option>${dates.map(x => `<option value="${x}"${x === cur ? " selected" : ""}>${esc(new Date(x + "T12:00:00").toLocaleDateString(undefined, { weekday: "short" }))}</option>`).join("")}</select>`; }
+document.addEventListener("change", async e => { const sel = e.target; if (!sel.dataset || sel.dataset.fday === undefined || !draft) return;
+  const s = S.shows.find(x => x.id === draft.id); if (!s) return; const bd = { ...(s.bandDay || {}) }; if (sel.value) bd[sel.dataset.fday] = sel.value; else delete bd[sel.dataset.fday];
+  s.bandDay = bd; draft.bandDay = bd; renderSheet(); try { await updateDoc(myShow(s.id), { bandDay: bd }); } catch (err) { handleWriteErr(err); } });
 /* ---------- Detail sheet ---------- */
 let draft = null, confirmDel = false, busy = false;
 let SHEET_LIST = [];
@@ -1357,10 +1398,12 @@ function renderSheet(fresh){
         <label class="field acwrap"><span class="lbl">Venue</span><input id="f-venue" data-ac="venue" autocomplete="off" value="${esc(d.venue||"")}" placeholder="Search or type a venue" ${ro?"disabled":""}><div class="acbox" hidden></div></label>
         <label class="field"><span class="lbl">City</span><input id="f-city" value="${esc(d.city||"")}" ${ro?"disabled":""}></label>
       </div>
-      ${fsec("billmore", "More options", "Maybe, festival dates" + (up && !isNew ? ", add to calendar" : ""), d.unsure || !!d.endDate || S.multiOpen, `
+      ${fsec("billmore", "More options", "Maybe, festival" + (up && !isNew ? ", add to calendar" : ""), d.unsure || isFest(d) || S.multiOpen, `
       <label style="display:flex;gap:8px;align-items:center"><input id="f-unsure" type="checkbox" ${d.unsure?"checked":""} ${ro?"disabled":""}> <span class="lbl">Not confirmed / maybe</span></label>
-      <label style="display:flex;gap:8px;align-items:center"><input id="f-multi" type="checkbox" ${d.endDate?"checked":""} ${ro?"disabled":""}> <span class="lbl">Multi-day (festival)</span></label>
-      ${d.endDate || S.multiOpen ? `<label class="field"><span class="lbl">Last day</span><input id="f-endDate" type="date" min="${esc(d.date)}" value="${esc(d.endDate||"")}" ${ro?"disabled":""}></label>` : ""}
+      <label style="display:flex;gap:8px;align-items:center"><input id="f-multi" type="checkbox" ${isFest(d)?"checked":""} ${ro?"disabled":""}> <span class="lbl">This is a festival</span></label>
+      ${isFest(d) || S.multiOpen ? `<label class="field"><span class="lbl">Festival name</span><input id="f-festName" value="${esc(d.festName || "")}" placeholder="Ex: Sonic Temple" maxlength="80" ${ro?"disabled":""}></label>
+        <label class="field"><span class="lbl">Last day (leave empty for a one-day festival)</span><input id="f-endDate" type="date" min="${esc(d.date)}" value="${esc(d.endDate||"")}" ${ro?"disabled":""}></label>
+        <div class="ro">Add the whole bill above. After the festival you'll tick the bands you actually saw; only those count in your stats.</div>` : ""}
       ${!isNew && d.date && up ? `<div class="field"><span class="lbl">Add to calendar</span><div class="tagrow"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button></div></div>` : ""}`)}
     </div>
 
@@ -1387,9 +1430,9 @@ function renderSheet(fresh){
       ${ro ? "" : `<div class="ro" style="margin-top:-4px">Tap a skull or bar again for a half, a third time to clear.</div>`}
       <div class="grid2">
         <label class="field"><span class="lbl">Where you stood</span><select id="f-spot" ${ro?"disabled":""}>${SPOTS.map(o=>`<option value="${esc(o)}" ${d.spot===o?"selected":""}>${o||"—"}</option>`).join("")}</select></label>
-        <label class="field"><span class="lbl">Best band of the night</span><select id="f-best" ${ro?"disabled":""}><option value="">—</option>${lineup(d).map(b=>`<option ${d.best===b?"selected":""}>${esc(b)}</option>`).join("")}</select></label>
+        <label class="field"><span class="lbl">Best band of the night</span><select id="f-best" ${ro?"disabled":""}><option value="">—</option>${(isFest(d) ? counted(d) : lineup(d)).map(b=>`<option ${d.best===b?"selected":""}>${esc(b)}</option>`).join("")}</select></label>
       </div>
-      ${lineup(d).length > 1 ? `<div class="field"><span class="lbl">Rate each band</span><div class="brates">${lineup(d).map(b => { const r = Number((d.bandRatings || {})[b]) || 0;
+      ${(isFest(d) ? counted(d) : lineup(d)).length > (isFest(d) ? 0 : 1) ? `<div class="field"><span class="lbl">Rate each band</span><div class="brates">${(isFest(d) ? counted(d) : lineup(d)).map(b => { const r = Number((d.bandRatings || {})[b]) || 0;
         return `<div class="brate"><span class="bn">${esc(b)}</span><span class="picker sm" role="group" aria-label="Rate ${esc(b)}">${[1,2,3,4,5].map(i => `<button data-brate="${esc(b)}|${i}" aria-pressed="${r>=i-0.5}" aria-label="${esc(b)} ${i}">${SKULLV(r, i)}</button>`).join("")}</span></div>`; }).join("")}</div></div>` : ""}
       <label class="field"><span class="lbl">Highlight moment</span><input id="f-highlight" value="${esc(d.highlight||"")}" placeholder="Ex: Wall of death during…" ${ro?"disabled":""}></label>
       <label class="field"><span class="lbl">Setlist notes</span><textarea id="f-setlist" placeholder="Ex: Opened with… closed with…" ${ro?"disabled":""}>${esc(d.setlist||"")}</textarea></label>
@@ -1401,9 +1444,9 @@ function renderSheet(fresh){
       ${ro ? "" : `<div class="ro" style="margin-top:-4px">Tap a skull or bar again for a half, a third time to clear.</div>`}
       <div class="grid2">
         <label class="field"><span class="lbl">Where you stood</span><select id="f-spot" ${ro?"disabled":""}>${SPOTS.map(o=>`<option value="${esc(o)}" ${d.spot===o?"selected":""}>${o||"—"}</option>`).join("")}</select></label>
-        <label class="field"><span class="lbl">Best band of the night</span><select id="f-best" ${ro?"disabled":""}><option value="">—</option>${lineup(d).map(b=>`<option ${d.best===b?"selected":""}>${esc(b)}</option>`).join("")}</select></label>
+        <label class="field"><span class="lbl">Best band of the night</span><select id="f-best" ${ro?"disabled":""}><option value="">—</option>${(isFest(d) ? counted(d) : lineup(d)).map(b=>`<option ${d.best===b?"selected":""}>${esc(b)}</option>`).join("")}</select></label>
       </div>
-      ${lineup(d).length > 1 ? `<div class="field"><span class="lbl">Rate each band</span><div class="brates">${lineup(d).map(b => { const r = Number((d.bandRatings || {})[b]) || 0;
+      ${(isFest(d) ? counted(d) : lineup(d)).length > (isFest(d) ? 0 : 1) ? `<div class="field"><span class="lbl">Rate each band</span><div class="brates">${(isFest(d) ? counted(d) : lineup(d)).map(b => { const r = Number((d.bandRatings || {})[b]) || 0;
         return `<div class="brate"><span class="bn">${esc(b)}</span><span class="picker sm" role="group" aria-label="Rate ${esc(b)}">${[1,2,3,4,5].map(i => `<button data-brate="${esc(b)}|${i}" aria-pressed="${r>=i-0.5}" aria-label="${esc(b)} ${i}">${SKULLV(r, i)}</button>`).join("")}</span></div>`; }).join("")}</div></div>` : ""}
       <label class="field"><span class="lbl">Highlight moment</span><input id="f-highlight" value="${esc(d.highlight||"")}" placeholder="Ex: Wall of death during…" ${ro?"disabled":""}></label>
     </div>
@@ -1442,7 +1485,7 @@ function readForm(){
   const n = s => s === "" ? null : Number(s);
   Object.assign(draft, {
     date: v("f-date"), tour: v("f-tour").trim(), lineup: [...document.querySelectorAll(".lu-in")].map(x => x.value.trim()).filter(Boolean), venue: v("f-venue").trim(), city: v("f-city").trim(),
-    unsure: !!$("#f-unsure")?.checked, coHead: !!$("#f-cohead")?.checked, endDate: ($("#f-multi")?.checked && v("f-endDate") > v("f-date")) ? v("f-endDate") : "", wentWith: list(v("f-crew")), spot: v("f-spot"), best: v("f-best"),
+    unsure: !!$("#f-unsure")?.checked, coHead: !!$("#f-cohead")?.checked, endDate: ($("#f-multi")?.checked && v("f-endDate") > v("f-date")) ? v("f-endDate") : "", fest: !!$("#f-multi")?.checked, festName: $("#f-multi")?.checked ? (v("f-festName") || "").trim().slice(0, 80) : "", wentWith: list(v("f-crew")), spot: v("f-spot"), best: v("f-best"),
     highlight: v("f-highlight").trim(), setlist: v("f-setlist"), notes: v("f-notes"),
     ticketQty: n(v("f-ticketQty")), ticketTotal: n(v("f-ticketTotal")), merchSpend: n(v("f-merchSpend")), miles: (x => x == null ? null : KM() ? Math.round(x / 1.609344) : x)(n(v("f-miles"))),
   });
@@ -2538,10 +2581,10 @@ function renderPublicProfile(uid){
   if (!P || P.uid !== uid) { $("#view").innerHTML = `<div class="crew">${back}${seg}${skel("tickets")}</div>`; return; }
   const u = P.user, set = settingsOf(u), rel = relationOf(uid);
   if (isBlocked(u)) { $("#view").innerHTML = `<div class="crew">${back}<div class="empty"><h3>Not available</h3><div>${myBlocks().includes(uid) ? `You blocked this account. <button class="linkbtn" data-unblock="${esc(uid)}">Unblock</button>` : "This profile isn't available."}</div></div></div>`; return; }
-  const shows = [...P.shows].sort((a, b) => (b.date || "").localeCompare(a.date || "")), done = shows.filter(x => !isUpcoming(x));
+  const shows = [...P.shows].sort((a, b) => (b.date || "").localeCompare(a.date || "")), done = shows.filter(countsAsShow);
   const top = profileTop({ name: u.name, handle: u.handle, photo: u.photoURL, cover: u.coverURL || "", bio: u.bio, favBands: favList(u), favVenue: u.favVenue || "" }, false, null);
   const act = rel === "sent" ? `<span class="chip unsure">Request sent</span>` : rel === "asked" ? `<button class="btn red" data-sacceptfrom="${esc(uid)}">Accept their request</button>` : `<button class="btn red" data-sadd="${esc(u.handle || "")}">Add to crew</button>`;
-  const bands = counts(done.flatMap(lineup)), venues = counts(done.map(x => x.venue || "")).filter(v => v.name);
+  const bands = counts(done.flatMap(counted)), venues = counts(done.map(x => x.venue || "")).filter(v => v.name);
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
   const stats = set.stats === "public" && shows.length ? `<div class="tiles">${tile("Shows", done.length)}${tile("Bands seen", bands.length)}${tile("Venues", venues.length)}</div>` : "";
   const list = shows.length ? `<section class="sect"><h3>Shows <span class="lbl">${shows.length}</span></h3><div class="list">${shows.map(pubTicket).join("")}</div></section>`
@@ -2633,6 +2676,9 @@ async function drawJustAnnounced(){
 function openSheetFrom(sh){
   openSheet("__new");
   Object.assign(draft, { date: sh.date, lineup: lineup(sh).slice(), coHead: !!sh.coHead, venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "" });
+  // A festival listing (the festival's name among the "bands", or a huge bill) is logged as a festival.
+  const fname = lineup(sh).find(b => FEST_RE.test(b)) || (FEST_RE.test(sh.tour || "") ? sh.tour : "");
+  if (fname || lineup(sh).length >= 8) Object.assign(draft, { fest: true, festName: fname || "", lineup: lineup(sh).filter(b => b !== fname), coHead: false });
   MATCH.dateTouched = true; renderSheet();
 }
 const ticketLink = url => url ? `<a class="chip tix" href="${esc(url)}" target="_blank" rel="noopener">Tickets ›</a>` : "";
@@ -2685,7 +2731,7 @@ $("#navR")?.addEventListener("click", () => { const sc = $("#tabScroll"); sc.scr
 /* ---------- Home: a quick recap of every tab (tap the Pit Log logo) ---------- */
 function renderHome(){
   if (!S.loaded) { $("#view").innerHTML = `<div class="home">${S.loaded || S.slow || S.error ? statusBlock() : skel("home")}</div>`; return; }
-  const all = sorted(), past = all.filter(s => !isUpcoming(s)), up = all.filter(s => isUpcoming(s) || s.date === todayISO);
+  const all = sorted(), past = all.filter(countsAsShow), up = all.filter(s => isUpcoming(s) || s.date === todayISO);
   const yr = String(parse(todayISO).y), thisYear = past.filter(s => (s.date || "").startsWith(yr));
   const days = s => Math.round((parse(s.date).dt - parse(todayISO).dt) / 864e5);
   const nx = up[0], last = past[past.length - 1];
@@ -2701,7 +2747,7 @@ function renderHome(){
   const disc = card("disc", "Discover", `<div id="hdisc"><div class="ro">Checking new tour dates…</div></div>`, "Find shows");
   // Stats (this year, falling back to all time)
   const base = thisYear.length ? thisYear : past, lbl = thisYear.length ? yr : "all time";
-  const bands = counts(base.flatMap(lineup)), venues = counts(base.map(s => s.venue || "")).filter(v => v.name);
+  const bands = counts(base.flatMap(counted)), venues = counts(base.map(s => s.venue || "")).filter(v => v.name);
   const rated = base.filter(s => Number(s.rating) > 0), avg = rated.length ? (rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length).toFixed(1) : "–";
   const stats = card("stats", "Stats",
     `<div class="hrow">${big(bands.length, "bands · " + lbl)}${big(venues.length, "venues")}${big(avg, "avg skulls")}</div>` +
@@ -2727,7 +2773,7 @@ function renderHome(){
   const kpis = `<div class="kpis">${kpi(up.length, "coming up", "shows")}${kpi(thisYear.length, "seen in " + yr, "shows")}${kpi(counts(thisYear.flatMap(lineup)).length, "bands in " + yr, "stats")}${pending ? kpi(pending, "waiting on you", "inbox") : kpi(crew.length, "in your crew", "crew")}</div>`;
   const open = !!S.recapOpen;
   $("#view").innerHTML = `<div class="home"><p class="kick">${hello}, ${esc((PROFILE.name || PROFILE.handle || "").split(" ")[0])}</p>
-    ${showDayCta()}${wrappedCard()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
+    ${showDayCta()}${festNudge()}${wrappedCard()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
     <div class="rechead"><h2 class="hh2">Your recap</h2><button class="btn ghost sm" data-recap aria-expanded="${open}">${open ? "Hide details ▴" : "Details ▾"}</button></div>
     ${kpis}
     ${open ? `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>` : ""}
@@ -2762,7 +2808,8 @@ function renderShowDay(){
   if (time) { const [h, m] = time.split(":").map(Number), start = new Date(); start.setHours(h, m || 0, 0, 0); const mins = Math.round((start - Date.now()) / 60000);
     when = mins > 0 ? `Starts ${fmtTime(time)} · in ${mins >= 60 ? Math.floor(mins / 60) + "h " : ""}${mins % 60}m` : mins > -240 ? `Started ${fmtTime(time)}. You should be in there 🤘` : `Started ${fmtTime(time)}`; }
   const crew = togetherWith(x), tags = tagsOf(x).filter(tg => !crew.some(f => f.uid === tg.uid));
-  const order = lineup(x).slice().reverse(), br = x.bandRatings || {}, rating = Number(x.rating) || 0, pit = Number(x.pit) || 0;
+  const today = isFest(x) && x.bandDay ? lineup(x).filter(b => x.bandDay[b] === todayISO) : [];
+  const order = (today.length ? today : lineup(x)).slice().reverse(), br = x.bandRatings || {}, rating = Number(x.rating) || 0, pit = Number(x.pit) || 0;
   const skulls = (attr, val, n) => `<span class="picker sm" role="group">${[1, 2, 3, 4, 5].map(i => `<button data-${attr}="${n !== undefined ? esc(n) + "|" : ""}${i}" aria-pressed="${val >= i - 0.5}" aria-label="${i} skull${i > 1 ? "s" : ""}">${SKULLV(val, i)}</button>`).join("")}</span>`;
   const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.venue, x.city].filter(Boolean).join(", "))}`;
   $("#view").innerHTML = `<div class="showday">
@@ -2794,7 +2841,9 @@ function showDayClick(t){
   if (S.tab !== "showday" || S.open) return false;
   const x = S.shows.find(y => y.id === S.showDayId); if (!x) return false;
   if (t.dataset.sdpick) { S.showDayId = t.dataset.sdpick; renderShowDay(); return true; }
-  if (t.dataset.sdband) { const i = t.dataset.sdband.lastIndexOf("|"), b = t.dataset.sdband.slice(0, i), v = Number(t.dataset.sdband.slice(i + 1)); const r = { ...(x.bandRatings || {}) }; const nv = stepRating(Number(r[b]) || 0, v); if (nv) r[b] = nv; else delete r[b]; sdSave({ bandRatings: r }); return true; }
+  if (t.dataset.sdband) { const i = t.dataset.sdband.lastIndexOf("|"), b = t.dataset.sdband.slice(0, i), v = Number(t.dataset.sdband.slice(i + 1)); const r = { ...(x.bandRatings || {}) }; const nv = stepRating(Number(r[b]) || 0, v); if (nv) r[b] = nv; else delete r[b];
+    // At a festival, rating a set means you saw it.
+    if (isFest(x) && nv && !(x.watched || []).some(w => normBand(w) === normBand(b))) sdSave({ bandRatings: r, watched: [...(x.watched || []), b] }); else sdSave({ bandRatings: r }); return true; }
   if (t.dataset.sdslband) { S.sdBand = t.dataset.sdslband; renderShowDay(); return true; }
   if (t.dataset.sdsong) { sdSong(t.dataset.sdsong); return true; }
   if (t.dataset.sdslundo !== undefined) { sdSong("", Number(t.dataset.sdslundo)); return true; }
@@ -2805,6 +2854,12 @@ function showDayClick(t){
   return false;
 }
 document.addEventListener("change", e => { if (e.target.id === "sdHigh" && S.tab === "showday") sdSave({ highlight: e.target.value.trim() }, true); });
+/* ---------- Festivals waiting for "who did you see" (Home) ---------- */
+function festNudge(){
+  const p = S.shows.filter(s => festPending(s) && s.date >= L_addDaysISO(todayISO, -180)).sort((a, b) => b.date.localeCompare(a.date))[0]; if (!p) return "";
+  return `<button class="sdcta fnudge" data-open="${esc(p.id)}"><span class="sdk">Finish your festival</span><b>${esc(headline(p))}</b><span class="ro">Tick the bands you saw so it counts in your stats ›</span></button>`;
+}
+const L_addDaysISO = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 /* ---------- Year in review on Home: December through mid-January, for the year with shows in it ---------- */
 function wrapYear(){ const p = parse(todayISO); return p.m === 12 ? p.y : p.m === 1 && p.d <= 15 ? p.y - 1 : 0; }
 function wrappedCard(){
@@ -2963,7 +3018,7 @@ function bandAvg(name){ const k = normBand(name); const r = S.shows.filter(s => 
 function follows(name, avg){ const k = normBand(name); if ((PROFILE.followOff || []).includes(k)) return false; return (PROFILE.follow || []).some(b => normBand(b) === k) || (avg || 0) >= 4; }
 function renderBand(){
   const name = S.band || "", k = normBand(name);
-  const has = s => lineup(s).some(b => normBand(b) === k);
+  const has = s => (isUpcoming(s) ? lineup(s) : counted(s)).some(b => normBand(b) === k);
   const mine = S.shows.filter(has).sort((a, b) => (b.date || "").localeCompare(a.date || "")), seen = mine.filter(s => !isUpcoming(s)), coming = mine.filter(isUpcoming);
   const brs = seen.map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean);
   const avgB = brs.length ? brs.reduce((a, b) => a + b, 0) / brs.length : 0;
@@ -3018,7 +3073,7 @@ const BANDQ = { q: "", list: "all" };
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-blist]"); if (!b || S.tab !== "disc") return; BANDQ.list = b.dataset.blist; drawBands(); window.scrollTo({ top: 0, behavior: "smooth" }); });
 function bandDirectory(){
   const m = new Map(), add = (name, f) => { const k = normBand(name); if (!k) return; const e = m.get(k) || { name, k, seen: 0, up: 0, crew: new Set(), bucket: false, dates: 0 }; f(e); m.set(k, e); };
-  for (const s of S.shows) for (const b of lineup(s)) add(b, e => isUpcoming(s) ? e.up++ : e.seen++);
+  for (const s of S.shows) for (const b of (isUpcoming(s) ? lineup(s) : counted(s))) add(b, e => isUpcoming(s) ? e.up++ : e.seen++);
   for (const b of (PROFILE.bucket || [])) add(b, e => { e.bucket = true; });
   for (const f of friendList()) for (const s of (f.shows || [])) for (const b of lineup(s)) add(b, e => e.crew.add(f.uid));
   for (const r of discRows()) if (r.d >= todayISO) for (const b of (r.l || []).slice(0, 4)) add(b, e => { e.dates++; });
@@ -3299,7 +3354,7 @@ function renderVenue(){
   const mine = S.shows.filter(s => atVenue(s, V)).sort((a, b) => (b.date || "").localeCompare(a.date || "")), seen = mine.filter(s => !isUpcoming(s)), coming = mine.filter(isUpcoming);
   const city = V.city || (mine.find(s => s.city) || {}).city || "";
   const rated = seen.filter(s => Number(s.rating) > 0), avg = rated.length ? rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length : 0;
-  const bands = counts(seen.flatMap(lineup)).slice(0, 10);
+  const bands = counts(seen.filter(countsAsShow).flatMap(counted)).slice(0, 10);
   const crew = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && atVenue(s, { name: V.name, city })).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
   const dates = discRows().filter(r => r.d >= todayISO && vkey(r.v) === vkey(V.name) && (!city || cityKey(r.y) === cityKey(city))).sort((a, b) => a.d.localeCompare(b.d));
   const pics = seen.flatMap(s => items(s, "photos").filter(m => m.type !== "video").map(m => ({ m, s }))).slice(0, 12);
@@ -3469,7 +3524,7 @@ const hiddenTours = () => (PROFILE && Array.isArray(PROFILE.hiddenTours) ? PROFI
 const venueKey = v => normV(String(v || "").replace(/\(.*?\)/g, ""));
 function discContext(){
   const bucket = new Set(bucketOf(PROFILE).map(normBand)), past = S.shows.filter(s => !isUpcoming(s));
-  const mine = new Set(past.flatMap(lineup).map(normBand));
+  const mine = new Set(past.flatMap(counted).map(normBand));
   const venues = myVenues();
   const crewSeen = new Map(), crewUp = [];
   for (const f of friendList()) for (const sh of (f.shows || [])) { for (const b of lineup(sh)) if (!crewSeen.has(normBand(b))) crewSeen.set(normBand(b), f.handle); if (isUpcoming(sh)) crewUp.push({ sh, handle: f.handle }); }
@@ -3756,7 +3811,7 @@ function pastPicked(){
 }
 const vkey = v => String(v || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
 function pastQuickBands(){
-  const seen = counts(S.shows.filter(x => !isUpcoming(x)).flatMap(lineup)).map(b => b.name);
+  const seen = counts(S.shows.filter(countsAsShow).flatMap(counted)).map(b => b.name);
   return [...new Set([...(Array.isArray(PROFILE && PROFILE.bucket) ? PROFILE.bucket : []), ...seen])].filter(Boolean).slice(0, 14);
 }
 function renderPast(){
@@ -4653,8 +4708,8 @@ function showRow(s, ownerUid, label){
     <div class="pt"><div class="lbl">${esc(label)}</div><div class="nm" style="font-size:22px">${esc(headline(s) || "Show")}</div><div class="ro">${esc(s.venue || "Venue unknown")}</div></div></button>`;
 }
 function profileBlock(p, isMe, f, extra){
-  const shows = p.shows || [], done = shows.filter(s => !isUpcoming(s)).sort((a,b) => (b.date||"").localeCompare(a.date||""));
-  const bands = counts(done.flatMap(lineup)), venues = counts(done.map(s => s.venue || "")).filter(v => v.name);
+  const shows = p.shows || [], done = shows.filter(countsAsShow).sort((a,b) => (b.date||"").localeCompare(a.date||""));
+  const bands = counts(done.flatMap(counted)), venues = counts(done.map(s => s.venue || "")).filter(v => v.name);
   const yrs = done.map(s => parse(s.date).y).filter(Boolean);
   const rated = done.filter(s => Number(s.rating) > 0);
   const avg = rated.length ? (rated.reduce((a,s) => a + Number(s.rating), 0) / rated.length).toFixed(1) : "–";
@@ -4684,7 +4739,7 @@ function renderMe(){
 const bucketOf = p => (p && Array.isArray(p.bucket) ? p.bucket.filter(Boolean) : []);
 function bucketBlock(){
   const list = bucketOf(PROFILE);
-  const seen = new Set(S.shows.filter(s => !isUpcoming(s)).flatMap(lineup).map(normBand)), going = new Set(S.shows.filter(isUpcoming).flatMap(lineup).map(normBand));
+  const seen = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(normBand)), going = new Set(S.shows.filter(isUpcoming).flatMap(lineup).map(normBand));
   return `<section class="sect bucket"><h3>Bucket list <span class="lbl">${list.length}</span></h3>
     <div class="ro" style="margin:-4px 0 10px">Bands you want to see. When they announce a date nearby, it shows up in Search → Bands → Just announced and in your Sunday recap.</div>
     <div class="bkadd acwrap"><input id="bk-in" data-ac="band" autocomplete="off" maxlength="60" placeholder="Ex: Gojira" aria-label="Add a bucket list band"><div class="acbox" hidden></div><button class="btn red" data-bkadd>Add</button></div>
@@ -5164,8 +5219,8 @@ function renderFriend(f){
   const theirs = [...(f.shows||[])].sort((a,b) => (b.date||"").localeCompare(a.date||""));
   const done = theirs.filter(s => !isUpcoming(s));
   const together = S.shows.filter(s => sameAny(s, theirs)).sort((a,b) => (b.date||"").localeCompare(a.date||""));
-  const mine = new Set(S.shows.filter(s=>!isUpcoming(s)).flatMap(lineup).map(b => b.toLowerCase()));
-  const shared = counts(done.flatMap(lineup)).filter(b => mine.has(b.name.toLowerCase()));
+  const mine = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(b => b.toLowerCase()));
+  const shared = counts(done.filter(countsAsShow).flatMap(counted)).filter(b => mine.has(b.name.toLowerCase()));
   const v = S.crewView || "shows";
   const firsts = {};
   let body = "";
@@ -5776,6 +5831,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 136, date: "2026-12-13", icon: "🎪", t: "Festivals done right", d: "Log a festival as one entry with the whole bill, put bands on their day, then tick the sets you actually saw. Only those count in your stats, and nothing counts until you've ticked them." },
   { b: 133, date: "2026-12-13", icon: "📆", t: "Your shows in your calendar, always up to date", d: "Settings → Your data has a private calendar link for Google, Apple or Outlook that updates itself. There's also a spreadsheet download of your whole log.", go: "me:data" },
   { b: 133, date: "2026-12-13", icon: "🔥", t: "Firsts, streaks and a live setlist", d: "Stats shows your longest streaks and first-timers, show pages say when you last saw each band, and on show day you can tap songs as they're played." },
   { b: 133, date: "2026-12-13", icon: "📸", t: "Photos find their show", d: "Add photos from the Vault and each one goes to the show on the day it was taken." },
@@ -6184,7 +6240,7 @@ function bandScores(shows){
   const per = new Map(), head = new Map(), add = (m, b, v) => { const k = normBand(b), e = m.get(k) || { name: b, sum: 0, n: 0 }; e.sum += v; e.n++; m.set(k, e); };
   for (const s of shows || []) { if (!s.date || isUpcoming(s)) continue;
     for (const [b, v] of Object.entries(s.bandRatings || {})) if (Number(v) > 0) add(per, b, Number(v));
-    const h = lineup(s)[0], r = Number(s.rating) || 0; if (h && r) add(head, h, r); }
+    const h = isFest(s) ? "" : lineup(s)[0], r = Number(s.rating) || 0; if (h && r) add(head, h, r); }
   const out = new Map(); for (const m of [head, per]) for (const [k, e] of m) out.set(k, { name: e.name, r: e.sum / e.n }); // per-band ratings win
   return out;
 }
@@ -6192,7 +6248,7 @@ const LIKE_HI = 4;
 function youMightLike(){
   if (!ME || !S.loaded) return [];
   const mine = bandScores(S.shows), seen = new Set(), no = new Set((PROFILE.likeNo || []).map(normBand)), bucket = new Set(bucketOf(PROFILE).map(normBand));
-  for (const s of S.shows) for (const b of lineup(s)) seen.add(normBand(b));
+  for (const s of S.shows) for (const b of (isUpcoming(s) ? lineup(s) : counted(s))) seen.add(normBand(b));
   const myHi = new Set([...mine].filter(([, e]) => e.r >= LIKE_HI).map(([k]) => k));
   if (!myHi.size) return [];
   const cand = new Map();
@@ -6342,8 +6398,8 @@ document.addEventListener("click", e => { if (!e.target.closest || !e.target.clo
 /* ---------- Two confirmed shows on the same day ----------
    "Not confirmed / maybe" shows don't count: you can be interested in several the same night. */
 function sameDayOthers(d){
-  if (!d || !d.date || d.unsure || d.dupOk) return [];
-  return S.shows.filter(x => x.id !== d.id && x.date === d.date && !x.unsure && !x.dupOk);
+  if (!d || !d.date || d.unsure || d.dupOk || isFest(d)) return [];
+  return S.shows.filter(x => x.id !== d.id && x.date === d.date && !x.unsure && !x.dupOk && !isFest(x));
 }
 function sameDayNote(d){
   const o = sameDayOthers(d); if (!o.length) return "";

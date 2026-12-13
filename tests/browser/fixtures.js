@@ -5,6 +5,8 @@
   S["users/me/prefs/home"] = { zip: "19446", lat: 40.24, lng: -75.28, state: "PA", place: "Lansdale", radius: 100 };
   const shows = [["Imminence", "The Fillmore Philadelphia", "Philadelphia, PA", -17], ["Lacuna Coil", "Reverb", "Reading, PA", -60], ["Knocked Loose", "Union Transfer", "Philadelphia, PA", -120], ["Insomnium", "Reverb", "Reading, PA", 14]];
   shows.forEach(([b, v, c, n], i) => S["users/me/shows/s" + i] = { date: d(n), lineup: i === 0 ? [b, "Dying Wish", "Gaerea"] : [b], venue: v, city: c, rating: n < 0 ? 4 : 0, photos: [], merch: [], ...(n < 0 ? { songs: { [b]: ["Heaven's a Lie", "Swamped", "Intro (tape)", "Song " + i] } } : {}) });
+  // Build 136: a past festival nobody has marked yet (counts toward nothing until bands are ticked)
+  S["users/me/shows/fest1"] = { date: d(-40), endDate: d(-38), fest: true, festName: "Sonic Temple", lineup: ["Fest Band A", "Fest Band B", "Fest Band C"], bandDay: { "Fest Band A": d(-40), "Fest Band C": d(-39) }, venue: "Historic Crew Stadium", city: "Columbus, OH", photos: [], merch: [] };
   // Build 86: a crew member (10th show = a feed milestone, same night as s0 = "went together" offer), a Who's in? ask, an On this day show
   S["users/fr1"] = { name: "Dana Quill", handle: "djenty", settings: {} };
   S["friendRequests/fr1_me"] = { from: "fr1", to: "me", status: "accepted", fromName: "Dana Quill", fromHandle: "djenty", toName: "Pat Reeves", toHandle: "patpit" };

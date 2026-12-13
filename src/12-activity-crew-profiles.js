@@ -309,8 +309,8 @@ function showRow(s, ownerUid, label){
     <div class="pt"><div class="lbl">${esc(label)}</div><div class="nm" style="font-size:22px">${esc(headline(s) || "Show")}</div><div class="ro">${esc(s.venue || "Venue unknown")}</div></div></button>`;
 }
 function profileBlock(p, isMe, f, extra){
-  const shows = p.shows || [], done = shows.filter(s => !isUpcoming(s)).sort((a,b) => (b.date||"").localeCompare(a.date||""));
-  const bands = counts(done.flatMap(lineup)), venues = counts(done.map(s => s.venue || "")).filter(v => v.name);
+  const shows = p.shows || [], done = shows.filter(countsAsShow).sort((a,b) => (b.date||"").localeCompare(a.date||""));
+  const bands = counts(done.flatMap(counted)), venues = counts(done.map(s => s.venue || "")).filter(v => v.name);
   const yrs = done.map(s => parse(s.date).y).filter(Boolean);
   const rated = done.filter(s => Number(s.rating) > 0);
   const avg = rated.length ? (rated.reduce((a,s) => a + Number(s.rating), 0) / rated.length).toFixed(1) : "–";
@@ -340,7 +340,7 @@ function renderMe(){
 const bucketOf = p => (p && Array.isArray(p.bucket) ? p.bucket.filter(Boolean) : []);
 function bucketBlock(){
   const list = bucketOf(PROFILE);
-  const seen = new Set(S.shows.filter(s => !isUpcoming(s)).flatMap(lineup).map(normBand)), going = new Set(S.shows.filter(isUpcoming).flatMap(lineup).map(normBand));
+  const seen = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(normBand)), going = new Set(S.shows.filter(isUpcoming).flatMap(lineup).map(normBand));
   return `<section class="sect bucket"><h3>Bucket list <span class="lbl">${list.length}</span></h3>
     <div class="ro" style="margin:-4px 0 10px">Bands you want to see. When they announce a date nearby, it shows up in Search → Bands → Just announced and in your Sunday recap.</div>
     <div class="bkadd acwrap"><input id="bk-in" data-ac="band" autocomplete="off" maxlength="60" placeholder="Ex: Gojira" aria-label="Add a bucket list band"><div class="acbox" hidden></div><button class="btn red" data-bkadd>Add</button></div>
@@ -820,8 +820,8 @@ function renderFriend(f){
   const theirs = [...(f.shows||[])].sort((a,b) => (b.date||"").localeCompare(a.date||""));
   const done = theirs.filter(s => !isUpcoming(s));
   const together = S.shows.filter(s => sameAny(s, theirs)).sort((a,b) => (b.date||"").localeCompare(a.date||""));
-  const mine = new Set(S.shows.filter(s=>!isUpcoming(s)).flatMap(lineup).map(b => b.toLowerCase()));
-  const shared = counts(done.flatMap(lineup)).filter(b => mine.has(b.name.toLowerCase()));
+  const mine = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(b => b.toLowerCase()));
+  const shared = counts(done.filter(countsAsShow).flatMap(counted)).filter(b => mine.has(b.name.toLowerCase()));
   const v = S.crewView || "shows";
   const firsts = {};
   let body = "";

@@ -246,7 +246,7 @@ function bandScores(shows){
   const per = new Map(), head = new Map(), add = (m, b, v) => { const k = normBand(b), e = m.get(k) || { name: b, sum: 0, n: 0 }; e.sum += v; e.n++; m.set(k, e); };
   for (const s of shows || []) { if (!s.date || isUpcoming(s)) continue;
     for (const [b, v] of Object.entries(s.bandRatings || {})) if (Number(v) > 0) add(per, b, Number(v));
-    const h = lineup(s)[0], r = Number(s.rating) || 0; if (h && r) add(head, h, r); }
+    const h = isFest(s) ? "" : lineup(s)[0], r = Number(s.rating) || 0; if (h && r) add(head, h, r); }
   const out = new Map(); for (const m of [head, per]) for (const [k, e] of m) out.set(k, { name: e.name, r: e.sum / e.n }); // per-band ratings win
   return out;
 }
@@ -254,7 +254,7 @@ const LIKE_HI = 4;
 function youMightLike(){
   if (!ME || !S.loaded) return [];
   const mine = bandScores(S.shows), seen = new Set(), no = new Set((PROFILE.likeNo || []).map(normBand)), bucket = new Set(bucketOf(PROFILE).map(normBand));
-  for (const s of S.shows) for (const b of lineup(s)) seen.add(normBand(b));
+  for (const s of S.shows) for (const b of (isUpcoming(s) ? lineup(s) : counted(s))) seen.add(normBand(b));
   const myHi = new Set([...mine].filter(([, e]) => e.r >= LIKE_HI).map(([k]) => k));
   if (!myHi.size) return [];
   const cand = new Map();
@@ -404,8 +404,8 @@ document.addEventListener("click", e => { if (!e.target.closest || !e.target.clo
 /* ---------- Two confirmed shows on the same day ----------
    "Not confirmed / maybe" shows don't count: you can be interested in several the same night. */
 function sameDayOthers(d){
-  if (!d || !d.date || d.unsure || d.dupOk) return [];
-  return S.shows.filter(x => x.id !== d.id && x.date === d.date && !x.unsure && !x.dupOk);
+  if (!d || !d.date || d.unsure || d.dupOk || isFest(d)) return [];
+  return S.shows.filter(x => x.id !== d.id && x.date === d.date && !x.unsure && !x.dupOk && !isFest(x));
 }
 function sameDayNote(d){
   const o = sameDayOthers(d); if (!o.length) return "";

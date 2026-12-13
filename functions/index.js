@@ -451,7 +451,7 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
     const mine = allMine.filter(s => s.date && s.date >= today && s.date <= horizon).sort((a, b) => a.date.localeCompare(b.date));
     // Just announced (this week) for bands this person has logged, minus shows they already have.
     // ...and for bands on their bucket list (bands they want to see), which come first.
-    const myBands = new Set(allMine.flatMap(s => L.lineup(s)).map(C.normBand).filter(Boolean));
+    const myBands = new Set(allMine.flatMap(s => s.date >= today ? L.lineup(s) : L.counted(s)).map(C.normBand).filter(Boolean));
     // Tours they already have a date for: skip every other date of that tour.
     const tourKey = (lu, co) => { const k = lu.map(C.normBand); return co && k[1] ? "c:" + [k[0], k[1]].sort().join("+") : "h:" + (k[0] || ""); };
     const myTours = new Set();
@@ -1613,7 +1613,7 @@ async function adminTourList(){
 function dupListings(byUser, users){
   const out = [], dayN = d => Date.parse(d + "T12:00:00Z") / 864e5;
   for (const [uid, list] of byUser) {
-    const sh = list.filter(({ x }) => x.date && !x.unsure && !x.dupOk).map(({ id, x }) => ({ id, date: x.date, lu: L.lineup(x), keys: L.lineup(x).map(nb).filter(Boolean), venue: x.venue || "", vk: vKey(x.venue) })).sort((a, b) => a.date.localeCompare(b.date));
+    const sh = list.filter(({ x }) => x.date && !x.unsure && !x.dupOk && !L.isFest(x)).map(({ id, x }) => ({ id, date: x.date, lu: L.lineup(x), keys: L.lineup(x).map(nb).filter(Boolean), venue: x.venue || "", vk: vKey(x.venue) })).sort((a, b) => a.date.localeCompare(b.date));
     const seen = new Set();
     for (let i = 0; i < sh.length; i++) for (let j = i + 1; j < sh.length; j++) {
       const a = sh[i], b = sh[j], gap = Math.round(dayN(b.date) - dayN(a.date)); if (gap > 3) break;

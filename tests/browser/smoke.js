@@ -82,6 +82,17 @@ require('./run.js')(async (p, shot) => {
     assert.ok(/2 nights picked/.test(await p.textContent('#pselbar'))); await p.click('[data-paddsel]');
     await p.waitForFunction(() => !document.querySelector('#pselbar'), null, { timeout: 8000 }); await shot('past-multi-view');
   });
+  await step('festival', async () => {
+    await p.click('#navHome').catch(() => p.click('#homeBtn')); await p.waitForSelector('.fnudge'); assert.ok(/Sonic Temple/.test(await p.textContent('.fnudge')));
+    const seenBefore = await p.evaluate(() => Object.keys(window.__STORE).length); await p.click('.fnudge'); await p.waitForSelector('[data-fwatch]');
+    assert.ok(/doesn't count/.test(await p.textContent('.fbox')), 'pending note');
+    await p.click('[data-fwatch="Fest Band A"]'); await p.click('[data-fwatch="Fest Band C"]'); await p.waitForTimeout(300);
+    assert.deepStrictEqual(await p.evaluate(() => window.__STORE['users/me/shows/fest1'].watched), ['Fest Band A', 'Fest Band C']);
+    await shot('festival-view'); await p.click('[data-close]'); await p.waitForTimeout(300);
+    await p.click('#tab-stats'); await p.click('[data-statv="overview"]'); await p.selectOption('[data-yearsel]', 'all'); await p.waitForTimeout(300);
+    const n = await p.evaluate(() => { const t = [...document.querySelectorAll('.tile')].find(x => /Bands seen/i.test(x.textContent)); return t && t.querySelector('.v').textContent.trim(); });
+    assert.strictEqual(n, '8', 'six bands from regular shows plus the two festival bands ticked');
+  });
   await step('ticket wallet', async () => {
     await p.click('#tab-shows'); await p.waitForTimeout(300); await p.click('.ticket.upcoming >> nth=0'); await p.waitForSelector('[data-tixfile]');
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
