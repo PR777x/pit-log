@@ -170,6 +170,7 @@ async function doUpload(kind, files, tags){
     const saved = before > after ? ` · ${fmtBytes(before)} → ${fmtBytes(after)}` : "";
     toast(skipped ? `Added ${out.length}${saved}. Skipped ${why || `${skipped} that couldn't upload`}.` : `Added ${out.length}${saved}`, skipped ? 6000 : 3500);
     if (kind === "poster") { await pushPoster(s, patch.poster); if (old && old.path) await removeFile(old.path); }
+    if (typeof PTS !== "undefined" && (PTS.groups.length || PTS.loose.length)) setTimeout(ptsModal, 900); // more photos waiting for other shows
   } catch(e){ handleWriteErr(e); }
 }
 
@@ -319,3 +320,57 @@ function ticketStrip(s, opts = {}){
 document.addEventListener("change", e => { const id = e.target.dataset && e.target.dataset.tixfile; if (!id) return; const files = [...(e.target.files || [])]; e.target.value = ""; addTickets(id, files); });
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tixopen],[data-tixdel]"); if (!b || b.closest("#modalRoot")) return;
   const [id, i] = (b.dataset.tixopen || b.dataset.tixdel).split(":"); if (b.dataset.tixopen) openTicket(id, Number(i)); else removeTicket(id, Number(i)); });
+
+/* ---------- Photos to shows: add from the Vault and each photo finds its show by the date it was taken ----------
+   The date comes from the photo's EXIF data (JPEG), else the file's date. Photos taken before 5 AM count toward
+   the night before. Photos from one show go straight in; several shows get a short list to work through. */
+async function photoDate(f){
+  try {
+    if (/jpe?g/i.test(f.type) || /\.jpe?g$/i.test(f.name || "")) {
+      const v = new DataView(await f.slice(0, 256 * 1024).arrayBuffer());
+      if (v.getUint16(0) === 0xFFD8) { let o = 2;
+        while (o < v.byteLength - 4) { const m = v.getUint16(o), len = v.getUint16(o + 2);
+          if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) { const t = o + 10, le = v.getUint16(t) === 0x4949, u16 = p => v.getUint16(p, le), u32 = p => v.getUint32(p, le);
+            const findTag = (ifd, want) => { const n = u16(t + ifd); for (let i = 0; i < n; i++) { const e = t + ifd + 2 + i * 12; if (u16(e) === want) return e; } return 0; };
+            const ifd0 = u32(t + 4), ex = findTag(ifd0, 0x8769); const sub = ex ? u32(ex + 8) : 0; const dt = sub ? findTag(sub, 0x9003) : findTag(ifd0, 0x0132);
+            if (dt) { const off = u32(dt + 8), s = Array.from({ length: 19 }, (_, i) => String.fromCharCode(v.getUint8(t + off + i))).join(""); const mm = /^(\d{4}):(\d{2}):(\d{2}) (\d{2})/.exec(s); if (mm) return { date: `${mm[1]}-${mm[2]}-${mm[3]}`, hour: Number(mm[4]) }; }
+            break; }
+          if ((m & 0xFF00) !== 0xFF00) break; o += 2 + len; } }
+    }
+  } catch (_) {}
+  if (f.lastModified) { const d = new Date(f.lastModified); return { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, hour: d.getHours(), guess: true }; }
+  return null;
+}
+async function photosToShows(files){
+  if (!files.length) return;
+  toast("Matching photos to your shows…", 4000);
+  const groups = new Map(), loose = [];
+  for (const f of files) {
+    const pd = await photoDate(f); let id = null;
+    if (pd) { let day = pd.date; if (pd.hour < 5) { const d = new Date(day + "T12:00:00"); d.setDate(d.getDate() - 1); day = d.toISOString().slice(0, 10); }
+      const hit = S.shows.filter(s => s.date === day || (s.endDate && s.date <= day && day <= s.endDate)); if (hit.length === 1) id = hit[0].id; }
+    if (id) { const g = groups.get(id) || []; g.push(f); groups.set(id, g); } else loose.push(f);
+  }
+  PTS.groups = [...groups.entries()]; PTS.loose = loose;
+  if (PTS.groups.length === 1 && !loose.length) { ptsAdd(0); return; }
+  ptsModal();
+}
+const PTS = { groups: [], loose: [] };
+function ptsModal(){
+  const root = $("#modalRoot"); const recent = sorted().filter(s => !isUpcoming(s)).slice(-40).reverse();
+  if (!PTS.groups.length && !PTS.loose.length) { root.innerHTML = ""; root.onclick = null; return; }
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Photos to shows"><div class="mbox"><h3>Photos to shows</h3>
+    ${PTS.groups.map(([id, fs], i) => { const s = S.shows.find(x => x.id === id); return `<button class="fscopt" data-ptsgo="${i}"><b>${fs.length} photo${fs.length > 1 ? "s" : ""} → ${esc(headline(s))}</b><span class="ro">${esc(fmtDate(s.date))} · ${esc(s.venue || "")}</span></button>`; }).join("")}
+    ${PTS.loose.length ? `<div class="ro">${PTS.loose.length} photo${PTS.loose.length > 1 ? "s" : ""} didn't match a show date. Pick the show:</div><div class="bkadd"><select id="ptsSel" aria-label="Show">${recent.map(s => `<option value="${esc(s.id)}">${esc(fmtDate(s.date))} · ${esc(headline(s))}</option>`).join("")}</select><button class="btn" data-ptsloose>Add</button></div>` : ""}
+    <div class="mbtns"><button class="btn ghost" data-ptsclose>Done</button></div></div></div>`;
+  root.onclick = e => { const b = e.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-ptsclose")) { root.innerHTML = ""; root.onclick = null; PTS.groups = []; PTS.loose = []; }
+    else if (b.dataset.ptsgo !== undefined) ptsAdd(Number(b.dataset.ptsgo));
+    else if (b.hasAttribute("data-ptsloose")) { const id = ($("#ptsSel") || {}).value; if (!id) return; PTS.groups.push([id, PTS.loose]); PTS.loose = []; ptsAdd(PTS.groups.length - 1); } };
+}
+function ptsAdd(i){
+  const g = PTS.groups[i]; if (!g) return; PTS.groups.splice(i, 1);
+  const root = $("#modalRoot"); root.innerHTML = ""; root.onclick = null;
+  openSheet(g[0]); setTimeout(() => { if (draft && draft.id === g[0]) handleFiles("photos", g[1]); }, 120);
+}
+document.addEventListener("change", e => { if (e.target.id !== "ptsFiles") return; const files = [...(e.target.files || [])]; e.target.value = ""; photosToShows(files); });

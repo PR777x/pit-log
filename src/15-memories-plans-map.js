@@ -267,15 +267,28 @@ function youMightLike(){
       c.score += e.r + Math.min(shared.length, 5) * .5; c.why.push({ f, r: e.r, both: shared[0][1].name }); cand.set(k, c);
     }
   }
+  // Bands that toured with bands you rate 4+ (from saved setlist.fm tour history; no new look-ups are made here).
+  if (typeof TOURS !== "undefined") for (const k of myHi) { const t = TOURS.get(k); if (!t || !t.partners) continue; const loved = mine.get(k).name;
+    for (const p of t.partners.slice(0, 15)) { const pk = normBand(p.band); if (!pk || seen.has(pk) || bucket.has(pk) || no.has(pk) || myHi.has(pk)) continue;
+      const c = cand.get(pk) || { name: p.band, score: 0, why: [] }; c.score += 2 + Math.min((p.tours || []).length, 4) * .5; c.why.push({ tour: true, r: 0, both: loved, n: (p.tours || []).length }); cand.set(pk, c); } }
   return [...cand.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 12);
 }
+// Saved tour history for your favourite bands, so You might like can suggest who they've toured with.
+const LOVED_ASKED = new Set();
+function loadLovedTours(){
+  if (!FEAT.setlist || typeof TOURS === "undefined") return;
+  const top = [...bandScores(S.shows)].filter(([, e]) => e.r >= LIKE_HI).sort((a, b) => b[1].r - a[1].r).slice(0, 6);
+  for (const [k, e] of top) { if (TOURS.has(k) || LOVED_ASKED.has(k)) continue; LOVED_ASKED.add(k);
+    callAccount("bandTours", { band: e.name, saved: true }).then(r => { if (r && !r.none && !r.busy && r.partners) { TOURS.set(k, r); saveTours(); if (S.tab === "home") renderHome(); } }).catch(() => {}); }
+}
 function likeSection(){
+  loadLovedTours();
   const list = youMightLike(); if (!list.length) return "";
   const many = list.length > 1;
   return `<section class="ylike"><div class="ylhead"><h2 class="hh2">You might like</h2>${many ? `<span class="ylnav"><button type="button" class="ylarr" data-ylgo="-1" aria-label="Previous band" disabled>‹</button><span class="ro ylpos" aria-live="polite">1 / ${list.length}</span><button type="button" class="ylarr" data-ylgo="1" aria-label="Next band">›</button></span>` : ""}</div>
     <div class="ylrow" id="ylrow">${list.map(c => { const w = c.why.sort((a, b) => b.r - a.r)[0], more = c.why.length - 1;
       return `<div class="ylc"><button type="button" class="ylname" data-bandp="${esc(c.name)}"><b>${esc(c.name)}</b>
-        <span class="ro">@${esc(w.f.handle)}${more ? ` +${more}` : ""} <span class="skulls">${[1,2,3,4,5].map(i => SKULLV(w.r, i)).join("")}</span> · you both love ${esc(w.both)}</span></button>
+        <span class="ro">${w.tour ? `Toured with ${esc(w.both)}${w.n > 1 ? ` (${w.n} tours)` : ""}${more ? ` +${more}` : ""}, a band you rate 4+` : `@${esc(w.f.handle)}${more ? ` +${more}` : ""} <span class="skulls">${[1,2,3,4,5].map(i => SKULLV(w.r, i)).join("")}</span> · you both love ${esc(w.both)}`}</span></button>
         <span class="ylbtns"><button type="button" class="btn sm red" data-likebk="${esc(c.name)}" aria-label="Add ${esc(c.name)} to your bucket list">+ Bucket list</button>
         <button type="button" class="ylx" data-likeno="${esc(c.name)}" aria-label="Don't suggest ${esc(c.name)} again">✕</button></span></div>`; }).join("")}</div></section>`;
 }

@@ -39,6 +39,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-calexport")) exportMenu();
   else if (t.hasAttribute("data-addband")) { readForm(); S.luExtra = (S.luExtra || 0) + 1; renderSheet(); const ins = document.querySelectorAll(".lu-in"); if (ins.length) ins[ins.length - 1].focus(); }
   else if (t.hasAttribute("data-backup")) downloadBackup();
+  else if (t.hasAttribute("data-csv")) downloadCsv();
   else if (t.hasAttribute("data-viewpublic")) { S.pubView = "public"; openProfile(ME.uid, true); }
   else if (t.dataset.pubview) { S.pubView = t.dataset.pubview; renderPublicProfile(ME.uid); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-slimport")) importSetlistFm();

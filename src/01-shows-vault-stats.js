@@ -164,6 +164,7 @@ function renderVault(){
         <button data-vby="venue" aria-pressed="${V.by==="venue"}">By venue</button>
       </div>
       <input class="search" id="vq" type="search" placeholder="Find a ${V.by}…" value="${esc(V.q)}" aria-label="Find a ${V.by}">
+      ${assets && S.shows.some(x => !isUpcoming(x)) ? `<label class="btn red vaddp">Add photos<input class="vh" type="file" id="ptsFiles" multiple accept="${ACCEPT_MEDIA}" aria-label="Add photos; they go to the show on the date they were taken"></label>` : ""}
     </div>
     ${totalMedia ? `<div class="ro">${totalMedia} item${totalMedia>1?"s":""} in the vault. ${V.by==="band" ? "Untagged photos count toward the headliner." : "Venue counts include everything from shows there."}</div>` : ""}`;
     if (!totalMedia && !q) { const last = sorted().filter(x => !isUpcoming(x)).pop();
@@ -363,7 +364,7 @@ function renderStats(){
       <div class="bars">${byM.map((v,i)=>{const f=byMf[i]; const t=v+f; return `<div class="bar">${t?`<span>${t}</span>`:""}${f?`<i class="fut" style="height:${f/maxM*100}%"></i>`:""}<i style="height:${v/maxM*100}%"></i></div>`}).join("")}</div>
       <div class="barx">${MONTHS.map(m=>`<span>${m[0]}</span>`).join("")}</div>
       <div class="ro" style="margin-top:6px">Solid = attended · hatched = upcoming</div>
-    </section>`;
+    </section>${firstsStreaks(done)}`;
   parts.bands = `
     <div class="tiles">${tile("Bands seen", bands.length)}${tile("Seen 2+ times", repeats.length)}${tile("Venues", venues.filter(v=>v.name).length)}${tile("Vault items", `${media.length}${vids?`<small> · ${vids} vid</small>`:""}`)}${songs ? tile("Songs heard live", songs.toLocaleString()) : ""}</div>
     <div class="two">
@@ -388,3 +389,20 @@ function renderStats(){
   if (V === "map" || V === "all") drawVenueMap(done);
 }
 
+
+/* ---------- Firsts and streaks (Stats overview) ---------- */
+function firstsStreaks(done){
+  if (done.length < 2) return "";
+  const firsts = firstSightings(), nFirst = done.reduce((n, s) => n + (firsts[s.id] || []).length, 0);
+  const ids = new Set(done.map(s => s.id)), last = new Map(); let gap = null;
+  for (const s of sorted().filter(x => !isUpcoming(x) && x.date)) for (const b of lineup(s)) { const k = normBand(b), prev = last.get(k);
+    if (prev && ids.has(s.id)) { const d = Math.round((parse(s.date).dt - parse(prev).dt) / 864e5); if (d > 365 && (!gap || d > gap.d)) gap = { b, d, date: s.date }; }
+    last.set(k, s.date); }
+  const months = [...new Set(done.map(s => s.date.slice(0, 7)))].sort(); let run = 1, best = 1, bestEnd = months[0];
+  for (let i = 1; i < months.length; i++) { const [y0, m0] = months[i - 1].split("-").map(Number), [y1, m1] = months[i].split("-").map(Number); run = (y1 * 12 + m1) - (y0 * 12 + m0) === 1 ? run + 1 : 1; if (run > best) { best = run; bestEnd = months[i]; } }
+  const ds = done.map(s => parse(s.date).dt.getTime()).sort((a, b) => a - b); let wk = 1, wkAt = ds[0];
+  for (let i = 0, j = 0; i < ds.length; i++) { while (ds[i] - ds[j] > 6 * 864e5) j++; if (i - j + 1 > wk) { wk = i - j + 1; wkAt = ds[j]; } }
+  const tile = (l, v, sub) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div>${sub ? `<div class="ro tsub">${sub}</div>` : ""}</div>`;
+  const mlabel = ym => { const [y, m] = ym.split("-").map(Number); return `${MONTHS[m - 1]} ${y}`; };
+  return `<section><h2>Firsts and streaks</h2><div class="tiles">${tile("Bands seen for the first time", nFirst)}${tile("Months in a row with a show", best, best > 1 ? `ending ${esc(mlabel(bestEnd))}` : "")}${tile("Most shows in a week", wk, wk > 1 ? `week of ${esc(fmtDate(new Date(wkAt).toISOString().slice(0, 10)))}` : "")}${gap ? tile("Longest wait to see a band again", `${Math.floor(gap.d / 365)}<small> yr${gap.d >= 730 ? "s" : ""}</small>`, `${esc(gap.b)}, back in ${parse(gap.date).y}`) : ""}</div></section>`;
+}

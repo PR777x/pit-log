@@ -211,9 +211,11 @@ function exportMenu(){
     ${opts.map(([k, l, list]) => `<button class="btn ${k === "up" ? "red" : ""}" data-exp="${k}" ${list.length ? "" : "disabled"} style="text-align:left">${l} <span class="lbl">${list.length}</span></button>`).join("")}
     <div class="ro"><b>iPhone:</b> open the file and tap Add All. <b>Android:</b> open it with your calendar app. <b>Google Calendar:</b> on a computer, go to calendar.google.com, Settings, Import &amp; export, and import the file.</div>
     <div class="ro">Exporting again later updates the same events in Apple Calendar instead of adding copies. It's a snapshot, so new shows need another export.</div>
+    <button class="btn" data-explive style="text-align:left">Keep it in sync instead <span class="ro">(live calendar link)</span></button>
     <div class="mbtns"><button class="btn ghost" data-mclose>Close</button></div>
   </div></div>`;
   root.querySelector("[data-mclose]").onclick = () => root.innerHTML = "";
+  root.querySelector("[data-explive]").onclick = () => { root.innerHTML = ""; S.tab = "settings"; S.setSec = "data"; renderTab(); setTimeout(() => { const c = $("#calfeed"); if (c) c.scrollIntoView({ block: "center" }); calGet(false); }, 80); };
   for (const b of root.querySelectorAll("[data-exp]")) b.onclick = () => {
     const [k, , list] = opts.find(o => o[0] === b.dataset.exp);
     root.innerHTML = ""; deliverIcs(list, `pit-log-${k === "year" ? yr : k === "up" ? "upcoming" : "all"}.ics`);

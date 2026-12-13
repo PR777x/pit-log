@@ -882,5 +882,17 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.deepStrictEqual([...w].sort(), ["gojira", "polaris", "spiritbox"]);
     store.delete("users/ab1/shows/x1"); store.delete("users/ab1/shows/x2"); }
 
+  // 54. Tour names filled from saved tour history (no setlist.fm calls); shows with a tour keep theirs.
+  { store.set("bandTours/polaris", { at: 1, deep: true, data: JSON.stringify({ tours: [{ name: "Fatalism Tour", first: "2024-03-01", last: "2024-04-30" }, { name: "Long Run", first: "2024-01-01", last: "2024-12-31" }], partners: [] }) });
+    store.set("users/tn1/shows/a", { date: "2024-03-15", lineup: ["Polaris", "Thornhill"] }); store.set("users/tn1/shows/b", { date: "2024-03-16", lineup: ["Polaris"], tour: "Mine" }); store.set("users/tn1/shows/c", { date: "2023-03-16", lineup: ["Polaris"] });
+    const r = await F.runFillTourNames(); assert.strictEqual(r.filled, 1);
+    assert.strictEqual(store.get("users/tn1/shows/a").tour, "Fatalism Tour"); assert.strictEqual(store.get("users/tn1/shows/b").tour, "Mine"); assert.ok(!store.get("users/tn1/shows/c").tour);
+    for (const k of ["bandTours/polaris", "users/tn1/shows/a", "users/tn1/shows/b", "users/tn1/shows/c"]) store.delete(k); }
+
+  // 55. Calendar feed: upcoming and last year's shows, escaped, all-day.
+  { const ics = F.calFeed([{ id: "a", date: "2026-12-20", lineup: ["Polaris", "Thornhill"], venue: "Union Transfer", city: "Philadelphia, PA", tour: "Fatalism, Tour; 2026" }, { id: "b", date: "2020-01-01", lineup: ["Old"] }], new Date("2026-12-13T12:00:00Z"));
+    assert.ok(/BEGIN:VCALENDAR/.test(ics) && /SUMMARY:Polaris w\/ Thornhill/.test(ics) && /DTSTART;VALUE=DATE:20261220/.test(ics) && /DTEND;VALUE=DATE:20261221/.test(ics));
+    assert.ok(/LOCATION:Union Transfer\\, Philadelphia\\, PA/.test(ics), "commas escaped"); assert.ok(!/Old/.test(ics), "old shows left out"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

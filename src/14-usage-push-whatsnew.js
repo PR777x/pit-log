@@ -130,6 +130,9 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 133, date: "2026-12-13", icon: "📆", t: "Your shows in your calendar, always up to date", d: "Settings → Your data has a private calendar link for Google, Apple or Outlook that updates itself. There's also a spreadsheet download of your whole log.", go: "me:data" },
+  { b: 133, date: "2026-12-13", icon: "🔥", t: "Firsts, streaks and a live setlist", d: "Stats shows your longest streaks and first-timers, show pages say when you last saw each band, and on show day you can tap songs as they're played." },
+  { b: 133, date: "2026-12-13", icon: "📸", t: "Photos find their show", d: "Add photos from the Vault and each one goes to the show on the day it was taken." },
   { b: 132, date: "2026-12-13", icon: "🎫", t: "Your tickets, ready at the door", d: "Add a ticket screenshot or PDF to an upcoming show. On show day it's one tap away, full screen. The week of the show you'll also see the weather there." },
   { b: 131, date: "2026-12-13", icon: "🏟️", t: "Venue pages", d: "Tap a venue anywhere for your nights there, the bands you've seen there, your crew, your photos, directions and what's coming up." },
   { b: 131, date: "2026-12-13", icon: "★", t: "Follow bands", d: "Follow a band from its page to get new tour dates near you on your phone. Bands you rate 4+ skulls are followed for you." },
@@ -236,7 +239,7 @@ function whatsNewGo(go){
   if (tab === "disc") { S.disc.view = sub || "up"; }
   if (tab === "vault" && S.vault) S.vault.type = "videos";
   if (tab === "stats" && sub) S.statView = sub;
-  if (tab === "me" && (sub === "push" || sub === "linked")) { S.tab = "settings"; S.setSec = sub; renderTab(); window.scrollTo(0, 0); return; }
+  if (tab === "me" && (sub === "push" || sub === "linked" || sub === "data")) { S.tab = "settings"; S.setSec = sub; renderTab(); window.scrollTo(0, 0); return; }
   S.tab = tab; renderTab(); window.scrollTo(0, 0);
 }
 // Once per launch, after your log has loaded, if nothing else is open.

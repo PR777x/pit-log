@@ -709,6 +709,10 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     const r = await sendVerify(uid, au, profile);
     return res.status(r === "failed" ? 502 : 200).json({ result: r });
   }
+  // Live calendar link (private; a new link turns the old one off).
+  if (action === "calFeed") { const ref = db.doc(`mail/${uid}`), cur = await ref.get(); let t = cur.exists && cur.data().calToken;
+    if (!t || (req.body && req.body.reset)) { t = crypto.randomBytes(18).toString("base64url"); await ref.set({ calToken: t }, { merge: true }); }
+    return res.json({ url: `${CAL_URL}?u=${encodeURIComponent(uid)}&t=${encodeURIComponent(t)}` }); }
   // Settings → Linked sites (MerchBabes). Linking itself starts on merchbabes.com.
   if (action === "mbStatus") { const l = await db.doc(`mbLinks/${uid}`).get(); return res.json({ linked: l.exists, at: l.exists ? l.data().at || null : null }); }
   if (action === "mbUnlink") {
@@ -1042,6 +1046,23 @@ async function runFillSetlists({ key, now = new Date(), budget = 250, fetchImpl,
   return { filled, calls };
 }
 module.exports.runFillSetlists = runFillSetlists;
+/* ---------- Fill in tour names ----------
+   Past shows with no tour name get one when the headliner's saved tour history (from setlist.fm) has a named tour
+   running on that date. Only reads saved results: no setlist.fm calls. Marked tourAuto so it's clear where it came from. */
+async function runFillTourNames(){
+  const all = await db.collectionGroup("shows").get(), today = L.todayET(new Date()), cache = new Map(); let filled = 0;
+  for (const d of all.docs) {
+    const x = d.data(); if (!x.date || x.date >= today || (x.tour && String(x.tour).trim()) || x.tourAuto === false) continue;
+    if (!/^users\/[^/]+\/shows\//.test(d.ref.path || "")) continue;
+    const head = L.lineup(x)[0]; if (!head) continue; const k = nb(head) || "x";
+    if (!cache.has(k)) { const t = await db.doc(`bandTours/${k}`).get().catch(() => null); let tours = []; try { tours = t && t.exists ? (JSON.parse(t.data().data).tours || []) : []; } catch (_) {} cache.set(k, tours); }
+    const hit = cache.get(k).filter(t => t.name && t.first && t.last && t.first <= x.date && x.date <= t.last).sort((a, b) => L.daysBetween(a.first, a.last) - L.daysBetween(b.first, b.last))[0]; // the tightest match wins
+    if (hit) { await d.ref.update({ tour: hit.name, tourAuto: true }); filled++; }
+  }
+  return { filled };
+}
+module.exports.runFillTourNames = runFillTourNames;
+exports.fillTourNames = onSchedule({ schedule: "53 9 * * *", timeZone: "America/New_York", timeoutSeconds: 300 }, async () => { const r = await runFillTourNames(); if (r.filled) logger.info(`tour names filled: ${r.filled}`); });
 exports.fillSetlists = onSchedule({ schedule: "23 9 * * *", timeZone: "America/New_York", secrets: [SETLISTFM_API_KEY], timeoutSeconds: 540 }, async () => {
   const r = await runFillSetlists({ key: SETLISTFM_API_KEY.value() }); logger.info(`setlists filled on ${r.filled} show(s), ${r.calls || 0} setlist.fm call(s)`);
 });
@@ -1050,6 +1071,34 @@ exports.opsReport = onSchedule({ schedule: "37 7 * * *", timeZone: "America/New_
 module.exports.runOps = runOps;
 module.exports.deleteAccount = deleteAccount;
 
+/* ---------- Live calendar feed ----------
+   Calendar apps (Google, Apple, Outlook) subscribe to this private link and re-read it on their own schedule.
+   It lists upcoming shows and the last year of past ones, all-day on the show date. */
+const CAL_URL = "https://us-central1-pit-log.cloudfunctions.net/cal";
+const icsEsc = t => String(t || "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+const icsFold = l => { const out = []; let s = l; while (s.length > 74) { out.push(s.slice(0, 74)); s = " " + s.slice(74); } out.push(s); return out.join("\r\n"); };
+function calFeed(shows, now = new Date()){
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z"), from = L.addDays(L.todayET(now), -366);
+  const day = d => d.replace(/-/g, ""), next = d => L.addDays(d, 1).replace(/-/g, "");
+  const out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Pit Log//Shows//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:Pit Log", "X-PUBLISHED-TTL:PT6H", "REFRESH-INTERVAL;VALUE=DURATION:PT6H"];
+  for (const s of shows) { if (typeof s.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s.date) || s.date < from) continue;
+    const lu = L.lineup(s), title = lu.length ? lu[0] + (lu.length > 1 ? ` w/ ${lu.slice(1, 4).join(", ")}${lu.length > 4 ? " +" + (lu.length - 4) : ""}` : "") : "Show";
+    const end = s.endDate && s.endDate > s.date ? s.endDate : s.date;
+    out.push("BEGIN:VEVENT", `UID:${s.id}@thepitlog.com`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${day(s.date)}`, `DTEND;VALUE=DATE:${next(end)}`, `SUMMARY:${icsEsc(title)}`);
+    const place = [s.venue, s.city].filter(Boolean).join(", "); if (place) out.push(`LOCATION:${icsEsc(place)}`);
+    out.push(`DESCRIPTION:${icsEsc([s.tour ? "Tour: " + s.tour : "", "From your Pit Log"].filter(Boolean).join("\n"))}`, "TRANSP:TRANSPARENT", "END:VEVENT"); }
+  out.push("END:VCALENDAR");
+  return out.map(icsFold).join("\r\n") + "\r\n";
+}
+module.exports.calFeed = calFeed;
+exports.cal = onRequest({ cors: false, timeoutSeconds: 30, memory: "256MiB", maxInstances: 5 }, async (req, res) => {
+  const u = String(req.query.u || "").slice(0, 64), t = String(req.query.t || "").slice(0, 64);
+  if (!u || !t) return res.status(400).send("Missing link details");
+  const m = await db.doc(`mail/${u}`).get(); if (!m.exists || !m.data().calToken || m.data().calToken !== t) return res.status(404).send("This calendar link was turned off. Get a new one in Pit Log: Settings, Your data.");
+  const s = await db.collection(`users/${u}/shows`).get();
+  res.set("Content-Type", "text/calendar; charset=utf-8"); res.set("Cache-Control", "private, max-age=1800");
+  res.status(200).send(calFeed(s.docs.map(d => ({ id: d.id, ...d.data() }))));
+});
 exports.unsubscribe = onRequest({ cors: false }, async (req, res) => {
   const { u, t, k } = req.query;
   const page = msg => res.status(200).send(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#0e0b0c;color:#ece4d4;font-family:Arial,sans-serif;padding:32px"><h1 style="font-family:Georgia,serif;font-weight:normal">Pit Log</h1><p>${msg}</p><p><a style="color:#e0313a" href="${L.SITE}">Open Pit Log</a></p><p style="color:#a2958d;font-size:14px">Questions? <a style="color:#a2958d" href="mailto:support@thepitlog.com">support@thepitlog.com</a></p></body>`);

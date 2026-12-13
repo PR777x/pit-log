@@ -450,7 +450,10 @@ function settingsBody(id){
       + `<div class="setrow"><span class="st"><b>Discover area</b><span class="ro">${S.home ? esc(S.home.zip ? `${S.home.place || S.home.zip}, ${S.home.state} · within ${radiusLabel(S.home.radius)}` : `${S.home.state}`) : "Not set. Discover shows every state we cover."}</span></span><button class="btn sm" data-homearea2>${S.home ? "Change" : "Set"}</button></div>`
       + `<div class="ro" style="margin-top:12px">How your name shows on tags is under <button class="linkbtn" data-editprofile>Edit profile</button>.</div>`;
   if (id === "data") return `<div class="ro" style="margin:4px 0 10px">Download a backup of every show you've logged.</div>
-      <button class="btn" data-backup>Download my data</button>
+      <div class="tagrow"><button class="btn" data-backup>Download my data</button><button class="btn" data-csv>Download as a spreadsheet (CSV)</button></div>
+      <div class="ro" style="margin-top:6px">The spreadsheet opens in Excel, Numbers or Google Sheets: one row per show.</div>
+      <div class="ro" style="margin:16px 0 8px" id="calfeed"><b class="bone">Live calendar.</b> Your shows in Google Calendar, Apple Calendar or Outlook, updated by itself when you add or change a show. The link is private: anyone who has it can see your show dates.</div>
+      <div id="calbox"><button class="btn" data-calget>Get my calendar link</button></div>
       <div class="ro" style="margin:16px 0 8px"><b class="bone">Import a file.</b> A Pit Log backup, or a ticket-cost file. A cost file only fills in ticket totals on shows you've already logged.</div>
       <label class="btn" style="text-align:center">Import Pit Log file<input class="vh" type="file" id="importFile" accept=".json,application/json"></label>
       <div class="ro" style="margin:16px 0 8px"><b class="bone">Import from setlist.fm.</b> Already log shows there? Bring your whole attended history over, setlists included. Shows you already have are skipped.${FEAT.setlist ? "" : ` <b>Coming soon:</b> we're finishing the setlist.fm connection.`}</div>
@@ -952,3 +955,27 @@ document.addEventListener("click", async e => {
     toast({ suspend: "Suspended", unsuspend: "Unsuspended", clearPhoto: "Photo removed", dismiss: "Dismissed" }[act] || "Done"); renderModeration(); }
   catch (err) { b.disabled = false; toast("Couldn't do that: " + (err.message || err)); }
 });
+
+/* ---------- Spreadsheet export: one row per show ---------- */
+function downloadCsv(){
+  const q = v => { const t = v == null ? "" : String(v); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const head = ["Date", "Headliner", "Support", "Venue", "City", "Tour", "Status", "Rating", "Pit", "Ticket total", "Tickets", "Merch spend", "Went with", "Songs in setlist", "Moment to remember", "Notes"];
+  const rows = sorted().map(s => { const lu = lineup(s), songs = Object.values(s.songs || {}).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+    return [s.date || "", lu[0] || "", lu.slice(1).join("; "), s.venue || "", s.city || "", s.tour || "", isUpcoming(s) ? "Upcoming" : "Went", Number(s.rating) || "", Number(s.pit) || "", Number(s.ticketTotal) || "", Number(s.ticketQty) || "", Number(s.merchSpend) || "", companions(s).join("; "), songs || "", s.highlight || "", s.notes || ""]; });
+  const csv = "\ufeff" + [head, ...rows].map(r => r.map(q).join(",")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = `pit-log-shows-${todayISO}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast(`Downloaded ${rows.length} show${rows.length === 1 ? "" : "s"}`);
+}
+
+/* ---------- Live calendar link ---------- */
+async function calGet(reset){
+  const box = $("#calbox"); if (box) box.innerHTML = `<div class="ro">Getting your link…</div>`;
+  let r; try { r = await callAccount("calFeed", reset ? { reset: true } : {}); } catch (e) { if (box) box.innerHTML = `<div class="ro">${esc(e.message || "Couldn't get the link")}</div><button class="btn" data-calget>Try again</button>`; return; }
+  const url = r.url, webcal = url.replace(/^https:/, "webcal:"), g = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`;
+  if (box) box.innerHTML = `<div class="tagrow"><a class="btn red" href="${esc(g)}" target="_blank" rel="noopener">Add to Google Calendar</a><a class="btn" href="${esc(webcal)}">Apple / Outlook</a><button class="btn" data-calcopy="${esc(url)}">Copy link</button></div>
+    <div class="ro" style="margin-top:6px">Calendar apps check for changes every few hours. <button class="linkbtn" data-calreset>Turn off this link and make a new one</button></div>`;
+}
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-calget],[data-calcopy],[data-calreset]"); if (!b) return;
+  if (b.hasAttribute("data-calget")) calGet(false);
+  else if (b.hasAttribute("data-calreset")) calGet(true);
+  else if (b.dataset.calcopy) navigator.clipboard.writeText(b.dataset.calcopy).then(() => toast("Link copied"), () => toast("Couldn't copy. Press and hold the link instead.")); });

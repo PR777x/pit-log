@@ -354,6 +354,7 @@ function renderShowDay(){
     ${crew.length || tags.length ? `<section class="sect"><h3>Your crew tonight</h3><div class="chips">${crew.map(f => `<span class="chip tog">@${esc(f.handle)}</span>`).join("")}${tags.map(tg => `<span class="chip">${esc(personLabel(tg.uid, tg.name))}</span>`).join("")}</div></section>` : ""}
     <section class="sect"><h3>The lineup</h3><div class="ro">Rate each band when their set ends. It saves right away.</div>
       <div class="sdlu">${order.map((b, i) => `<div class="sdband"><div><span class="sdpos lbl">${i === order.length - 1 ? "Headliner" : i === 0 ? "Opener" : "&nbsp;"}</span><button class="n bandlink" data-bandp="${esc(b)}">${esc(b)}</button></div>${skulls("sdband", Number(br[b]) || 0, b)}</div>`).join("")}</div></section>
+    ${liveSetlist(x)}
     <section class="sect"><h3>The night</h3>
       <div class="sdrate"><span class="lbl">Overall</span>${skulls("sdall", rating)}</div>
       <div class="sdrate"><span class="lbl">Pit</span><span class="picker sm meter" role="group">${[1, 2, 3, 4, 5].map(i => `<button data-sdpit="${i}" aria-pressed="${pit >= i - 0.5}" aria-label="Pit ${i}"><i style="background:${pit >= i ? "var(--blood)" : pit >= i - 0.5 ? "linear-gradient(90deg,var(--blood) 50%,var(--slab) 50%)" : "var(--slab)"}"></i></button>`).join("")}</span></div>
@@ -373,6 +374,9 @@ function showDayClick(t){
   const x = S.shows.find(y => y.id === S.showDayId); if (!x) return false;
   if (t.dataset.sdpick) { S.showDayId = t.dataset.sdpick; renderShowDay(); return true; }
   if (t.dataset.sdband) { const i = t.dataset.sdband.lastIndexOf("|"), b = t.dataset.sdband.slice(0, i), v = Number(t.dataset.sdband.slice(i + 1)); const r = { ...(x.bandRatings || {}) }; const nv = stepRating(Number(r[b]) || 0, v); if (nv) r[b] = nv; else delete r[b]; sdSave({ bandRatings: r }); return true; }
+  if (t.dataset.sdslband) { S.sdBand = t.dataset.sdslband; renderShowDay(); return true; }
+  if (t.dataset.sdsong) { sdSong(t.dataset.sdsong); return true; }
+  if (t.dataset.sdslundo !== undefined) { sdSong("", Number(t.dataset.sdslundo)); return true; }
   if (t.dataset.sdall) { sdSave({ rating: stepRating(Number(x.rating) || 0, Number(t.dataset.sdall)) }); return true; }
   if (t.dataset.sdpit) { sdSave({ pit: stepRating(Number(x.pit) || 0, Number(t.dataset.sdpit)) }); return true; }
   if (t.hasAttribute("data-sdphotos")) { openSheet(x.id); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); return true; }
@@ -475,3 +479,31 @@ function wxLine(x){
   const w = wxFor(x); if (!w || w === "loading") return "";
   return `<div class="wxline" title="Forecast from Open-Meteo"><span class="lbl">Weather</span> ${esc(w.desc)} · ${w.hi}°/${w.lo}°${w.unit}${w.eve != null ? ` · about ${w.eve}° at 8 PM` : ""}${w.rain >= 20 ? ` · ${w.rain}% chance of rain` : ""}</div>`;
 }
+
+/* ---------- Live setlist on Show day ----------
+   Tap songs as they're played (suggestions come from the band's recent setlists on setlist.fm); the show's setlist
+   fills in as you go, in the order you tap. Songs not suggested can be typed in. */
+function liveSetlist(x){
+  if (!FEAT.setlist) return "";
+  const lu = lineup(x); if (!lu.length) return "";
+  const band = lu.find(b => normBand(b) === normBand(S.sdBand || "")) || lu[0], k = normBand(band);
+  const played = ((x.songs || {})[band] || []).filter(Boolean), have = new Set(played.map(t => t.toLowerCase()));
+  const r = RECENT.data.get(k);
+  if (r === undefined) { RECENT.data.set(k, null); callAccount("recentSetlists", { band }).then(j => RECENT.data.set(k, j.recent || false)).catch(() => RECENT.data.set(k, false)).finally(() => { if (S.tab === "showday") renderShowDay(); }); }
+  const cand = r && r.last ? [...new Set([...(r.last.songs || []), ...((r.top || []).map(t => t[0]))])] : [];
+  const rest = cand.filter(t => !have.has(t.toLowerCase()));
+  return `<section class="sect livesl"><h3>Setlist as it happens</h3>
+    ${lu.length > 1 ? `<div class="seg" role="group" aria-label="Band">${lu.slice().reverse().map(b => `<button data-sdslband="${esc(b)}" aria-pressed="${b === band}">${esc(b)}</button>`).join("")}</div>` : ""}
+    <div class="ro">Tap each song when ${esc(band)} plays it. ${played.length ? `${played.length} so far.` : ""}</div>
+    ${played.length ? `<ol class="slplayed">${played.map((t, i) => `<li><span>${esc(t)}</span><button class="tixdel" data-sdslundo="${i}" aria-label="Remove ${esc(t)}">×</button></li>`).join("")}</ol>` : ""}
+    <div class="slcand">${r === null || r === undefined ? `<span class="ro">Loading their recent songs…</span>` : rest.map(t => `<button class="chip" data-sdsong="${esc(t)}">${esc(t)}</button>`).join("") || `<span class="ro">${cand.length ? "Every suggested song is in." : "No recent setlists to suggest from."}</span>`}</div>
+    <form class="bkadd sdslform" autocomplete="off"><input id="sdslIn" placeholder="Another song" maxlength="120" aria-label="Add a song"><button class="btn">Add</button></form></section>`;
+}
+function sdSong(title, undoIndex){
+  const x = S.shows.find(y => y.id === S.showDayId); if (!x) return;
+  const lu = lineup(x), band = lu.find(b => normBand(b) === normBand(S.sdBand || "")) || lu[0];
+  const list = ((x.songs || {})[band] || []).slice();
+  if (undoIndex !== undefined) list.splice(undoIndex, 1); else { const t = String(title || "").trim().slice(0, 120); if (!t || list.some(s => s.toLowerCase() === t.toLowerCase())) return; list.push(t); }
+  sdSave({ songs: { ...(x.songs || {}), [band]: list } });
+}
+document.addEventListener("submit", e => { if (!e.target.classList || !e.target.classList.contains("sdslform")) return; e.preventDefault(); const i = $("#sdslIn"); if (i && i.value.trim()) { sdSong(i.value); } });

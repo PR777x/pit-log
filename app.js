@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=132";
+import { VENUES } from "./venues.js?v=133";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -394,6 +394,7 @@ function renderVault(){
         <button data-vby="venue" aria-pressed="${V.by==="venue"}">By venue</button>
       </div>
       <input class="search" id="vq" type="search" placeholder="Find a ${V.by}…" value="${esc(V.q)}" aria-label="Find a ${V.by}">
+      ${assets && S.shows.some(x => !isUpcoming(x)) ? `<label class="btn red vaddp">Add photos<input class="vh" type="file" id="ptsFiles" multiple accept="${ACCEPT_MEDIA}" aria-label="Add photos; they go to the show on the date they were taken"></label>` : ""}
     </div>
     ${totalMedia ? `<div class="ro">${totalMedia} item${totalMedia>1?"s":""} in the vault. ${V.by==="band" ? "Untagged photos count toward the headliner." : "Venue counts include everything from shows there."}</div>` : ""}`;
     if (!totalMedia && !q) { const last = sorted().filter(x => !isUpcoming(x)).pop();
@@ -593,7 +594,7 @@ function renderStats(){
       <div class="bars">${byM.map((v,i)=>{const f=byMf[i]; const t=v+f; return `<div class="bar">${t?`<span>${t}</span>`:""}${f?`<i class="fut" style="height:${f/maxM*100}%"></i>`:""}<i style="height:${v/maxM*100}%"></i></div>`}).join("")}</div>
       <div class="barx">${MONTHS.map(m=>`<span>${m[0]}</span>`).join("")}</div>
       <div class="ro" style="margin-top:6px">Solid = attended · hatched = upcoming</div>
-    </section>`;
+    </section>${firstsStreaks(done)}`;
   parts.bands = `
     <div class="tiles">${tile("Bands seen", bands.length)}${tile("Seen 2+ times", repeats.length)}${tile("Venues", venues.filter(v=>v.name).length)}${tile("Vault items", `${media.length}${vids?`<small> · ${vids} vid</small>`:""}`)}${songs ? tile("Songs heard live", songs.toLocaleString()) : ""}</div>
     <div class="two">
@@ -618,6 +619,23 @@ function renderStats(){
   if (V === "map" || V === "all") drawVenueMap(done);
 }
 
+
+/* ---------- Firsts and streaks (Stats overview) ---------- */
+function firstsStreaks(done){
+  if (done.length < 2) return "";
+  const firsts = firstSightings(), nFirst = done.reduce((n, s) => n + (firsts[s.id] || []).length, 0);
+  const ids = new Set(done.map(s => s.id)), last = new Map(); let gap = null;
+  for (const s of sorted().filter(x => !isUpcoming(x) && x.date)) for (const b of lineup(s)) { const k = normBand(b), prev = last.get(k);
+    if (prev && ids.has(s.id)) { const d = Math.round((parse(s.date).dt - parse(prev).dt) / 864e5); if (d > 365 && (!gap || d > gap.d)) gap = { b, d, date: s.date }; }
+    last.set(k, s.date); }
+  const months = [...new Set(done.map(s => s.date.slice(0, 7)))].sort(); let run = 1, best = 1, bestEnd = months[0];
+  for (let i = 1; i < months.length; i++) { const [y0, m0] = months[i - 1].split("-").map(Number), [y1, m1] = months[i].split("-").map(Number); run = (y1 * 12 + m1) - (y0 * 12 + m0) === 1 ? run + 1 : 1; if (run > best) { best = run; bestEnd = months[i]; } }
+  const ds = done.map(s => parse(s.date).dt.getTime()).sort((a, b) => a - b); let wk = 1, wkAt = ds[0];
+  for (let i = 0, j = 0; i < ds.length; i++) { while (ds[i] - ds[j] > 6 * 864e5) j++; if (i - j + 1 > wk) { wk = i - j + 1; wkAt = ds[j]; } }
+  const tile = (l, v, sub) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div>${sub ? `<div class="ro tsub">${sub}</div>` : ""}</div>`;
+  const mlabel = ym => { const [y, m] = ym.split("-").map(Number); return `${MONTHS[m - 1]} ${y}`; };
+  return `<section><h2>Firsts and streaks</h2><div class="tiles">${tile("Bands seen for the first time", nFirst)}${tile("Months in a row with a show", best, best > 1 ? `ending ${esc(mlabel(bestEnd))}` : "")}${tile("Most shows in a week", wk, wk > 1 ? `week of ${esc(fmtDate(new Date(wkAt).toISOString().slice(0, 10)))}` : "")}${gap ? tile("Longest wait to see a band again", `${Math.floor(gap.d / 365)}<small> yr${gap.d >= 730 ? "s" : ""}</small>`, `${esc(gap.b)}, back in ${parse(gap.date).y}`) : ""}</div></section>`;
+}
 /* ---------- Calendar tab ---------- */
 const MONTHS_LONG = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 function renderCal(){
@@ -1058,7 +1076,7 @@ function renderShowView(fresh){
       <div class="vstat">${r ? `<div><span class="lbl">The show</span>${skulls(r)} <b>${fmtRating(r)}</b></div>` : ""}${pv ? `<div><span class="lbl">The pit</span>${bars(pv)} <b>${fmtRating(pv)}</b></div>` : ""}</div>
       ${d.highlight ? `<blockquote class="vquote">${esc(d.highlight)}</blockquote>` : ""}
     </div>` : ""}
-    ${vjump}<div class="sect" id="vj-bill"><h3>The bill</h3><div class="vbands">${lu.map(b => `<div class="vband"><span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}<span class="bchev" aria-hidden="true">›</span></button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}</span>
+    ${vjump}<div class="sect" id="vj-bill"><h3>The bill</h3><div class="vbands">${lu.map(b => `<div class="vband"><span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}<span class="bchev" aria-hidden="true">›</span></button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}${!up && !ro && d.date ? (p => p ? `<span class="seenb">Last saw them ${esc(fmtDate(p))}</span>` : `<span class="seenb first">First time seeing them</span>`)(prevSighting(b, d)) : ""}</span>
       <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify" title="Listen on Spotify"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg></a></span></div>`).join("")}</div>
       ${up && d.date && d.id !== "__new" ? wxLine(d) : ""}
       ${up && d.date ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}</div>` : ""}
@@ -1235,6 +1253,9 @@ async function fetchSetlists(d){
     toast(missing.length ? `Setlist added. ${missing.join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} on setlist.fm yet.` : "Setlist added", missing.length ? 4500 : 2500); } catch (e) { handleWriteErr(e); }
 }
 
+
+// The last time you saw a band before this show (date), or "" for the first time.
+function prevSighting(b, d){ const k = normBand(b); let best = ""; for (const s of S.shows) { if (s.id === d.id || !s.date || s.date >= d.date || isUpcoming(s)) continue; if (lineup(s).some(x => normBand(x) === k) && s.date > best) best = s.date; } return best; }
 /* ---------- Detail sheet ---------- */
 let draft = null, confirmDel = false, busy = false;
 let SHEET_LIST = [];
@@ -1633,6 +1654,7 @@ async function doUpload(kind, files, tags){
     const saved = before > after ? ` · ${fmtBytes(before)} → ${fmtBytes(after)}` : "";
     toast(skipped ? `Added ${out.length}${saved}. Skipped ${why || `${skipped} that couldn't upload`}.` : `Added ${out.length}${saved}`, skipped ? 6000 : 3500);
     if (kind === "poster") { await pushPoster(s, patch.poster); if (old && old.path) await removeFile(old.path); }
+    if (typeof PTS !== "undefined" && (PTS.groups.length || PTS.loose.length)) setTimeout(ptsModal, 900); // more photos waiting for other shows
   } catch(e){ handleWriteErr(e); }
 }
 
@@ -1782,6 +1804,60 @@ function ticketStrip(s, opts = {}){
 document.addEventListener("change", e => { const id = e.target.dataset && e.target.dataset.tixfile; if (!id) return; const files = [...(e.target.files || [])]; e.target.value = ""; addTickets(id, files); });
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tixopen],[data-tixdel]"); if (!b || b.closest("#modalRoot")) return;
   const [id, i] = (b.dataset.tixopen || b.dataset.tixdel).split(":"); if (b.dataset.tixopen) openTicket(id, Number(i)); else removeTicket(id, Number(i)); });
+
+/* ---------- Photos to shows: add from the Vault and each photo finds its show by the date it was taken ----------
+   The date comes from the photo's EXIF data (JPEG), else the file's date. Photos taken before 5 AM count toward
+   the night before. Photos from one show go straight in; several shows get a short list to work through. */
+async function photoDate(f){
+  try {
+    if (/jpe?g/i.test(f.type) || /\.jpe?g$/i.test(f.name || "")) {
+      const v = new DataView(await f.slice(0, 256 * 1024).arrayBuffer());
+      if (v.getUint16(0) === 0xFFD8) { let o = 2;
+        while (o < v.byteLength - 4) { const m = v.getUint16(o), len = v.getUint16(o + 2);
+          if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) { const t = o + 10, le = v.getUint16(t) === 0x4949, u16 = p => v.getUint16(p, le), u32 = p => v.getUint32(p, le);
+            const findTag = (ifd, want) => { const n = u16(t + ifd); for (let i = 0; i < n; i++) { const e = t + ifd + 2 + i * 12; if (u16(e) === want) return e; } return 0; };
+            const ifd0 = u32(t + 4), ex = findTag(ifd0, 0x8769); const sub = ex ? u32(ex + 8) : 0; const dt = sub ? findTag(sub, 0x9003) : findTag(ifd0, 0x0132);
+            if (dt) { const off = u32(dt + 8), s = Array.from({ length: 19 }, (_, i) => String.fromCharCode(v.getUint8(t + off + i))).join(""); const mm = /^(\d{4}):(\d{2}):(\d{2}) (\d{2})/.exec(s); if (mm) return { date: `${mm[1]}-${mm[2]}-${mm[3]}`, hour: Number(mm[4]) }; }
+            break; }
+          if ((m & 0xFF00) !== 0xFF00) break; o += 2 + len; } }
+    }
+  } catch (_) {}
+  if (f.lastModified) { const d = new Date(f.lastModified); return { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, hour: d.getHours(), guess: true }; }
+  return null;
+}
+async function photosToShows(files){
+  if (!files.length) return;
+  toast("Matching photos to your shows…", 4000);
+  const groups = new Map(), loose = [];
+  for (const f of files) {
+    const pd = await photoDate(f); let id = null;
+    if (pd) { let day = pd.date; if (pd.hour < 5) { const d = new Date(day + "T12:00:00"); d.setDate(d.getDate() - 1); day = d.toISOString().slice(0, 10); }
+      const hit = S.shows.filter(s => s.date === day || (s.endDate && s.date <= day && day <= s.endDate)); if (hit.length === 1) id = hit[0].id; }
+    if (id) { const g = groups.get(id) || []; g.push(f); groups.set(id, g); } else loose.push(f);
+  }
+  PTS.groups = [...groups.entries()]; PTS.loose = loose;
+  if (PTS.groups.length === 1 && !loose.length) { ptsAdd(0); return; }
+  ptsModal();
+}
+const PTS = { groups: [], loose: [] };
+function ptsModal(){
+  const root = $("#modalRoot"); const recent = sorted().filter(s => !isUpcoming(s)).slice(-40).reverse();
+  if (!PTS.groups.length && !PTS.loose.length) { root.innerHTML = ""; root.onclick = null; return; }
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Photos to shows"><div class="mbox"><h3>Photos to shows</h3>
+    ${PTS.groups.map(([id, fs], i) => { const s = S.shows.find(x => x.id === id); return `<button class="fscopt" data-ptsgo="${i}"><b>${fs.length} photo${fs.length > 1 ? "s" : ""} → ${esc(headline(s))}</b><span class="ro">${esc(fmtDate(s.date))} · ${esc(s.venue || "")}</span></button>`; }).join("")}
+    ${PTS.loose.length ? `<div class="ro">${PTS.loose.length} photo${PTS.loose.length > 1 ? "s" : ""} didn't match a show date. Pick the show:</div><div class="bkadd"><select id="ptsSel" aria-label="Show">${recent.map(s => `<option value="${esc(s.id)}">${esc(fmtDate(s.date))} · ${esc(headline(s))}</option>`).join("")}</select><button class="btn" data-ptsloose>Add</button></div>` : ""}
+    <div class="mbtns"><button class="btn ghost" data-ptsclose>Done</button></div></div></div>`;
+  root.onclick = e => { const b = e.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-ptsclose")) { root.innerHTML = ""; root.onclick = null; PTS.groups = []; PTS.loose = []; }
+    else if (b.dataset.ptsgo !== undefined) ptsAdd(Number(b.dataset.ptsgo));
+    else if (b.hasAttribute("data-ptsloose")) { const id = ($("#ptsSel") || {}).value; if (!id) return; PTS.groups.push([id, PTS.loose]); PTS.loose = []; ptsAdd(PTS.groups.length - 1); } };
+}
+function ptsAdd(i){
+  const g = PTS.groups[i]; if (!g) return; PTS.groups.splice(i, 1);
+  const root = $("#modalRoot"); root.innerHTML = ""; root.onclick = null;
+  openSheet(g[0]); setTimeout(() => { if (draft && draft.id === g[0]) handleFiles("photos", g[1]); }, 120);
+}
+document.addEventListener("change", e => { if (e.target.id !== "ptsFiles") return; const files = [...(e.target.files || [])]; e.target.value = ""; photosToShows(files); });
 /* ---------- Events ---------- */
 document.addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) return;
@@ -1823,6 +1899,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-calexport")) exportMenu();
   else if (t.hasAttribute("data-addband")) { readForm(); S.luExtra = (S.luExtra || 0) + 1; renderSheet(); const ins = document.querySelectorAll(".lu-in"); if (ins.length) ins[ins.length - 1].focus(); }
   else if (t.hasAttribute("data-backup")) downloadBackup();
+  else if (t.hasAttribute("data-csv")) downloadCsv();
   else if (t.hasAttribute("data-viewpublic")) { S.pubView = "public"; openProfile(ME.uid, true); }
   else if (t.dataset.pubview) { S.pubView = t.dataset.pubview; renderPublicProfile(ME.uid); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-slimport")) importSetlistFm();
@@ -2673,6 +2750,7 @@ function renderShowDay(){
     ${crew.length || tags.length ? `<section class="sect"><h3>Your crew tonight</h3><div class="chips">${crew.map(f => `<span class="chip tog">@${esc(f.handle)}</span>`).join("")}${tags.map(tg => `<span class="chip">${esc(personLabel(tg.uid, tg.name))}</span>`).join("")}</div></section>` : ""}
     <section class="sect"><h3>The lineup</h3><div class="ro">Rate each band when their set ends. It saves right away.</div>
       <div class="sdlu">${order.map((b, i) => `<div class="sdband"><div><span class="sdpos lbl">${i === order.length - 1 ? "Headliner" : i === 0 ? "Opener" : "&nbsp;"}</span><button class="n bandlink" data-bandp="${esc(b)}">${esc(b)}</button></div>${skulls("sdband", Number(br[b]) || 0, b)}</div>`).join("")}</div></section>
+    ${liveSetlist(x)}
     <section class="sect"><h3>The night</h3>
       <div class="sdrate"><span class="lbl">Overall</span>${skulls("sdall", rating)}</div>
       <div class="sdrate"><span class="lbl">Pit</span><span class="picker sm meter" role="group">${[1, 2, 3, 4, 5].map(i => `<button data-sdpit="${i}" aria-pressed="${pit >= i - 0.5}" aria-label="Pit ${i}"><i style="background:${pit >= i ? "var(--blood)" : pit >= i - 0.5 ? "linear-gradient(90deg,var(--blood) 50%,var(--slab) 50%)" : "var(--slab)"}"></i></button>`).join("")}</span></div>
@@ -2692,6 +2770,9 @@ function showDayClick(t){
   const x = S.shows.find(y => y.id === S.showDayId); if (!x) return false;
   if (t.dataset.sdpick) { S.showDayId = t.dataset.sdpick; renderShowDay(); return true; }
   if (t.dataset.sdband) { const i = t.dataset.sdband.lastIndexOf("|"), b = t.dataset.sdband.slice(0, i), v = Number(t.dataset.sdband.slice(i + 1)); const r = { ...(x.bandRatings || {}) }; const nv = stepRating(Number(r[b]) || 0, v); if (nv) r[b] = nv; else delete r[b]; sdSave({ bandRatings: r }); return true; }
+  if (t.dataset.sdslband) { S.sdBand = t.dataset.sdslband; renderShowDay(); return true; }
+  if (t.dataset.sdsong) { sdSong(t.dataset.sdsong); return true; }
+  if (t.dataset.sdslundo !== undefined) { sdSong("", Number(t.dataset.sdslundo)); return true; }
   if (t.dataset.sdall) { sdSave({ rating: stepRating(Number(x.rating) || 0, Number(t.dataset.sdall)) }); return true; }
   if (t.dataset.sdpit) { sdSave({ pit: stepRating(Number(x.pit) || 0, Number(t.dataset.sdpit)) }); return true; }
   if (t.hasAttribute("data-sdphotos")) { openSheet(x.id); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); return true; }
@@ -2794,6 +2875,34 @@ function wxLine(x){
   const w = wxFor(x); if (!w || w === "loading") return "";
   return `<div class="wxline" title="Forecast from Open-Meteo"><span class="lbl">Weather</span> ${esc(w.desc)} · ${w.hi}°/${w.lo}°${w.unit}${w.eve != null ? ` · about ${w.eve}° at 8 PM` : ""}${w.rain >= 20 ? ` · ${w.rain}% chance of rain` : ""}</div>`;
 }
+
+/* ---------- Live setlist on Show day ----------
+   Tap songs as they're played (suggestions come from the band's recent setlists on setlist.fm); the show's setlist
+   fills in as you go, in the order you tap. Songs not suggested can be typed in. */
+function liveSetlist(x){
+  if (!FEAT.setlist) return "";
+  const lu = lineup(x); if (!lu.length) return "";
+  const band = lu.find(b => normBand(b) === normBand(S.sdBand || "")) || lu[0], k = normBand(band);
+  const played = ((x.songs || {})[band] || []).filter(Boolean), have = new Set(played.map(t => t.toLowerCase()));
+  const r = RECENT.data.get(k);
+  if (r === undefined) { RECENT.data.set(k, null); callAccount("recentSetlists", { band }).then(j => RECENT.data.set(k, j.recent || false)).catch(() => RECENT.data.set(k, false)).finally(() => { if (S.tab === "showday") renderShowDay(); }); }
+  const cand = r && r.last ? [...new Set([...(r.last.songs || []), ...((r.top || []).map(t => t[0]))])] : [];
+  const rest = cand.filter(t => !have.has(t.toLowerCase()));
+  return `<section class="sect livesl"><h3>Setlist as it happens</h3>
+    ${lu.length > 1 ? `<div class="seg" role="group" aria-label="Band">${lu.slice().reverse().map(b => `<button data-sdslband="${esc(b)}" aria-pressed="${b === band}">${esc(b)}</button>`).join("")}</div>` : ""}
+    <div class="ro">Tap each song when ${esc(band)} plays it. ${played.length ? `${played.length} so far.` : ""}</div>
+    ${played.length ? `<ol class="slplayed">${played.map((t, i) => `<li><span>${esc(t)}</span><button class="tixdel" data-sdslundo="${i}" aria-label="Remove ${esc(t)}">×</button></li>`).join("")}</ol>` : ""}
+    <div class="slcand">${r === null || r === undefined ? `<span class="ro">Loading their recent songs…</span>` : rest.map(t => `<button class="chip" data-sdsong="${esc(t)}">${esc(t)}</button>`).join("") || `<span class="ro">${cand.length ? "Every suggested song is in." : "No recent setlists to suggest from."}</span>`}</div>
+    <form class="bkadd sdslform" autocomplete="off"><input id="sdslIn" placeholder="Another song" maxlength="120" aria-label="Add a song"><button class="btn">Add</button></form></section>`;
+}
+function sdSong(title, undoIndex){
+  const x = S.shows.find(y => y.id === S.showDayId); if (!x) return;
+  const lu = lineup(x), band = lu.find(b => normBand(b) === normBand(S.sdBand || "")) || lu[0];
+  const list = ((x.songs || {})[band] || []).slice();
+  if (undoIndex !== undefined) list.splice(undoIndex, 1); else { const t = String(title || "").trim().slice(0, 120); if (!t || list.some(s => s.toLowerCase() === t.toLowerCase())) return; list.push(t); }
+  sdSave({ songs: { ...(x.songs || {}), [band]: list } });
+}
+document.addEventListener("submit", e => { if (!e.target.classList || !e.target.classList.contains("sdslform")) return; e.preventDefault(); const i = $("#sdslIn"); if (i && i.value.trim()) { sdSong(i.value); } });
 /* ---------- Band profile: photo + bio (MusicBrainz / Wikipedia), your history, crew, upcoming dates ---------- */
 const BANDINFO = new Map();
 function openBand(name){
@@ -4033,9 +4142,11 @@ function exportMenu(){
     ${opts.map(([k, l, list]) => `<button class="btn ${k === "up" ? "red" : ""}" data-exp="${k}" ${list.length ? "" : "disabled"} style="text-align:left">${l} <span class="lbl">${list.length}</span></button>`).join("")}
     <div class="ro"><b>iPhone:</b> open the file and tap Add All. <b>Android:</b> open it with your calendar app. <b>Google Calendar:</b> on a computer, go to calendar.google.com, Settings, Import &amp; export, and import the file.</div>
     <div class="ro">Exporting again later updates the same events in Apple Calendar instead of adding copies. It's a snapshot, so new shows need another export.</div>
+    <button class="btn" data-explive style="text-align:left">Keep it in sync instead <span class="ro">(live calendar link)</span></button>
     <div class="mbtns"><button class="btn ghost" data-mclose>Close</button></div>
   </div></div>`;
   root.querySelector("[data-mclose]").onclick = () => root.innerHTML = "";
+  root.querySelector("[data-explive]").onclick = () => { root.innerHTML = ""; S.tab = "settings"; S.setSec = "data"; renderTab(); setTimeout(() => { const c = $("#calfeed"); if (c) c.scrollIntoView({ block: "center" }); calGet(false); }, 80); };
   for (const b of root.querySelectorAll("[data-exp]")) b.onclick = () => {
     const [k, , list] = opts.find(o => o[0] === b.dataset.exp);
     root.innerHTML = ""; deliverIcs(list, `pit-log-${k === "year" ? yr : k === "up" ? "upcoming" : "all"}.ics`);
@@ -4658,7 +4769,10 @@ function settingsBody(id){
       + `<div class="setrow"><span class="st"><b>Discover area</b><span class="ro">${S.home ? esc(S.home.zip ? `${S.home.place || S.home.zip}, ${S.home.state} · within ${radiusLabel(S.home.radius)}` : `${S.home.state}`) : "Not set. Discover shows every state we cover."}</span></span><button class="btn sm" data-homearea2>${S.home ? "Change" : "Set"}</button></div>`
       + `<div class="ro" style="margin-top:12px">How your name shows on tags is under <button class="linkbtn" data-editprofile>Edit profile</button>.</div>`;
   if (id === "data") return `<div class="ro" style="margin:4px 0 10px">Download a backup of every show you've logged.</div>
-      <button class="btn" data-backup>Download my data</button>
+      <div class="tagrow"><button class="btn" data-backup>Download my data</button><button class="btn" data-csv>Download as a spreadsheet (CSV)</button></div>
+      <div class="ro" style="margin-top:6px">The spreadsheet opens in Excel, Numbers or Google Sheets: one row per show.</div>
+      <div class="ro" style="margin:16px 0 8px" id="calfeed"><b class="bone">Live calendar.</b> Your shows in Google Calendar, Apple Calendar or Outlook, updated by itself when you add or change a show. The link is private: anyone who has it can see your show dates.</div>
+      <div id="calbox"><button class="btn" data-calget>Get my calendar link</button></div>
       <div class="ro" style="margin:16px 0 8px"><b class="bone">Import a file.</b> A Pit Log backup, or a ticket-cost file. A cost file only fills in ticket totals on shows you've already logged.</div>
       <label class="btn" style="text-align:center">Import Pit Log file<input class="vh" type="file" id="importFile" accept=".json,application/json"></label>
       <div class="ro" style="margin:16px 0 8px"><b class="bone">Import from setlist.fm.</b> Already log shows there? Bring your whole attended history over, setlists included. Shows you already have are skipped.${FEAT.setlist ? "" : ` <b>Coming soon:</b> we're finishing the setlist.fm connection.`}</div>
@@ -5160,6 +5274,30 @@ document.addEventListener("click", async e => {
     toast({ suspend: "Suspended", unsuspend: "Unsuspended", clearPhoto: "Photo removed", dismiss: "Dismissed" }[act] || "Done"); renderModeration(); }
   catch (err) { b.disabled = false; toast("Couldn't do that: " + (err.message || err)); }
 });
+
+/* ---------- Spreadsheet export: one row per show ---------- */
+function downloadCsv(){
+  const q = v => { const t = v == null ? "" : String(v); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const head = ["Date", "Headliner", "Support", "Venue", "City", "Tour", "Status", "Rating", "Pit", "Ticket total", "Tickets", "Merch spend", "Went with", "Songs in setlist", "Moment to remember", "Notes"];
+  const rows = sorted().map(s => { const lu = lineup(s), songs = Object.values(s.songs || {}).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+    return [s.date || "", lu[0] || "", lu.slice(1).join("; "), s.venue || "", s.city || "", s.tour || "", isUpcoming(s) ? "Upcoming" : "Went", Number(s.rating) || "", Number(s.pit) || "", Number(s.ticketTotal) || "", Number(s.ticketQty) || "", Number(s.merchSpend) || "", companions(s).join("; "), songs || "", s.highlight || "", s.notes || ""]; });
+  const csv = "\ufeff" + [head, ...rows].map(r => r.map(q).join(",")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = `pit-log-shows-${todayISO}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast(`Downloaded ${rows.length} show${rows.length === 1 ? "" : "s"}`);
+}
+
+/* ---------- Live calendar link ---------- */
+async function calGet(reset){
+  const box = $("#calbox"); if (box) box.innerHTML = `<div class="ro">Getting your link…</div>`;
+  let r; try { r = await callAccount("calFeed", reset ? { reset: true } : {}); } catch (e) { if (box) box.innerHTML = `<div class="ro">${esc(e.message || "Couldn't get the link")}</div><button class="btn" data-calget>Try again</button>`; return; }
+  const url = r.url, webcal = url.replace(/^https:/, "webcal:"), g = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`;
+  if (box) box.innerHTML = `<div class="tagrow"><a class="btn red" href="${esc(g)}" target="_blank" rel="noopener">Add to Google Calendar</a><a class="btn" href="${esc(webcal)}">Apple / Outlook</a><button class="btn" data-calcopy="${esc(url)}">Copy link</button></div>
+    <div class="ro" style="margin-top:6px">Calendar apps check for changes every few hours. <button class="linkbtn" data-calreset>Turn off this link and make a new one</button></div>`;
+}
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-calget],[data-calcopy],[data-calreset]"); if (!b) return;
+  if (b.hasAttribute("data-calget")) calGet(false);
+  else if (b.hasAttribute("data-calreset")) calGet(true);
+  else if (b.dataset.calcopy) navigator.clipboard.writeText(b.dataset.calcopy).then(() => toast("Link copied"), () => toast("Couldn't copy. Press and hold the link instead.")); });
 /* ---------- Account menu + import ---------- */
 function accountMenu(){
   const root = $("#modalRoot");
@@ -5612,6 +5750,9 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 133, date: "2026-12-13", icon: "📆", t: "Your shows in your calendar, always up to date", d: "Settings → Your data has a private calendar link for Google, Apple or Outlook that updates itself. There's also a spreadsheet download of your whole log.", go: "me:data" },
+  { b: 133, date: "2026-12-13", icon: "🔥", t: "Firsts, streaks and a live setlist", d: "Stats shows your longest streaks and first-timers, show pages say when you last saw each band, and on show day you can tap songs as they're played." },
+  { b: 133, date: "2026-12-13", icon: "📸", t: "Photos find their show", d: "Add photos from the Vault and each one goes to the show on the day it was taken." },
   { b: 132, date: "2026-12-13", icon: "🎫", t: "Your tickets, ready at the door", d: "Add a ticket screenshot or PDF to an upcoming show. On show day it's one tap away, full screen. The week of the show you'll also see the weather there." },
   { b: 131, date: "2026-12-13", icon: "🏟️", t: "Venue pages", d: "Tap a venue anywhere for your nights there, the bands you've seen there, your crew, your photos, directions and what's coming up." },
   { b: 131, date: "2026-12-13", icon: "★", t: "Follow bands", d: "Follow a band from its page to get new tour dates near you on your phone. Bands you rate 4+ skulls are followed for you." },
@@ -5718,7 +5859,7 @@ function whatsNewGo(go){
   if (tab === "disc") { S.disc.view = sub || "up"; }
   if (tab === "vault" && S.vault) S.vault.type = "videos";
   if (tab === "stats" && sub) S.statView = sub;
-  if (tab === "me" && (sub === "push" || sub === "linked")) { S.tab = "settings"; S.setSec = sub; renderTab(); window.scrollTo(0, 0); return; }
+  if (tab === "me" && (sub === "push" || sub === "linked" || sub === "data")) { S.tab = "settings"; S.setSec = sub; renderTab(); window.scrollTo(0, 0); return; }
   S.tab = tab; renderTab(); window.scrollTo(0, 0);
 }
 // Once per launch, after your log has loaded, if nothing else is open.
@@ -6038,15 +6179,28 @@ function youMightLike(){
       c.score += e.r + Math.min(shared.length, 5) * .5; c.why.push({ f, r: e.r, both: shared[0][1].name }); cand.set(k, c);
     }
   }
+  // Bands that toured with bands you rate 4+ (from saved setlist.fm tour history; no new look-ups are made here).
+  if (typeof TOURS !== "undefined") for (const k of myHi) { const t = TOURS.get(k); if (!t || !t.partners) continue; const loved = mine.get(k).name;
+    for (const p of t.partners.slice(0, 15)) { const pk = normBand(p.band); if (!pk || seen.has(pk) || bucket.has(pk) || no.has(pk) || myHi.has(pk)) continue;
+      const c = cand.get(pk) || { name: p.band, score: 0, why: [] }; c.score += 2 + Math.min((p.tours || []).length, 4) * .5; c.why.push({ tour: true, r: 0, both: loved, n: (p.tours || []).length }); cand.set(pk, c); } }
   return [...cand.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 12);
 }
+// Saved tour history for your favourite bands, so You might like can suggest who they've toured with.
+const LOVED_ASKED = new Set();
+function loadLovedTours(){
+  if (!FEAT.setlist || typeof TOURS === "undefined") return;
+  const top = [...bandScores(S.shows)].filter(([, e]) => e.r >= LIKE_HI).sort((a, b) => b[1].r - a[1].r).slice(0, 6);
+  for (const [k, e] of top) { if (TOURS.has(k) || LOVED_ASKED.has(k)) continue; LOVED_ASKED.add(k);
+    callAccount("bandTours", { band: e.name, saved: true }).then(r => { if (r && !r.none && !r.busy && r.partners) { TOURS.set(k, r); saveTours(); if (S.tab === "home") renderHome(); } }).catch(() => {}); }
+}
 function likeSection(){
+  loadLovedTours();
   const list = youMightLike(); if (!list.length) return "";
   const many = list.length > 1;
   return `<section class="ylike"><div class="ylhead"><h2 class="hh2">You might like</h2>${many ? `<span class="ylnav"><button type="button" class="ylarr" data-ylgo="-1" aria-label="Previous band" disabled>‹</button><span class="ro ylpos" aria-live="polite">1 / ${list.length}</span><button type="button" class="ylarr" data-ylgo="1" aria-label="Next band">›</button></span>` : ""}</div>
     <div class="ylrow" id="ylrow">${list.map(c => { const w = c.why.sort((a, b) => b.r - a.r)[0], more = c.why.length - 1;
       return `<div class="ylc"><button type="button" class="ylname" data-bandp="${esc(c.name)}"><b>${esc(c.name)}</b>
-        <span class="ro">@${esc(w.f.handle)}${more ? ` +${more}` : ""} <span class="skulls">${[1,2,3,4,5].map(i => SKULLV(w.r, i)).join("")}</span> · you both love ${esc(w.both)}</span></button>
+        <span class="ro">${w.tour ? `Toured with ${esc(w.both)}${w.n > 1 ? ` (${w.n} tours)` : ""}${more ? ` +${more}` : ""}, a band you rate 4+` : `@${esc(w.f.handle)}${more ? ` +${more}` : ""} <span class="skulls">${[1,2,3,4,5].map(i => SKULLV(w.r, i)).join("")}</span> · you both love ${esc(w.both)}`}</span></button>
         <span class="ylbtns"><button type="button" class="btn sm red" data-likebk="${esc(c.name)}" aria-label="Add ${esc(c.name)} to your bucket list">+ Bucket list</button>
         <button type="button" class="ylx" data-likeno="${esc(c.name)}" aria-label="Don't suggest ${esc(c.name)} again">✕</button></span></div>`; }).join("")}</div></section>`;
 }
