@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "fetch-fonts"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "fetch-fonts", "landing-data"]
         default: "sync-crew-copies"
 
 permissions:
@@ -233,3 +233,18 @@ jobs:
         run: |
           git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
           git checkout -B fonts-drop && mkdir -p fonts-drop && cp /tmp/f/out/* fonts-drop/ && git add fonts-drop && git commit -qm "fonts" && git push -fq origin fonts-drop
+      # The owner's own shows (band, venue, date, tour, ratings only) for the landing page screenshots. The owner agreed
+      # to show his real concerts publicly; notes, costs, photos and crew names are left out.
+      - name: Landing data
+        if: ${{ inputs.task == 'landing-data' }}
+        working-directory: functions
+        run: |
+          node -e '
+            require("firebase-admin/app").initializeApp(); const db = require("firebase-admin/firestore").getFirestore("pit-log"); const { getAuth } = require("firebase-admin/auth"); const crypto = require("crypto");
+            const SHA = "756dc8d665670c2e7b9550374dd0faca59ca1638be06ec438737d87fb810eae3";
+            (async () => { let uid = null, page; do { const r = await getAuth().listUsers(1000, page); for (const u of r.users) if (u.email && crypto.createHash("sha256").update(u.email.trim().toLowerCase()).digest("hex") === SHA) uid = u.uid; page = r.pageToken; } while (page && !uid);
+              const s = await db.collection(`users/${uid}/shows`).get();
+              const shows = s.docs.map(d => d.data()).filter(x => x.date).map(x => ({ date: x.date, endDate: x.endDate || "", lineup: x.lineup || [], coHead: !!x.coHead, venue: x.venue || "", city: x.city || "", tour: x.tour || "", rating: Number(x.rating) || 0, pit: Number(x.pit) || 0, bandRatings: x.bandRatings || {}, songs: x.songs || {}, best: x.best || "", highlight: x.highlight || "" }));
+              require("fs").writeFileSync("/tmp/landing-shows.json", JSON.stringify(shows)); console.log("shows", shows.length); })().catch(e => { console.error(e.message); process.exit(1); });'
+          cd .. && git config user.name "github-actions" && git config user.email "github-actions@users.noreply.github.com"
+          git checkout -B landing-data && mkdir -p landing-data && cp /tmp/landing-shows.json landing-data/ && git add landing-data && git commit -qm "landing data" && git push -fq origin landing-data
