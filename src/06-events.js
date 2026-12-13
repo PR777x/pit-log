@@ -81,6 +81,9 @@ document.addEventListener("click", e => {
   else if (t.dataset.vjump) { const el = document.getElementById("vj-" + t.dataset.vjump); if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }
   else if (t.hasAttribute("data-vall")) { S.vault.all = !S.vault.all; renderTab(); }
   else if (t.dataset.vopen) { openSheet(t.dataset.vopen); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); }
+  else if (t.hasAttribute("data-backfill")) startBackfill();
+  else if (t.hasAttribute("data-newshow")) { $("#modalRoot").innerHTML = ""; openSheet("__new"); }
+  else if (t.hasAttribute("data-bfimport")) { $("#modalRoot").innerHTML = ""; S.tab = "settings"; S.setSec = "data"; renderTab(); window.scrollTo(0, 0); setTimeout(() => { const i = $("#slUser"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 80); }
   else if (t.hasAttribute("data-gsall")) { S.gsAll = !S.gsAll; renderHome(); }
   else if (t.hasAttribute("data-myprofile") && S.tab === "search") { S.search.profile = null; S.search.pub = null; S.pubView = "public"; S.tab = "me"; renderTab(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-myprofile2")) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); }

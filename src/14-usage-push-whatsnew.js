@@ -111,6 +111,7 @@ function goTo(url){
   if (go === "tags" || go === "inbox") { S.tab = "inbox"; renderTab(); window.scrollTo(0, 0); }
   else if (go === "crew" || go === "disc") { S.tab = go; renderTab(); }
   else if (go === "poster") openPosterOffer(q.get("s"));
+  else if (go === "backfill") startBackfill();
   else if (go === "showday") { S.tab = "showday"; renderTab(); window.scrollTo(0, 0); }
   else if (go === "show") { const o = q.get("o"), id = q.get("s"); if (o === ME.uid && showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); return; } if (o === ME.uid) { if (S.shows.some(x => x.id === id)) { S.tab = "shows"; renderTab(); openSheet(id); } } else if (FR[o]) openFriendSheet(o, id); }
 }
@@ -128,6 +129,8 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 130, date: "2026-12-13", icon: "⏪", t: "Catch up on years of shows", d: "In Discover → Past shows, tick every night you were at and add them all at once, with the full bill and setlists. New here? Get started walks you through it.", go: "backfill" },
+  { b: 129, date: "2026-12-13", icon: "🧹", t: "A cleaner look", d: "The countdown lives on Home, buttons and messages are easier to read, band names open their band page, and long show pages get jump links to the setlist, photos and comments." },
   { b: 118, date: "2026-12-09", icon: "🚌", t: "Who they've toured with", d: "Band pages now list the bands they've shared a tour with, by number of tours. Tap one to see which tours, then jump to the full list of dates in Discover." },
   { b: 116, date: "2026-12-09", icon: "📍", t: "Tours near you, anywhere in the US", d: "Discover now covers every state. Set your ZIP and how far you'll travel, and Discover and bucket list tour alerts stick to shows you can actually get to. New to an area? Its dates load right away." },
   { b: 108, date: "2026-12-08", icon: "🖼️", t: "Tour posters from your crew", d: "When someone in your crew adds a poster for a tour you logged without one, you get a notification and a Poster available tag on that show. Tap to preview it, then use it or say No thanks. Posters already in your crew's logs are waiting for you now too.", go: "inbox" },
@@ -225,6 +228,7 @@ function showWhatsNew(all){
 }
 function whatsNewGo(go){
   const [tab, sub] = go.split(":");
+  if (tab === "backfill") { startBackfill(); return; }
   if (tab === "disc") { S.disc.view = sub || "up"; }
   if (tab === "vault" && S.vault) S.vault.type = "videos";
   if (tab === "stats" && sub) S.statView = sub;

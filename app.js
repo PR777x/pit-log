@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=129";
+import { VENUES } from "./venues.js?v=130";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -325,7 +325,7 @@ function renderShows(){
   const famN = S.shows.filter(familyPending).length;
   if (famN) html += `<button class="fambanner" data-famreview><b>${famN} show${famN > 1 ? "s" : ""} added from your Crew Family's log.</b> Are they yours too? Tap to review.</button>`;
   if (!S.loaded) {}
-  else if (!S.shows.length) html += `<div class="empty"><h3>No shows logged</h3><div>Tap <b>+ Add show</b> to log your first night in the pit.</div></div>`;
+  else if (!S.shows.length) html += `<div class="empty bfempty"><h3>No shows logged yet</h3><div>Add one night with <b>+</b>, or catch up on years of shows in a few minutes.</div><div class="tagrow" style="justify-content:center"><button class="btn red" data-backfill>Add past shows fast</button><button class="btn" data-newshow>Add one show</button></div></div>`;
   else if (!list.length) html += S.listYear !== "all" && !q && S.filter === "all" ? `<div class="empty"><h3>No shows in ${esc(S.listYear)}</h3><div>Pick another year above, or <button class="linkbtn" data-lyear="all">show all years</button>.</div></div>`
     : `<div class="empty"><h3>Nothing matches</h3><div>Try another band, venue or name${S.listYear !== "all" ? `, or <button class="linkbtn" data-lyear="all">search all years</button>` : ""}.</div></div>`;
   else {
@@ -663,6 +663,7 @@ function renderTab(){
   updateCrewBadge(); setTimeout(savePlace, 0);
   if (S.tab === "cal") { S.tab = "shows"; S.showView = "cal"; }
   for (const t of ["shows","disc","vault","stats","crew"]) $("#tab-"+t).setAttribute("aria-selected", S.tab===t);
+  if (typeof drawSelBar === "function" && S.tab !== "disc") drawSelBar();
   document.body.classList.toggle("tab-home", S.tab === "home"); document.body.dataset.tab = S.tab; // the countdown banner and tagline only show on Home
   $("#navHome")?.classList.toggle("on", S.tab === "home"); $("#bellBtn")?.classList.toggle("on", S.tab === "inbox");
   // Keep the current tab in view (measured on the next frame, so drawing the screen isn't held up by a layout).
@@ -1811,6 +1812,9 @@ document.addEventListener("click", e => {
   else if (t.dataset.vjump) { const el = document.getElementById("vj-" + t.dataset.vjump); if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }
   else if (t.hasAttribute("data-vall")) { S.vault.all = !S.vault.all; renderTab(); }
   else if (t.dataset.vopen) { openSheet(t.dataset.vopen); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); }
+  else if (t.hasAttribute("data-backfill")) startBackfill();
+  else if (t.hasAttribute("data-newshow")) { $("#modalRoot").innerHTML = ""; openSheet("__new"); }
+  else if (t.hasAttribute("data-bfimport")) { $("#modalRoot").innerHTML = ""; S.tab = "settings"; S.setSec = "data"; renderTab(); window.scrollTo(0, 0); setTimeout(() => { const i = $("#slUser"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 80); }
   else if (t.hasAttribute("data-gsall")) { S.gsAll = !S.gsAll; renderHome(); }
   else if (t.hasAttribute("data-myprofile") && S.tab === "search") { S.search.profile = null; S.search.pub = null; S.pubView = "public"; S.tab = "me"; renderTab(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-myprofile2")) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); }
@@ -2638,6 +2642,19 @@ function showDayClick(t){
   return false;
 }
 document.addEventListener("change", e => { if (e.target.id === "sdHigh" && S.tab === "showday") sdSave({ highlight: e.target.value.trim() }, true); });
+/* ---------- First shows: one by hand, or a backfill of many past nights at once ---------- */
+function firstShowChoice(){
+  $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Log your shows"><div class="mbox fsc">
+    <h3>Log your shows</h3>
+    <button class="fscopt" data-backfill><b>Add past shows fast</b><span class="ro">Type a band you've seen, tick the nights you were there, add them all at once. Full bill and setlist included.</span></button>
+    <button class="fscopt" data-newshow><b>Add one show</b><span class="ro">Past or upcoming, filled in by hand or from a tour listing.</span></button>
+    ${FEAT.setlist !== false ? `<button class="fscopt" data-bfimport><b>Import from setlist.fm</b><span class="ro">If you already mark shows you attended on setlist.fm.</span></button>` : ""}
+    <div class="mbtns"><button class="btn ghost" data-mclose>Not now</button></div></div></div>`;
+}
+function startBackfill(){
+  $("#modalRoot").innerHTML = ""; PAST.backfill = true; S.tab = "disc"; S.disc.view = "past"; renderTab(); window.scrollTo(0, 0);
+  setTimeout(() => { const i = $("#pq"); if (i) i.focus(); }, 60);
+}
 /* ---------- Get started: a short checklist for new accounts, until it's done or hidden ---------- */
 function gsSteps(){
   const st = [
@@ -2664,7 +2681,7 @@ function startChecklist(){
 async function gsHide(){ PROFILE.gsHidden = true; cacheProfile(); renderHome(); toastUndo("Checklist hidden", async () => { PROFILE.gsHidden = false; cacheProfile(); renderHome(); await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: false }); });
   try { await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: true }); } catch (_) {} }
 function gsGo(k){
-  if (k === "show") openSheet("__new");
+  if (k === "show") firstShowChoice();
   else if (k === "rate") { const p = sorted().filter(x => !isUpcoming(x)).pop(); if (p) { openSheet(p.id); S.editing = true; renderSheet(true); } else openSheet("__new"); }
   else if (k === "photo") editProfile();
   else if (k === "crew") { S.tab = "crew"; S.crewSel = null; renderTab(); window.scrollTo(0, 0); }
@@ -3422,7 +3439,11 @@ document.addEventListener("change", e => {
 /* ---------- Discover: past shows finder ----------
    Search a band's past concerts on setlist.fm, grouped by tour, venue or year, then add the night you were there
    (with the full bill and setlists filled in). */
-const PAST = { q: "", year: "", by: "tour", filter: "", res: null, loading: false, err: "", open: new Set(), groups: [], bands: [], together: true, bill: new Map(), billOpen: new Set() };
+const PAST = { q: "", year: "", by: "tour", filter: "", res: null, loading: false, err: "", open: new Set(), groups: [], bands: [], together: true, bill: new Map(), billOpen: new Set(),
+  sel: new Map(), near: false, backfill: false, adding: false };
+// Several nights can be ticked (across searches) and added in one go.
+const pselKey = x => [x.date, x.venueId || vkey(x.venue), normBand(x.artist)].join("|");
+const homeState = () => (S.home && S.home.state) || "";
 try { PAST.together = localStorage.getItem("pitlog.pastAll") !== "0"; } catch (_) {}
 const PAST_MAX = 4;
 // Bands picked for a multi-band search, plus whatever is still typed in the box.
@@ -3454,7 +3475,8 @@ function renderPast(){
       <button class="dfbtn" type="submit" aria-label="Search past shows">Go ›</button></form>
     <button type="button" class="linkbtn padd1" data-paddband>+ Add another band</button>
     ${pastPicked()}
-    ${PAST.res ? "" : `<div class="ro ptip">Find a night you were at, then add it with the full bill and setlists.</div>`}
+    ${PAST.backfill ? `<div class="bfcard"><b>Catch up on your history</b><ol><li>Type a band you've seen and tap Go.</li><li>Tick every night you were there.</li><li>Tap <b>Add</b> at the bottom. Then do the next band.</li></ol><span class="ro">${S.shows.length ? `${S.shows.length} show${S.shows.length > 1 ? "s" : ""} in your log so far.` : "Your picks stay ticked while you search other bands."} <button class="linkbtn" data-bfdone>Done</button></span></div>`
+      : PAST.res ? "" : `<div class="ro ptip">Find a night you were at, then add it with the full bill and setlists.</div>`}
     <datalist id="dl-pbands">${counts(S.shows.flatMap(lineup)).slice(0, 300).map(b => `<option value="${esc(b.name)}">`).join("")}</datalist>
     ${!PAST.res && quick.length ? `<div class="lbl" style="margin-top:14px">Your bands</div><div class="dchips" style="margin-top:6px">${quick.map(b => `<button class="dchip" data-pquick="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : ""}
     <div id="pres"></div></div>`;
@@ -3464,7 +3486,8 @@ function pastGroups(){
   const r = PAST.res; if (!r) return [];
   const f = PAST.filter.trim().toLowerCase();
   const myV = myVenues();
-  const shows = r.shows.filter(x => !f || [x.venue, x.city, x.tour, x.date.slice(0, 4)].join(" ").toLowerCase().includes(f)).map(x => ({ ...x,
+  const st = PAST.near && homeState();
+  const shows = r.shows.filter(x => (!f || [x.venue, x.city, x.tour, x.date.slice(0, 4)].join(" ").toLowerCase().includes(f)) && (!st || new RegExp(`, ${st}$`).test(x.city || ""))).map(x => ({ ...x,
     pv: venueVisits(x.venue, x.city, myV), mine: S.shows.some(o => sameShow(o, { date: x.date, venue: x.venue, lineup: [x.artist, ...(x.with || [])] })) }));
   const by = new Map();
   for (const x of shows) {
@@ -3498,13 +3521,39 @@ async function loadBill(x){
 }
 function pastRow(x, gi, di){
   const p = parse(x.date);
-  return `<div class="ddate${x.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} ${p.y}</span>
+  const on = PAST.sel.has(pselKey(x));
+  return `<div class="ddate${x.pv ? " pv" : ""}${on ? " psel-on" : ""}">${x.mine ? `<span class="psel ok" aria-hidden="true">✓</span>` : `<button type="button" class="psel${on ? " on" : ""}" data-psel="${gi}:${di}" role="checkbox" aria-checked="${on}" aria-label="Select ${esc(x.artist)}, ${esc(fmtDate(x.date))}">${on ? "✓" : ""}</button>`}<span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} ${p.y}</span>
     <div class="pt"><div class="dv">${esc(x.venue)}</div>${x.pv ? `<div class="pvline">★ You've been here${x.pv > 1 ? ` (${x.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(x.city)}${PAST.by !== "tour" && x.tour ? " · " + esc(x.tour) : ""}</div>
       ${x.with && x.with.length ? `<div class="pwith">${esc(x.artist)} · ${x.with.map(esc).join(" · ")}</div>` : PAST.res && PAST.res.parts && PAST.res.parts.length > 1 && PAST.by !== "tour" ? `<div class="pwith">${esc(x.artist)}</div>` : ""}
       ${billLine(x)}
       <div class="tagrow">${x.mine ? `<span class="chip tog">In your log</span>` : `<button class="chip catadd" data-padd="${gi}:${di}">+ Add to my shows</button>`}<button type="button" class="chip pbillbtn${PAST.billOpen.has(billKey(x)) ? " on" : ""}" data-pbill="${gi}:${di}" aria-expanded="${PAST.billOpen.has(billKey(x))}">ⓘ Who played</button>${x.url ? `<a class="chip" href="${esc(x.url)}" target="_blank" rel="noopener">setlist.fm ›</a>` : ""}</div></div></div>`;
 }
-function drawPast(){ drawPast0(); restorePlace(); }
+function drawPast(){ drawPast0(); drawSelBar(); restorePlace(); }
+function drawSelBar(){
+  let bar = $("#pselbar"); const n = PAST.sel.size;
+  if (!n || S.tab !== "disc" || S.disc.view !== "past") { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement("div"); bar.id = "pselbar"; bar.className = "pselbar"; document.body.appendChild(bar); }
+  bar.innerHTML = `<span><b>${n}</b> night${n > 1 ? "s" : ""} picked</span><button type="button" class="linkbtn" data-pclear>Clear</button><button type="button" class="btn red" data-paddsel ${PAST.adding ? "disabled" : ""}>${PAST.adding ? "Adding…" : `Add ${n} show${n > 1 ? "s" : ""}`}</button>`;
+}
+// Adds every ticked night: full bill and setlist from setlist.fm when it has them, otherwise the band(s) found.
+async function addSelectedPast(){
+  if (PAST.adding) return; const picks = [...PAST.sel.values()]; if (!picks.length) return;
+  PAST.adding = true; drawSelBar();
+  const rows = [];
+  for (const x of picks) {
+    if (S.shows.some(o => sameShow(o, { date: x.date, venue: x.venue, lineup: [x.artist, ...(x.with || [])] }))) continue;
+    let night = null; if (rows.length < 40) { try { const nb = await loadBill(x); night = nb && nb !== "loading" ? nb : null; } catch (_) {} }
+    const bands = night && night.bands && night.bands.length ? night.bands.slice() : [x.artist];
+    for (const b of [x.artist, ...(x.with || [])]) if (!bands.some(o => normBand(o) === normBand(b))) bands.push(b);
+    rows.push({ addedAt: Date.now(), date: x.date, lineup: bands, venue: x.venue || "", city: x.city || "", tour: (night && night.tour) || x.tour || "", songs: (night && night.songs) || {}, ...(night && night.url ? { setlistUrl: night.url } : {}), wentWith: [], photos: [], merch: [], rating: 0, pit: 0, source: "setlist.fm" });
+    toast(`Adding ${rows.length} of ${picks.length}…`, 4000);
+  }
+  try {
+    for (let i = 0; i < rows.length; i += 400) { const bt = writeBatch(fdb); for (const r of rows.slice(i, i + 400)) bt.set(doc(myShows()), r); await bt.commit(); }
+    PAST.sel.clear(); PAST.adding = false; drawPast();
+    toast(rows.length ? `Added ${rows.length} show${rows.length > 1 ? "s" : ""}. Rate them any time from Shows.` : "Those nights are already in your log", 4500);
+  } catch (e) { PAST.adding = false; drawSelBar(); handleWriteErr(e); }
+}
 function drawPast0(){
   const box = $("#pres"); if (!box || S.tab !== "disc" || S.disc.view !== "past") return;
   if (PAST.loading && !PAST.res) { box.innerHTML = `<div class="wload" style="padding:30px 0"><div class="spin"></div><div class="ro">Digging through setlist.fm…</div></div>`; return; }
@@ -3530,7 +3579,8 @@ function drawPast0(){
   }).join("");
   box.innerHTML = `<div class="pasthead"><div><div class="nm">${esc(r.artist)}</div><div class="ro">${r.parts.length > 1 ? (r.together ? `${r.shows.length} night${r.shows.length === 1 ? "" : "s"} together${PAST.year ? ` in ${esc(PAST.year)}` : ""} · checked ${r.parts.reduce((n, p) => n + p.got, 0)} shows` : `${r.shows.length} shows${PAST.year ? ` in ${esc(PAST.year)}` : ""}`) : `${r.total} show${r.total === 1 ? "" : "s"} on setlist.fm${PAST.year ? ` in ${esc(PAST.year)}` : ""} · showing ${r.shows.length}`}</div></div></div>
     <input class="search" id="pf" value="${esc(PAST.filter)}" placeholder="Narrow by venue, city or year" aria-label="Narrow results">
-    <div class="dchips" role="group" aria-label="Group by">${[["tour", "By tour"], ["venue", "By venue"], ["year", "By year"]].map(([k, l]) => `<button class="dchip${PAST.by === k ? " on" : ""}" data-pby="${k}" aria-pressed="${PAST.by === k}">${l}</button>`).join("")}</div>
+    <div class="dchips" role="group" aria-label="Group by">${[["tour", "By tour"], ["venue", "By venue"], ["year", "By year"]].map(([k, l]) => `<button class="dchip${PAST.by === k ? " on" : ""}" data-pby="${k}" aria-pressed="${PAST.by === k}">${l}</button>`).join("")}${homeState() ? `<button class="dchip${PAST.near ? " on" : ""}" data-pnear aria-pressed="${PAST.near}">Only in ${esc(homeState())}</button>` : ""}</div>
+    <div class="ro psel-tip">Tick every night you were at, then add them all at once.</div>
     <div class="ro dcount" style="margin-top:10px">${list.length} group${list.length === 1 ? "" : "s"} · ${(n => `${n} show${n === 1 ? "" : "s"}`)(list.reduce((n, g) => n + g.dates.length, 0))}</div>${cards}
     ${r.more ? `<button class="btn ghost dmore" data-pmore ${PAST.loading ? "disabled" : ""}>${PAST.loading ? "Loading…" : "Load older shows"}</button>` : ""}
     <div class="ro" style="margin-top:14px">Past shows come from <a href="https://www.setlist.fm" target="_blank" rel="noopener">setlist.fm</a>, built by fans. If your night is missing, add it by hand with + Add show.</div>`;
@@ -3585,7 +3635,12 @@ async function addPast(x){
 }
 document.addEventListener("click", e => {
   if (S.tab !== "disc") return;
-  const t = e.target.closest && e.target.closest("[data-dview],[data-pquick],[data-pby],[data-ptoggle],[data-padd],[data-pmore],[data-pbill],[data-paddband],[data-pdrop]"); if (!t) return;
+  const t = e.target.closest && e.target.closest("[data-dview],[data-pquick],[data-pby],[data-ptoggle],[data-padd],[data-pmore],[data-pbill],[data-paddband],[data-pdrop],[data-psel],[data-pnear],[data-pclear],[data-paddsel],[data-bfdone]"); if (!t) return;
+  if (t.dataset.psel) { keepPlace(t); const [gi, di] = t.dataset.psel.split(":").map(Number); const x = PAST.groups[gi] && PAST.groups[gi].dates[di]; if (!x) return; const k = pselKey(x); PAST.sel.has(k) ? PAST.sel.delete(k) : PAST.sel.set(k, x); drawPast(); return; }
+  if (t.hasAttribute("data-pnear")) { PAST.near = !PAST.near; drawPast(); return; }
+  if (t.hasAttribute("data-pclear")) { PAST.sel.clear(); drawPast(); return; }
+  if (t.hasAttribute("data-paddsel")) { addSelectedPast(); return; }
+  if (t.hasAttribute("data-bfdone")) { PAST.backfill = false; renderDiscover(); return; }
   if (t.matches("[data-pmore],[data-ptoggle],[data-pbill]")) keepPlace(t); else KEEP.a = null;
   if (t.dataset.dview) { S.disc.view = t.dataset.dview; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {} renderDiscover(); }
   else if (t.dataset.pquick) { if (PAST.bands.length) { pastAddBand(t.dataset.pquick); redrawPicked(); return; } const i = $("#pq"); if (i) i.value = t.dataset.pquick; searchPast(false); }
@@ -4029,6 +4084,7 @@ function actLine(a){
     case "tagConfirmed": return ["✅", `${who} confirmed ${isUpcoming(a.show || {}) ? "they're going" : "they went"} with you to${sh}`];
     case "news": return ["📣", `<b>${esc(a.title || "News from Pit Log")}</b><span class="actq">${esc(a.text || "")}</span>`];
     case "dupShows": return ["🧹", `You have more than one show logged on ${esc(fmtDate(a.date))}. If one's a duplicate, open it and delete it.`];
+    case "firstShows": return ["🎟️", `<b>Your log is empty.</b> Add the shows you've been to in a couple of minutes: pick a band, tick the nights. Tap to start`];
     case "tourReady": return ["🚌", `Full tour history for <b>${esc(a.band || "that band")}</b> is ready${a.partners ? `: ${a.partners} bands they've toured with` : ""}. Tap to see it`];
     case "admin": return ["🛠️", `Admin: ${esc(a.text || "something needs a look")}`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
@@ -4102,6 +4158,7 @@ function actGo(id){
   if (a.type === "news") { if (a.link) { if (a.link.startsWith("./")) location.href = a.link; else window.open(a.link, "_blank", "noopener"); } return; }
   if (a.type === "dupShows") { const s = S.shows.find(x => x.date === a.date); if (s) openSheet(s.id); else toast("Already sorted. Thanks!"); return; }
   if (a.type === "tourReady") { openBand(a.band); return; }
+  if (a.type === "firstShows") { startBackfill(); return; }
   if (a.type === "admin") { if (a.tab) { ADM.tab = a.tab; ADM.data = null; } S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
   const sid = a.show && a.show.id; if (!sid) return;
@@ -5375,6 +5432,7 @@ function goTo(url){
   if (go === "tags" || go === "inbox") { S.tab = "inbox"; renderTab(); window.scrollTo(0, 0); }
   else if (go === "crew" || go === "disc") { S.tab = go; renderTab(); }
   else if (go === "poster") openPosterOffer(q.get("s"));
+  else if (go === "backfill") startBackfill();
   else if (go === "showday") { S.tab = "showday"; renderTab(); window.scrollTo(0, 0); }
   else if (go === "show") { const o = q.get("o"), id = q.get("s"); if (o === ME.uid && showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); return; } if (o === ME.uid) { if (S.shows.some(x => x.id === id)) { S.tab = "shows"; renderTab(); openSheet(id); } } else if (FR[o]) openFriendSheet(o, id); }
 }
@@ -5392,6 +5450,8 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 130, date: "2026-12-13", icon: "⏪", t: "Catch up on years of shows", d: "In Discover → Past shows, tick every night you were at and add them all at once, with the full bill and setlists. New here? Get started walks you through it.", go: "backfill" },
+  { b: 129, date: "2026-12-13", icon: "🧹", t: "A cleaner look", d: "The countdown lives on Home, buttons and messages are easier to read, band names open their band page, and long show pages get jump links to the setlist, photos and comments." },
   { b: 118, date: "2026-12-09", icon: "🚌", t: "Who they've toured with", d: "Band pages now list the bands they've shared a tour with, by number of tours. Tap one to see which tours, then jump to the full list of dates in Discover." },
   { b: 116, date: "2026-12-09", icon: "📍", t: "Tours near you, anywhere in the US", d: "Discover now covers every state. Set your ZIP and how far you'll travel, and Discover and bucket list tour alerts stick to shows you can actually get to. New to an area? Its dates load right away." },
   { b: 108, date: "2026-12-08", icon: "🖼️", t: "Tour posters from your crew", d: "When someone in your crew adds a poster for a tour you logged without one, you get a notification and a Poster available tag on that show. Tap to preview it, then use it or say No thanks. Posters already in your crew's logs are waiting for you now too.", go: "inbox" },
@@ -5489,6 +5549,7 @@ function showWhatsNew(all){
 }
 function whatsNewGo(go){
   const [tab, sub] = go.split(":");
+  if (tab === "backfill") { startBackfill(); return; }
   if (tab === "disc") { S.disc.view = sub || "up"; }
   if (tab === "vault" && S.vault) S.vault.type = "videos";
   if (tab === "stats" && sub) S.statView = sub;

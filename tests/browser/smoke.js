@@ -76,6 +76,12 @@ require('./run.js')(async (p, shot) => {
     await p.uncheck('#pall'); await p.click('#pastForm [type=submit]');
     await p.waitForFunction(() => /4 shows/.test(document.querySelector('#pres').textContent), null, { timeout: 8000 });
   });
+  await step('past multi-select add', async () => {
+    const before = await p.evaluate(() => document.querySelectorAll('[data-psel]').length); assert.ok(before >= 2, 'nights can be ticked');
+    await p.click('[data-psel] >> nth=0'); await p.click('[data-psel] >> nth=1'); await p.waitForSelector('#pselbar');
+    assert.ok(/2 nights picked/.test(await p.textContent('#pselbar'))); await p.click('[data-paddsel]');
+    await p.waitForFunction(() => !document.querySelector('#pselbar'), null, { timeout: 8000 }); await shot('past multi-select');
+  });
   await step('vault', async () => { await p.click('#tab-vault'); await p.waitForTimeout(500); });
   await step('stats all', async () => { await p.click('#tab-stats'); await p.waitForTimeout(400); await p.click('[data-statv="all"]'); await p.waitForTimeout(300); assert.ok(await p.evaluate(() => /Songs heard live/.test(document.body.innerText))); });
   await step('venue map', async () => { await p.click('[data-statv="map"]'); await p.waitForTimeout(800); assert.ok(await has('#vmap.fake-map'));

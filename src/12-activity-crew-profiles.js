@@ -37,6 +37,7 @@ function actLine(a){
     case "tagConfirmed": return ["✅", `${who} confirmed ${isUpcoming(a.show || {}) ? "they're going" : "they went"} with you to${sh}`];
     case "news": return ["📣", `<b>${esc(a.title || "News from Pit Log")}</b><span class="actq">${esc(a.text || "")}</span>`];
     case "dupShows": return ["🧹", `You have more than one show logged on ${esc(fmtDate(a.date))}. If one's a duplicate, open it and delete it.`];
+    case "firstShows": return ["🎟️", `<b>Your log is empty.</b> Add the shows you've been to in a couple of minutes: pick a band, tick the nights. Tap to start`];
     case "tourReady": return ["🚌", `Full tour history for <b>${esc(a.band || "that band")}</b> is ready${a.partners ? `: ${a.partners} bands they've toured with` : ""}. Tap to see it`];
     case "admin": return ["🛠️", `Admin: ${esc(a.text || "something needs a look")}`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
@@ -110,6 +111,7 @@ function actGo(id){
   if (a.type === "news") { if (a.link) { if (a.link.startsWith("./")) location.href = a.link; else window.open(a.link, "_blank", "noopener"); } return; }
   if (a.type === "dupShows") { const s = S.shows.find(x => x.date === a.date); if (s) openSheet(s.id); else toast("Already sorted. Thanks!"); return; }
   if (a.type === "tourReady") { openBand(a.band); return; }
+  if (a.type === "firstShows") { startBackfill(); return; }
   if (a.type === "admin") { if (a.tab) { ADM.tab = a.tab; ADM.data = null; } S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
   const sid = a.show && a.show.id; if (!sid) return;

@@ -95,7 +95,7 @@ function renderShows(){
   const famN = S.shows.filter(familyPending).length;
   if (famN) html += `<button class="fambanner" data-famreview><b>${famN} show${famN > 1 ? "s" : ""} added from your Crew Family's log.</b> Are they yours too? Tap to review.</button>`;
   if (!S.loaded) {}
-  else if (!S.shows.length) html += `<div class="empty"><h3>No shows logged</h3><div>Tap <b>+ Add show</b> to log your first night in the pit.</div></div>`;
+  else if (!S.shows.length) html += `<div class="empty bfempty"><h3>No shows logged yet</h3><div>Add one night with <b>+</b>, or catch up on years of shows in a few minutes.</div><div class="tagrow" style="justify-content:center"><button class="btn red" data-backfill>Add past shows fast</button><button class="btn" data-newshow>Add one show</button></div></div>`;
   else if (!list.length) html += S.listYear !== "all" && !q && S.filter === "all" ? `<div class="empty"><h3>No shows in ${esc(S.listYear)}</h3><div>Pick another year above, or <button class="linkbtn" data-lyear="all">show all years</button>.</div></div>`
     : `<div class="empty"><h3>Nothing matches</h3><div>Try another band, venue or name${S.listYear !== "all" ? `, or <button class="linkbtn" data-lyear="all">search all years</button>` : ""}.</div></div>`;
   else {

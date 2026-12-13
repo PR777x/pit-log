@@ -973,8 +973,30 @@ async function runRequestReminders(now = new Date()){
   return { sent, plansCleared: old.docs.length };
 }
 module.exports.runRequestReminders = runRequestReminders;
-exports.requestReminders = onSchedule({ schedule: "41 12 * * *", timeZone: "America/New_York", timeoutSeconds: 300 }, async () => {
+/* ---------- First shows ----------
+   Two and seven days after sign-up, anyone with no shows gets one Activity item, one email (News setting) and one push
+   pointing at the fast backfill. Each is sent once, recorded on the user doc. */
+async function runFirstShowNudges(now = new Date(), { mail = true } = {}){
+  const us = await db.collection("users").get(); let sent = 0;
+  for (const d of us.docs) {
+    const u = d.data(), made = d.createTime && d.createTime.toMillis ? d.createTime.toMillis() : u.createdAt && u.createdAt.toMillis ? u.createdAt.toMillis() : typeof u.createdAt === "number" ? u.createdAt : 0;
+    if (!made || u.suspended) continue;
+    const days = (now.getTime() - made) / 864e5, step = days >= 2 && days < 4 ? 2 : days >= 7 && days < 10 ? 7 : 0;
+    if (!step || (u.nudges || {})["d" + step]) continue;
+    const any = await db.collection(`users/${d.id}/shows`).limit(1).get(); if (any.docs.length) { await d.ref.set({ nudges: { ["d" + step]: -1 } }, { merge: true }); continue; }
+    await activity(d.id, "firstShows", { type: "firstShows" });
+    if (mail) await send(d.id, "news", { subject: step === 2 ? "Log your first show in two minutes" : "Your Pit Log is still empty",
+      title: "Catch up on your shows", intro: "Pick a band you've seen, tick the nights you were there, and Pit Log adds them all at once, with the full bill and setlists from setlist.fm.",
+      body: "", button: { label: "Add my past shows", url: `${L.SITE}/?go=backfill` } }).catch(() => false);
+    await pushTo(d.id, "news", { title: "Add the shows you've been to", body: "Pick a band, tick the nights. Takes a couple of minutes.", url: "./?go=backfill", tag: "firstshows" }, u).catch(() => {});
+    await d.ref.set({ nudges: { ["d" + step]: now.getTime() } }, { merge: true }); sent++;
+  }
+  return { sent };
+}
+module.exports.runFirstShowNudges = runFirstShowNudges;
+exports.requestReminders = onSchedule({ schedule: "41 12 * * *", timeZone: "America/New_York", secrets: [RESEND_API_KEY], timeoutSeconds: 300 }, async () => {
   const r = await runRequestReminders(); if (r.sent) logger.info(`crew request reminders sent: ${r.sent}`);
+  const n = await runFirstShowNudges().catch(e => { logger.error("first show nudges", e.message); return { sent: 0 }; }); if (n.sent) logger.info(`first-show nudges sent: ${n.sent}`);
 });
 
 /* ---------- Fill in setlists after the show ----------

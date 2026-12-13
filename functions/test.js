@@ -865,5 +865,15 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.strictEqual(r.sug[vk].s, "The Fillmore Philadelphia"); assert.ok(store.has("adminSpell/" + bk.replace(/:/g, "_")), "saved");
     store.delete("catalogMonths/2027-01_PA"); }
 
+  // 52. First-show nudges: day 2 and day 7 after sign-up, only for empty logs, each once.
+  { const now = new Date("2026-12-13T17:00:00Z"), t = now.getTime();
+    store.set("users/nz1", { handle: "nz1", createdAt: t - 2.5 * 864e5 }); store.set("users/nz2", { handle: "nz2", createdAt: t - 2.5 * 864e5 }); store.set("users/nz2/shows/s1", { date: "2026-01-01" });
+    store.set("users/nz3", { handle: "nz3", createdAt: t - 5 * 864e5 });
+    const r1 = await F.runFirstShowNudges(now, { mail: false });
+    assert.strictEqual(r1.sent, 1); assert.ok(store.has("users/nz1/activity/firstShows"), "activity item"); assert.ok(store.get("users/nz1").nudges.d2 > 0);
+    assert.strictEqual(store.get("users/nz2").nudges.d2, -1, "has shows: marked, not nudged"); assert.ok(!(store.get("users/nz3") || {}).nudges, "day 5: nothing");
+    const r2 = await F.runFirstShowNudges(now, { mail: false }); assert.strictEqual(r2.sent, 0, "sent once");
+    for (const k of ["users/nz1", "users/nz2", "users/nz2/shows/s1", "users/nz3", "users/nz1/activity/firstShows"]) store.delete(k); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

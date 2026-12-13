@@ -379,6 +379,19 @@ function showDayClick(t){
   return false;
 }
 document.addEventListener("change", e => { if (e.target.id === "sdHigh" && S.tab === "showday") sdSave({ highlight: e.target.value.trim() }, true); });
+/* ---------- First shows: one by hand, or a backfill of many past nights at once ---------- */
+function firstShowChoice(){
+  $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Log your shows"><div class="mbox fsc">
+    <h3>Log your shows</h3>
+    <button class="fscopt" data-backfill><b>Add past shows fast</b><span class="ro">Type a band you've seen, tick the nights you were there, add them all at once. Full bill and setlist included.</span></button>
+    <button class="fscopt" data-newshow><b>Add one show</b><span class="ro">Past or upcoming, filled in by hand or from a tour listing.</span></button>
+    ${FEAT.setlist !== false ? `<button class="fscopt" data-bfimport><b>Import from setlist.fm</b><span class="ro">If you already mark shows you attended on setlist.fm.</span></button>` : ""}
+    <div class="mbtns"><button class="btn ghost" data-mclose>Not now</button></div></div></div>`;
+}
+function startBackfill(){
+  $("#modalRoot").innerHTML = ""; PAST.backfill = true; S.tab = "disc"; S.disc.view = "past"; renderTab(); window.scrollTo(0, 0);
+  setTimeout(() => { const i = $("#pq"); if (i) i.focus(); }, 60);
+}
 /* ---------- Get started: a short checklist for new accounts, until it's done or hidden ---------- */
 function gsSteps(){
   const st = [
@@ -405,7 +418,7 @@ function startChecklist(){
 async function gsHide(){ PROFILE.gsHidden = true; cacheProfile(); renderHome(); toastUndo("Checklist hidden", async () => { PROFILE.gsHidden = false; cacheProfile(); renderHome(); await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: false }); });
   try { await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: true }); } catch (_) {} }
 function gsGo(k){
-  if (k === "show") openSheet("__new");
+  if (k === "show") firstShowChoice();
   else if (k === "rate") { const p = sorted().filter(x => !isUpcoming(x)).pop(); if (p) { openSheet(p.id); S.editing = true; renderSheet(true); } else openSheet("__new"); }
   else if (k === "photo") editProfile();
   else if (k === "crew") { S.tab = "crew"; S.crewSel = null; renderTab(); window.scrollTo(0, 0); }
