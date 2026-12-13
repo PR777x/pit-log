@@ -281,7 +281,7 @@ const rangeText = g => g.first === g.last ? fmtDate(g.first) : `${shortDate(g.fi
 function dateRow(sh, gi, di){
   const p = parse(sh.date);
   return `<div class="ddate${sh.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}${sh.time ? " " + esc(fmtTime(sh.time)) : ""}</span>
-    <div class="pt"><div class="dv">${esc(sh.venue)}</div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
+    <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(sh.venue)}" data-vcity="${esc(sh.city || "")}">${esc(sh.venue)}</button></div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
       <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}</div></div></div>`;
 }
 /* Keep your place: Discover redraws its whole list on every tap, so before a redraw we note where the tapped
@@ -482,7 +482,7 @@ function pastRow(x, gi, di){
   const p = parse(x.date);
   const on = PAST.sel.has(pselKey(x));
   return `<div class="ddate${x.pv ? " pv" : ""}${on ? " psel-on" : ""}">${x.mine ? `<span class="psel ok" aria-hidden="true">✓</span>` : `<button type="button" class="psel${on ? " on" : ""}" data-psel="${gi}:${di}" role="checkbox" aria-checked="${on}" aria-label="Select ${esc(x.artist)}, ${esc(fmtDate(x.date))}">${on ? "✓" : ""}</button>`}<span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} ${p.y}</span>
-    <div class="pt"><div class="dv">${esc(x.venue)}</div>${x.pv ? `<div class="pvline">★ You've been here${x.pv > 1 ? ` (${x.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(x.city)}${PAST.by !== "tour" && x.tour ? " · " + esc(x.tour) : ""}</div>
+    <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(x.venue)}" data-vcity="${esc(x.city || "")}">${esc(x.venue)}</button></div>${x.pv ? `<div class="pvline">★ You've been here${x.pv > 1 ? ` (${x.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(x.city)}${PAST.by !== "tour" && x.tour ? " · " + esc(x.tour) : ""}</div>
       ${x.with && x.with.length ? `<div class="pwith">${esc(x.artist)} · ${x.with.map(esc).join(" · ")}</div>` : PAST.res && PAST.res.parts && PAST.res.parts.length > 1 && PAST.by !== "tour" ? `<div class="pwith">${esc(x.artist)}</div>` : ""}
       ${billLine(x)}
       <div class="tagrow">${x.mine ? `<span class="chip tog">In your log</span>` : `<button class="chip catadd" data-padd="${gi}:${di}">+ Add to my shows</button>`}<button type="button" class="chip pbillbtn${PAST.billOpen.has(billKey(x)) ? " on" : ""}" data-pbill="${gi}:${di}" aria-expanded="${PAST.billOpen.has(billKey(x))}">ⓘ Who played</button>${x.url ? `<a class="chip" href="${esc(x.url)}" target="_blank" rel="noopener">setlist.fm ›</a>` : ""}</div></div></div>`;

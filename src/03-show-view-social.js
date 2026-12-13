@@ -41,7 +41,7 @@ function renderShowView(fresh){
         <div class="ptitle">${esc(headline(d) || "Show")}</div>
         ${support(d).length ? `<div class="vsup">w/ ${esc(support(d).join(" · "))}</div>` : ""}
         <div class="psub">${esc(dateRange(d))}</div>
-        <div class="psub">${esc([d.venue, d.city].filter(Boolean).join(" · ") || "Venue unknown")}</div>
+        <div class="psub">${d.venue && d.id !== "__new" ? `<button class="bandlink vlink" data-venuep="${esc(d.venue)}" data-vcity="${esc(d.city || "")}">${esc(d.venue)}</button>${d.city ? ` · ${esc(d.city)}` : ""}` : esc([d.venue, d.city].filter(Boolean).join(" · ") || "Venue unknown")}</div>
         ${d.tour ? `<div class="vtour">${esc(d.tour)}</div>` : ""}
         <div class="tagrow">${up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
       </div>

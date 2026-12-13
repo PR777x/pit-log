@@ -882,7 +882,19 @@ exports.onLike = onDocumentCreated({ document: "showLikes/{key}/u/{uid}", databa
   await db.collection(`users/${owner}/inbox`).add({ type: "like", from: uid, owner, fromHandle: handleOf(by), show: L.showSummary(show.data(), showId), sent: false, at: FieldValue.serverTimestamp() });
 });
 // Hourly, in each person's own time zone: "tonight" at noon, tickets going on sale within the hour,
-// and new tour dates for bucket-list bands at 10 AM. Only for people with notifications on.
+// and new tour dates for bucket-list and followed bands at 10 AM. Only for people with notifications on.
+/* Bands someone wants new-date alerts for: bucket list, bands they follow, and bands they rated 4+ skulls
+   (unless they unfollowed them). */
+async function alertBands(uid, d){
+  const off = new Set(Array.isArray(d.followOff) ? d.followOff : []), want = new Set();
+  for (const b of [...(Array.isArray(d.bucket) ? d.bucket : []), ...(Array.isArray(d.follow) ? d.follow : [])]) { const k = C.normBand(b); if (k && !off.has(k)) want.add(k); }
+  const s = await db.collection(`users/${uid}/shows`).get(), sum = new Map();
+  for (const x of s.docs.map(y => y.data())) { const br = x.bandRatings || {};
+    for (const b of L.lineup(x)) { const r = Number(br[b]) || 0; if (!r) continue; const k = C.normBand(b), e = sum.get(k) || [0, 0]; e[0] += r; e[1]++; sum.set(k, e); } }
+  for (const [k, [t, n]] of sum) if (t / n >= 4 && !off.has(k)) want.add(k);
+  return want;
+}
+module.exports.alertBands = alertBands;
 async function runPushHourly(now = new Date()){
   const users = await db.collection("users").where("pushOn", "==", true).get();
   let recent = null, sent = 0;
@@ -914,9 +926,17 @@ async function runPushHourly(now = new Date()){
         sent += await pushTo(u.id, "memories", { title: "On this day 📼", body: `${n} year${n > 1 ? "s" : ""} ago: ${L.showLine(L.showSummary(h, h.id))}${h.venue ? " at " + h.venue : ""}${hits.length > 1 ? ` (+${hits.length - 1} more)` : ""}`, url: `./?go=show&o=${u.id}&s=${h.id}`, tag: "otd" }, d); }
       patch.pushMemo = lp.date;
     }
-    if (lp.hour === 10 && m.pushAnn !== lp.date && pushPrefOn(d, "announce") && Array.isArray(d.bucket) && d.bucket.length) {
+    // Year in review: once a year, the evening of December 15 or the first evening after, for anyone with a show that year.
+    const yr = lp.date.slice(0, 4);
+    if (lp.hour === 18 && lp.date.slice(5) >= "12-15" && m.pushWrap !== yr && pushPrefOn(d, "memories")) {
+      const s = await db.collection(`users/${u.id}/shows`).get(), n = s.docs.filter(x => { const v = x.data(); return typeof v.date === "string" && v.date.startsWith(yr) && v.date <= lp.date; }).length;
+      if (n) sent += await pushTo(u.id, "memories", { title: `Your ${yr} in the pit 🤘`, body: `${n} show${n > 1 ? "s" : ""}. Your Year in review is ready to look back on and share.`, url: "./?go=wrapped", tag: "wrapped" }, d);
+      patch.pushWrap = yr;
+    }
+    if (lp.hour === 10 && m.pushAnn !== lp.date && pushPrefOn(d, "announce")) {
+      const want = await alertBands(u.id, d), today = lp.date;
+      if (!want.size) { patch.pushAnn = lp.date; if (Object.keys(patch).length) await mref.set(patch, { merge: true }); continue; }
       if (!recent) { const r = await db.doc("catalogMeta/recent").get(); recent = r.exists ? JSON.parse(r.data().data || "[]") : []; }
-      const want = new Set(d.bucket.map(C.normBand)), today = lp.date;
       const home = await db.doc(`users/${u.id}/prefs/home`).get().then(x => x.exists ? x.data() : null).catch(() => null);
       const reach = new Set(home && home.state ? C.near(String(home.state).toUpperCase(), home.radius) : C.STATES);
       const hits = recent.filter(r => r.f && L.daysBetween(r.f, today) <= 0 && reach.has(C.stateOf(r.y) || "PA") && (r.l || []).some(b => want.has(C.normBand(b))));

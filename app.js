@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=130";
+import { VENUES } from "./venues.js?v=131";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -578,7 +578,7 @@ function renderStats(){
   const repeats = bands.filter(b=>b.n>1);
   const dates = new Set(done.map(s=>s.date));
   const backToBack = done.some(s=>{ const d = parse(s.date).dt; d.setDate(d.getDate()+1); const k = d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); return dates.has(k); });
-  const rank = (rows, max, band) => rows.length ? `<div class="rank">${rows.slice(0,8).map(r=>`<div class="row">${band ? `<button class="n bandlink" data-bandp="${esc(r.name)}">${esc(r.name)}</button>` : `<span class="n">${esc(r.name)}</span>`}<span class="num lbl" style="color:var(--bone)">${r.n}×</span><div class="track"><i style="width:${(r.n/max*100).toFixed(1)}%"></i></div></div>`).join("")}</div>` : `<div class="ro">Nothing logged yet.</div>`;
+  const rank = (rows, max, band) => rows.length ? `<div class="rank">${rows.slice(0,8).map(r=>`<div class="row">${band === "venue" ? `<button class="n bandlink" data-venuep="${esc(r.name)}">${esc(r.name)}</button>` : band ? `<button class="n bandlink" data-bandp="${esc(r.name)}">${esc(r.name)}</button>` : `<span class="n">${esc(r.name)}</span>`}<span class="num lbl" style="color:var(--bone)">${r.n}×</span><div class="track"><i style="width:${(r.n/max*100).toFixed(1)}%"></i></div></div>`).join("")}</div>` : `<div class="ro">Nothing logged yet.</div>`;
   // Lighter Stats: one view at a time instead of everything in one long scroll.
   const V = ["overview", "bands", "map", "money", "patches", "all"].includes(S.statView) ? S.statView : "overview";
   const seg = `<div class="seg big statseg" role="group" aria-label="Stats view">${[["overview", "Overview"], ["bands", "Bands"], ["map", "Map"], ["money", "Spend"], ["patches", "Patches"], ["all", "All"]].map(([k, l]) => `<button data-statv="${k}" aria-pressed="${V === k}">${l}</button>`).join("")}</div>`;
@@ -598,7 +598,7 @@ function renderStats(){
     <div class="tiles">${tile("Bands seen", bands.length)}${tile("Seen 2+ times", repeats.length)}${tile("Venues", venues.filter(v=>v.name).length)}${tile("Vault items", `${media.length}${vids?`<small> · ${vids} vid</small>`:""}`)}${songs ? tile("Songs heard live", songs.toLocaleString()) : ""}</div>
     <div class="two">
       <section><h2>Repeat offenders</h2>${rank(repeats, repeats[0]?.n||1, true)}</section>
-      <section><h2>Venues</h2>${rank(venues.filter(v=>v.name), venues[0]?.n||1)}</section>
+      <section><h2>Venues</h2>${rank(venues.filter(v=>v.name), venues[0]?.n||1, "venue")}</section>
     </div>
     ${(() => { const br = new Map(); for (const s of done) for (const [b, v] of Object.entries(s.bandRatings || {})) { const e = br.get(b.toLowerCase()) || { name: b, sum: 0, n: 0 }; e.sum += Number(v) || 0; e.n++; br.set(b.toLowerCase(), e); }
       const top = [...br.values()].filter(e => e.sum).map(e => ({ name: e.name, n: Math.round(e.sum / e.n * 2) / 2 })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 8);
@@ -673,6 +673,7 @@ function renderTab(){
   navScreen();
   trackScreen(S.tab === "disc" && S.disc && S.disc.view && S.disc.view !== "up" ? "disc-" + S.disc.view : S.tab === "crew" && S.crewSel ? "friend" : S.tab);
   if (S.tab === "band") renderBand();
+  else if (S.tab === "venue") renderVenue();
   else if (S.tab === "home") renderHome();
   else if (S.tab === "disc") renderDiscover();
   else if (S.tab === "search") renderSearch(); else if (S.tab === "me") renderMe(); else if (S.tab === "settings") renderSettings(); else if (S.tab === "inbox") renderInbox(); else if (S.tab === "traffic") renderTraffic(); else if (S.tab === "moderation") renderModeration(); else if (S.tab === "admin") renderAdmin(); else if (S.tab === "showday") renderShowDay(); else if (S.tab === "crew") renderCrew(); else if (S.tab === "shows") renderShows(); else if (S.tab === "cal") renderCal(); else if (S.tab === "vault") renderVault(); else renderStats();
@@ -693,7 +694,7 @@ function navSync(){
 }
 function navScreen(){
   navSync();
-  const key = JSON.stringify([S.tab, S.tab === "band" ? S.band || "" : "", S.tab === "crew" ? S.crewSel || "" : "", S.tab === "settings" ? S.setSec || "" : ""]);
+  const key = JSON.stringify([S.tab, S.tab === "band" ? S.band || "" : S.tab === "venue" ? (S.venue || {}).name || "" : "", S.tab === "crew" ? S.crewSel || "" : "", S.tab === "settings" ? S.setSec || "" : ""]);
   if (NAV.cur && key !== NAV.cur && !NAV.popping) { NAV.stack.push(NAV.cur); if (NAV.stack.length > 40) NAV.stack.shift(); navPush("scr"); }
   NAV.cur = key;
 }
@@ -1047,7 +1048,7 @@ function renderShowView(fresh){
         <div class="ptitle">${esc(headline(d) || "Show")}</div>
         ${support(d).length ? `<div class="vsup">w/ ${esc(support(d).join(" · "))}</div>` : ""}
         <div class="psub">${esc(dateRange(d))}</div>
-        <div class="psub">${esc([d.venue, d.city].filter(Boolean).join(" · ") || "Venue unknown")}</div>
+        <div class="psub">${d.venue && d.id !== "__new" ? `<button class="bandlink vlink" data-venuep="${esc(d.venue)}" data-vcity="${esc(d.city || "")}">${esc(d.venue)}</button>${d.city ? ` · ${esc(d.city)}` : ""}` : esc([d.venue, d.city].filter(Boolean).join(" · ") || "Venue unknown")}</div>
         ${d.tour ? `<div class="vtour">${esc(d.tour)}</div>` : ""}
         <div class="tagrow">${up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
       </div>
@@ -1813,6 +1814,8 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-vall")) { S.vault.all = !S.vault.all; renderTab(); }
   else if (t.dataset.vopen) { openSheet(t.dataset.vopen); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); }
   else if (t.hasAttribute("data-backfill")) startBackfill();
+  else if (t.dataset.wrapy) openWrapped(t.dataset.wrapy);
+  else if (t.dataset.wrapgone) { try { localStorage.setItem("pitlog.wrapGone", t.dataset.wrapgone); } catch (_) {} renderHome(); }
   else if (t.hasAttribute("data-newshow")) { $("#modalRoot").innerHTML = ""; openSheet("__new"); }
   else if (t.hasAttribute("data-bfimport")) { $("#modalRoot").innerHTML = ""; S.tab = "settings"; S.setSec = "data"; renderTab(); window.scrollTo(0, 0); setTimeout(() => { const i = $("#slUser"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 80); }
   else if (t.hasAttribute("data-gsall")) { S.gsAll = !S.gsAll; renderHome(); }
@@ -1821,6 +1824,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-crewtoggle")) { S.crewOn = !S.crewOn; if (S.crewOn) ensureCrewFull(); try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} renderTab(); }
   else if (t.dataset.tagf) { readForm(); toggleTag(t.dataset.tagf); }
   else if (bandClick(t)) {}
+  else if (venueClick(t)) {}
   else if (crewClick(t)) {}
   else if (pushClick(t)) {}
   else if (t.hasAttribute("data-close")) closeSheet();
@@ -2569,7 +2573,7 @@ function renderHome(){
   const kpis = `<div class="kpis">${kpi(up.length, "coming up", "shows")}${kpi(thisYear.length, "seen in " + yr, "shows")}${kpi(counts(thisYear.flatMap(lineup)).length, "bands in " + yr, "stats")}${pending ? kpi(pending, "waiting on you", "inbox") : kpi(crew.length, "in your crew", "crew")}</div>`;
   const open = !!S.recapOpen;
   $("#view").innerHTML = `<div class="home"><p class="kick">${hello}, ${esc((PROFILE.name || PROFILE.handle || "").split(" ")[0])}</p>
-    ${showDayCta()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
+    ${showDayCta()}${wrappedCard()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
     <div class="rechead"><h2 class="hh2">Your recap</h2><button class="btn ghost sm" data-recap aria-expanded="${open}">${open ? "Hide details ▴" : "Details ▾"}</button></div>
     ${kpis}
     ${open ? `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>` : ""}
@@ -2642,6 +2646,13 @@ function showDayClick(t){
   return false;
 }
 document.addEventListener("change", e => { if (e.target.id === "sdHigh" && S.tab === "showday") sdSave({ highlight: e.target.value.trim() }, true); });
+/* ---------- Year in review on Home: December through mid-January, for the year with shows in it ---------- */
+function wrapYear(){ const p = parse(todayISO); return p.m === 12 ? p.y : p.m === 1 && p.d <= 15 ? p.y - 1 : 0; }
+function wrappedCard(){
+  const y = wrapYear(); if (!y) return ""; let gone = false; try { gone = localStorage.getItem("pitlog.wrapGone") === String(y); } catch (_) {}
+  const n = S.shows.filter(s => !isUpcoming(s) && (s.date || "").startsWith(String(y))).length; if (gone || !n) return "";
+  return `<section class="wraphome"><button class="wrapbtn" data-wrapy="${y}"><span class="lbl">Your ${y}</span><b>Year in review</b><span>${n} show${n > 1 ? "s" : ""}. Top bands, your pit crew and the best night, as cards to share ›</span></button><button class="linkbtn" data-wrapgone="${y}">Hide</button></section>`;
+}
 /* ---------- First shows: one by hand, or a backfill of many past nights at once ---------- */
 function firstShowChoice(){
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Log your shows"><div class="mbox fsc">
@@ -2649,7 +2660,15 @@ function firstShowChoice(){
     <button class="fscopt" data-backfill><b>Add past shows fast</b><span class="ro">Type a band you've seen, tick the nights you were there, add them all at once. Full bill and setlist included.</span></button>
     <button class="fscopt" data-newshow><b>Add one show</b><span class="ro">Past or upcoming, filled in by hand or from a tour listing.</span></button>
     ${FEAT.setlist !== false ? `<button class="fscopt" data-bfimport><b>Import from setlist.fm</b><span class="ro">If you already mark shows you attended on setlist.fm.</span></button>` : ""}
-    <div class="mbtns"><button class="btn ghost" data-mclose>Not now</button></div></div></div>`;
+    <div class="mbtns"><button class="btn ghost" data-fscclose>Not now</button></div></div></div>`;
+  const root = $("#modalRoot");
+  root.onclick = e => { const b = e.target.closest("button"); if (!b && e.target !== root.firstElementChild) return;
+    const go = f => { root.innerHTML = ""; root.onclick = null; f && f(); };
+    if (!b) return go();
+    if (b.hasAttribute("data-backfill")) go(startBackfill);
+    else if (b.hasAttribute("data-newshow")) go(() => openSheet("__new"));
+    else if (b.hasAttribute("data-bfimport")) go(() => { S.tab = "settings"; S.setSec = "data"; renderTab(); window.scrollTo(0, 0); setTimeout(() => { const i = $("#slUser"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 80); });
+    else if (b.hasAttribute("data-fscclose")) go(); };
 }
 function startBackfill(){
   $("#modalRoot").innerHTML = ""; PAST.backfill = true; S.tab = "disc"; S.disc.view = "past"; renderTab(); window.scrollTo(0, 0);
@@ -2721,6 +2740,9 @@ function recentBody(name){
 }
 document.addEventListener("toggle", e => { const d = e.target; if (!d || !d.dataset || d.dataset.brecent === undefined) return; const name = d.dataset.brecent, k = normBand(name);
   if (d.open) { RECENT.open.add(k); const box = d.querySelector(".brecent"); if (box && !box.innerHTML.trim()) box.innerHTML = recentBody(name); } else RECENT.open.delete(k); }, true);
+/* Following a band: new tour dates near you as a phone alert. Bands you rate 4+ skulls are followed unless you unfollow them. */
+function bandAvg(name){ const k = normBand(name); const r = S.shows.filter(s => !isUpcoming(s)).map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean); return r.length ? r.reduce((a, b) => a + b, 0) / r.length : 0; }
+function follows(name, avg){ const k = normBand(name); if ((PROFILE.followOff || []).includes(k)) return false; return (PROFILE.follow || []).some(b => normBand(b) === k) || (avg || 0) >= 4; }
 function renderBand(){
   const name = S.band || "", k = normBand(name);
   const has = s => lineup(s).some(b => normBand(b) === k);
@@ -2750,7 +2772,8 @@ function renderBand(){
         <div class="bmeta">${I ? esc([I.origin, I.formed ? (I.ended ? `${I.formed}–${I.ended === "yes" ? "" : I.ended}` : `since ${I.formed}`) : ""].filter(Boolean).join(" · ")) : `<span class="ro">Looking them up…</span>`}</div>
         ${I && I.genres && I.genres.length ? `<div class="tagrow">${I.genres.map(g => `<span class="chip dim">${esc(g)}</span>`).join("")}</div>` : ""}</div></section>
     <div class="tagrow">${link(spotifyUrl(name) && (I && I.links && I.links.spotify || spotifyUrl(name)), "▶ Spotify")}${I && I.links ? link(I.links.site, "Website") + link(I.links.instagram, "Instagram") + link(I.links.bandcamp, "Bandcamp") + link(I.links.youtube, "YouTube") : ""}
-      <button class="chip${inBucket ? " bkc" : ""}" data-bandbucket>${inBucket ? "✓ On your bucket list" : "+ Bucket list"}</button></div>
+      <button class="chip${inBucket ? " bkc" : ""}" data-bandbucket>${inBucket ? "✓ On your bucket list" : "+ Bucket list"}</button>${seen.length ? `<button class="chip${follows(name, avgB) ? " bkc" : ""}" data-bandfollow aria-pressed="${follows(name, avgB)}" title="New tour dates near you go to your phone">${follows(name, avgB) ? "★ Following" : "☆ Follow"}</button>` : ""}</div>
+    ${seen.length && follows(name, avgB) && !(PROFILE.follow || []).some(b => normBand(b) === k) ? `<div class="ro bfollow">Following because you rated them ${fmtRating(avgB)}. New tour dates near you go to your phone.</div>` : ""}
     ${I && I.about ? `<section class="sect"><h3>About</h3><p class="babout">${esc(I.about)}</p>${I.wiki ? `<div class="ro">From <a href="${esc(I.wiki)}" target="_blank" rel="noopener">Wikipedia</a>${I.image ? `, photo ${I.imageCredit === "your Vault" ? "from your Vault" : "via " + esc(I.imageCredit || "Wikimedia Commons")}` : ""}.</div>` : ""}</section>` : ready && !I.found ? `<div class="ro" style="margin-top:8px">No profile found for this band yet.</div>` : ""}
     <section class="sect"><h3>You and ${esc((I && I.name) || name)}</h3>
       ${seen.length || coming.length ? `<div class="tiles">${tile("Times seen", seen.length)}${tile("As headliner", head)}${tile("First seen", seen.length ? parse(seen[seen.length - 1].date).y : "–")}${tile("Your rating", avgB ? fmtRating(avgB) : "–")}</div>
@@ -2761,7 +2784,7 @@ function renderBand(){
     <section class="sect"><h3>Upcoming dates <span class="lbl">${dates.length}</span></h3>
       ${tours.length ? `<div class="ro" style="margin-bottom:6px">${esc(tours.slice(0, 2).join(" · "))}</div>` : ""}
       ${dates.length ? `<div class="tdates">${dates.slice(0, 8).map((r, i) => { const p = parse(r.d), inLog = S.shows.some(o => sameShow(o, { date: r.d, venue: r.v, lineup: r.l }));
-        return `<div class="ddate${venueVisits(r.v, r.y, myV) ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}</span><div class="pt"><div class="dv">${esc(r.v)}</div><div class="ro">${esc(r.y)}${normBand(r.l[0]) !== k ? ` · with ${esc(r.l[0])}` : ""}</div>
+        return `<div class="ddate${venueVisits(r.v, r.y, myV) ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}</span><div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(r.v)}" data-vcity="${esc(r.y || "")}">${esc(r.v)}</button></div><div class="ro">${esc(r.y)}${normBand(r.l[0]) !== k ? ` · with ${esc(r.l[0])}` : ""}</div>
           <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : `${ticketLink(r.u)}<button class="chip catadd" data-bandadd="${i}">+ Add to my shows</button>`}</div></div></div>`; }).join("")}</div>${dates.length > 8 ? `<button class="btn ghost dmore" data-bandmore>See all ${dates.length} in Discover</button>` : ""}`
         : `<div class="ro">${DISC.months ? "No upcoming dates in the areas Pit Log covers right now." : "Loading tour dates…"}</div>`}</section>
     ${FEAT.setlist ? `<section class="sect"><details class="spoil" data-brecent="${esc(name)}" ${RECENT.open.has(k) ? "open" : ""}><summary><span class="fst"><h3>What they've been playing</h3><span class="ro">Hidden in case you'd rather be surprised. Tap to show their latest setlist.</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="brecent">${RECENT.open.has(k) ? recentBody(name) : ""}</div></details></section>` : ""}
@@ -2817,6 +2840,10 @@ function bandClick(t){
   if (t.hasAttribute("data-bandback")) { S.tab = S.bandBack && S.bandBack !== "band" ? S.bandBack : "home"; renderTab(); return true; }
   if (t.hasAttribute("data-bandbucket")) { const k = normBand(S.band), list = PROFILE.bucket || []; const on = list.some(b => normBand(b) === k);
     saveBucket(on ? list.filter(b => normBand(b) !== k) : [...list, S.band]).then(() => {}); setTimeout(renderBand, 30); toast(on ? "Off your bucket list" : "On your bucket list"); return true; }
+  if (t.hasAttribute("data-bandfollow")) { const k = normBand(S.band), on = follows(S.band, bandAvg(S.band)); const f = (PROFILE.follow || []).filter(b => normBand(b) !== k), off = (PROFILE.followOff || []).filter(x => x !== k);
+    if (on) off.push(k); else f.push(S.band);
+    PROFILE.follow = f; PROFILE.followOff = off; cacheProfile(); renderBand(); toast(on ? "Unfollowed" : "Following: new tour dates near you go to your phone");
+    updateDoc(doc(fdb, "users", ME.uid), { follow: f, followOff: off }).catch(() => toast("Couldn't save. Check your connection.")); return true; }
   if (t.dataset.bandadd !== undefined) { const r = (S.bandDates || [])[Number(t.dataset.bandadd)]; if (r) openSheetFrom({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t || "" }); return true; }
   if (t.hasAttribute("data-bandmore")) { S.disc.view = "up"; S.disc.q = S.band; S.disc.mode = "all"; S.tab = "disc"; renderTab(); return true; }
   if (t.hasAttribute("data-bandpast")) { S.disc.view = "past"; PAST.q = S.band; S.tab = "disc"; renderTab(); searchPast(false); return true; }
@@ -3039,6 +3066,56 @@ document.addEventListener("click", async e => {
   const want = normBand(g.t), grp = (PAST.groups || []).find(x => normBand(x.name) === want);
   if (grp) { PAST.open.add(grp.key); drawPast(); setTimeout(() => { const el = [...document.querySelectorAll("[data-gkey]")].find(x => x.dataset.gkey === grp.key); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }, 80); }
 });
+
+/* ---------- Venue page: your nights there, your crew's, what's coming up, photos and directions ---------- */
+const cityKey = c => String(c || "").split(",")[0].trim().toLowerCase();
+const atVenue = (s, V) => vkey(s.venue) === vkey(V.name) && (!V.city || !s.city || cityKey(s.city) === cityKey(V.city));
+function openVenue(name, city){
+  if (!name) return;
+  if (S.open) { try { closeSheet(); } catch (_) {} }
+  if (S.tab !== "venue") S.venueBack = S.tab;
+  S.venue = { name, city: city || "" }; S.tab = "venue"; renderTab(); window.scrollTo(0, 0); setTimeout(() => window.scrollTo(0, 0), 60);
+}
+function renderVenue(){
+  const V = S.venue || { name: "", city: "" };
+  const mine = S.shows.filter(s => atVenue(s, V)).sort((a, b) => (b.date || "").localeCompare(a.date || "")), seen = mine.filter(s => !isUpcoming(s)), coming = mine.filter(isUpcoming);
+  const city = V.city || (mine.find(s => s.city) || {}).city || "";
+  const rated = seen.filter(s => Number(s.rating) > 0), avg = rated.length ? rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length : 0;
+  const bands = counts(seen.flatMap(lineup)).slice(0, 10);
+  const crew = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && atVenue(s, { name: V.name, city })).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
+  const dates = discRows().filter(r => r.d >= todayISO && vkey(r.v) === vkey(V.name) && (!city || cityKey(r.y) === cityKey(city))).sort((a, b) => a.d.localeCompare(b.d));
+  const pics = seen.flatMap(s => items(s, "photos").filter(m => m.type !== "video").map(m => ({ m, s }))).slice(0, 12);
+  const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
+  const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([V.name, city].filter(Boolean).join(", "))}`;
+  S.venueDates = dates.slice(0, 10);
+  $("#view").innerHTML = `<div class="bandp venuep">
+    <button class="backlink" data-venueback>‹ Back</button>
+    <section class="vphead"><h2 class="bname">${esc(V.name)}</h2><div class="bmeta">${esc(city || "City unknown")}</div>
+      <div class="tagrow"><a class="chip blink" href="${esc(maps)}" target="_blank" rel="noopener">Directions ›</a>${pics.length ? `<button class="chip" data-venuevault>Photos in the Vault ›</button>` : ""}</div></section>
+    <section class="sect"><h3>You and ${esc(V.name)}</h3>
+      ${mine.length ? `<div class="tiles">${tile("Nights here", seen.length)}${tile("First time", seen.length ? parse(seen[seen.length - 1].date).y : "–")}${tile("Last time", seen.length ? parse(seen[0].date).y : "–")}${tile("Avg rating", avg ? fmtRating(avg) : "–")}</div>
+        <div class="plist">${coming.map(s => showRow(s, null, "Coming up")).join("")}${seen.slice(0, 8).map(s => showRow(s, null, "")).join("")}</div>${seen.length > 8 ? `<div class="ro">+${seen.length - 8} more nights here in your log</div>` : ""}`
+        : `<div class="ro">You haven't logged a show here yet.</div>`}</section>
+    ${bands.length ? `<section class="sect"><h3>Bands you've seen here</h3><div class="tagrow">${bands.map(b => `<button class="chip bandlink2" data-bandp="${esc(b.name)}">${esc(b.name)}${b.n > 1 ? ` · ${b.n}×` : ""}</button>`).join("")}</div></section>` : ""}
+    ${crew.length ? `<section class="sect"><h3>Your crew here</h3><div class="ro">${crew.slice(0, 8).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b> ${x.n}×`).join(" · ")}</div></section>` : ""}
+    ${pics.length ? `<section class="sect"><h3>Your photos here</h3><div class="vpgal">${pics.map(({ m, s }) => `<button class="vpic" data-venueshow="${esc(s.id)}" aria-label="Open ${esc(headline(s))}, ${esc(fmtDate(s.date))}"><img src="${esc(src(m.thumb || m.id))}" alt="" loading="lazy"></button>`).join("")}</div></section>` : ""}
+    <section class="sect"><h3>Coming up here <span class="lbl">${dates.length}</span></h3>
+      ${dates.length ? `<div class="tdates">${dates.slice(0, 10).map((r, i) => { const p = parse(r.d), inLog = S.shows.some(o => sameShow(o, { date: r.d, venue: r.v, lineup: r.l }));
+        return `<div class="ddate"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}</span><div class="pt"><div class="dv"><button class="bandlink" data-bandp="${esc(r.l[0])}">${esc(r.l[0])}</button></div><div class="ro">${esc((r.l || []).slice(1, 4).join(" · "))}${r.t ? `${r.l.length > 1 ? " · " : ""}${esc(r.t)}` : ""}</div>
+          <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : `${ticketLink(r.u)}<button class="chip catadd" data-venueadd="${i}">+ Add to my shows</button>`}</div></div></div>`; }).join("")}</div>`
+        : `<div class="ro">${DISC.months ? "Nothing announced here in the areas Pit Log covers right now." : "Loading upcoming shows…"}</div>`}</section>
+  </div>`;
+  if (!DISC.months) loadDiscover().then(() => { if (S.tab === "venue") renderVenue(); });
+}
+function venueClick(t){
+  if (t.dataset.venuep !== undefined) { openVenue(t.dataset.venuep, t.dataset.vcity || ""); return true; }
+  if (S.tab !== "venue") return false;
+  if (t.hasAttribute("data-venueback")) { S.tab = S.venueBack && S.venueBack !== "venue" ? S.venueBack : "home"; renderTab(); return true; }
+  if (t.dataset.venueadd !== undefined) { const r = (S.venueDates || [])[Number(t.dataset.venueadd)]; if (r) openSheetFrom({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t || "" }); return true; }
+  if (t.dataset.venueshow) { openSheet(t.dataset.venueshow); return true; }
+  if (t.hasAttribute("data-venuevault")) { S.vault.by = "venue"; S.vault.sel = S.venue.name; S.tab = "vault"; renderTab(); return true; }
+  return false;
+}
 /* ---------- Discover: upcoming tours from the daily catalog ----------
    Dates are grouped into one card per tour (by headliner; co-headliners in either order count as one).
    A card is flagged when the tour plays a venue you've been to; expanding it lists the dates with
@@ -3322,7 +3399,7 @@ const rangeText = g => g.first === g.last ? fmtDate(g.first) : `${shortDate(g.fi
 function dateRow(sh, gi, di){
   const p = parse(sh.date);
   return `<div class="ddate${sh.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}${sh.time ? " " + esc(fmtTime(sh.time)) : ""}</span>
-    <div class="pt"><div class="dv">${esc(sh.venue)}</div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
+    <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(sh.venue)}" data-vcity="${esc(sh.city || "")}">${esc(sh.venue)}</button></div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
       <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}</div></div></div>`;
 }
 /* Keep your place: Discover redraws its whole list on every tap, so before a redraw we note where the tapped
@@ -3523,7 +3600,7 @@ function pastRow(x, gi, di){
   const p = parse(x.date);
   const on = PAST.sel.has(pselKey(x));
   return `<div class="ddate${x.pv ? " pv" : ""}${on ? " psel-on" : ""}">${x.mine ? `<span class="psel ok" aria-hidden="true">✓</span>` : `<button type="button" class="psel${on ? " on" : ""}" data-psel="${gi}:${di}" role="checkbox" aria-checked="${on}" aria-label="Select ${esc(x.artist)}, ${esc(fmtDate(x.date))}">${on ? "✓" : ""}</button>`}<span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} ${p.y}</span>
-    <div class="pt"><div class="dv">${esc(x.venue)}</div>${x.pv ? `<div class="pvline">★ You've been here${x.pv > 1 ? ` (${x.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(x.city)}${PAST.by !== "tour" && x.tour ? " · " + esc(x.tour) : ""}</div>
+    <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(x.venue)}" data-vcity="${esc(x.city || "")}">${esc(x.venue)}</button></div>${x.pv ? `<div class="pvline">★ You've been here${x.pv > 1 ? ` (${x.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(x.city)}${PAST.by !== "tour" && x.tour ? " · " + esc(x.tour) : ""}</div>
       ${x.with && x.with.length ? `<div class="pwith">${esc(x.artist)} · ${x.with.map(esc).join(" · ")}</div>` : PAST.res && PAST.res.parts && PAST.res.parts.length > 1 && PAST.by !== "tour" ? `<div class="pwith">${esc(x.artist)}</div>` : ""}
       ${billLine(x)}
       <div class="tagrow">${x.mine ? `<span class="chip tog">In your log</span>` : `<button class="chip catadd" data-padd="${gi}:${di}">+ Add to my shows</button>`}<button type="button" class="chip pbillbtn${PAST.billOpen.has(billKey(x)) ? " on" : ""}" data-pbill="${gi}:${di}" aria-expanded="${PAST.billOpen.has(billKey(x))}">ⓘ Who played</button>${x.url ? `<a class="chip" href="${esc(x.url)}" target="_blank" rel="noopener">setlist.fm ›</a>` : ""}</div></div></div>`;
@@ -5433,6 +5510,7 @@ function goTo(url){
   else if (go === "crew" || go === "disc") { S.tab = go; renderTab(); }
   else if (go === "poster") openPosterOffer(q.get("s"));
   else if (go === "backfill") startBackfill();
+  else if (go === "wrapped") { S.tab = "home"; renderTab(); openWrapped(wrapYear() || parse(todayISO).y); }
   else if (go === "showday") { S.tab = "showday"; renderTab(); window.scrollTo(0, 0); }
   else if (go === "show") { const o = q.get("o"), id = q.get("s"); if (o === ME.uid && showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); return; } if (o === ME.uid) { if (S.shows.some(x => x.id === id)) { S.tab = "shows"; renderTab(); openSheet(id); } } else if (FR[o]) openFriendSheet(o, id); }
 }
@@ -5450,6 +5528,8 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 131, date: "2026-12-13", icon: "🏟️", t: "Venue pages", d: "Tap a venue anywhere for your nights there, the bands you've seen there, your crew, your photos, directions and what's coming up." },
+  { b: 131, date: "2026-12-13", icon: "★", t: "Follow bands", d: "Follow a band from its page to get new tour dates near you on your phone. Bands you rate 4+ skulls are followed for you." },
   { b: 130, date: "2026-12-13", icon: "⏪", t: "Catch up on years of shows", d: "In Discover → Past shows, tick every night you were at and add them all at once, with the full bill and setlists. New here? Get started walks you through it.", go: "backfill" },
   { b: 129, date: "2026-12-13", icon: "🧹", t: "A cleaner look", d: "The countdown lives on Home, buttons and messages are easier to read, band names open their band page, and long show pages get jump links to the setlist, photos and comments." },
   { b: 118, date: "2026-12-09", icon: "🚌", t: "Who they've toured with", d: "Band pages now list the bands they've shared a tour with, by number of tours. Tap one to see which tours, then jump to the full list of dates in Discover." },

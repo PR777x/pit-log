@@ -28,6 +28,9 @@ function recentBody(name){
 }
 document.addEventListener("toggle", e => { const d = e.target; if (!d || !d.dataset || d.dataset.brecent === undefined) return; const name = d.dataset.brecent, k = normBand(name);
   if (d.open) { RECENT.open.add(k); const box = d.querySelector(".brecent"); if (box && !box.innerHTML.trim()) box.innerHTML = recentBody(name); } else RECENT.open.delete(k); }, true);
+/* Following a band: new tour dates near you as a phone alert. Bands you rate 4+ skulls are followed unless you unfollow them. */
+function bandAvg(name){ const k = normBand(name); const r = S.shows.filter(s => !isUpcoming(s)).map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean); return r.length ? r.reduce((a, b) => a + b, 0) / r.length : 0; }
+function follows(name, avg){ const k = normBand(name); if ((PROFILE.followOff || []).includes(k)) return false; return (PROFILE.follow || []).some(b => normBand(b) === k) || (avg || 0) >= 4; }
 function renderBand(){
   const name = S.band || "", k = normBand(name);
   const has = s => lineup(s).some(b => normBand(b) === k);
@@ -57,7 +60,8 @@ function renderBand(){
         <div class="bmeta">${I ? esc([I.origin, I.formed ? (I.ended ? `${I.formed}–${I.ended === "yes" ? "" : I.ended}` : `since ${I.formed}`) : ""].filter(Boolean).join(" · ")) : `<span class="ro">Looking them up…</span>`}</div>
         ${I && I.genres && I.genres.length ? `<div class="tagrow">${I.genres.map(g => `<span class="chip dim">${esc(g)}</span>`).join("")}</div>` : ""}</div></section>
     <div class="tagrow">${link(spotifyUrl(name) && (I && I.links && I.links.spotify || spotifyUrl(name)), "▶ Spotify")}${I && I.links ? link(I.links.site, "Website") + link(I.links.instagram, "Instagram") + link(I.links.bandcamp, "Bandcamp") + link(I.links.youtube, "YouTube") : ""}
-      <button class="chip${inBucket ? " bkc" : ""}" data-bandbucket>${inBucket ? "✓ On your bucket list" : "+ Bucket list"}</button></div>
+      <button class="chip${inBucket ? " bkc" : ""}" data-bandbucket>${inBucket ? "✓ On your bucket list" : "+ Bucket list"}</button>${seen.length ? `<button class="chip${follows(name, avgB) ? " bkc" : ""}" data-bandfollow aria-pressed="${follows(name, avgB)}" title="New tour dates near you go to your phone">${follows(name, avgB) ? "★ Following" : "☆ Follow"}</button>` : ""}</div>
+    ${seen.length && follows(name, avgB) && !(PROFILE.follow || []).some(b => normBand(b) === k) ? `<div class="ro bfollow">Following because you rated them ${fmtRating(avgB)}. New tour dates near you go to your phone.</div>` : ""}
     ${I && I.about ? `<section class="sect"><h3>About</h3><p class="babout">${esc(I.about)}</p>${I.wiki ? `<div class="ro">From <a href="${esc(I.wiki)}" target="_blank" rel="noopener">Wikipedia</a>${I.image ? `, photo ${I.imageCredit === "your Vault" ? "from your Vault" : "via " + esc(I.imageCredit || "Wikimedia Commons")}` : ""}.</div>` : ""}</section>` : ready && !I.found ? `<div class="ro" style="margin-top:8px">No profile found for this band yet.</div>` : ""}
     <section class="sect"><h3>You and ${esc((I && I.name) || name)}</h3>
       ${seen.length || coming.length ? `<div class="tiles">${tile("Times seen", seen.length)}${tile("As headliner", head)}${tile("First seen", seen.length ? parse(seen[seen.length - 1].date).y : "–")}${tile("Your rating", avgB ? fmtRating(avgB) : "–")}</div>
@@ -68,7 +72,7 @@ function renderBand(){
     <section class="sect"><h3>Upcoming dates <span class="lbl">${dates.length}</span></h3>
       ${tours.length ? `<div class="ro" style="margin-bottom:6px">${esc(tours.slice(0, 2).join(" · "))}</div>` : ""}
       ${dates.length ? `<div class="tdates">${dates.slice(0, 8).map((r, i) => { const p = parse(r.d), inLog = S.shows.some(o => sameShow(o, { date: r.d, venue: r.v, lineup: r.l }));
-        return `<div class="ddate${venueVisits(r.v, r.y, myV) ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}</span><div class="pt"><div class="dv">${esc(r.v)}</div><div class="ro">${esc(r.y)}${normBand(r.l[0]) !== k ? ` · with ${esc(r.l[0])}` : ""}</div>
+        return `<div class="ddate${venueVisits(r.v, r.y, myV) ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}</span><div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(r.v)}" data-vcity="${esc(r.y || "")}">${esc(r.v)}</button></div><div class="ro">${esc(r.y)}${normBand(r.l[0]) !== k ? ` · with ${esc(r.l[0])}` : ""}</div>
           <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : `${ticketLink(r.u)}<button class="chip catadd" data-bandadd="${i}">+ Add to my shows</button>`}</div></div></div>`; }).join("")}</div>${dates.length > 8 ? `<button class="btn ghost dmore" data-bandmore>See all ${dates.length} in Discover</button>` : ""}`
         : `<div class="ro">${DISC.months ? "No upcoming dates in the areas Pit Log covers right now." : "Loading tour dates…"}</div>`}</section>
     ${FEAT.setlist ? `<section class="sect"><details class="spoil" data-brecent="${esc(name)}" ${RECENT.open.has(k) ? "open" : ""}><summary><span class="fst"><h3>What they've been playing</h3><span class="ro">Hidden in case you'd rather be surprised. Tap to show their latest setlist.</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="brecent">${RECENT.open.has(k) ? recentBody(name) : ""}</div></details></section>` : ""}
@@ -124,6 +128,10 @@ function bandClick(t){
   if (t.hasAttribute("data-bandback")) { S.tab = S.bandBack && S.bandBack !== "band" ? S.bandBack : "home"; renderTab(); return true; }
   if (t.hasAttribute("data-bandbucket")) { const k = normBand(S.band), list = PROFILE.bucket || []; const on = list.some(b => normBand(b) === k);
     saveBucket(on ? list.filter(b => normBand(b) !== k) : [...list, S.band]).then(() => {}); setTimeout(renderBand, 30); toast(on ? "Off your bucket list" : "On your bucket list"); return true; }
+  if (t.hasAttribute("data-bandfollow")) { const k = normBand(S.band), on = follows(S.band, bandAvg(S.band)); const f = (PROFILE.follow || []).filter(b => normBand(b) !== k), off = (PROFILE.followOff || []).filter(x => x !== k);
+    if (on) off.push(k); else f.push(S.band);
+    PROFILE.follow = f; PROFILE.followOff = off; cacheProfile(); renderBand(); toast(on ? "Unfollowed" : "Following: new tour dates near you go to your phone");
+    updateDoc(doc(fdb, "users", ME.uid), { follow: f, followOff: off }).catch(() => toast("Couldn't save. Check your connection.")); return true; }
   if (t.dataset.bandadd !== undefined) { const r = (S.bandDates || [])[Number(t.dataset.bandadd)]; if (r) openSheetFrom({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t || "" }); return true; }
   if (t.hasAttribute("data-bandmore")) { S.disc.view = "up"; S.disc.q = S.band; S.disc.mode = "all"; S.tab = "disc"; renderTab(); return true; }
   if (t.hasAttribute("data-bandpast")) { S.disc.view = "past"; PAST.q = S.band; S.tab = "disc"; renderTab(); searchPast(false); return true; }
@@ -346,3 +354,53 @@ document.addEventListener("click", async e => {
   const want = normBand(g.t), grp = (PAST.groups || []).find(x => normBand(x.name) === want);
   if (grp) { PAST.open.add(grp.key); drawPast(); setTimeout(() => { const el = [...document.querySelectorAll("[data-gkey]")].find(x => x.dataset.gkey === grp.key); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }, 80); }
 });
+
+/* ---------- Venue page: your nights there, your crew's, what's coming up, photos and directions ---------- */
+const cityKey = c => String(c || "").split(",")[0].trim().toLowerCase();
+const atVenue = (s, V) => vkey(s.venue) === vkey(V.name) && (!V.city || !s.city || cityKey(s.city) === cityKey(V.city));
+function openVenue(name, city){
+  if (!name) return;
+  if (S.open) { try { closeSheet(); } catch (_) {} }
+  if (S.tab !== "venue") S.venueBack = S.tab;
+  S.venue = { name, city: city || "" }; S.tab = "venue"; renderTab(); window.scrollTo(0, 0); setTimeout(() => window.scrollTo(0, 0), 60);
+}
+function renderVenue(){
+  const V = S.venue || { name: "", city: "" };
+  const mine = S.shows.filter(s => atVenue(s, V)).sort((a, b) => (b.date || "").localeCompare(a.date || "")), seen = mine.filter(s => !isUpcoming(s)), coming = mine.filter(isUpcoming);
+  const city = V.city || (mine.find(s => s.city) || {}).city || "";
+  const rated = seen.filter(s => Number(s.rating) > 0), avg = rated.length ? rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length : 0;
+  const bands = counts(seen.flatMap(lineup)).slice(0, 10);
+  const crew = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && atVenue(s, { name: V.name, city })).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
+  const dates = discRows().filter(r => r.d >= todayISO && vkey(r.v) === vkey(V.name) && (!city || cityKey(r.y) === cityKey(city))).sort((a, b) => a.d.localeCompare(b.d));
+  const pics = seen.flatMap(s => items(s, "photos").filter(m => m.type !== "video").map(m => ({ m, s }))).slice(0, 12);
+  const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
+  const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([V.name, city].filter(Boolean).join(", "))}`;
+  S.venueDates = dates.slice(0, 10);
+  $("#view").innerHTML = `<div class="bandp venuep">
+    <button class="backlink" data-venueback>‹ Back</button>
+    <section class="vphead"><h2 class="bname">${esc(V.name)}</h2><div class="bmeta">${esc(city || "City unknown")}</div>
+      <div class="tagrow"><a class="chip blink" href="${esc(maps)}" target="_blank" rel="noopener">Directions ›</a>${pics.length ? `<button class="chip" data-venuevault>Photos in the Vault ›</button>` : ""}</div></section>
+    <section class="sect"><h3>You and ${esc(V.name)}</h3>
+      ${mine.length ? `<div class="tiles">${tile("Nights here", seen.length)}${tile("First time", seen.length ? parse(seen[seen.length - 1].date).y : "–")}${tile("Last time", seen.length ? parse(seen[0].date).y : "–")}${tile("Avg rating", avg ? fmtRating(avg) : "–")}</div>
+        <div class="plist">${coming.map(s => showRow(s, null, "Coming up")).join("")}${seen.slice(0, 8).map(s => showRow(s, null, "")).join("")}</div>${seen.length > 8 ? `<div class="ro">+${seen.length - 8} more nights here in your log</div>` : ""}`
+        : `<div class="ro">You haven't logged a show here yet.</div>`}</section>
+    ${bands.length ? `<section class="sect"><h3>Bands you've seen here</h3><div class="tagrow">${bands.map(b => `<button class="chip bandlink2" data-bandp="${esc(b.name)}">${esc(b.name)}${b.n > 1 ? ` · ${b.n}×` : ""}</button>`).join("")}</div></section>` : ""}
+    ${crew.length ? `<section class="sect"><h3>Your crew here</h3><div class="ro">${crew.slice(0, 8).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b> ${x.n}×`).join(" · ")}</div></section>` : ""}
+    ${pics.length ? `<section class="sect"><h3>Your photos here</h3><div class="vpgal">${pics.map(({ m, s }) => `<button class="vpic" data-venueshow="${esc(s.id)}" aria-label="Open ${esc(headline(s))}, ${esc(fmtDate(s.date))}"><img src="${esc(src(m.thumb || m.id))}" alt="" loading="lazy"></button>`).join("")}</div></section>` : ""}
+    <section class="sect"><h3>Coming up here <span class="lbl">${dates.length}</span></h3>
+      ${dates.length ? `<div class="tdates">${dates.slice(0, 10).map((r, i) => { const p = parse(r.d), inLog = S.shows.some(o => sameShow(o, { date: r.d, venue: r.v, lineup: r.l }));
+        return `<div class="ddate"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}</span><div class="pt"><div class="dv"><button class="bandlink" data-bandp="${esc(r.l[0])}">${esc(r.l[0])}</button></div><div class="ro">${esc((r.l || []).slice(1, 4).join(" · "))}${r.t ? `${r.l.length > 1 ? " · " : ""}${esc(r.t)}` : ""}</div>
+          <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : `${ticketLink(r.u)}<button class="chip catadd" data-venueadd="${i}">+ Add to my shows</button>`}</div></div></div>`; }).join("")}</div>`
+        : `<div class="ro">${DISC.months ? "Nothing announced here in the areas Pit Log covers right now." : "Loading upcoming shows…"}</div>`}</section>
+  </div>`;
+  if (!DISC.months) loadDiscover().then(() => { if (S.tab === "venue") renderVenue(); });
+}
+function venueClick(t){
+  if (t.dataset.venuep !== undefined) { openVenue(t.dataset.venuep, t.dataset.vcity || ""); return true; }
+  if (S.tab !== "venue") return false;
+  if (t.hasAttribute("data-venueback")) { S.tab = S.venueBack && S.venueBack !== "venue" ? S.venueBack : "home"; renderTab(); return true; }
+  if (t.dataset.venueadd !== undefined) { const r = (S.venueDates || [])[Number(t.dataset.venueadd)]; if (r) openSheetFrom({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t || "" }); return true; }
+  if (t.dataset.venueshow) { openSheet(t.dataset.venueshow); return true; }
+  if (t.hasAttribute("data-venuevault")) { S.vault.by = "venue"; S.vault.sel = S.venue.name; S.tab = "vault"; renderTab(); return true; }
+  return false;
+}

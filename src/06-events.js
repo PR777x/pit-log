@@ -82,6 +82,8 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-vall")) { S.vault.all = !S.vault.all; renderTab(); }
   else if (t.dataset.vopen) { openSheet(t.dataset.vopen); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); }
   else if (t.hasAttribute("data-backfill")) startBackfill();
+  else if (t.dataset.wrapy) openWrapped(t.dataset.wrapy);
+  else if (t.dataset.wrapgone) { try { localStorage.setItem("pitlog.wrapGone", t.dataset.wrapgone); } catch (_) {} renderHome(); }
   else if (t.hasAttribute("data-newshow")) { $("#modalRoot").innerHTML = ""; openSheet("__new"); }
   else if (t.hasAttribute("data-bfimport")) { $("#modalRoot").innerHTML = ""; S.tab = "settings"; S.setSec = "data"; renderTab(); window.scrollTo(0, 0); setTimeout(() => { const i = $("#slUser"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 80); }
   else if (t.hasAttribute("data-gsall")) { S.gsAll = !S.gsAll; renderHome(); }
@@ -90,6 +92,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-crewtoggle")) { S.crewOn = !S.crewOn; if (S.crewOn) ensureCrewFull(); try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} renderTab(); }
   else if (t.dataset.tagf) { readForm(); toggleTag(t.dataset.tagf); }
   else if (bandClick(t)) {}
+  else if (venueClick(t)) {}
   else if (crewClick(t)) {}
   else if (pushClick(t)) {}
   else if (t.hasAttribute("data-close")) closeSheet();

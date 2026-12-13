@@ -1385,3 +1385,16 @@ body:has(#pselbar) nav.tabs .add{display:none!important}
 .fscopt{display:grid;gap:3px;text-align:left;background:var(--void);border:1px solid var(--iron);padding:12px 14px;color:var(--bone);font:inherit;cursor:pointer}
 .fscopt b{font-family:var(--f-label);font-size:18px;font-weight:700}
 .fscopt:hover,.fscopt:focus-visible{border-color:var(--blood)}
+
+/* ===================== Build 131: venue pages, follow, Year in review on Home ===================== */
+.vphead{display:grid;gap:6px;margin:6px 0 4px}
+.vphead .tagrow{margin-top:6px}
+.vpgal{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}
+.vpic{padding:0;border:1px solid var(--iron);background:var(--void);aspect-ratio:1;overflow:hidden;cursor:pointer}
+.vpic img{width:100%;height:100%;object-fit:cover;display:block}
+.vlink{color:inherit}
+.dv .bandlink{font:inherit;color:inherit}
+.bandlink2{cursor:pointer}
+.bfollow{margin:6px 0 0}
+.wraphome{position:relative;margin:6px 0 16px}
+.wraphome .linkbtn{position:absolute;top:6px;right:6px}

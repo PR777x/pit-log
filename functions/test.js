@@ -875,5 +875,12 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     const r2 = await F.runFirstShowNudges(now, { mail: false }); assert.strictEqual(r2.sent, 0, "sent once");
     for (const k of ["users/nz1", "users/nz2", "users/nz2/shows/s1", "users/nz3", "users/nz1/activity/firstShows"]) store.delete(k); }
 
+  // 53. Alert bands: bucket + follow + rated 4+, minus unfollowed.
+  { store.set("users/ab1/shows/x1", { date: "2025-01-01", lineup: ["Polaris", "Currents"], bandRatings: { Polaris: 4.5, Currents: 3 } });
+    store.set("users/ab1/shows/x2", { date: "2025-02-01", lineup: ["Thornhill"], bandRatings: { Thornhill: 5 } });
+    const w = await F.alertBands("ab1", { bucket: ["Gojira"], follow: ["Spiritbox"], followOff: ["thornhill"] });
+    assert.deepStrictEqual([...w].sort(), ["gojira", "polaris", "spiritbox"]);
+    store.delete("users/ab1/shows/x1"); store.delete("users/ab1/shows/x2"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

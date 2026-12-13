@@ -306,7 +306,7 @@ function renderHome(){
   const kpis = `<div class="kpis">${kpi(up.length, "coming up", "shows")}${kpi(thisYear.length, "seen in " + yr, "shows")}${kpi(counts(thisYear.flatMap(lineup)).length, "bands in " + yr, "stats")}${pending ? kpi(pending, "waiting on you", "inbox") : kpi(crew.length, "in your crew", "crew")}</div>`;
   const open = !!S.recapOpen;
   $("#view").innerHTML = `<div class="home"><p class="kick">${hello}, ${esc((PROFILE.name || PROFILE.handle || "").split(" ")[0])}</p>
-    ${showDayCta()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
+    ${showDayCta()}${wrappedCard()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
     <div class="rechead"><h2 class="hh2">Your recap</h2><button class="btn ghost sm" data-recap aria-expanded="${open}">${open ? "Hide details ▴" : "Details ▾"}</button></div>
     ${kpis}
     ${open ? `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>` : ""}
@@ -379,6 +379,13 @@ function showDayClick(t){
   return false;
 }
 document.addEventListener("change", e => { if (e.target.id === "sdHigh" && S.tab === "showday") sdSave({ highlight: e.target.value.trim() }, true); });
+/* ---------- Year in review on Home: December through mid-January, for the year with shows in it ---------- */
+function wrapYear(){ const p = parse(todayISO); return p.m === 12 ? p.y : p.m === 1 && p.d <= 15 ? p.y - 1 : 0; }
+function wrappedCard(){
+  const y = wrapYear(); if (!y) return ""; let gone = false; try { gone = localStorage.getItem("pitlog.wrapGone") === String(y); } catch (_) {}
+  const n = S.shows.filter(s => !isUpcoming(s) && (s.date || "").startsWith(String(y))).length; if (gone || !n) return "";
+  return `<section class="wraphome"><button class="wrapbtn" data-wrapy="${y}"><span class="lbl">Your ${y}</span><b>Year in review</b><span>${n} show${n > 1 ? "s" : ""}. Top bands, your pit crew and the best night, as cards to share ›</span></button><button class="linkbtn" data-wrapgone="${y}">Hide</button></section>`;
+}
 /* ---------- First shows: one by hand, or a backfill of many past nights at once ---------- */
 function firstShowChoice(){
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Log your shows"><div class="mbox fsc">
@@ -386,7 +393,15 @@ function firstShowChoice(){
     <button class="fscopt" data-backfill><b>Add past shows fast</b><span class="ro">Type a band you've seen, tick the nights you were there, add them all at once. Full bill and setlist included.</span></button>
     <button class="fscopt" data-newshow><b>Add one show</b><span class="ro">Past or upcoming, filled in by hand or from a tour listing.</span></button>
     ${FEAT.setlist !== false ? `<button class="fscopt" data-bfimport><b>Import from setlist.fm</b><span class="ro">If you already mark shows you attended on setlist.fm.</span></button>` : ""}
-    <div class="mbtns"><button class="btn ghost" data-mclose>Not now</button></div></div></div>`;
+    <div class="mbtns"><button class="btn ghost" data-fscclose>Not now</button></div></div></div>`;
+  const root = $("#modalRoot");
+  root.onclick = e => { const b = e.target.closest("button"); if (!b && e.target !== root.firstElementChild) return;
+    const go = f => { root.innerHTML = ""; root.onclick = null; f && f(); };
+    if (!b) return go();
+    if (b.hasAttribute("data-backfill")) go(startBackfill);
+    else if (b.hasAttribute("data-newshow")) go(() => openSheet("__new"));
+    else if (b.hasAttribute("data-bfimport")) go(() => { S.tab = "settings"; S.setSec = "data"; renderTab(); window.scrollTo(0, 0); setTimeout(() => { const i = $("#slUser"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 80); });
+    else if (b.hasAttribute("data-fscclose")) go(); };
 }
 function startBackfill(){
   $("#modalRoot").innerHTML = ""; PAST.backfill = true; S.tab = "disc"; S.disc.view = "past"; renderTab(); window.scrollTo(0, 0);

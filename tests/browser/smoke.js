@@ -80,7 +80,12 @@ require('./run.js')(async (p, shot) => {
     const before = await p.evaluate(() => document.querySelectorAll('[data-psel]').length); assert.ok(before >= 2, 'nights can be ticked');
     await p.click('[data-psel] >> nth=0'); await p.click('[data-psel] >> nth=1'); await p.waitForSelector('#pselbar');
     assert.ok(/2 nights picked/.test(await p.textContent('#pselbar'))); await p.click('[data-paddsel]');
-    await p.waitForFunction(() => !document.querySelector('#pselbar'), null, { timeout: 8000 }); await shot('past multi-select');
+    await p.waitForFunction(() => !document.querySelector('#pselbar'), null, { timeout: 8000 }); await shot('past-multi-view');
+  });
+  await step('venue page', async () => {
+    await p.click('#tab-shows'); await p.waitForTimeout(300); await p.click('.ticket >> nth=1'); await p.waitForSelector('[data-venuep]');
+    await p.click('.psub [data-venuep]'); await p.waitForSelector('.venuep'); const txt = await p.textContent('.venuep');
+    assert.ok(/Nights here/.test(txt) && /Directions/.test(txt), txt.slice(0, 200)); await shot('venue-view'); await p.click('[data-venueback]');
   });
   await step('vault', async () => { await p.click('#tab-vault'); await p.waitForTimeout(500); });
   await step('stats all', async () => { await p.click('#tab-stats'); await p.waitForTimeout(400); await p.click('[data-statv="all"]'); await p.waitForTimeout(300); assert.ok(await p.evaluate(() => /Songs heard live/.test(document.body.innerText))); });
