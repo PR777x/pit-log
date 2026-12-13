@@ -97,7 +97,7 @@ nav.tabs .add:hover{background:var(--blood-hi)}
 
 /* Stats */
 .stats{display:grid;gap:22px;margin-top:16px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--iron);border:1px solid var(--iron)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0;border:solid var(--iron);border-width:1px 0 0 1px}.tiles>*{border:solid var(--iron);border-width:0 1px 1px 0} /* lines drawn per tile, so an odd tile count leaves no grey gap */
 .tile{background:var(--crypt);padding:14px}
 .tile .v{font-family:var(--f-display);font-size:44px;line-height:1}
 .tile .v small{font-size:20px;color:var(--ash)}

@@ -34,7 +34,16 @@ async function importFile(file){
       await setDoc(myShow(id), body);
     } catch (e) { console.error(e); toast(`Import stopped at show ${n}: ${e.code || "error"}`, 6000); return; }
   }
-  toast(`Imported ${list.length} shows and ${pics} photos`, 4000);
+  // Band lists from the backup (bucket list, follows, hidden suggestions) are added to what's already there.
+  let nl = 0;
+  if (data.lists && typeof data.lists === "object") {
+    const add = (cur, more, key) => { const m = new Map((cur || []).map(x => [key(x), x])); for (const x of (Array.isArray(more) ? more : [])) if (x && !m.has(key(x))) { m.set(key(x), x); nl++; } return [...m.values()]; };
+    const L = data.lists, patch = {
+      bucket: add(bucketOf(PROFILE), L.bucket, normBand).slice(0, 50), follow: add(PROFILE.follow, L.follow, normBand).slice(-300),
+      followOff: add(PROFILE.followOff, L.followOff, x => x).slice(-300), likeNo: add(PROFILE.likeNo, L.likeNo, normBand).slice(-300) };
+    if (nl) try { await updateDoc(doc(fdb, "users", ME.uid), patch); Object.assign(PROFILE, patch); cacheProfile(); } catch (e) { handleWriteErr(e); nl = 0; }
+  }
+  toast(`Imported ${list.length} shows and ${pics} photos${nl ? ` (plus ${nl} band${nl > 1 ? "s" : ""} for your lists)` : ""}`, 4000);
 }
 
 // Cost-only import: fills ticket fields on shows already in the log. Never touches photos, notes or
@@ -156,6 +165,7 @@ async function callAccount(action, extra){
 }
 let verifyPoll = null;
 async function enterApp(){
+  applyTextSize(MY().textSize);
   await verifyDone;
   if (ME && needsVerify(ME)) { try { await ME.reload(); ME = auth.currentUser || ME; } catch (_) {} }
   if (ME && needsVerify(ME)) return showVerify();

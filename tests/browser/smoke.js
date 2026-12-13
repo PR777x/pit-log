@@ -49,7 +49,7 @@ require('./run.js')(async (p, shot) => {
     assert.strictEqual(await p.inputValue('#f-venue'), 'Union Transfer'); assert.strictEqual(await p.inputValue('#f-tour'), 'Fall Tour');
     assert.deepStrictEqual(await p.evaluate(() => [...document.querySelectorAll('.lu-in')].map(x => x.value).filter(Boolean)), ['Dying Wish', 'Knocked Loose', 'Speed']);
     await p.click('#sheetRoot [data-close]'); await p.waitForTimeout(400); if (await has('#sheetRoot .sheet')) await p.evaluate(() => document.querySelector('[data-discard], [data-confirmclose]')?.click()); await p.waitForTimeout(300); });
-  await step('discover tours', async () => { await p.click('#tab-disc'); await p.waitForTimeout(900); assert.ok(await has('.tourcard'));
+  await step('discover tours', async () => { await p.click('#tab-disc'); await p.waitForTimeout(900); assert.ok(await has('.tourcard')); assert.ok(await has('[data-dmode="following"]'), 'Following filter');
     assert.ok(await p.evaluate(() => [...document.querySelectorAll('.tourcard .chip.bkc')].some(c => c.textContent === 'Following')), 'followed band tagged in Discover'); });
   await step('ask who', async () => { await p.evaluate(() => document.querySelector('[data-dtoggle]')?.click()); await p.waitForTimeout(300); await p.click('[data-dwho]'); await p.waitForTimeout(300);
     assert.ok(await has('#modalRoot .wlist input')); await p.click('#modalRoot .wlist input[value="fr1"]'); await p.click('[data-wasend]'); await p.waitForTimeout(400);
@@ -137,8 +137,9 @@ require('./run.js')(async (p, shot) => {
   });
   await step('lazy share + year in review', async () => {
     await p.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-wrapped', ''); document.body.appendChild(b); b.click(); b.remove(); });
-    await p.waitForSelector('#modalRoot .wrapped', { timeout: 8000 }); await p.waitForTimeout(1500); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-    await p.evaluate(() => { const r = document.querySelector('#modalRoot'); if (r) r.innerHTML = ''; }); });
+    await p.waitForSelector('#modalRoot .wrapped', { timeout: 8000 }); await p.waitForTimeout(2500);
+    for (let i = 0; i < 3 && await has('#modalRoot .wrapped'); i++) { await p.evaluate(() => { const c = document.querySelector('#modalRoot [data-wclose]'); if (c) c.click(); else document.querySelector('#modalRoot').innerHTML = ''; }); await p.waitForTimeout(800); }
+    assert.ok(!(await has('#modalRoot .wrapped')), 'Year in review closes'); });
   await step('vault', async () => { await p.click('#tab-vault'); await p.waitForTimeout(500); });
   await step('stats all', async () => { await p.click('#tab-stats'); await p.waitForTimeout(400); await p.click('[data-statv="all"]'); await p.waitForTimeout(300); assert.ok(await p.evaluate(() => /Songs heard live/.test(document.body.innerText))); assert.ok(await p.evaluate(() => /Firsts and streaks/.test(document.body.innerText)), 'firsts and streaks'); });
   await step('venue map', async () => { await p.click('[data-statv="map"]'); await p.waitForTimeout(800); assert.ok(await has('#vmap.fake-map'));
@@ -168,6 +169,7 @@ require('./run.js')(async (p, shot) => {
   await step('activity', async () => { await p.click('#bellBtn'); await p.waitForTimeout(400); assert.ok(await has('.inbox')); });
   await step('profile following', async () => { await p.click('#acct'); await p.click('[data-myprofile]'); await p.waitForTimeout(500);
     assert.ok(await has('.follow .track[data-tband="Band 3"]') && await has('.follow .track[data-tband="Spiritbox"]'), 'Following list on profile');
+    assert.ok(await has('.bklist .track.mini[data-tband="Gojira"] [data-trk="bucket"][aria-pressed="true"]'), 'bucket list rows use the Follow / Bucket control'); assert.ok(await has('#folshows'), 'Following has an on-sale tracker');
     await p.waitForTimeout(600); const sale = await p.textContent('#bkshows'); assert.ok(/Union Transfer/.test(sale) && !/Dallas/.test(sale), 'bucket list on sale: only dates in your area');
     await p.evaluate(() => document.querySelector('.follow').scrollIntoView()); await shot('following');
     await p.click('.follow .track[data-tband="Band 3"] [data-trk="bucket"]'); await p.waitForTimeout(400);
@@ -177,6 +179,8 @@ require('./run.js')(async (p, shot) => {
     assert.ok(await p.evaluate(() => !window.__STORE['users/me'].follow.includes('Spiritbox')), 'unfollowed from the list'); await p.click('[data-undo]'); await p.waitForTimeout(400);
     assert.ok(await p.evaluate(() => window.__STORE['users/me'].follow.includes('Spiritbox')), 'undo brings it back'); });
   await step('hidden suggestions', async () => { await p.click('#acct'); await p.click('[data-msettings]'); await p.waitForTimeout(400); await p.click('[data-setsec="display"]'); await p.waitForTimeout(400);
+    await p.selectOption('[data-setting="textSize"]', '1.2'); await p.waitForTimeout(300); assert.strictEqual(await p.evaluate(() => document.documentElement.style.zoom), '1.2', 'text size applies');
+    await p.selectOption('[data-setting="textSize"]', '1'); await p.waitForTimeout(300);
     assert.ok(await has('[data-likeun="Band 9"]'), 'hidden band listed'); await p.click('[data-likeun="Band 9"]'); await p.waitForTimeout(400);
     assert.ok(!(await p.evaluate(() => window.__STORE['users/me'].likeNo.includes('Band 9'))), 'brought back'); assert.ok(!(await has('[data-likeun="Band 9"]')), 'list updated'); await p.click('[data-setsec=""]').catch(() => {}); });
   await step('settings', async () => { await p.click('#acct'); await p.click('[data-msettings]'); await p.waitForTimeout(400); assert.ok(await has('.setmenu')); });

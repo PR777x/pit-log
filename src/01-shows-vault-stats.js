@@ -231,11 +231,16 @@ const PRIVACY = [
 // Spending, notes and where you stood start at Crew; everything else Public. People can change any of it.
 const PRIVATE_BY_DEFAULT = { ticketCost: "crew", merchCost: "crew", notes: "crew", spot: "crew" };
 const SETTING_DEFAULTS = { ...Object.fromEntries(PRIVACY.map(([k]) => [k, PRIVATE_BY_DEFAULT[k] || "public"])),
-  defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
+  textSize: "1", defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
   emailRequests: "on", emailTags: "on", emailDigest: "daily", emailReminders: "on", emailWeekly: "on",
   pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on", pushPlans: "on", pushMemories: "on", pushPosters: "on" };
 const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) || {}) });
 const MY = () => settingsOf(PROFILE);
+/* Text size (Settings → Display). Pinch-zoom is off for screens, so this is how to make everything bigger. Kept on this
+   device too, so the app opens at the right size before your profile loads. */
+function applyTextSize(v){ const z = ["1", "1.1", "1.2", "1.3"].includes(String(v)) ? String(v) : "1"; document.documentElement.style.zoom = z === "1" ? "" : z;
+  try { localStorage.setItem("pitlog.textSize", z); } catch (_) {} }
+try { applyTextSize(localStorage.getItem("pitlog.textSize") || "1"); } catch (_) {}
 // Family sees what's "family" and up; the rest of the crew sees "crew" and up.
 const canSee = (set, key, f) => LV[set[key] || "public"] >= (f && f.family ? LV.family : LV.crew);
 const CUR = () => MY().currency;

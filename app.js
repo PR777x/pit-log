@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=142";
-const APP_V = "142"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=143";
+const APP_V = "143"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -522,11 +522,16 @@ const PRIVACY = [
 // Spending, notes and where you stood start at Crew; everything else Public. People can change any of it.
 const PRIVATE_BY_DEFAULT = { ticketCost: "crew", merchCost: "crew", notes: "crew", spot: "crew" };
 const SETTING_DEFAULTS = { ...Object.fromEntries(PRIVACY.map(([k]) => [k, PRIVATE_BY_DEFAULT[k] || "public"])),
-  defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
+  textSize: "1", defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
   emailRequests: "on", emailTags: "on", emailDigest: "daily", emailReminders: "on", emailWeekly: "on",
   pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on", pushPlans: "on", pushMemories: "on", pushPosters: "on" };
 const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) || {}) });
 const MY = () => settingsOf(PROFILE);
+/* Text size (Settings → Display). Pinch-zoom is off for screens, so this is how to make everything bigger. Kept on this
+   device too, so the app opens at the right size before your profile loads. */
+function applyTextSize(v){ const z = ["1", "1.1", "1.2", "1.3"].includes(String(v)) ? String(v) : "1"; document.documentElement.style.zoom = z === "1" ? "" : z;
+  try { localStorage.setItem("pitlog.textSize", z); } catch (_) {} }
+try { applyTextSize(localStorage.getItem("pitlog.textSize") || "1"); } catch (_) {}
 // Family sees what's "family" and up; the rest of the crew sees "crew" and up.
 const canSee = (set, key, f) => LV[set[key] || "public"] >= (f && f.family ? LV.family : LV.crew);
 const CUR = () => MY().currency;
@@ -3327,7 +3332,7 @@ document.addEventListener("change", e => { if (!e.target.matches || !e.target.ma
    hidden for good ("Don't show this tour"), which is saved to your profile so it sticks after refreshes. */
 const DISC = { months: null, data: new Map(), meta: null, split: false, states: null, groups: [], open: new Set(), limit: 25 };
 S.disc = { mode: "foryou", q: "", st: "", g: "", sort: "listed", minDates: 1, sameTour: false, showHidden: false };
-const DMODES = [["all", "All bands"], ["foryou", "For you"], ["mine", "My bands"], ["seen", "Seen"], ["bucket", "Bucket list"]];
+const DMODES = [["all", "All bands"], ["foryou", "For you"], ["mine", "My bands"], ["seen", "Seen"], ["bucket", "Bucket list"], ["following", "Following"]];
 try {
   const m = localStorage.getItem("pitlog.discMode"); if (DMODES.some(x => x[0] === m)) S.disc.mode = m;
   if (localStorage.getItem("pitlog.discView") === "past") S.disc.view = "past";
@@ -3534,6 +3539,7 @@ function buildGroups(){
     if (d.mode === "mine" && !(g.bk || g.fol || g.seen)) continue;
     if (d.mode === "seen" && !g.seen) continue;
     if (d.mode === "bucket" && !g.bk) continue;
+    if (d.mode === "following" && !g.fol) continue;
     // Tour size counts every date in the region, not just the ones left after the state/genre/search filters.
     if (g.all < (d.minDates || 1)) { out.smallTours = (out.smallTours || 0) + 1; continue; }
     out.shown.push(g);
@@ -3636,7 +3642,7 @@ function drawDiscover0(){
   if (!list.length) {
     const why = { foryou: "For you shows tours by bands on your bucket list, bands you follow, bands you or your crew have seen, and tours stopping at venues you've been to.",
       mine: "My bands shows tours by bands you've seen, follow, or have on your bucket list.", seen: "Seen shows tours by bands you've logged before.",
-      bucket: "Bucket list shows tours by bands on your bucket list. Add bands on your profile." }[d.mode] || "";
+      bucket: "Bucket list shows tours by bands on your bucket list. Add bands on your profile.", following: "Following shows tours by bands you follow. Follow bands from Discover → Bands or any band page." }[d.mode] || "";
     box.innerHTML = notes.join("") + `<div class="empty"><h3>Nothing here${d.q || d.st || d.g || d.minDates > 1 ? " with those filters" : ""}</h3><div>${esc(why)} ${res.smallTours ? `${res.smallTours} tour${res.smallTours > 1 ? "s have" : " has"} fewer than ${d.minDates} dates. ` : ""}Try All bands or loosen a filter.</div></div>`;
     return;
   }
@@ -3664,7 +3670,7 @@ function drawDiscover0(){
         ${g.dates.length > 1 ? `<span class="chev" aria-hidden="true">${open ? "−" : "+"}</span>` : ""}</button>
       <div class="tagrow">${tags.join("")}</div>
       ${open ? `<div class="tdates">${dates.map(x => dateRow(x, gi, g.dates.indexOf(x))).join("")}</div>` : ""}
-      <div class="tfoot"><button class="tact${g.interested ? " on" : ""}" data-dint="${gi}" aria-pressed="${g.interested}">${g.interested ? "★ Interested" : "☆ Interested"}</button>${isHidden ? `<button class="tact quiet" data-dunhide="${gi}">Unhide</button>` : `<button class="tact quiet" data-dhide="${gi}" aria-label="Hide this tour">Hide</button>`}</div>
+      <div class="tfoot"><button class="tact${g.interested ? " on" : ""}" data-dint="${gi}" aria-pressed="${g.interested}">${g.interested ? "✓ Interested" : "🎟 Interested"}</button>${isHidden ? `<button class="tact quiet" data-dunhide="${gi}">Unhide</button>` : `<button class="tact quiet" data-dhide="${gi}" aria-label="Hide this tour">Hide</button>`}</div>
       ${g.onsale && g.interested ? `<div class="ro tnote">We'll remind you before tickets go on sale.</div>` : ""}
     </article>`;
   }).join("");
@@ -4682,7 +4688,7 @@ function renderMe(){
   if (!PROFILE) return;
   const tq = S.loaded ? tagInbox().length : 0;
   $("#view").innerHTML = `<div class="crew">${tq ? `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>` : ""}${profileBlock({ uid: ME.uid, name: PROFILE.name, handle: PROFILE.handle, photo: PROFILE.photoURL, cover: PROFILE.coverURL || "", bio: PROFILE.bio, favBands: favList(PROFILE), favVenue: PROFILE.favVenue || "", shows: S.shows }, true, null, {})}${bucketBlock()}${followBlock()}<button class="setgo" data-settings><span><b>Settings</b><span class="ro">Privacy, notifications, email, display, your data</span></span><span class="chev" aria-hidden="true">›</span></button></div>`;
-  drawBucketShows();
+  drawBucketShows(); drawFollowShows();
 }
 /* ---------- Bucket list: bands you want to see. New dates for them show up in Just announced and the Sunday recap. ---------- */
 const bucketOf = p => (p && Array.isArray(p.bucket) ? p.bucket.filter(Boolean) : []);
@@ -4697,37 +4703,41 @@ function followBlock(){
   return `<section class="sect follow"><h3>Following <span class="lbl">${list.length}</span></h3>
     <div class="ro" style="margin:-4px 0 10px">Bands you want to keep an eye on without putting them on your bucket list. ${where}</div>
     ${alertsOn() || typeof pushSupported !== "function" || !pushSupported() ? "" : `<div class="tagrow" style="margin-bottom:10px"><button class="btn sm" data-pushon>Get them on your phone too</button></div>`}
-    <div class="fol-list">${list.map(b => `<div class="folrow"><button type="button" class="linkbtn folname" data-bandp="${esc(b)}">${esc(b)}</button>${trackBtns(b, "mini")}</div>`).join("")}</div></section>`;
+    <div class="fol-list">${list.map(b => `<div class="folrow"><button type="button" class="linkbtn folname" data-bandp="${esc(b)}">${esc(b)}</button>${trackBtns(b, "mini")}</div>`).join("")}</div><div id="folshows" data-async></div></section>`;
 }
 function bucketBlock(){
   const list = bucketOf(PROFILE);
   const seen = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(normBand)), going = new Set(S.shows.filter(isUpcoming).flatMap(lineup).map(normBand));
   return `<section class="sect bucket"><h3>Bucket list <span class="lbl">${list.length}</span></h3>
-    <div class="ro" style="margin:-4px 0 10px">The bands you most want to see. Everything Follow does (new dates near you in Discover, Just announced, your Sunday recap and on your phone), plus the top of every list and the On sale now tracker below.</div>
+    <div class="ro" style="margin:-4px 0 10px">The bands you most want to see: a step up from Following. Their new dates near you go to the top of every list.</div>
     <div class="bkadd acwrap"><input id="bk-in" data-ac="band" autocomplete="off" maxlength="60" placeholder="Ex: Gojira" aria-label="Add a bucket list band"><div class="acbox" hidden></div><button class="btn red" data-bkadd>Add</button></div>
-    ${list.length ? `<div class="tagrow bklist">${list.map((b, i) => { const k = normBand(b), st = going.has(k) ? "going" : seen.has(k) ? "seen" : "";
-      return `<span class="chip bk ${st}">${st === "seen" ? "✓ " : ""}${esc(b)}${st === "going" ? ` <i>got tickets</i>` : st === "seen" ? ` <i>seen</i>` : ""}<button class="bkx" data-bkdel="${i}" aria-label="Remove ${esc(b)}">×</button></span>`; }).join("")}</div>`
+    ${list.length ? `<div class="fol-list bklist">${list.map(b => { const k = normBand(b), st = going.has(k) ? "going" : seen.has(k) ? "seen" : "";
+      return `<div class="folrow"><span class="folname"><button type="button" class="linkbtn" data-bandp="${esc(b)}">${esc(b)}</button>${st ? ` <span class="chip ${st === "going" ? "up" : ""}">${st === "going" ? "Got tickets" : "Seen"}</span>` : ""}</span>${trackBtns(b, "mini")}</div>`; }).join("")}</div>`
       : `<div class="ro">Nothing yet. Try the bands you keep missing.</div>`}
     ${list.length ? `<div id="bkshows" data-async></div>` : ""}</section>`;
 }
 // Every announced date on sale for your bucket list bands, not just this week's (so nothing is missed),
 // but only within your Discover area (ZIP + how far you'll travel), the same reach Discover uses.
 const BK = { key: "", p: null, list: [] };
-async function bucketOnSale(){
+// Dates on sale for a list of bands, within your Discover area. One cache per list (bucket list, Following).
+async function onSaleFor(bands, C, tag){
   if (HOME_READY.p) await HOME_READY.p.catch(() => {});
-  const keys = [...new Set(bucketOf(PROFILE).map(normBand).filter(Boolean))], h = S.home || {}, ck = keys.join(",") + "|" + [h.lat, h.lng, h.state, h.radius].join(",");
-  if (!keys.length) return Promise.resolve([]);
-  if (BK.key === ck && BK.p) return BK.p;
-  BK.key = ck;
+  const keys = [...new Set(bands.map(normBand).filter(Boolean))], h = S.home || {}, ck = keys.join(",") + "|" + [h.lat, h.lng, h.state, h.radius].join(",");
+  if (!keys.length) return [];
+  if (C.key === ck && C.p) return C.p;
+  C.key = ck;
   const chunks = []; for (let i = 0; i < keys.length; i += 30) chunks.push(keys.slice(i, i + 30));
-  BK.p = Promise.all(chunks.map(c => getDocs(query(collection(fdb, "catalog"), where("bandKeys", "array-contains-any", c), limit(500)))
+  C.p = Promise.all(chunks.map(c => getDocs(query(collection(fdb, "catalog"), where("bandKeys", "array-contains-any", c), limit(500)))
       .then(snap => snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => inRadius({ a: x.lat, n: x.lng, y: x.city || "" })).map(catShow))
-      .catch(e => { console.warn("bucket", e); return []; })))
+      .catch(e => { console.warn(tag, e); return []; })))
     .then(lists => { const seen = new Set();
       return lists.flat().filter(sh => sh.date >= todayISO && sh.status !== "cancelled" && !seen.has(sh.id) && seen.add(sh.id))
         .sort((a, b) => a.date.localeCompare(b.date)); });
-  return BK.p;
+  return C.p;
 }
+const bucketOnSale = () => onSaleFor(bucketOf(PROFILE), BK, "bucket");
+const FS = { key: "", p: null, list: [] };
+const followOnSale = () => onSaleFor(followOf(PROFILE), FS, "following");
 const haveShow = sh => showsOn(S.shows, sh.date).some(s => lineup(s).some(b => lineup(sh).some(x => normBand(x) === normBand(b))));
 function onSaleRows(list, attr){
   return list.map((sh, i) => { const p = parse(sh.date), sup = support(sh), mine = haveShow(sh);
@@ -4756,6 +4766,15 @@ async function drawBucketShows(){
     (list.length ? onSaleRows(BK.list, "data-bkcat") + (list.length > 20 ? `<div class="ro">and ${list.length - 20} more</div>` : "")
       : `<div class="ro">No dates on sale near you yet for these bands. You'll see them here (and in your Sunday recap) as soon as they're announced.</div>`);
 }
+// Following → On sale now: the same tracker as the bucket list, for the bands you follow.
+async function drawFollowShows(){
+  if (!$("#folshows")) return;
+  const K = myTourKeys(), all = await followOnSale(); const box = $("#folshows"); if (!box) return;
+  const list = all.filter(sh => !onMyTour(K, lineup(sh), sh.coHead, sh.tour));
+  FS.list = list.slice(0, 20);
+  box.innerHTML = list.length ? `<h4 class="lbl" style="margin:16px 0 6px">On sale now · ${list.length} date${list.length === 1 ? "" : "s"}</h4>` + onSaleRows(FS.list, "data-folcat") + (list.length > 20 ? `<div class="ro">and ${list.length - 20} more</div>` : "")
+    : `<div class="ro" style="margin-top:12px">No dates on sale near you right now for the bands you follow.</div>`;
+}
 // A band added to the bucket list stops being "followed": the bucket list already covers its alerts.
 async function saveBucket(list){
   const fk = new Set(list.map(normBand)), fol = Array.isArray(PROFILE.follow) ? PROFILE.follow : [], nf = fol.filter(b => !fk.has(normBand(b))), patch = { bucket: list };
@@ -4774,6 +4793,7 @@ function addBucket(){
 document.addEventListener("click", e => {
   const a = e.target.closest && e.target.closest("[data-bkadd]"); if (a) { addBucket(); return; }
   const c = e.target.closest && e.target.closest("[data-bkcat]"); if (c) { const sh = BK.list[Number(c.dataset.bkcat)]; if (sh) openSheetFrom(sh); return; }
+  const fc = e.target.closest && e.target.closest("[data-folcat]"); if (fc) { const sh = FS.list[Number(fc.dataset.folcat)]; if (sh) openSheetFrom(sh); return; }
   const d = e.target.closest && e.target.closest("[data-bkdel]"); if (d) { const old = bucketOf(PROFILE).slice(), l = old.slice(), [gone] = l.splice(Number(d.dataset.bkdel), 1); saveBucket(l); toastUndo(`${gone} off your bucket list`, () => saveBucket(old)); }
 });
 document.addEventListener("keydown", e => { if (e.key !== "Enter") return; if (e.target.dataset && e.target.dataset.fin) { e.preventDefault(); postComment2(e.target.dataset.fin, e.target); } else if (e.target.id === "cin") { e.preventDefault(); postComment(); } });
@@ -4782,7 +4802,7 @@ const selectRow = (key, label, help, opts, val) => `<label class="setrow"><span 
   <select data-setting="${key}" aria-label="${esc(label)}">${opts.map(([v, l]) => `<option value="${v}" ${val === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
 // Settings live on their own screen: a short menu, and one section at a time.
 const SET_SECS = [["privacy", "Privacy", "Who sees each part of your log"], ["push", "Phone notifications", "Tags, comments, show day and more"], ["notify", "Email", "Daily digest and Sunday recap"],
-  ["display", "Display", "Default views, area, currency, distance, hidden suggestions"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["linked", "Linked sites", "MerchBabes"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
+  ["display", "Display", "Text size, default views, area, currency, hidden suggestions"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["linked", "Linked sites", "MerchBabes"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
 // Bands hidden from You might like (✕), with a way to bring each one back.
 function hiddenLikes(){
   const list = (PROFILE.likeNo || []).filter(Boolean); if (!list.length) return "";
@@ -4823,6 +4843,7 @@ function settingsBody(id){
       selectRow("emailNews", "News from Pit Log", "The occasional email about big new features. Rare.", [["on", "Email me"], ["off", "Off"]], set.emailNews),
       selectRow("emailWeekly", "Weekly recap", "Sunday mornings: open crew requests, your upcoming shows, crew going too, and new tour announcements for your bucket list, bands you follow and bands you've seen.", [["on", "Email me"], ["off", "Off"]], set.emailWeekly)].join("");
   if (id === "display") return [
+      selectRow("textSize", "Text size", "Makes everything in Pit Log bigger on this account.", [["1", "Default"], ["1.1", "Large"], ["1.2", "Larger"], ["1.3", "Largest"]], set.textSize),
       selectRow("defaultView", "Shows opens to", "", [["list", "List"], ["cal", "Calendar"]], set.defaultView),
       selectRow("defaultSort", "Default sort", "", Object.entries(SORTS), set.defaultSort),
       selectRow("crewDefault", "Crew shows mixed in", "Starting state of the Crew toggle.", [["off", "Off"], ["on", "On"]], set.crewDefault),
@@ -4914,9 +4935,19 @@ async function renameNames(kind, from, to){
     b.update(myShow(x.id), patch); n++;
     if (n >= 450) break;
   }
-  if (!n) return 0;
+  // Band lists on your profile (bucket list, follows, hidden suggestions, favourites) get the new name too.
+  let lists = null;
+  if (kind !== "venue") { const fixL = a => Array.isArray(a) ? [...new Map(a.filter(Boolean).map(x => [normBand(fix(x)), fix(x)])).values()] : a;
+    const keysFrom = new Set([...fromSet].map(normBand)), toK = normBand(to);
+    const offFix = a => Array.isArray(a) ? [...new Set(a.map(k => keysFrom.has(k) ? toK : k))] : a;
+    const before = { bucket: PROFILE.bucket, follow: PROFILE.follow, likeNo: PROFILE.likeNo, favBands: PROFILE.favBands, followOff: PROFILE.followOff };
+    const after = { bucket: fixL(PROFILE.bucket), follow: fixL(PROFILE.follow), likeNo: fixL(PROFILE.likeNo), favBands: fixL(PROFILE.favBands), followOff: offFix(PROFILE.followOff) };
+    const changed = Object.fromEntries(Object.entries(after).filter(([k, v]) => v !== undefined && JSON.stringify(v) !== JSON.stringify(before[k])));
+    if (Object.keys(changed).length) { lists = { old: Object.fromEntries(Object.keys(changed).map(k => [k, before[k] === undefined ? [] : before[k]])), now: changed };
+      try { await updateDoc(doc(fdb, "users", ME.uid), changed); Object.assign(PROFILE, changed); cacheProfile(); } catch (e) { handleWriteErr(e); lists = null; } } }
+  if (!n) { if (lists) toast(`${[...fromSet].join(", ")} → ${to} on your lists`); return lists ? 1 : 0; }
   try { await b.commit(); } catch (e) { handleWriteErr(e); return 0; }
-  toastUndo(`${[...fromSet].join(", ")} → ${to} on ${n} show${n > 1 ? "s" : ""}`, async () => { const u = writeBatch(fdb); for (const [id, old] of undo) u.update(myShow(id), old); await u.commit(); toast("Names put back"); if (S.tab === "settings") renderSettings(); });
+  toastUndo(`${[...fromSet].join(", ")} → ${to} on ${n} show${n > 1 ? "s" : ""}${lists ? " and your lists" : ""}`, async () => { const u = writeBatch(fdb); for (const [id, old] of undo) u.update(myShow(id), old); await u.commit(); if (lists) { await updateDoc(doc(fdb, "users", ME.uid), lists.old); Object.assign(PROFILE, lists.old); cacheProfile(); } toast("Names put back"); if (S.tab === "settings") renderSettings(); });
   if (S.tab === "settings") renderSettings();
   return n;
 }
@@ -4956,6 +4987,7 @@ async function renderTraffic(){
 const rerenderSettingsish = () => { if (S.tab === "me") renderMe(); else if (S.tab === "settings") renderSettings(); else if (S.tab === "inbox") renderInbox(); };
 async function saveSetting(key, val){
   PROFILE.settings = { ...(PROFILE.settings || {}), [key]: val }; cacheProfile();
+  if (key === "textSize") applyTextSize(val);
   if (key === "defaultView") { S.showView = val; try { localStorage.setItem("pitlog.showView", val); } catch (_) {} }
   if (key === "defaultSort") { S.sort = val; try { localStorage.setItem("pitlog.sort", val); } catch (_) {} }
   if (key === "crewDefault") { S.crewOn = val === "on"; try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} }
@@ -4996,7 +5028,8 @@ function deleteAccountFlow(){
 }
 function downloadBackup(){
   const shows = S.shows.map(x => { const o = { ...x }; delete o._f; return o; });
-  const blob = new Blob([JSON.stringify({ app: "pitlog", exportedAt: new Date().toISOString(), owner: PROFILE.handle, shows }, null, 1)], { type: "application/json" });
+  const lists = { bucket: bucketOf(PROFILE), follow: PROFILE.follow || [], followOff: PROFILE.followOff || [], likeNo: PROFILE.likeNo || [] }; // band lists come along too
+  const blob = new Blob([JSON.stringify({ app: "pitlog", exportedAt: new Date().toISOString(), owner: PROFILE.handle, shows, lists }, null, 1)], { type: "application/json" });
   const url = URL.createObjectURL(blob), a = document.createElement("a");
   a.href = url; a.download = `pit-log-backup-${todayISO}.json`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
@@ -5399,7 +5432,16 @@ async function importFile(file){
       await setDoc(myShow(id), body);
     } catch (e) { console.error(e); toast(`Import stopped at show ${n}: ${e.code || "error"}`, 6000); return; }
   }
-  toast(`Imported ${list.length} shows and ${pics} photos`, 4000);
+  // Band lists from the backup (bucket list, follows, hidden suggestions) are added to what's already there.
+  let nl = 0;
+  if (data.lists && typeof data.lists === "object") {
+    const add = (cur, more, key) => { const m = new Map((cur || []).map(x => [key(x), x])); for (const x of (Array.isArray(more) ? more : [])) if (x && !m.has(key(x))) { m.set(key(x), x); nl++; } return [...m.values()]; };
+    const L = data.lists, patch = {
+      bucket: add(bucketOf(PROFILE), L.bucket, normBand).slice(0, 50), follow: add(PROFILE.follow, L.follow, normBand).slice(-300),
+      followOff: add(PROFILE.followOff, L.followOff, x => x).slice(-300), likeNo: add(PROFILE.likeNo, L.likeNo, normBand).slice(-300) };
+    if (nl) try { await updateDoc(doc(fdb, "users", ME.uid), patch); Object.assign(PROFILE, patch); cacheProfile(); } catch (e) { handleWriteErr(e); nl = 0; }
+  }
+  toast(`Imported ${list.length} shows and ${pics} photos${nl ? ` (plus ${nl} band${nl > 1 ? "s" : ""} for your lists)` : ""}`, 4000);
 }
 
 // Cost-only import: fills ticket fields on shows already in the log. Never touches photos, notes or
@@ -5521,6 +5563,7 @@ async function callAccount(action, extra){
 }
 let verifyPoll = null;
 async function enterApp(){
+  applyTextSize(MY().textSize);
   await verifyDone;
   if (ME && needsVerify(ME)) { try { await ME.reload(); ME = auth.currentUser || ME; } catch (_) {} }
   if (ME && needsVerify(ME)) return showVerify();
@@ -5815,6 +5858,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 143, date: "2026-12-13", icon: "🔠", t: "Bigger text", d: "Settings → Display → Text size makes everything in Pit Log larger: Large, Larger or Largest." },
   { b: 141, date: "2026-12-13", icon: "★", t: "Follow or bucket list any band", d: "Every band now has Follow and Bucket list buttons, in Discover → Bands, on band pages and in You might like. Follow gets you their new tour dates near you. Bucket list does the same and keeps them at the top of every list. Your Following list is on your profile." },
   { b: 137, date: "2026-12-13", icon: "📰", t: "A livelier crew feed", d: "See when your crew rates a show, adds photos or a tour poster, or just saw a band, and sort the feed by most recent, most relevant, or show date either way." },
   { b: 137, date: "2026-12-13", icon: "🖼️", t: "Tour posters from anyone who was there", d: "If someone outside your crew logged the same tour with a poster, you'll be offered it. Sharing your username on posters you share is up to you in Settings → Privacy." },

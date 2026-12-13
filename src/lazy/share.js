@@ -170,7 +170,7 @@ async function openWrappedNow(year){
   const bandShows = new Set(done.filter(s => counted(s).some(b => b.toLowerCase() === (bands[0] || {}).name?.toLowerCase())).map(s => s.id));
   const bandPic = (photos.find(p => (p.bands || []).some(b => b.toLowerCase() === (bands[0] || {}).name?.toLowerCase())) || photos.find(p => bandShows.has(p.show.id)) || posters.find(p => bandShows.has(p.show.id)) || {}).url;
   const [collage, strip, topIm, bandIm] = await Promise.all([loadAll([...posters, ...photos].slice(0, 9)), loadAll([...photos, ...posters].slice(0, 4)), get(topPic), get(bandPic)]);
-  if (closed) return;
+  if (closed || !root.querySelector(".wrapped")) return;
 
   const BONE = "#ece4d4", RED = "#e0313a", ASH = "#a2958d", SOFT = "#c9bfb3";
   const head = (x, t) => { x.fillStyle = RED; x.font = '700 46px "Barlow Condensed", sans-serif'; x.fillText(t.toUpperCase(), 80, 150); };
@@ -251,8 +251,10 @@ async function openWrappedNow(year){
   });
 
   const canvases = []; for (const f of cards) { try { canvases.push(await f()); } catch (e) { console.error("wrapped card", e); } }
-  if (closed || !canvases.length) return;
+  if (closed || !canvases.length || !root.querySelector(".wrapped")) return;
   const urls = await Promise.all(canvases.map(cv => new Promise(r => { try { cv.toBlob(b => r(b ? URL.createObjectURL(b) : cv.toDataURL("image/png")), "image/png"); } catch (_) { r(""); } })));
+  // Closed while the cards were drawing (Close, Escape, or another screen took over): don't pop back open.
+  if (closed || !root.querySelector(".wrapped")) { urls.forEach(u => u.startsWith("blob:") && URL.revokeObjectURL(u)); return; }
   let i = 0;
   const draw = () => {
     root.innerHTML = `<div class="modal wrapped" role="dialog" aria-modal="true" aria-label="Your ${yr} in review"><div class="wbox">
