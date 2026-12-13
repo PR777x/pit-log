@@ -409,7 +409,9 @@ document.addEventListener("change", e => { if (e.target.id !== "ptsFiles") retur
 
 /* ---------- Pinch to zoom on photos, videos and saved tickets ----------
    The app itself doesn't zoom (viewport meta + touch-action), so screens stay put. Media marked data-zoom gets its own
-   pinch-zoom: two fingers to zoom (up to 5×), one finger to pan while zoomed, double-tap to jump to 2.5× and back. */
+   pinch-zoom: two fingers to zoom (up to 5×), one finger to pan while zoomed, double-tap to jump to 2.5× and back.
+   The touch listeners sit on the viewer roots only, never on document: a non-passive touch listener on the whole page
+   makes iPhone Safari wait on the app before every scroll, which feels laggy. */
 const ZOOM = new WeakMap();
 const zoomOf = el => { let z = ZOOM.get(el); if (!z) { z = { s: 1, x: 0, y: 0, base: el.style.transform || "" }; ZOOM.set(el, z); } return z; };
 function zoomSet(el, z){
@@ -420,7 +422,9 @@ function zoomSet(el, z){
 }
 let ZG = null, ZTAP = { t: 0, x: 0, y: 0 };
 const zMid = t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 }), zDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
-document.addEventListener("touchstart", e => {
+const ZROOTS = ["#lbRoot", "#modalRoot"].map(q => document.querySelector(q)).filter(Boolean);
+const onZoomRoots = (type, fn, opts) => ZROOTS.forEach(r => r.addEventListener(type, fn, opts));
+onZoomRoots("touchstart", e => {
   const el = e.target.closest && e.target.closest("[data-zoom]"); if (!el) { ZG = null; return; }
   const z = zoomOf(el), r = el.getBoundingClientRect(), c = { x: r.left + r.width / 2 - z.x, y: r.top + r.height / 2 - z.y };
   if (e.touches.length === 2) { e.preventDefault(); ZG = { el, pinch: true, d0: zDist(e.touches), m0: zMid(e.touches), s0: z.s, x0: z.x, y0: z.y, c }; return; }
@@ -434,7 +438,7 @@ document.addEventListener("touchstart", e => {
     ZG = z.s > 1 ? { el, pinch: false, p0: { x: t.clientX, y: t.clientY }, x0: z.x, y0: z.y } : null;
   }
 }, { passive: false });
-document.addEventListener("touchmove", e => {
+onZoomRoots("touchmove", e => {
   if (!ZG) return; const z = zoomOf(ZG.el);
   if (ZG.pinch && e.touches.length === 2) { e.preventDefault();
     const s = Math.max(1, Math.min(5, ZG.s0 * zDist(e.touches) / ZG.d0)), m = zMid(e.touches);
@@ -442,7 +446,7 @@ document.addEventListener("touchmove", e => {
     z.x = m.x - ZG.c.x - s * (ZG.m0.x - ZG.c.x - ZG.x0) / ZG.s0; z.y = m.y - ZG.c.y - s * (ZG.m0.y - ZG.c.y - ZG.y0) / ZG.s0; z.s = s; zoomSet(ZG.el, z); }
   else if (!ZG.pinch && e.touches.length === 1 && z.s > 1) { e.preventDefault(); z.x = ZG.x0 + e.touches[0].clientX - ZG.p0.x; z.y = ZG.y0 + e.touches[0].clientY - ZG.p0.y; zoomSet(ZG.el, z); }
 }, { passive: false });
-document.addEventListener("touchend", e => { if (ZG && e.touches.length === 0) { zoomSet(ZG.el, zoomOf(ZG.el)); ZG = null; } }, { passive: true });
+onZoomRoots("touchend", e => { if (ZG && e.touches.length === 0) { zoomSet(ZG.el, zoomOf(ZG.el)); ZG = null; } }, { passive: true });
 // iPhone Safari ignores user-scalable=no; its pinch gestures are stopped here (media zoom above uses touch events).
 document.addEventListener("gesturestart", e => e.preventDefault());
 document.addEventListener("gesturechange", e => e.preventDefault());

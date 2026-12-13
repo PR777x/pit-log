@@ -607,7 +607,7 @@ nav.tabs .bslot:empty{display:none}
 /* ---------- Phones: bottom tab bar + compact header ---------- */
 @media (max-width:600px){
   body{padding-bottom:calc(74px + env(safe-area-inset-bottom,0px))}
-  nav.tabs{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:45;margin:0;border-radius:0;border-width:1px 0 0;padding:4px 2px calc(4px + env(safe-area-inset-bottom,0px));gap:0;background:rgba(10,7,8,.97);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+  nav.tabs{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:45;margin:0;border-radius:0;border-width:1px 0 0;padding:4px 2px calc(4px + env(safe-area-inset-bottom,0px));gap:0;background:rgba(10,7,8,.98)}
   nav.tabs .navarrow{display:none!important}
   nav.tabs .tabscroll{overflow:visible;gap:0;justify-content:space-around}
   nav.tabs .tabscroll button,nav.tabs .navhome{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:6px 0 4px;margin:0;border:0;border-top:2px solid transparent;border-radius:0;font-size:10.5px;letter-spacing:.06em;position:relative}

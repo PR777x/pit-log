@@ -233,7 +233,11 @@ function syncFriends(){
   for (const uid of Object.keys(FR)) if (!keep.has(uid)) dropFriend(uid);
   rerenderSoft(); scheduleFamilySync();
 }
-function rerenderSoft(){ updateCrewBadge(); if (S.tab === "search") return; if (S.open || LB || $("#modalRoot").innerHTML) return; if (S.tab !== "vault") renderTab(); }
+/* Crew data arrives in bursts (each crew member's profile and shows land separately, and any change by anyone in
+   your crew lands too). Redraw once per burst instead of once per update: every redraw rebuilds the whole screen. */
+let SOFT_T = 0;
+function rerenderSoft(){ updateCrewBadge(); if (SOFT_T) return; SOFT_T = setTimeout(rerenderSoftNow, 120); }
+function rerenderSoftNow(){ SOFT_T = 0; if (S.tab === "search") return; if (S.open || LB || $("#modalRoot").innerHTML) return; if (S.tab !== "vault") renderTab(); }
 
 async function sendRequest(raw){
   const h = String(raw||"").trim().replace(/^@/, "").toLowerCase();
