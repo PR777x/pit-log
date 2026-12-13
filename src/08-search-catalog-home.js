@@ -111,7 +111,7 @@ async function openProfile(uid, asPublic){
 function renderPublicProfile(uid){
   const P = S.search.pub;
   const self = uid === ME.uid;
-  const back = self ? `<button class="btn ghost" data-myprofile style="justify-self:start">← My profile</button>` : `<button class="btn ghost" data-sback style="justify-self:start">← Search</button>`;
+  const back = self ? `<button class="backlink" data-myprofile>‹ My profile</button>` : `<button class="backlink" data-sback>‹ Search</button>`;
   const seg = self ? `<div class="seg big" role="group" aria-label="Preview as"><button data-pubview="public" aria-pressed="${S.pubView !== "crew"}">Public</button><button data-pubview="crew" aria-pressed="${S.pubView === "crew"}">Crew</button></div>` : "";
   if (self && S.pubView === "crew") { renderCrewPreview(back, seg); return; }
   if (!P || P.uid !== uid) { $("#view").innerHTML = `<div class="crew">${back}${seg}${skel("tickets")}</div>`; return; }

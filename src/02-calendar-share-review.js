@@ -43,7 +43,7 @@ function renderTab(){
   updateCrewBadge(); setTimeout(savePlace, 0);
   if (S.tab === "cal") { S.tab = "shows"; S.showView = "cal"; }
   for (const t of ["shows","disc","vault","stats","crew"]) $("#tab-"+t).setAttribute("aria-selected", S.tab===t);
-  document.body.classList.toggle("tab-home", S.tab === "home"); // the countdown banner and tagline only show on Home
+  document.body.classList.toggle("tab-home", S.tab === "home"); document.body.dataset.tab = S.tab; // the countdown banner and tagline only show on Home
   $("#navHome")?.classList.toggle("on", S.tab === "home"); $("#bellBtn")?.classList.toggle("on", S.tab === "inbox");
   // Keep the current tab in view (measured on the next frame, so drawing the screen isn't held up by a layout).
   requestAnimationFrame(() => { const cur = $("#tab-" + S.tab), sc = $("#tabScroll");

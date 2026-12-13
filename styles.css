@@ -6,7 +6,7 @@ img{max-width:100%}
 
 /* Layout: a stack of torn ticket stubs over a crypt-black wall; detail opens as a full sheet; the Vault is a band/venue index over a media wall. Single committed dark look. */
 :root{
-  --void:#0e0b0c; --crypt:#171213; --slab:#221b1c; --iron:#3a2f30; --bone:#ece4d4; --ash:#a2958d; --dim:#6f6460;
+  --void:#0e0b0c; --crypt:#171213; --slab:#221b1c; --iron:#3a2f30; --bone:#ece4d4; --ash:#a2958d; --dim:#8a7e79;
   --blood:#b5121b; --blood-hi:#e0313a; --rust:#c9762f; --moss:#7f9a5a;
   --f-display:"Pirata One","UnifrakturCook",Georgia,serif;
   --f-label:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
@@ -1328,3 +1328,41 @@ body:not(.tab-home) header.hero{gap:0;padding-block:4px 10px}
 .seg.statseg::-webkit-scrollbar{display:none}
 .seg.statseg button{flex:1 1 auto!important;min-width:0;font-size:13px!important;padding:9px 6px!important;letter-spacing:.04em!important;border-bottom:0!important}
 .crewtog.sw{border:0}
+
+/* ===================== Build 129: polish ===================== */
+/* Band names look tappable; the whole row opens the band page. */
+.bandlink{text-decoration:underline;text-decoration-color:rgba(236,228,212,.28);text-underline-offset:4px;text-decoration-thickness:1px}
+.bandlink:hover,.bandlink:focus-visible{text-decoration-color:var(--blood-hi)}
+.vband .bandlink{text-decoration:none;display:inline-flex;align-items:baseline;gap:6px}
+.vband .bchev{color:var(--dim);font-size:.9em;transition:transform .15s}
+.vband .bandlink:hover .bchev{color:var(--blood-hi);transform:translateX(2px)}
+/* Spotify: a small round icon instead of a big green button. */
+.chip.spot{width:34px;height:34px;padding:0;border-radius:50%;display:inline-grid;place-items:center;color:var(--ash);border-color:var(--iron)}
+.chip.spot svg{width:20px;height:20px}
+.chip.spot:hover,.chip.spot.exact:hover{color:#1ed760;border-color:rgba(30,215,96,.5)}
+.chip.spot.exact{color:var(--ash)}
+/* Three colour roles: red = action, amber = needs attention, grey = information. */
+.chip.tog,.chip.pvc,.chip.bkc,.chip.crewtag,.chip.first,.chip.fam,.chip.crew.tg{border-color:var(--iron);color:var(--bone);background:rgba(236,228,212,.06)}
+.chip.first{color:var(--bone)}
+.chip.up,.chip.poav,.chip.unsure{border-color:rgba(201,118,47,.7);color:#e09a5a;background:rgba(201,118,47,.1)}
+.gsi.ok .gsck{background:var(--slab)!important;color:var(--ash)!important;border-color:var(--iron)!important}
+/* The + button stays off screens where it only gets in the way. */
+body[data-tab="settings"] nav.tabs .add,body[data-tab="inbox"] nav.tabs .add,body[data-tab="admin"] nav.tabs .add,body[data-tab="traffic"] nav.tabs .add,body[data-tab="moderation"] nav.tabs .add,body[data-tab="search"] nav.tabs .add{display:none!important}
+/* Empty vault */
+.vempty{display:grid;gap:12px;justify-items:center;text-align:center;padding:28px 18px}
+/* Readability: visible focus, comfortable tap targets for small links. */
+:focus-visible{outline:2px solid var(--blood-hi);outline-offset:2px}
+.linkbtn{padding:10px 8px;min-height:40px;font-size:14px}
+.backlink{text-transform:none!important;letter-spacing:.02em!important;font-size:16px;font-weight:600;color:var(--ash);padding:10px 0;min-height:44px;display:inline-flex;align-items:center;gap:4px}
+/* Icons that replace emoji in notices */
+.tipic svg,.annic svg{width:26px;height:26px;color:var(--blood-hi);display:block}
+.annic svg{width:20px;height:20px}
+.annbar.warn .annic svg{color:#e09a5a}
+.dwhere .pin{width:15px;height:15px;vertical-align:-2px;color:var(--blood-hi)}
+/* Show page jump links */
+.vjump{position:sticky;top:0;z-index:5;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:4px -2px 10px;padding:8px 2px;background:linear-gradient(var(--crypt) 80%,transparent)}
+.vjump::-webkit-scrollbar{display:none}
+.vjump button{flex:none;background:var(--void);border:1px solid var(--iron);border-radius:999px;padding:6px 14px;color:var(--ash);font-family:var(--f-label);font-weight:600;font-size:14px}
+.vjump button:hover{color:var(--bone);border-color:var(--blood)}
+#vj-bill,#vj-setlist,#vj-media,#vj-crew,#vj-cmts{scroll-margin-top:56px}
+.tourcard.haspv{border-left-color:rgba(236,228,212,.35)!important}

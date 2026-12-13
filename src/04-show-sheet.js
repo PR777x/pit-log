@@ -82,7 +82,7 @@ function renderSheet(fresh){
   const fsec = (id, title, hint, def, body) => `<details class="fsec" data-fsec="${id}" ${(FO.has(id) ? FO.get(id) : def) ? "open" : ""}><summary><span class="fst"><h3>${title}</h3>${hint ? `<span class="ro">${esc(hint)}</span>` : ""}</span><span class="chev" aria-hidden="true">›</span></summary><div class="fbody">${body}</div></details>`;
   const spendHint = () => [d.ticketTotal ? money2(Number(d.ticketTotal)) + " tickets" : "", d.merchSpend ? money2(Number(d.merchSpend)) + " merch" : "", d.miles ? Math.round(dist(Number(d.miles))) + " " + distLbl() : ""].filter(Boolean).join(" · ");
   $("#sheetRoot").innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Show details"><div class="panel">
-    <div class="ptop"><button class="btn ghost" data-close>← Back</button>
+    <div class="ptop"><button class="backlink" data-close>‹ Back</button>
       ${ro ? `<span class="ro">${S.openFriend ? esc(S.openFriend === ME.uid ? "Crew view of your show · read-only" : (FR[S.openFriend]?.name || "Friend") + "'s show · read-only") : "Read-only"}</span>` : `<span class="tagrow">${isNew ? "" : `<button class="btn ghost" data-viewmode>Cancel</button>`}<button class="btn red" data-save ${busy?"disabled":""}>${isNew?"Add show":"Save"}</button></span>`}</div>
     <div class="ptitle">${esc(headline(d) || "New show")}</div>
     <div class="psub">${esc([d.venue, d.city].filter(Boolean).join(" · "))}${d.date?` · ${esc(new Date(parse(d.date).dt).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",year:"numeric"}))}`:""}</div>

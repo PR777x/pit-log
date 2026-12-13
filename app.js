@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=128";
+import { VENUES } from "./venues.js?v=129";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -385,8 +385,9 @@ function renderVault(){
   if (!V.sel) {
     const rows = vaultIndex();
     const q = V.q.trim().toLowerCase();
-    const shown = q ? rows.filter(r=>r.name.toLowerCase().includes(q)) : rows;
-    const totalMedia = allMedia().length;
+    const totalMedia = allMedia().length, empties = rows.filter(r => !r.media).length;
+    // Bands or venues with nothing in them stay out of the list unless you search or ask for them.
+    const shown = q ? rows.filter(r=>r.name.toLowerCase().includes(q)) : V.all ? rows : rows.filter(r => r.media);
     html += `<div class="filters" style="margin:0">
       <div class="seg big" role="group" aria-label="Browse by">
         <button data-vby="band" aria-pressed="${V.by==="band"}">By band</button>
@@ -394,11 +395,14 @@ function renderVault(){
       </div>
       <input class="search" id="vq" type="search" placeholder="Find a ${V.by}…" value="${esc(V.q)}" aria-label="Find a ${V.by}">
     </div>
-    <div class="ro">${totalMedia ? `${totalMedia} item${totalMedia>1?"s":""} in the vault. ${V.by==="band" ? "Untagged photos count toward the headliner." : "Venue counts include everything from shows there."}` : "The vault is empty. Open a show and add photos, merch or a poster — tag the band as you upload."}</div>`;
+    ${totalMedia ? `<div class="ro">${totalMedia} item${totalMedia>1?"s":""} in the vault. ${V.by==="band" ? "Untagged photos count toward the headliner." : "Venue counts include everything from shows there."}</div>` : ""}`;
+    if (!totalMedia && !q) { const last = sorted().filter(x => !isUpcoming(x)).pop();
+      html += `<div class="empty vempty"><h3>Nothing in the vault yet</h3><div>Photos, videos, merch and tour posters you add to a show collect here by band and venue.</div>${last ? `<button class="btn red" data-vopen="${esc(last.id)}">Add photos to ${esc(headline(last))}</button>` : ""}</div>`; $("#view").innerHTML = html + `</div>`; return; }
     if (!shown.length) html += `<div class="empty"><h3>No ${V.by}s match</h3></div>`;
     else html += `<div class="idx">${shown.map(r=>`<button data-vsel="${esc(r.name)}" class="${r.media?'':'none'}">
         <span class="nm">${esc(r.name)}</span><span class="ct">${r.media}</span>
         <span class="meta">${r.shows.size} show${r.shows.size!==1?"s":""}${r.vids?` · ${r.vids} video${r.vids>1?"s":""}`:""}</span></button>`).join("")}</div>`;
+    if (!q && empties && totalMedia) html += `<button type="button" class="linkbtn" data-vall>${V.all ? `Hide ${V.by}s with nothing yet` : `Show ${empties} more ${V.by}${empties > 1 ? "s" : ""} with nothing yet`}</button>`;
     $("#view").innerHTML = html + `</div>`;
     return;
   }
@@ -412,7 +416,7 @@ function renderVault(){
   VIEW_LIST = filtered;
   const attended = shows.filter(s=>!isUpcoming(s)).length;
   html += `<div class="vhead">
-      <button class="btn ghost back" data-vback>← All ${isBand?"bands":"venues"}</button>
+      <button class="backlink back" data-vback>‹ All ${isBand?"bands":"venues"}</button>
       <h2 class="vtitle">${esc(V.sel)}</h2>
       <div class="vsum">${isBand ? `Seen live ${attended}×` : `${attended} show${attended!==1?"s":""} here`}${shows.length>attended?` · ${shows.length-attended} upcoming`:""} · ${media.length} item${media.length!==1?"s":""}${vids?` · ${vids} video${vids>1?"s":""}`:""}</div>
     </div>
@@ -659,7 +663,7 @@ function renderTab(){
   updateCrewBadge(); setTimeout(savePlace, 0);
   if (S.tab === "cal") { S.tab = "shows"; S.showView = "cal"; }
   for (const t of ["shows","disc","vault","stats","crew"]) $("#tab-"+t).setAttribute("aria-selected", S.tab===t);
-  document.body.classList.toggle("tab-home", S.tab === "home"); // the countdown banner and tagline only show on Home
+  document.body.classList.toggle("tab-home", S.tab === "home"); document.body.dataset.tab = S.tab; // the countdown banner and tagline only show on Home
   $("#navHome")?.classList.toggle("on", S.tab === "home"); $("#bellBtn")?.classList.toggle("on", S.tab === "inbox");
   // Keep the current tab in view (measured on the next frame, so drawing the screen isn't held up by a layout).
   requestAnimationFrame(() => { const cur = $("#tab-" + S.tab), sc = $("#tabScroll");
@@ -1029,8 +1033,11 @@ function renderShowView(fresh){
   const money = [perTicket(d) != null ? `${money2(perTicket(d))} a ticket${Number(d.ticketQty) > 1 ? ` (${d.ticketQty} tickets, ${money2(Number(d.ticketTotal))})` : ""}` : "", Number(d.merchSpend) ? `${money2(Number(d.merchSpend))} on merch` : "", Number(d.miles) ? `${Math.round(dist(Number(d.miles)))} ${distLbl()} round trip` : ""].filter(Boolean);
   const pending = !ro && familyPending(d);
   const allSongs = Object.values(songs).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+  // Jump links for long show pages: only the sections this show has.
+  const jl = [["bill", "Bill"], allSongs && ["setlist", "Setlist"], media && ["media", "Photos"], people.length && ["crew", up ? "Going" : "Crew"], d.id !== "__new" && ["cmts", "Comments"]].filter(Boolean);
+  const vjump = jl.length > 2 ? `<nav class="vjump" aria-label="Jump to">${jl.map(([k, l]) => `<button type="button" data-vjump="${k}">${l}</button>`).join("")}</nav>` : "";
   $("#sheetRoot").innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Show details"><div class="panel sview">
-    <div class="ptop"><button class="btn ghost" data-close>← Back</button>
+    <div class="ptop"><button class="backlink" data-close>‹ Back</button>
       <span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend]?.name || "Friend") + "'s show")}</span>` : ""}<button class="btn" data-share aria-label="Share this show">Share</button>${ro ? "" : `<button class="btn red" data-editmode>Edit</button>`}</span></div>
     ${pending ? `<div class="fampend">Added from @${esc(FR[d.addedBy]?.handle || "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(d.id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(d.id)}">Not mine, remove it</button></span></div>` : ""}
     <div class="vhero${d.poster ? " hasposter" : ""}">
@@ -1049,21 +1056,21 @@ function renderShowView(fresh){
       <div class="vstat">${r ? `<div><span class="lbl">The show</span>${skulls(r)} <b>${fmtRating(r)}</b></div>` : ""}${pv ? `<div><span class="lbl">The pit</span>${bars(pv)} <b>${fmtRating(pv)}</b></div>` : ""}</div>
       ${d.highlight ? `<blockquote class="vquote">${esc(d.highlight)}</blockquote>` : ""}
     </div>` : ""}
-    <div class="sect"><h3>The bill</h3><div class="vbands">${lu.map(b => `<div class="vband"><span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}</button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}</span>
-      <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify">▶ Listen</a></span></div>`).join("")}</div>
+    ${vjump}<div class="sect" id="vj-bill"><h3>The bill</h3><div class="vbands">${lu.map(b => `<div class="vband"><span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}<span class="bchev" aria-hidden="true">›</span></button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}</span>
+      <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify" title="Listen on Spotify"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg></a></span></div>`).join("")}</div>
       ${up && d.date ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}</div>` : ""}
     </div>
-    ${allSongs ? `<div class="sect"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} songs from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
+    ${allSongs ? `<div class="sect" id="vj-setlist"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} songs from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
       : d.setlist ? `<div class="sect"><h3>Setlist notes</h3><div class="vtext">${esc(d.setlist)}</div></div>` : ""}
     ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
     ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
-    ${people.length ? `<div class="sect"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div></div>` : ""}
+    ${people.length ? `<div class="sect" id="vj-crew"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div></div>` : ""}
     ${!up && d.id !== "__new" ? `<div id="rcmp"></div>` : ""}
     ${money.length ? `<div class="sect"><h3>The damage</h3><div class="ro vmoney">${money.map(esc).join(" · ")}</div></div>` : ""}
     ${!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
     ${!d.poster && !ro ? `<div class="sect"><h3>Tour poster</h3><label class="btn">Upload poster<input class="vh" type="file" data-upkind="poster" accept="image/*,.heic,.heif" aria-label="Upload poster"></label></div>` : ""}
-    ${media}
-    <div class="sect"><h3>Comments</h3>${d.id !== "__new" ? `<div class="socrow" data-soc="${esc(owner + "__" + d.id)}">${hornsBtn(owner + "__" + d.id, SOC.get(owner + "__" + d.id))}<span class="likers ro"></span></div>` : ""}<div id="cmts"><div class="ro">Loading…</div></div>
+    ${media ? `<div id="vj-media">${media}</div>` : ""}
+    <div class="sect" id="vj-cmts"><h3>Comments</h3>${d.id !== "__new" ? `<div class="socrow" data-soc="${esc(owner + "__" + d.id)}">${hornsBtn(owner + "__" + d.id, SOC.get(owner + "__" + d.id))}<span class="likers ro"></span></div>` : ""}<div id="cmts"><div class="ro">Loading…</div></div>
       <div class="cform"><input id="cin" maxlength="500" placeholder="${owner === (ME && ME.uid) ? "Add a note for your crew…" : "Say something…"}" aria-label="Write a comment"><button class="btn red" data-cpost>Post</button></div></div>
   </div></div>`;
   const sh = $("#sheetRoot .sheet"); if (sh && !fresh) sh.scrollTop = scroll;
@@ -1308,7 +1315,7 @@ function renderSheet(fresh){
   const fsec = (id, title, hint, def, body) => `<details class="fsec" data-fsec="${id}" ${(FO.has(id) ? FO.get(id) : def) ? "open" : ""}><summary><span class="fst"><h3>${title}</h3>${hint ? `<span class="ro">${esc(hint)}</span>` : ""}</span><span class="chev" aria-hidden="true">›</span></summary><div class="fbody">${body}</div></details>`;
   const spendHint = () => [d.ticketTotal ? money2(Number(d.ticketTotal)) + " tickets" : "", d.merchSpend ? money2(Number(d.merchSpend)) + " merch" : "", d.miles ? Math.round(dist(Number(d.miles))) + " " + distLbl() : ""].filter(Boolean).join(" · ");
   $("#sheetRoot").innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Show details"><div class="panel">
-    <div class="ptop"><button class="btn ghost" data-close>← Back</button>
+    <div class="ptop"><button class="backlink" data-close>‹ Back</button>
       ${ro ? `<span class="ro">${S.openFriend ? esc(S.openFriend === ME.uid ? "Crew view of your show · read-only" : (FR[S.openFriend]?.name || "Friend") + "'s show · read-only") : "Read-only"}</span>` : `<span class="tagrow">${isNew ? "" : `<button class="btn ghost" data-viewmode>Cancel</button>`}<button class="btn red" data-save ${busy?"disabled":""}>${isNew?"Add show":"Save"}</button></span>`}</div>
     <div class="ptitle">${esc(headline(d) || "New show")}</div>
     <div class="psub">${esc([d.venue, d.city].filter(Boolean).join(" · "))}${d.date?` · ${esc(new Date(parse(d.date).dt).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",year:"numeric"}))}`:""}</div>
@@ -1801,6 +1808,9 @@ document.addEventListener("click", e => {
   else if (t.dataset.actgo) actGo(t.dataset.actgo);
   else if (t.dataset.gs) gsGo(t.dataset.gs);
   else if (t.hasAttribute("data-gshide")) gsHide();
+  else if (t.dataset.vjump) { const el = document.getElementById("vj-" + t.dataset.vjump); if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }
+  else if (t.hasAttribute("data-vall")) { S.vault.all = !S.vault.all; renderTab(); }
+  else if (t.dataset.vopen) { openSheet(t.dataset.vopen); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); }
   else if (t.hasAttribute("data-gsall")) { S.gsAll = !S.gsAll; renderHome(); }
   else if (t.hasAttribute("data-myprofile") && S.tab === "search") { S.search.profile = null; S.search.pub = null; S.pubView = "public"; S.tab = "me"; renderTab(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-myprofile2")) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); }
@@ -2360,7 +2370,7 @@ async function openProfile(uid, asPublic){
 function renderPublicProfile(uid){
   const P = S.search.pub;
   const self = uid === ME.uid;
-  const back = self ? `<button class="btn ghost" data-myprofile style="justify-self:start">← My profile</button>` : `<button class="btn ghost" data-sback style="justify-self:start">← Search</button>`;
+  const back = self ? `<button class="backlink" data-myprofile>‹ My profile</button>` : `<button class="backlink" data-sback>‹ Search</button>`;
   const seg = self ? `<div class="seg big" role="group" aria-label="Preview as"><button data-pubview="public" aria-pressed="${S.pubView !== "crew"}">Public</button><button data-pubview="crew" aria-pressed="${S.pubView === "crew"}">Crew</button></div>` : "";
   if (self && S.pubView === "crew") { renderCrewPreview(back, seg); return; }
   if (!P || P.uid !== uid) { $("#view").innerHTML = `<div class="crew">${back}${seg}${skel("tickets")}</div>`; return; }
@@ -2717,7 +2727,7 @@ function renderBand(){
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
   const link = (u, l) => u ? `<a class="chip blink" href="${esc(u)}" target="_blank" rel="noopener">${l}</a>` : "";
   $("#view").innerHTML = `<div class="bandp">
-    <button class="btn ghost" data-bandback style="justify-self:start">← Back</button>
+    <button class="backlink" data-bandback>‹ Back</button>
     <section class="bhero${I && I.image ? " hasimg" : ""}">${I && I.image ? `<div class="bimg"><img src="${esc(I.image)}" alt="${esc(name)}" referrerpolicy="no-referrer" data-alt="${esc(I.imageSmall || "")}" onerror="if(this.dataset.alt&&this.src!==this.dataset.alt){this.src=this.dataset.alt}else{this.closest('.bhero').classList.remove('hasimg');this.parentNode.remove()}"></div>` : ""}
       <div class="bhead"><h2 class="bname">${esc((I && I.name) || name)}</h2>
         <div class="bmeta">${I ? esc([I.origin, I.formed ? (I.ended ? `${I.formed}–${I.ended === "yes" ? "" : I.ended}` : `since ${I.formed}`) : ""].filter(Boolean).join(" · ")) : `<span class="ro">Looking them up…</span>`}</div>
@@ -3337,14 +3347,14 @@ function drawDiscover0(){
     const dates = g.dates.slice().sort((a, b) => (b.pv > 0) - (a.pv > 0) || a.date.localeCompare(b.date));
     const tags = [];
     if (g.bk) tags.push(`<span class="chip bkc">Bucket list</span>`);
-    if (g.pv.length) tags.push(`<span class="chip pvc">At ${g.pv.length === 1 ? esc(g.pv[0].venue) : g.pv.length + " venues"} you've been to</span>`);
+    if (g.pv.length) tags.push(`<span class="chip pvc" title="${esc(g.pv.map(p => p.venue).join(", "))}">${g.pv.length === 1 ? `Been to ${esc(g.pv[0].venue)}` : `${g.pv.length} venues you know`}</span>`);
     if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => "@" + esc(h)).join(", ")} going</span>`);
-    if (g.seen) tags.push(`<span class="chip">You've seen them</span>`); else if (g.crewSeen) tags.push(`<span class="chip">@${esc(g.crewSeen)} has seen them</span>`);
-    if (g.isNew) tags.push(`<span class="chip up">Just announced</span>`);
+    if (g.seen) tags.push(`<span class="chip">Seen them</span>`); else if (g.crewSeen) tags.push(`<span class="chip">@${esc(g.crewSeen)} saw them</span>`);
+    if (g.isNew) tags.unshift(`<span class="chip up">New</span>`);
     if (g.mine) tags.push(`<span class="chip tog">In your log</span>`);
     if (g.crewInt.length) tags.push(`<span class="chip tog">${g.crewInt.map(h => "@" + esc(h)).join(", ")} interested</span>`);
     if (g.onsale) { const od = new Date(g.onsale); tags.push(`<span class="chip pvc">On sale ${esc(od.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))} ${esc(od.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</span>`); }
-    const more = tags.length > 3 ? tags.length - 3 : 0; tags.splice(3);
+    const more = tags.length > 2 ? tags.length - 2 : 0; tags.splice(2);
     if (more) tags.push(`<span class="chip dim">+${more}</span>`);
     const isHidden = hid.has(g.key);
     return `<article class="tourcard${g.pv.length ? " haspv" : ""}${open ? " open" : ""}" data-gkey="${esc(g.key)}">
@@ -3360,7 +3370,7 @@ function drawDiscover0(){
     </article>`;
   }).join("");
   const extra = [res.hiddenGoing && !d.sameTour ? `${res.hiddenGoing} you have a date for` : "", res.hiddenByMe && !d.showHidden ? `${res.hiddenByMe} hidden` : ""].filter(Boolean);
-  box.innerHTML = `<div class="dsum"><button class="dwhere" data-dfilters>📍 ${esc(discWhereLabel())}</button><span class="ro">${list.length} tour${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} dates${extra.length ? ` · <button class="linkbtn" data-dfilters>${esc(extra.join(", "))} not shown</button>` : ""}</span></div>${cards}
+  box.innerHTML = `<div class="dsum"><button class="dwhere" data-dfilters><svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.2" fill="currentColor"/></svg> ${esc(discWhereLabel())}</button><span class="ro">${list.length} tour${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} dates${extra.length ? ` · <button class="linkbtn" data-dfilters>${esc(extra.join(", "))} not shown</button>` : ""}</span></div>${cards}
     ${list.length > DISC.limit ? `<button class="btn ghost dmore" data-dmore>Show more tours (${list.length - DISC.limit} left)</button>` : ""}
     ${discLimited() && (DISC.months || []).length > ALLSTATE_MONTHS ? `<div class="ro dallnote">Showing the next ${ALLSTATE_MONTHS} months across every state. ${S.home ? "" : `<button class="linkbtn" data-homearea>Set your area</button> to see everything near you, or `}<button class="linkbtn" data-dallmonths>load later months</button>.</div>` : ""}
     <div class="ro" style="margin-top:14px">Listings from Ticketmaster, updated every morning. Smaller venues that sell elsewhere won't appear. Missing a show? <a href="mailto:support@thepitlog.com?subject=Suggest%20a%20show&body=Band%3A%0ADate%3A%0AVenue%3A%0ATicket%20link%3A">Suggest it</a>.</div>`;
@@ -3508,7 +3518,7 @@ function drawPast0(){
   const list = pastGroups(); PAST.groups = list;
   const cards = list.map((g, gi) => {
     const open = PAST.open.has(g.key) || g.dates.length === 1;
-    const tags = []; if (g.mine) tags.push(`<span class="chip tog">In your log</span>`); if (g.pv) tags.push(`<span class="chip pvc">At venues you've been to</span>`);
+    const tags = []; if (g.mine) tags.push(`<span class="chip tog">In your log</span>`); if (g.pv) tags.push(`<span class="chip pvc">Venues you know</span>`);
     return `<article class="tourcard${g.pv ? " haspv" : ""}${open ? " open" : ""}" data-gkey="${esc(g.key)}">
       <button class="tourhead" ${g.dates.length > 1 ? `data-ptoggle="${gi}" aria-expanded="${open}"` : `tabindex="-1"`}>
         <div class="th1"><div class="nm">${esc(g.name)}</div>${g.band ? `<div class="tn">${esc(g.band)}</div>` : ""}${PAST.by === "venue" ? `<div class="ro">${esc(g.city)}</div>` : ""}${g.notour ? `<div class="ro">No tour name on setlist.fm</div>` : ""}
@@ -4043,7 +4053,7 @@ function installHow(){
     : `<span class="ro">In <b>Chrome</b>, tap <b>⋮</b> (top right), then <b>Add to Home screen</b> or <b>Install app</b>.</span>`;
 }
 function installCard(id){
-  return `<div class="tipcard"${id ? ` id="${id}"` : ""}><span class="tipic" aria-hidden="true">📲</span><div class="tipt"><b>Put Pit Log on your home screen</b><span class="ro">It opens full screen like an app, loads faster, and updates itself.</span>${installHow()}
+  return `<div class="tipcard"${id ? ` id="${id}"` : ""}><span class="tipic" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><div class="tipt"><b>Put Pit Log on your home screen</b><span class="ro">It opens full screen like an app, loads faster, and updates itself.</span>${installHow()}
       <div class="tipbtns"><button class="linkbtn" data-tipx="install">Not now</button></div></div></div>`;
 }
 // Home: shown unless the Get started checklist already carries the step (or you asked for it from there).
@@ -4058,7 +4068,7 @@ function alertTips(){
   const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = /Android/i.test(ua), installed = STANDALONE;
   const out = [];
   if (pushSupported() && !pushOnHere() && !tipHidden("push"))
-    out.push(`<div class="tipcard"><span class="tipic" aria-hidden="true">🔔</span><div class="tipt"><b>Get alerts on your phone</b><span class="ro">Crew requests, tags, comments and show day reminders, even when Pit Log is closed. You pick which ones in Settings.</span>
+    out.push(`<div class="tipcard"><span class="tipic" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2.2H4.4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><div class="tipt"><b>Get alerts on your phone</b><span class="ro">Crew requests, tags, comments and show day reminders, even when Pit Log is closed. You pick which ones in Settings.</span>
       <div class="tipbtns"><button class="btn red sm" data-pushon>Turn on notifications</button><button class="linkbtn" data-tipx="push">Not now</button></div></div></div>`);
   if ((ios || android) && !installed && !tipHidden("install")) out.push(installCard());
   return out.length ? `<div class="tips">${out.join("")}</div>` : "";
@@ -4187,7 +4197,7 @@ function renderCrew(){
       <div class="ro">Every show either of you adds lands in both logs.</div></div>
       <button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div>`).join("")}</div></section>`;
   const tq = ME && S.loaded ? tagInbox().length : 0;
-  if (tq) html += `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity 🔔</button>`;
+  if (tq) html += `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>`;
   html += pastTagSuggestBlock();
   html += `<section class="sect"><h3>The crew <span class="lbl">${fl.length}</span>${crewHowTip()}</h3>`;
   if (!fl.length) html += `<div class="empty"><h3>No crew yet</h3><div>Tap + Add to send a friend a request or invite them by text. Once they accept, you can see each other's shows and the ones you hit together.</div></div>`;
@@ -4218,7 +4228,7 @@ function crewRows(fl){
   if (!list.length) return `<div class="ro" style="padding:10px 2px">No one in your crew matches "${esc(S.crewQ)}".</div>`;
   return list.map(({ f, tog }) => {
       return `<button class="prow tap" data-friend="${esc(f.uid)}">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)}${f.family ? ` <span class="chip fam">Family</span>` : f.famState === "pending" ? ` <span class="chip unsure">Family pending</span>` : ""}</div>
-        <div class="ro">${f.err ? esc(f.err) : !f.loaded ? "Loading…" : f.family ? `${f.shows.filter(s=>!isUpcoming(s)).length} shows · logs linked` : `${f.shows.filter(s=>!isUpcoming(s)).length} shows · ${tog} together`}</div></div><span class="ct">${tog || ""}</span></button>`; }).join("");
+        <div class="ro">${f.err ? esc(f.err) : !f.loaded ? "Loading…" : f.family ? `${f.shows.filter(s=>!isUpcoming(s)).length} shows · logs linked` : (n => !n ? "No shows logged yet" : `${n} show${n > 1 ? "s" : ""}${tog ? ` · ${tog} together` : ""}`)(f.shows.filter(s=>!isUpcoming(s)).length)}</div></div><span class="ct">${tog || ""}</span></button>`; }).join("");
 }
 function crewHowTip(){
   return `<span class="iwrap"><button type="button" class="ibtn" data-itip aria-expanded="false" aria-label="How the crew works">i</button><span class="ipop" role="tooltip">
@@ -4313,7 +4323,7 @@ function profileBlock(p, isMe, f, extra){
 function renderMe(){
   if (!PROFILE) return;
   const tq = S.loaded ? tagInbox().length : 0;
-  $("#view").innerHTML = `<div class="crew">${tq ? `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity 🔔</button>` : ""}${profileBlock({ uid: ME.uid, name: PROFILE.name, handle: PROFILE.handle, photo: PROFILE.photoURL, cover: PROFILE.coverURL || "", bio: PROFILE.bio, favBands: favList(PROFILE), favVenue: PROFILE.favVenue || "", shows: S.shows }, true, null, {})}${bucketBlock()}<button class="setgo" data-settings><span><b>Settings</b><span class="ro">Privacy, notifications, email, display, your data</span></span><span class="chev" aria-hidden="true">›</span></button></div>`;
+  $("#view").innerHTML = `<div class="crew">${tq ? `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>` : ""}${profileBlock({ uid: ME.uid, name: PROFILE.name, handle: PROFILE.handle, photo: PROFILE.photoURL, cover: PROFILE.coverURL || "", bio: PROFILE.bio, favBands: favList(PROFILE), favVenue: PROFILE.favVenue || "", shows: S.shows }, true, null, {})}${bucketBlock()}<button class="setgo" data-settings><span><b>Settings</b><span class="ro">Privacy, notifications, email, display, your data</span></span><span class="chev" aria-hidden="true">›</span></button></div>`;
   drawBucketShows();
 }
 /* ---------- Bucket list: bands you want to see. New dates for them show up in Just announced and the Sunday recap. ---------- */
@@ -4808,7 +4818,7 @@ function renderFriend(f){
   else if (v === "bands") body = shared.length ? `<div class="tagrow">${shared.map(b => `<span class="tagbtn" aria-pressed="true">${esc(b.name)}</span>`).join("")}</div>` : `<div class="ro">No bands you've both seen yet.</div>`;
   else body = theirs.length ? `<div class="list">${theirs.map(s => ticket(s, firsts, { friend: f.uid })).join("")}</div>` : `<div class="empty"><h3>Nothing logged</h3><div>${esc(f.name || "They")} haven't logged any shows yet.</div></div>`;
   ($("#crewProf") || $("#view")).innerHTML = `<div class="crew">
-    <button class="btn ghost" data-crewback style="justify-self:start">← The crew</button>
+    <button class="backlink" data-crewback>‹ The crew</button>
     ${f.err ? `<section class="prof">${profileTop({ name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "" }, false, f)}</section>`
       : profileBlock({ uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", shows: f.shows || [] }, false, f, { together: together.length, shared: shared.length })}
     <div class="seg big" role="group" aria-label="View">
@@ -5919,7 +5929,7 @@ function drawAnnounce(){
   if (!show) { if (bar) bar.remove(); return; }
   if (!bar) { bar = document.createElement("div"); bar.id = "annBar"; $("#view").before(bar); }
   bar.className = "annbar" + (a.tone === "warn" ? " warn" : "");
-  bar.innerHTML = `<span class="annic" aria-hidden="true">${a.tone === "warn" ? "⚠️" : "📣"}</span><span class="annt">${esc(a.text)}${a.link ? ` <a href="${esc(a.link)}"${a.link.startsWith("http") ? ' target="_blank" rel="noopener"' : ""}>${esc(a.linkText || "More")} ›</a>` : ""}</span><button type="button" class="annx" data-anngone aria-label="Hide this message">×</button>`;
+  bar.innerHTML = `<span class="annic" aria-hidden="true">${a.tone === "warn" ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.2v.3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>` : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h3l7 4V6L6 10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16.5 9a4 4 0 0 1 0 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`}</span><span class="annt">${esc(a.text)}${a.link ? ` <a href="${esc(a.link)}"${a.link.startsWith("http") ? ' target="_blank" rel="noopener"' : ""}>${esc(a.linkText || "More")} ›</a>` : ""}</span><button type="button" class="annx" data-anngone aria-label="Hide this message">×</button>`;
 }
 document.addEventListener("click", e => { if (!e.target.closest || !e.target.closest("[data-anngone]")) return; try { localStorage.setItem("pitlog.annGone", (ANNOUNCE || {}).id || ""); } catch (_) {} drawAnnounce(); });
 

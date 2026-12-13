@@ -155,8 +155,9 @@ function renderVault(){
   if (!V.sel) {
     const rows = vaultIndex();
     const q = V.q.trim().toLowerCase();
-    const shown = q ? rows.filter(r=>r.name.toLowerCase().includes(q)) : rows;
-    const totalMedia = allMedia().length;
+    const totalMedia = allMedia().length, empties = rows.filter(r => !r.media).length;
+    // Bands or venues with nothing in them stay out of the list unless you search or ask for them.
+    const shown = q ? rows.filter(r=>r.name.toLowerCase().includes(q)) : V.all ? rows : rows.filter(r => r.media);
     html += `<div class="filters" style="margin:0">
       <div class="seg big" role="group" aria-label="Browse by">
         <button data-vby="band" aria-pressed="${V.by==="band"}">By band</button>
@@ -164,11 +165,14 @@ function renderVault(){
       </div>
       <input class="search" id="vq" type="search" placeholder="Find a ${V.by}…" value="${esc(V.q)}" aria-label="Find a ${V.by}">
     </div>
-    <div class="ro">${totalMedia ? `${totalMedia} item${totalMedia>1?"s":""} in the vault. ${V.by==="band" ? "Untagged photos count toward the headliner." : "Venue counts include everything from shows there."}` : "The vault is empty. Open a show and add photos, merch or a poster — tag the band as you upload."}</div>`;
+    ${totalMedia ? `<div class="ro">${totalMedia} item${totalMedia>1?"s":""} in the vault. ${V.by==="band" ? "Untagged photos count toward the headliner." : "Venue counts include everything from shows there."}</div>` : ""}`;
+    if (!totalMedia && !q) { const last = sorted().filter(x => !isUpcoming(x)).pop();
+      html += `<div class="empty vempty"><h3>Nothing in the vault yet</h3><div>Photos, videos, merch and tour posters you add to a show collect here by band and venue.</div>${last ? `<button class="btn red" data-vopen="${esc(last.id)}">Add photos to ${esc(headline(last))}</button>` : ""}</div>`; $("#view").innerHTML = html + `</div>`; return; }
     if (!shown.length) html += `<div class="empty"><h3>No ${V.by}s match</h3></div>`;
     else html += `<div class="idx">${shown.map(r=>`<button data-vsel="${esc(r.name)}" class="${r.media?'':'none'}">
         <span class="nm">${esc(r.name)}</span><span class="ct">${r.media}</span>
         <span class="meta">${r.shows.size} show${r.shows.size!==1?"s":""}${r.vids?` · ${r.vids} video${r.vids>1?"s":""}`:""}</span></button>`).join("")}</div>`;
+    if (!q && empties && totalMedia) html += `<button type="button" class="linkbtn" data-vall>${V.all ? `Hide ${V.by}s with nothing yet` : `Show ${empties} more ${V.by}${empties > 1 ? "s" : ""} with nothing yet`}</button>`;
     $("#view").innerHTML = html + `</div>`;
     return;
   }
@@ -182,7 +186,7 @@ function renderVault(){
   VIEW_LIST = filtered;
   const attended = shows.filter(s=>!isUpcoming(s)).length;
   html += `<div class="vhead">
-      <button class="btn ghost back" data-vback>← All ${isBand?"bands":"venues"}</button>
+      <button class="backlink back" data-vback>‹ All ${isBand?"bands":"venues"}</button>
       <h2 class="vtitle">${esc(V.sel)}</h2>
       <div class="vsum">${isBand ? `Seen live ${attended}×` : `${attended} show${attended!==1?"s":""} here`}${shows.length>attended?` · ${shows.length-attended} upcoming`:""} · ${media.length} item${media.length!==1?"s":""}${vids?` · ${vids} video${vids>1?"s":""}`:""}</div>
     </div>

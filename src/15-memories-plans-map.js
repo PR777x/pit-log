@@ -384,7 +384,7 @@ function drawAnnounce(){
   if (!show) { if (bar) bar.remove(); return; }
   if (!bar) { bar = document.createElement("div"); bar.id = "annBar"; $("#view").before(bar); }
   bar.className = "annbar" + (a.tone === "warn" ? " warn" : "");
-  bar.innerHTML = `<span class="annic" aria-hidden="true">${a.tone === "warn" ? "⚠️" : "📣"}</span><span class="annt">${esc(a.text)}${a.link ? ` <a href="${esc(a.link)}"${a.link.startsWith("http") ? ' target="_blank" rel="noopener"' : ""}>${esc(a.linkText || "More")} ›</a>` : ""}</span><button type="button" class="annx" data-anngone aria-label="Hide this message">×</button>`;
+  bar.innerHTML = `<span class="annic" aria-hidden="true">${a.tone === "warn" ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.2v.3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>` : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h3l7 4V6L6 10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16.5 9a4 4 0 0 1 0 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`}</span><span class="annt">${esc(a.text)}${a.link ? ` <a href="${esc(a.link)}"${a.link.startsWith("http") ? ' target="_blank" rel="noopener"' : ""}>${esc(a.linkText || "More")} ›</a>` : ""}</span><button type="button" class="annx" data-anngone aria-label="Hide this message">×</button>`;
 }
 document.addEventListener("click", e => { if (!e.target.closest || !e.target.closest("[data-anngone]")) return; try { localStorage.setItem("pitlog.annGone", (ANNOUNCE || {}).id || ""); } catch (_) {} drawAnnounce(); });
 
