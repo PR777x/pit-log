@@ -284,6 +284,16 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
   emails.length = 0; await F.runRecap();
   const wn = sentTo("pat")[0].html; assert.match(wn, /Just announced for you/); assert.match(wn, /On your bucket list/);
   assert.strictEqual(wn.split("The Fillmore Philadelphia").length - 1, 1, "new date listed once");
+  // a band Pat follows (not seen, not on the bucket list) shows in Just announced with a note; unfollowed doesn't
+  tmEvents.PA.push(ev("sb1", L.addDays(today, 95), "Spiritbox", ["Spiritbox"], "Franklin Music Hall"));
+  await F.runCatalog({ apiKey: "k", states: C.STATES, fetchImpl: tmFetch, pause: nop });
+  store.set("users/pat", { ...store.get("users/pat"), follow: ["Spiritbox"] });
+  emails.length = 0; await F.runRecap();
+  const wf = sentTo("pat")[0].html.split("Just announced")[1] || ""; assert.match(wf, /Spiritbox/); assert.match(wf, /You follow them/);
+  store.set("users/pat", { ...store.get("users/pat"), followOff: ["spiritbox"] });
+  emails.length = 0; await F.runRecap();
+  assert.ok(!/Spiritbox/.test(sentTo("pat")[0].html.split("Just announced")[1] || ""), "unfollowed: left out");
+  store.set("users/pat", { ...store.get("users/pat"), follow: [], followOff: [] });
 
   // 8b. a tour Pat already has a date for: no other dates of it in the recap
   store.set("users/pat/shows/gojtix", { date: L.addDays(today, 30), lineup: ["Gojira", "Mastodon"], coHead: true, venue: "Xfinity Mobile Arena" });

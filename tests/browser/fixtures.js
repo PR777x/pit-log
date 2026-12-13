@@ -1,6 +1,6 @@
 (() => { const S = window.__STORE = {}; try { localStorage.clear(); } catch (_) {}
   const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
-  S["users/me"] = { name: "Pat Reeves", handle: "patpit", seenBuild: 999, settings: {}, bucket: ["Gojira"], welcomed: true };
+  S["users/me"] = { name: "Pat Reeves", handle: "patpit", seenBuild: 999, settings: {}, bucket: ["Gojira"], follow: ["Spiritbox"], likeNo: ["Band 9"], welcomed: true };
   S["handles/patpit"] = { uid: "me" };
   S["users/me/prefs/home"] = { zip: "19446", lat: 40.24, lng: -75.28, state: "PA", place: "Lansdale", radius: 100 };
   const shows = [["Imminence", "The Fillmore Philadelphia", "Philadelphia, PA", -17], ["Lacuna Coil", "Reverb", "Reading, PA", -60], ["Knocked Loose", "Union Transfer", "Philadelphia, PA", -120], ["Insomnium", "Reverb", "Reading, PA", 14]];
@@ -10,7 +10,7 @@
   // Build 86: a crew member (10th show = a feed milestone, same night as s0 = "went together" offer), a Who's in? ask, an On this day show
   S["users/fr1"] = { name: "Dana Quill", handle: "djenty", settings: {} };
   S["friendRequests/fr1_me"] = { from: "fr1", to: "me", status: "accepted", fromName: "Dana Quill", fromHandle: "djenty", toName: "Pat Reeves", toHandle: "patpit" };
-  for (let i = 1; i < 9; i++) S["users/fr1/shows/old" + i] = { date: d(-400 - i * 20), lineup: ["Band " + i], venue: "Somewhere", city: "Philadelphia, PA", rating: i === 1 ? 5 : i === 2 ? 3 : 0 };
+  for (let i = 1; i < 9; i++) S["users/fr1/shows/old" + i] = { date: d(-400 - i * 20), lineup: ["Band " + i], venue: "Somewhere", city: "Philadelphia, PA", rating: i === 1 || i === 3 ? 5 : i === 2 ? 3 : 0 };
   S["users/fr1/shows/f1"] = { date: d(-60), lineup: ["Lacuna Coil"], venue: "Reverb", city: "Reading, PA", rating: 2, tagged: [{ name: "Pat", uid: "me" }], taggedUids: ["me"], wentWith: ["Pat"] };
   S["users/fr1/shows/f2"] = { date: d(14), lineup: ["Insomnium"], venue: "Reverb", city: "Reading, PA", tagged: [{ name: "Pat", uid: "me" }], taggedUids: ["me"], wentWith: ["Pat"] };
   // Build 137: feed events (a rating added later, photos added, a show from two days ago)

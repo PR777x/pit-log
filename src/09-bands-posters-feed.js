@@ -60,7 +60,7 @@ function renderBand(){
         <div class="bmeta">${I ? esc([I.origin, I.formed ? (I.ended ? `${I.formed}–${I.ended === "yes" ? "" : I.ended}` : `since ${I.formed}`) : ""].filter(Boolean).join(" · ")) : `<span class="ro">Looking them up…</span>`}</div>
         ${I && I.genres && I.genres.length ? `<div class="tagrow">${I.genres.map(g => `<span class="chip dim">${esc(g)}</span>`).join("")}</div>` : ""}</div></section>
     <div class="tagrow">${link(spotifyUrl(name) && (I && I.links && I.links.spotify || spotifyUrl(name)), "▶ Spotify")}${I && I.links ? link(I.links.site, "Website") + link(I.links.instagram, "Instagram") + link(I.links.bandcamp, "Bandcamp") + link(I.links.youtube, "YouTube") : ""}
-      <button class="chip${inBucket ? " bkc" : ""}" data-bandbucket>${inBucket ? "✓ On your bucket list" : "+ Bucket list"}</button>${seen.length ? `<button class="chip${follows(name, avgB) ? " bkc" : ""}" data-bandfollow aria-pressed="${follows(name, avgB)}" title="New tour dates near you go to your phone">${follows(name, avgB) ? "★ Following" : "☆ Follow"}</button>` : ""}</div>
+      <button class="chip${inBucket ? " bkc" : ""}" data-bandbucket>${inBucket ? "✓ On your bucket list" : "+ Bucket list"}</button>${!inBucket && (seen.length || followOf(PROFILE).some(b => normBand(b) === k)) ? `<button class="chip${follows(name, avgB) ? " bkc" : ""}" data-bandfollow aria-pressed="${follows(name, avgB)}" title="New tour dates near you go to your phone">${follows(name, avgB) ? "★ Following" : "☆ Follow"}</button>` : ""}</div>
     ${seen.length && follows(name, avgB) && !(PROFILE.follow || []).some(b => normBand(b) === k) ? `<div class="ro bfollow">Following because you rated them ${fmtRating(avgB)}. New tour dates near you go to your phone.</div>` : ""}
     ${I && I.about ? `<section class="sect"><h3>About</h3><p class="babout">${esc(I.about)}</p>${I.wiki ? `<div class="ro">From <a href="${esc(I.wiki)}" target="_blank" rel="noopener">Wikipedia</a>${I.image ? `, photo ${I.imageCredit === "your Vault" ? "from your Vault" : "via " + esc(I.imageCredit || "Wikimedia Commons")}` : ""}.</div>` : ""}</section>` : ready && !I.found ? `<div class="ro" style="margin-top:8px">No profile found for this band yet.</div>` : ""}
     <section class="sect"><h3>You and ${esc((I && I.name) || name)}</h3>
@@ -87,9 +87,10 @@ function renderBand(){
 const BANDQ = { q: "", list: "all" };
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-blist]"); if (!b || S.tab !== "disc") return; BANDQ.list = b.dataset.blist; drawBands(); window.scrollTo({ top: 0, behavior: "smooth" }); });
 function bandDirectory(){
-  const m = new Map(), add = (name, f) => { const k = normBand(name); if (!k) return; const e = m.get(k) || { name, k, seen: 0, up: 0, crew: new Set(), bucket: false, dates: 0 }; f(e); m.set(k, e); };
+  const m = new Map(), add = (name, f) => { const k = normBand(name); if (!k) return; const e = m.get(k) || { name, k, seen: 0, up: 0, crew: new Set(), bucket: false, fol: false, dates: 0 }; f(e); m.set(k, e); };
   for (const s of S.shows) for (const b of (isUpcoming(s) ? lineup(s) : counted(s))) add(b, e => isUpcoming(s) ? e.up++ : e.seen++);
   for (const b of (PROFILE.bucket || [])) add(b, e => { e.bucket = true; });
+  for (const b of followOf(PROFILE)) add(b, e => { e.fol = true; });
   for (const f of friendList()) for (const s of (f.shows || [])) for (const b of lineup(s)) add(b, e => e.crew.add(f.uid));
   for (const r of discRows()) if (r.d >= todayISO) for (const b of (r.l || []).slice(0, 4)) add(b, e => { e.dates++; });
   return [...m.values()];
@@ -104,20 +105,21 @@ function renderBands(){
 function drawBands(){
   const box = $("#bres"); if (!box) return;
   const q = BANDQ.q.trim().toLowerCase(), all = bandDirectory().filter(e => !q || e.name.toLowerCase().includes(q));
-  const card = e => `<button class="bandcard" data-bandp="${esc(e.name)}"><span class="bc-n">${esc(e.name)}</span><span class="bc-m">${[e.bucket ? `<span class="chip bkc">Bucket list</span>` : "", e.seen ? `<span class="chip">Seen ${e.seen}×</span>` : "", e.up ? `<span class="chip up">Going</span>` : "", e.dates ? `<span class="chip pvc">${e.dates} date${e.dates > 1 ? "s" : ""}</span>` : "", e.crew.size && !e.seen ? `<span class="chip tog">${e.crew.size} crew</span>` : ""].join("")}</span><span class="chev">›</span></button>`;
+  const card = e => `<button class="bandcard" data-bandp="${esc(e.name)}"><span class="bc-n">${esc(e.name)}</span><span class="bc-m">${[e.bucket ? `<span class="chip bkc">Bucket list</span>` : e.fol ? `<span class="chip bkc">Following</span>` : "", e.seen ? `<span class="chip">Seen ${e.seen}×</span>` : "", e.up ? `<span class="chip up">Going</span>` : "", e.dates ? `<span class="chip pvc">${e.dates} date${e.dates > 1 ? "s" : ""}</span>` : "", e.crew.size && !e.seen ? `<span class="chip tog">${e.crew.size} crew</span>` : ""].join("")}</span><span class="chev">›</span></button>`;
   const sect = (title, list, note, lim) => list.length ? `<section class="sect"><h3>${title} <span class="lbl">${list.length}</span></h3>${note ? `<div class="ro" style="margin-bottom:6px">${note}</div>` : ""}<div class="bandlist">${list.slice(0, lim || list.length).map(card).join("")}</div>${!q && list.length > 12 ? `<div class="ro">+${list.length - 12} more. Search above to find them.</div>` : ""}</section>` : "";
   const by = f => (a, b) => f(b) - f(a) || a.name.localeCompare(b.name);
   const bucket = all.filter(e => e.bucket).sort(by(e => e.dates * 10 + e.crew.size));
+  const following = all.filter(e => e.fol && !e.bucket).sort(by(e => e.dates * 10 + e.crew.size));
   const mine = all.filter(e => e.seen && !e.bucket).sort(by(e => e.seen * 100 + e.dates));
-  const crewOnly = all.filter(e => !e.seen && !e.bucket && e.crew.size).sort(by(e => e.crew.size * 10 + e.dates));
-  const touring = all.filter(e => e.dates && !e.seen && !e.bucket && !e.crew.size).sort(by(e => e.dates));
+  const crewOnly = all.filter(e => !e.seen && !e.bucket && !e.fol && e.crew.size).sort(by(e => e.crew.size * 10 + e.dates));
+  const touring = all.filter(e => e.dates && !e.seen && !e.bucket && !e.fol && !e.crew.size).sort(by(e => e.dates));
   const exact = q && !all.some(e => e.name.toLowerCase() === q) ? `<button class="bandcard any" data-bandp="${esc(BANDQ.q.trim())}"><span class="bc-n">${esc(BANDQ.q.trim())}</span><span class="bc-m ro">Open band profile</span><span class="chev">›</span></button>` : "";
   // One list at a time, picked from a swipeable row (All shows a few of each).
-  const lists = [["all", "All"], ["bucket", "Bucket list", bucket], ["seen", "Seen", mine], ["crew", "Crew's bands", crewOnly], ["touring", "Touring near you", touring]].filter(x => !x[2] || x[2].length);
+  const lists = [["all", "All"], ["bucket", "Bucket list", bucket], ["following", "Following", following], ["seen", "Seen", mine], ["crew", "Crew's bands", crewOnly], ["touring", "Touring near you", touring]].filter(x => !x[2] || x[2].length);
   const pick = lists.some(x => x[0] === BANDQ.list) ? BANDQ.list : "all";
   const chips = q ? "" : `<div class="dchips" role="group" aria-label="Which bands">${lists.map(([k, l, arr]) => `<button class="dchip${pick === k ? " on" : ""}" data-blist="${k}" aria-pressed="${pick === k}">${l}${arr ? ` <span class="dcn">${arr.length}</span>` : ""}</button>`).join("")}</div>`;
   const one = (title, list, note, k) => pick === "all" || q ? sect(title, list, note, q ? 60 : 4) + (!q && list.length > 4 ? `<button class="linkbtn seeall" data-blist="${k}">See all ${list.length} ›</button>` : "") : pick === k ? sect(title, list, note, 200) : "";
-  box.innerHTML = chips + exact + one("Bucket list", bucket, "", "bucket") + one("Bands you've seen", mine, "", "seen") + one("Your crew's bands", crewOnly, "Bands your crew has seen or is going to, that you haven't.", "crew") + one("Touring near you", touring, "Bands with upcoming dates near you that you haven't seen yet.", "touring")
+  box.innerHTML = chips + exact + one("Bucket list", bucket, "", "bucket") + one("Following", following, "Tour alerts only, not on your bucket list.", "following") + one("Bands you've seen", mine, "", "seen") + one("Your crew's bands", crewOnly, "Bands your crew has seen or is going to, that you haven't.", "crew") + one("Touring near you", touring, "Bands with upcoming dates near you that you haven't seen yet.", "touring")
     || `<div class="empty"><h3>No bands match</h3><div>Tap <b>Go</b> to look up "${esc(BANDQ.q)}" anyway.</div></div>`;
 }
 document.addEventListener("input", e => { if (e.target.id === "bq") { BANDQ.q = e.target.value; clearTimeout(BANDQ.t); BANDQ.t = setTimeout(drawBands, 120); } });
@@ -130,7 +132,7 @@ function bandClick(t){
     saveBucket(on ? list.filter(b => normBand(b) !== k) : [...list, S.band]).then(() => {}); setTimeout(renderBand, 30); toast(on ? "Off your bucket list" : "On your bucket list"); return true; }
   if (t.hasAttribute("data-bandfollow")) { const k = normBand(S.band), on = follows(S.band, bandAvg(S.band)); const f = (PROFILE.follow || []).filter(b => normBand(b) !== k), off = (PROFILE.followOff || []).filter(x => x !== k);
     if (on) off.push(k); else f.push(S.band);
-    PROFILE.follow = f; PROFILE.followOff = off; cacheProfile(); renderBand(); toast(on ? "Unfollowed" : "Following: new tour dates near you go to your phone");
+    PROFILE.follow = f; PROFILE.followOff = off; cacheProfile(); renderBand(); toast(on ? "Unfollowed" : alertsOn() ? "Following: new tour dates near you go to your phone" : "Following: new dates show in Discover and your Sunday recap");
     updateDoc(doc(fdb, "users", ME.uid), { follow: f, followOff: off }).catch(() => toast("Couldn't save. Check your connection.")); return true; }
   if (t.dataset.bandadd !== undefined) { const r = (S.bandDates || [])[Number(t.dataset.bandadd)]; if (r) openSheetFrom({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t || "" }); return true; }
   if (t.hasAttribute("data-bandmore")) { S.disc.view = "up"; S.disc.q = S.band; S.disc.mode = "all"; S.tab = "disc"; renderTab(); return true; }
@@ -203,7 +205,7 @@ const KIND_ORDER = ["logged", "going", "attended", "rated", "photos", "poster"];
 const FEED_SORTS = [["recent", "Most recent"], ["relevant", "Most relevant"], ["dateDesc", "Show date, newest first"], ["dateAsc", "Show date, oldest first"]];
 function feedItems(){
   const raw = [], dayMs = iso => parse(iso).dt.getTime();
-  const myBands = new Set([...S.shows.flatMap(x => isUpcoming(x) ? [] : counted(x)), ...bucketOf(PROFILE)].map(normBand));
+  const myBands = new Set([...S.shows.flatMap(x => isUpcoming(x) ? [] : counted(x)), ...bucketOf(PROFILE), ...followOf(PROFILE)].map(normBand));
   for (const f of friendList()) for (const s of (f.shows || [])) {
     if (ME && s.addedBy === ME.uid) continue; // shows you put in their log (Crew Family)
     if (!s.date) continue;
@@ -288,10 +290,10 @@ async function fillHomeDiscover(){
   if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="ro">Tour dates load every morning.</div>`; return; }
   const keep = S.disc; S.disc = { ...keep, mode: "foryou", q: "", st: S.home ? "near" : "", g: "", minDates: 1, sameTour: false, showHidden: false, sort: "soon" };
   let res; try { res = buildGroups(); } finally { S.disc = keep; }
-  const list = res.shown, bk = list.filter(g => g.bk), fresh = list.filter(g => g.isNew), pv = list.filter(g => g.pv.length);
+  const list = res.shown, bk = list.filter(g => g.bk), fl = list.filter(g => g.fol), fresh = list.filter(g => g.isNew), pv = list.filter(g => g.pv.length);
   const nums = `<div class="hrow">${[[list.length, "tours for you"], [bk.length, "bucket list"], [fresh.length, "just announced"]].map(([n, l]) => `<div class="hnum"><b class="num">${n}</b><span>${l}</span></div>`).join("")}</div>`;
-  const top = [...bk, ...fresh, ...pv, ...list].filter((g, i, a) => a.indexOf(g) === i).slice(0, 3);
-  box.innerHTML = nums + (top.length ? top.map(g => `<div class="hdline"><span class="ro"><b class="bone">${esc(headline(g.show))}</b> · ${esc(rangeText(g))}</span>${g.bk ? `<span class="chip bkc">Bucket list</span>` : g.isNew ? `<span class="chip up">New</span>` : g.pv.length ? `<span class="chip pvc">Your venue</span>` : ""}</div>`).join("") : `<div class="ro">Nothing new for your bands yet. Add some to your bucket list.</div>`);
+  const top = [...bk, ...fl, ...fresh, ...pv, ...list].filter((g, i, a) => a.indexOf(g) === i).slice(0, 3);
+  box.innerHTML = nums + (top.length ? top.map(g => `<div class="hdline"><span class="ro"><b class="bone">${esc(headline(g.show))}</b> · ${esc(rangeText(g))}</span>${g.bk ? `<span class="chip bkc">Bucket list</span>` : g.fol ? `<span class="chip bkc">Following</span>` : g.isNew ? `<span class="chip up">New</span>` : g.pv.length ? `<span class="chip pvc">Your venue</span>` : ""}</div>`).join("") : `<div class="ro">Nothing new for your bands yet. Add some to your bucket list.</div>`);
 }
 
 

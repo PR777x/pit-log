@@ -191,18 +191,18 @@ async function loadRecent(){
 // "Just announced" (last 2 weeks) for bands in your log or your crew's.
 async function drawJustAnnounced(){
   const recent = await loadRecent(), box = $("#justann"); if (!box) return;
-  const mine = new Set(S.shows.flatMap(lineup).map(normBand)), crewB = new Set(friendList().flatMap(f => (f.shows || []).flatMap(lineup)).map(normBand)), bucket = new Set(bucketOf(PROFILE).map(normBand));
+  const mine = new Set(S.shows.flatMap(lineup).map(normBand)), crewB = new Set(friendList().flatMap(f => (f.shows || []).flatMap(lineup)).map(normBand)), bucket = new Set(bucketOf(PROFILE).map(normBand)), fol = new Set(followOf(PROFILE).map(normBand));
   const MYK = myTourKeys();
   const have = r => S.shows.some(s => s.date === r.d && lineup(s).some(b => r.l.some(x => normBand(x) === normBand(b)))) || onMyTour(MYK, r.l, !!r.c, r.t);
-  const hits = recent.filter(r => r.d >= todayISO && !have(r)).map(r => ({ r, bk: r.l.some(b => bucket.has(normBand(b))), you: r.l.some(b => mine.has(normBand(b))), crew: r.l.some(b => crewB.has(normBand(b))) }))
-    .filter(x => x.bk || x.you || x.crew).sort((a, b) => (b.bk - a.bk) || (b.you - a.you) || b.r.f.localeCompare(a.r.f) || a.r.d.localeCompare(b.r.d)).slice(0, 15);
+  const hits = recent.filter(r => r.d >= todayISO && !have(r)).map(r => ({ r, bk: r.l.some(b => bucket.has(normBand(b))), fol: r.l.some(b => fol.has(normBand(b))), you: r.l.some(b => mine.has(normBand(b))), crew: r.l.some(b => crewB.has(normBand(b))) }))
+    .filter(x => x.bk || x.fol || x.you || x.crew).sort((a, b) => (b.bk - a.bk) || (b.fol - a.fol) || (b.you - a.you) || b.r.f.localeCompare(a.r.f) || a.r.d.localeCompare(b.r.d)).slice(0, 15);
   CAT.list = hits.map(x => catShow({ id: x.r.i, date: x.r.d, lineup: x.r.l, coHead: !!x.r.c, venue: x.r.v, city: x.r.y, tour: x.r.t, url: x.r.u }));
-  box.innerHTML = (recent.length ? `<section class="sect"><h3>Just announced</h3><div class="ro" style="margin:-4px 0 8px">New dates for your bucket list and bands you and your crew have seen. Checked every morning.</div>${hits.length ? hits.map((x, i) => {
+  box.innerHTML = (recent.length ? `<section class="sect"><h3>Just announced</h3><div class="ro" style="margin:-4px 0 8px">New dates for your bucket list, bands you follow, and bands you and your crew have seen. Checked every morning.</div>${hits.length ? hits.map((x, i) => {
     const sh = CAT.list[i], p = parse(sh.date), sup = support(sh);
     return `<div class="bandhit"><button class="prow tap prow-show" data-catadd="${i}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[(p.m||1)-1]} ${p.y}</span>
       <div class="pt"><div class="nm" style="font-size:20px">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.join(" · "))}</div>` : ""}<div class="ro">${esc([sh.venue, sh.city].filter(Boolean).join(" — "))}</div></div></button>
-      <div class="tagrow who"><span class="lbl">${x.bk ? "On your bucket list" : x.you ? "You've seen them" : "Your crew's seen them"}</span>${ticketLink(sh.url)}<button class="chip catadd" data-catadd="${i}">+ Add to my log</button></div></div>`; }).join("")
-    : `<div class="ro">Nothing new in the last two weeks for your bucket list or bands in your log.</div>`}</section>` : "") + `<div id="bkann"></div>`;
+      <div class="tagrow who"><span class="lbl">${x.bk ? "On your bucket list" : x.fol ? "You follow them" : x.you ? "You've seen them" : "Your crew's seen them"}</span>${ticketLink(sh.url)}<button class="chip catadd" data-catadd="${i}">+ Add to my log</button></div></div>`; }).join("")
+    : `<div class="ro">Nothing new in the last two weeks for your bucket list, bands you follow or bands in your log.</div>`}</section>` : "") + `<div id="bkann"></div>`;
   const sale = (await bucketOnSale()).filter(sh => !hits.some(x => x.r.i === sh.id.replace(/^cat_/, "")) && !onMyTour(MYK, lineup(sh), sh.coHead, sh.tour));
   const b2 = $("#bkann"); if (!b2 || !sale.length) return;
   BK.list = sale.slice(0, 10);

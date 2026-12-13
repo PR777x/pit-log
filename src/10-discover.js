@@ -132,13 +132,13 @@ const tourGroupKey = (lu, co) => { const k = lu.map(normBand); return co && k[1]
 const hiddenTours = () => (PROFILE && Array.isArray(PROFILE.hiddenTours) ? PROFILE.hiddenTours : []);
 const venueKey = v => normV(String(v || "").replace(/\(.*?\)/g, ""));
 function discContext(){
-  const bucket = new Set(bucketOf(PROFILE).map(normBand)), past = S.shows.filter(s => !isUpcoming(s));
+  const bucket = new Set(bucketOf(PROFILE).map(normBand)), fol = new Set(followOf(PROFILE).map(normBand)), past = S.shows.filter(s => !isUpcoming(s));
   const mine = new Set(past.flatMap(counted).map(normBand));
   const venues = myVenues();
   const crewSeen = new Map(), crewUp = [];
   for (const f of friendList()) for (const sh of (f.shows || [])) { for (const b of lineup(sh)) if (!crewSeen.has(normBand(b))) crewSeen.set(normBand(b), f.handle); if (isUpcoming(sh)) crewUp.push({ sh, handle: f.handle }); }
   const myUp = new Set(); for (const s of S.shows) if (isUpcoming(s) && lineup(s).length) myUp.add(tourGroupKey(lineup(s), s.coHead));
-  return { bucket, mine, venues, crewSeen, crewUp, myUp, hidden: new Set(hiddenTours().map(h => h.k)) };
+  return { bucket, fol, mine, venues, crewSeen, crewUp, myUp, hidden: new Set(hiddenTours().map(h => h.k)) };
 }
 /* "Venues you've been to" must match the place too, not just the name: there are Fillmores in Philadelphia,
    San Francisco, Detroit and more. Same name (or one containing the other) AND the same city; when a city
@@ -197,7 +197,7 @@ function buildGroups(){
     g.listed = g.dates.reduce((m, x) => x.firstSeen > m ? x.firstSeen : m, "");
     g.pv = g.dates.filter(x => x.pv); g.mine = g.dates.some(x => x.mine) || C.myUp.has(g.key);
     const keys = new Set(g.dates.flatMap(x => lineup(x)).map(normBand));
-    g.bk = [...keys].some(k => C.bucket.has(k)); g.seen = [...keys].some(k => C.mine.has(k));
+    g.bk = [...keys].some(k => C.bucket.has(k)); g.fol = !g.bk && [...keys].some(k => C.fol.has(k)); g.seen = [...keys].some(k => C.mine.has(k));
     g.crewSeen = [...keys].map(k => C.crewSeen.get(k)).find(Boolean) || "";
     g.crewGoing = [...new Set(C.crewUp.filter(x => g.dates.some(dt => dt.date === x.sh.date && lineup(x.sh).some(b => keys.has(normBand(b))))).map(x => x.handle))];
     g.crewInt = friendList().filter(f => (f.interested || []).some(it => it && it.k === g.key)).map(f => f.handle);
@@ -207,8 +207,8 @@ function buildGroups(){
     g.states = [...new Set(g.dates.map(x => (x.city.match(/, ([A-Z]{2})$/) || [])[1]).filter(Boolean))];
     if (C.hidden.has(g.key) && !d.showHidden) { out.hiddenByMe++; continue; }
     if (g.mine && !d.sameTour) { out.hiddenGoing++; continue; }
-    if (d.mode === "foryou" && !(g.bk || g.seen || g.crewSeen || g.crewGoing.length || g.pv.length || g.crewInt.length || g.interested)) continue;
-    if (d.mode === "mine" && !(g.bk || g.seen)) continue;
+    if (d.mode === "foryou" && !(g.bk || g.fol || g.seen || g.crewSeen || g.crewGoing.length || g.pv.length || g.crewInt.length || g.interested)) continue;
+    if (d.mode === "mine" && !(g.bk || g.fol || g.seen)) continue;
     if (d.mode === "seen" && !g.seen) continue;
     if (d.mode === "bucket" && !g.bk) continue;
     // Tour size counts every date in the region, not just the ones left after the state/genre/search filters.
@@ -311,8 +311,8 @@ function drawDiscover0(){
   if (false) notes.push(`<label class="dtour"><input type="checkbox" id="dtour" ${d.sameTour ? "checked" : ""}> Show tours you already have a date for${!d.sameTour ? ` <span class="ro">(${res.hiddenGoing})</span>` : ""}</label>`);
   if (false) notes.push(`<label class="dtour"><input type="checkbox" id="dshowhid" ${d.showHidden ? "checked" : ""}> Show tours you hid${!d.showHidden ? ` <span class="ro">(${res.hiddenByMe})</span>` : ""}</label>`);
   if (!list.length) {
-    const why = { foryou: "For you shows tours by bands on your bucket list, bands you or your crew have seen, and tours stopping at venues you've been to.",
-      mine: "My bands shows tours by bands you've seen or have on your bucket list.", seen: "Seen shows tours by bands you've logged before.",
+    const why = { foryou: "For you shows tours by bands on your bucket list, bands you follow, bands you or your crew have seen, and tours stopping at venues you've been to.",
+      mine: "My bands shows tours by bands you've seen, follow, or have on your bucket list.", seen: "Seen shows tours by bands you've logged before.",
       bucket: "Bucket list shows tours by bands on your bucket list. Add bands on your profile." }[d.mode] || "";
     box.innerHTML = notes.join("") + `<div class="empty"><h3>Nothing here${d.q || d.st || d.g || d.minDates > 1 ? " with those filters" : ""}</h3><div>${esc(why)} ${res.smallTours ? `${res.smallTours} tour${res.smallTours > 1 ? "s have" : " has"} fewer than ${d.minDates} dates. ` : ""}Try All bands or loosen a filter.</div></div>`;
     return;
@@ -322,7 +322,7 @@ function drawDiscover0(){
     const sh = g.show, sup = support(sh), open = DISC.open.has(g.key) || g.dates.length === 1;
     const dates = g.dates.slice().sort((a, b) => (b.pv > 0) - (a.pv > 0) || a.date.localeCompare(b.date));
     const tags = [];
-    if (g.bk) tags.push(`<span class="chip bkc">Bucket list</span>`);
+    if (g.bk) tags.push(`<span class="chip bkc">Bucket list</span>`); else if (g.fol) tags.push(`<span class="chip bkc">Following</span>`);
     if (g.pv.length) tags.push(`<span class="chip pvc" title="${esc(g.pv.map(p => p.venue).join(", "))}">${g.pv.length === 1 ? `Been to ${esc(g.pv[0].venue)}` : `${g.pv.length} venues you know`}</span>`);
     if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => "@" + esc(h)).join(", ")} going</span>`);
     if (g.seen) tags.push(`<span class="chip">Seen them</span>`); else if (g.crewSeen) tags.push(`<span class="chip">@${esc(g.crewSeen)} saw them</span>`);

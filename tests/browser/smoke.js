@@ -17,7 +17,9 @@ require('./run.js')(async (p, shot) => {
     await p.evaluate(() => document.querySelector('.feed').scrollIntoView()); await shot('feed-view');
   });
   await step('you might like', async () => { assert.ok(await has('.ylike [data-likebk="Band 1"]'), 'suggests a 5-skull band from crew with shared taste'); assert.ok(!(await has('[data-likebk="Band 2"]')), 'not their 3-skull band');
-    await p.click('[data-likebk="Band 1"]'); await p.waitForTimeout(400); assert.ok(await p.evaluate(() => window.__STORE['users/me'].bucket.includes('Band 1')), 'on bucket list'); assert.ok(!(await has('[data-likebk="Band 1"]')), 'gone once added'); });
+    await p.click('[data-likebk="Band 1"]'); await p.waitForTimeout(400); assert.ok(await p.evaluate(() => window.__STORE['users/me'].bucket.includes('Band 1')), 'on bucket list'); assert.ok(!(await has('[data-likebk="Band 1"]')), 'gone once added');
+    assert.ok(await has('.ylike [data-likefol="Band 3"]'), 'follow offered'); await p.click('[data-likefol="Band 3"]'); await p.waitForTimeout(400);
+    assert.ok(await p.evaluate(() => (window.__STORE['users/me'].follow || []).includes('Band 3') && !window.__STORE['users/me'].bucket.includes('Band 3')), 'followed, not on bucket list'); assert.ok(!(await has('[data-likefol="Band 3"]')), 'gone once followed'); });
   await step('answer plan', async () => { await p.click('[data-planans="p1|going"]'); await p.waitForTimeout(400);
     assert.strictEqual(await p.evaluate(() => window.__STORE['plans/p1'].answers.me), 'going'); assert.ok(await has('[data-planadd="p1"]'), 'offer to add after Going'); });
   await step('shows', async () => { await p.click('#tab-shows'); await p.waitForTimeout(400); await p.evaluate(() => document.querySelector('[data-lyear="all"]')?.click()); await p.waitForTimeout(300); assert.ok(await has('[data-open="s0"]')); });
@@ -43,12 +45,13 @@ require('./run.js')(async (p, shot) => {
     assert.strictEqual(await p.inputValue('#f-venue'), 'Union Transfer'); assert.strictEqual(await p.inputValue('#f-tour'), 'Fall Tour');
     assert.deepStrictEqual(await p.evaluate(() => [...document.querySelectorAll('.lu-in')].map(x => x.value).filter(Boolean)), ['Dying Wish', 'Knocked Loose', 'Speed']);
     await p.click('#sheetRoot [data-close]'); await p.waitForTimeout(400); if (await has('#sheetRoot .sheet')) await p.evaluate(() => document.querySelector('[data-discard], [data-confirmclose]')?.click()); await p.waitForTimeout(300); });
-  await step('discover tours', async () => { await p.click('#tab-disc'); await p.waitForTimeout(900); assert.ok(await has('.tourcard')); });
+  await step('discover tours', async () => { await p.click('#tab-disc'); await p.waitForTimeout(900); assert.ok(await has('.tourcard'));
+    assert.ok(await p.evaluate(() => [...document.querySelectorAll('.tourcard .chip.bkc')].some(c => c.textContent === 'Following')), 'followed band tagged in Discover'); });
   await step('ask who', async () => { await p.evaluate(() => document.querySelector('[data-dtoggle]')?.click()); await p.waitForTimeout(300); await p.click('[data-dwho]'); await p.waitForTimeout(300);
     assert.ok(await has('#modalRoot .wlist input')); await p.click('#modalRoot .wlist input[value="fr1"]'); await p.click('[data-wasend]'); await p.waitForTimeout(400);
     assert.ok(await p.evaluate(() => Object.entries(window.__STORE).some(([k, v]) => k.startsWith('plans/') && v.by === 'me' && v.crew.includes('fr1'))), 'ask saved'); });
   await step('filters', async () => { await p.click('.dfbtn'); await p.waitForTimeout(300); assert.ok(await has('.dsheet')); await p.click('[data-fdone]'); await p.waitForTimeout(300); });
-  await step('discover bands', async () => { await p.click('[data-dview="bands"]'); await p.waitForTimeout(600); assert.ok(await has('.bandcard')); });
+  await step('discover bands', async () => { await p.click('[data-dview="bands"]'); await p.waitForTimeout(600); assert.ok(await has('.bandcard')); assert.ok(await has('[data-blist="following"]'), 'Following list in Bands'); });
   await step('poster offer tag + accept', async () => {
     await p.click('#tab-shows'); await p.waitForTimeout(400); await p.evaluate(() => document.querySelector('[data-lyear="all"]')?.click()); await p.waitForTimeout(400);
     const card = p.locator('.ticket', { hasText: 'Converge' }).first(); assert.ok(/Poster available/i.test(await card.textContent()));
@@ -144,6 +147,15 @@ require('./run.js')(async (p, shot) => {
     await p.click('#sheetRoot [data-back], #sheetRoot [data-close]').catch(() => p.keyboard.press('Escape')); await p.waitForTimeout(300);
     await p.click('[data-crewback]'); await p.waitForTimeout(300); });
   await step('activity', async () => { await p.click('#bellBtn'); await p.waitForTimeout(400); assert.ok(await has('.inbox')); });
+  await step('profile following', async () => { await p.click('#acct'); await p.click('[data-myprofile]'); await p.waitForTimeout(500);
+    assert.ok(await has('.follow [data-folbk="Band 3"]') && await has('.follow [data-folx="Spiritbox"]'), 'Following list on profile');
+    await p.evaluate(() => document.querySelector('.follow').scrollIntoView()); await shot('following');
+    await p.click('[data-folbk="Band 3"]'); await p.waitForTimeout(400);
+    assert.ok(await p.evaluate(() => window.__STORE['users/me'].bucket.includes('Band 3') && !window.__STORE['users/me'].follow.includes('Band 3')), 'moved to bucket list, no longer followed');
+    assert.ok(!(await has('[data-folbk="Band 3"]')), 'gone from Following'); });
+  await step('hidden suggestions', async () => { await p.click('#acct'); await p.click('[data-msettings]'); await p.waitForTimeout(400); await p.click('[data-setsec="display"]'); await p.waitForTimeout(400);
+    assert.ok(await has('[data-likeun="Band 9"]'), 'hidden band listed'); await p.click('[data-likeun="Band 9"]'); await p.waitForTimeout(400);
+    assert.ok(!(await p.evaluate(() => window.__STORE['users/me'].likeNo.includes('Band 9'))), 'brought back'); assert.ok(!(await has('[data-likeun="Band 9"]')), 'list updated'); await p.click('[data-setsec=""]').catch(() => {}); });
   await step('settings', async () => { await p.click('#acct'); await p.click('[data-msettings]'); await p.waitForTimeout(400); assert.ok(await has('.setmenu')); });
   await step('linked sites', async () => { await p.click('[data-setsec="linked"]'); await p.waitForTimeout(600); assert.ok(await has('#mbBox a[href*="merchbabes.com"]'), 'not linked: link out to MerchBabes'); await shot('linked-off');
     global.MBLINKED = true; await p.click('[data-setsec=""]'); await p.click('[data-setsec="linked"]'); await p.waitForTimeout(600); await shot('linked-on');

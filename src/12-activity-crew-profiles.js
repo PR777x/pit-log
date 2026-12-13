@@ -333,11 +333,40 @@ function profileBlock(p, isMe, f, extra){
 function renderMe(){
   if (!PROFILE) return;
   const tq = S.loaded ? tagInbox().length : 0;
-  $("#view").innerHTML = `<div class="crew">${tq ? `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>` : ""}${profileBlock({ uid: ME.uid, name: PROFILE.name, handle: PROFILE.handle, photo: PROFILE.photoURL, cover: PROFILE.coverURL || "", bio: PROFILE.bio, favBands: favList(PROFILE), favVenue: PROFILE.favVenue || "", shows: S.shows }, true, null, {})}${bucketBlock()}<button class="setgo" data-settings><span><b>Settings</b><span class="ro">Privacy, notifications, email, display, your data</span></span><span class="chev" aria-hidden="true">›</span></button></div>`;
+  $("#view").innerHTML = `<div class="crew">${tq ? `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>` : ""}${profileBlock({ uid: ME.uid, name: PROFILE.name, handle: PROFILE.handle, photo: PROFILE.photoURL, cover: PROFILE.coverURL || "", bio: PROFILE.bio, favBands: favList(PROFILE), favVenue: PROFILE.favVenue || "", shows: S.shows }, true, null, {})}${bucketBlock()}${followBlock()}<button class="setgo" data-settings><span><b>Settings</b><span class="ro">Privacy, notifications, email, display, your data</span></span><span class="chev" aria-hidden="true">›</span></button></div>`;
   drawBucketShows();
 }
 /* ---------- Bucket list: bands you want to see. New dates for them show up in Just announced and the Sunday recap. ---------- */
 const bucketOf = p => (p && Array.isArray(p.bucket) ? p.bucket.filter(Boolean) : []);
+/* Bands you follow by hand (from You might like or a band page): tour alerts only, no bucket list. Bands rated 4+
+   are followed automatically for phone alerts, but only these show in Discover, Just announced and Following. */
+const followOf = p => { if (!p || !Array.isArray(p.follow)) return []; const off = new Set(p.followOff || []), bk = new Set(bucketOf(p).map(normBand));
+  return p.follow.filter(b => b && !off.has(normBand(b)) && !bk.has(normBand(b))); };
+const alertsOn = () => !!(PROFILE && PROFILE.pushOn) || (typeof pushOnHere === "function" && pushOnHere());
+function followBlock(){
+  const list = followOf(PROFILE); if (!list.length) return "";
+  const where = alertsOn() ? "New tour dates near you go to your phone, and show up in Discover and your Sunday recap." : "New tour dates near you show up in Discover and your Sunday recap.";
+  return `<section class="sect follow"><h3>Following <span class="lbl">${list.length}</span></h3>
+    <div class="ro" style="margin:-4px 0 10px">Bands you want to keep an eye on without putting them on your bucket list. ${where}</div>
+    ${alertsOn() || typeof pushSupported !== "function" || !pushSupported() ? "" : `<div class="tagrow" style="margin-bottom:10px"><button class="btn sm" data-pushon>Get them on your phone too</button></div>`}
+    <div class="fol-list">${list.map(b => `<div class="folrow"><button type="button" class="linkbtn folname" data-bandp="${esc(b)}">${esc(b)}</button>
+      <button type="button" class="btn sm" data-folbk="${esc(b)}" aria-label="Move ${esc(b)} to your bucket list">→ Bucket list</button>
+      <button type="button" class="ylx" data-folx="${esc(b)}" aria-label="Unfollow ${esc(b)}">✕</button></div>`).join("")}</div></section>`;
+}
+async function saveFollow(v){
+  Object.assign(PROFILE, v); cacheProfile(); if (S.tab === "me") renderMe(); else if (S.tab === "home") renderHome();
+  try { await updateDoc(doc(fdb, "users", ME.uid), v); } catch (e) { handleWriteErr(e); }
+}
+document.addEventListener("click", e => {
+  const x = e.target.closest && e.target.closest("[data-folx],[data-folbk]"); if (!x) return;
+  if (x.dataset.folx) { const name = x.dataset.folx, k = normBand(name), old = { follow: (PROFILE.follow || []).slice(), followOff: (PROFILE.followOff || []).slice() };
+    saveFollow({ follow: old.follow.filter(b => normBand(b) !== k), followOff: [...old.followOff.filter(o => o !== k), k].slice(-300) });
+    toastUndo(`Unfollowed ${name}`, () => saveFollow(old)); return; }
+  const name = x.dataset.folbk, list = bucketOf(PROFILE);
+  if (list.length >= 50) { toast("Bucket list is full (50 bands)"); return; }
+  if (!list.some(b => normBand(b) === normBand(name))) saveBucket([...list, name]);
+  toast(`${name} moved to your bucket list`);
+});
 function bucketBlock(){
   const list = bucketOf(PROFILE);
   const seen = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(normBand)), going = new Set(S.shows.filter(isUpcoming).flatMap(lineup).map(normBand));
@@ -392,9 +421,12 @@ async function drawBucketShows(){
     (list.length ? onSaleRows(BK.list, "data-bkcat") + (list.length > 20 ? `<div class="ro">and ${list.length - 20} more</div>` : "")
       : `<div class="ro">No dates on sale near you yet for these bands. You'll see them here (and in your Sunday recap) as soon as they're announced.</div>`);
 }
+// A band added to the bucket list stops being "followed": the bucket list already covers its alerts.
 async function saveBucket(list){
+  const fk = new Set(list.map(normBand)), fol = Array.isArray(PROFILE.follow) ? PROFILE.follow : [], nf = fol.filter(b => !fk.has(normBand(b))), patch = { bucket: list };
+  if (nf.length !== fol.length) { PROFILE.follow = nf; patch.follow = nf; }
   PROFILE.bucket = list; cacheProfile(); if (S.tab === "me") renderMe();
-  try { await updateDoc(doc(fdb, "users", ME.uid), { bucket: list }); } catch (e) { console.warn(e); toast("Couldn't save your bucket list. Check your connection."); }
+  try { await updateDoc(doc(fdb, "users", ME.uid), patch); } catch (e) { console.warn(e); toast("Couldn't save your bucket list. Check your connection."); }
 }
 function addBucket(){
   const inp = $("#bk-in"); if (!inp) return;
@@ -415,7 +447,19 @@ const selectRow = (key, label, help, opts, val) => `<label class="setrow"><span 
   <select data-setting="${key}" aria-label="${esc(label)}">${opts.map(([v, l]) => `<option value="${v}" ${val === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
 // Settings live on their own screen: a short menu, and one section at a time.
 const SET_SECS = [["privacy", "Privacy", "Who sees each part of your log"], ["push", "Phone notifications", "Tags, comments, show day and more"], ["notify", "Email", "Daily digest and Sunday recap"],
-  ["display", "Display", "Default views, area, currency, distance"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["linked", "Linked sites", "MerchBabes"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
+  ["display", "Display", "Default views, area, currency, distance, hidden suggestions"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["linked", "Linked sites", "MerchBabes"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
+// Bands hidden from You might like (✕), with a way to bring each one back.
+function hiddenLikes(){
+  const list = (PROFILE.likeNo || []).filter(Boolean); if (!list.length) return "";
+  return `<div class="setrow likehid"><span class="st"><b>Hidden suggestions</b><span class="ro">Bands you told You might like to stop suggesting. Bring one back and it can be suggested again.</span>
+    <span class="tagrow">${list.slice().reverse().map(b => `<span class="chip">${esc(b)}<button class="bkx" data-likeun="${esc(b)}" aria-label="Suggest ${esc(b)} again">↺</button></span>`).join("")}</span></span></div>`;
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest && e.target.closest("[data-likeun]"); if (!b) return;
+  const name = b.dataset.likeun, list = (PROFILE.likeNo || []).filter(x => normBand(x) !== normBand(name));
+  PROFILE.likeNo = list; cacheProfile(); rerenderSettingsish(); toast(`${name} can be suggested again`);
+  try { await updateDoc(doc(fdb, "users", ME.uid), { likeNo: list }); } catch (err) { handleWriteErr(err); }
+});
 function settingsBody(id){
   const set = MY();
   if (id === "privacy") return `<div class="ro" style="margin:4px 0 10px">Choose who sees each part of your log. Family only means people you've linked with Crew Family. Public covers your whole crew today, and anyone on Pit Log if public profiles are added later.</div>
@@ -442,7 +486,7 @@ function settingsBody(id){
       selectRow("emailTags", "Include tags", "When someone tags you on a show, in the digest.", [["on", "Include"], ["off", "Leave out"]], set.emailTags),
       selectRow("emailReminders", "Include show reminders", "Sent 7 days and 1 day before a show, listing every show you have in the next week.", [["on", "Include"], ["off", "Leave out"]], set.emailReminders),
       selectRow("emailNews", "News from Pit Log", "The occasional email about big new features. Rare.", [["on", "Email me"], ["off", "Off"]], set.emailNews),
-      selectRow("emailWeekly", "Weekly recap", "Sunday mornings: open crew requests, your upcoming shows, crew going too, and new tour announcements for your bucket list and bands you've seen.", [["on", "Email me"], ["off", "Off"]], set.emailWeekly)].join("");
+      selectRow("emailWeekly", "Weekly recap", "Sunday mornings: open crew requests, your upcoming shows, crew going too, and new tour announcements for your bucket list, bands you follow and bands you've seen.", [["on", "Email me"], ["off", "Off"]], set.emailWeekly)].join("");
   if (id === "display") return [
       selectRow("defaultView", "Shows opens to", "", [["list", "List"], ["cal", "Calendar"]], set.defaultView),
       selectRow("defaultSort", "Default sort", "", Object.entries(SORTS), set.defaultSort),
@@ -451,6 +495,7 @@ function settingsBody(id){
       selectRow("currency", "Currency", "", [["$", "$ Dollar"], ["€", "€ Euro"], ["£", "£ Pound"]], set.currency),
       selectRow("distance", "Distance", "", [["mi", "Miles"], ["km", "Kilometers"]], set.distance)].join("")
       + `<div class="setrow"><span class="st"><b>Discover area</b><span class="ro">${S.home ? esc(S.home.zip ? `${S.home.place || S.home.zip}, ${S.home.state} · within ${radiusLabel(S.home.radius)}` : `${S.home.state}`) : "Not set. Discover shows every state we cover."}</span></span><button class="btn sm" data-homearea2>${S.home ? "Change" : "Set"}</button></div>`
+      + hiddenLikes()
       + `<div class="ro" style="margin-top:12px">How your name shows on tags is under <button class="linkbtn" data-editprofile>Edit profile</button>.</div>`;
   if (id === "data") return `<div class="ro" style="margin:4px 0 10px">Download a backup of every show you've logged.</div>
       <div class="tagrow"><button class="btn" data-backup>Download my data</button><button class="btn" data-csv>Download as a spreadsheet (CSV)</button></div>

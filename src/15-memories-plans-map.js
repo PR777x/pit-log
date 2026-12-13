@@ -241,7 +241,8 @@ document.addEventListener("mouseover", e => { const w = e.target.closest && e.ta
 
 /* ---------- You might like: bands your crew rates highly, from crew who rate the same bands highly as you ----------
    A person's score for a band = their per-band ratings for it, or the show rating when it was the headliner.
-   Crew who share at least one 4+ band with you suggest their other 4+ bands you haven't seen and aren't on your bucket list. */
+   Crew who share at least one 4+ band with you suggest their other 4+ bands you haven't seen, aren't on your bucket list
+   and don't follow. Each card: + Bucket list (want to see them), Follow (tour alerts only, the middle ground), or ✕. */
 function bandScores(shows){
   const per = new Map(), head = new Map(), add = (m, b, v) => { const k = normBand(b), e = m.get(k) || { name: b, sum: 0, n: 0 }; e.sum += v; e.n++; m.set(k, e); };
   for (const s of shows || []) { if (!s.date || isUpcoming(s)) continue;
@@ -253,7 +254,7 @@ function bandScores(shows){
 const LIKE_HI = 4;
 function youMightLike(){
   if (!ME || !S.loaded) return [];
-  const mine = bandScores(S.shows), seen = new Set(), no = new Set((PROFILE.likeNo || []).map(normBand)), bucket = new Set(bucketOf(PROFILE).map(normBand));
+  const mine = bandScores(S.shows), seen = new Set(), no = new Set((PROFILE.likeNo || []).map(normBand)), bucket = new Set([...bucketOf(PROFILE), ...followOf(PROFILE)].map(normBand));
   for (const s of S.shows) for (const b of (isUpcoming(s) ? lineup(s) : counted(s))) seen.add(normBand(b));
   const myHi = new Set([...mine].filter(([, e]) => e.r >= LIKE_HI).map(([k]) => k));
   if (!myHi.size) return [];
@@ -290,12 +291,22 @@ function likeSection(){
       return `<div class="ylc"><button type="button" class="ylname" data-bandp="${esc(c.name)}"><b>${esc(c.name)}</b>
         <span class="ro">${w.tour ? `Toured with ${esc(w.both)}${w.n > 1 ? ` (${w.n} tours)` : ""}${more ? ` +${more}` : ""}, a band you rate 4+` : `@${esc(w.f.handle)}${more ? ` +${more}` : ""} <span class="skulls">${[1,2,3,4,5].map(i => SKULLV(w.r, i)).join("")}</span> · you both love ${esc(w.both)}`}</span></button>
         <span class="ylbtns"><button type="button" class="btn sm red" data-likebk="${esc(c.name)}" aria-label="Add ${esc(c.name)} to your bucket list">+ Bucket list</button>
+        <button type="button" class="btn sm ghost" data-likefol="${esc(c.name)}" aria-label="Follow ${esc(c.name)}: new tour dates near you go to your phone">☆ Follow</button>
         <button type="button" class="ylx" data-likeno="${esc(c.name)}" aria-label="Don't suggest ${esc(c.name)} again">✕</button></span></div>`; }).join("")}</div></section>`;
 }
 // Carousel: arrows step one card; the counter follows swipes.
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-ylgo]"); if (!b) return; const r = $("#ylrow"); if (r) r.scrollBy({ left: Number(b.dataset.ylgo) * r.clientWidth, behavior: "smooth" }); });
 document.addEventListener("scroll", e => { const r = e.target; if (!r || r.id !== "ylrow") return; const n = r.children.length, i = Math.min(n, Math.round(r.scrollLeft / Math.max(1, r.clientWidth)) + 1), pos = $(".ylpos");
   if (pos) pos.textContent = `${i} / ${n}`; r.closest(".ylike").querySelectorAll("[data-ylgo]").forEach(x => { x.disabled = Number(x.dataset.ylgo) < 0 ? i <= 1 : i >= n; }); }, true);
+// Follow: the middle ground between Bucket list and ✕. New tour dates near you go to your phone; the band leaves You might like.
+async function likeFollow(name){
+  const k = normBand(name), old = { follow: (PROFILE.follow || []).slice(), followOff: (PROFILE.followOff || []).slice() };
+  if (old.follow.some(b => normBand(b) === k)) return;
+  const next = { follow: [...old.follow, name].slice(-300), followOff: old.followOff.filter(x => x !== k) };
+  const put = async v => { Object.assign(PROFILE, v); cacheProfile(); if (S.tab === "home") renderHome(); try { await updateDoc(doc(fdb, "users", ME.uid), v); } catch (e) { handleWriteErr(e); } };
+  toastUndo(alertsOn() ? `Following ${name}: new tour dates near you go to your phone` : `Following ${name}: new dates show in Discover and your Sunday recap`, () => put(old));
+  await put(next);
+}
 async function likeHide(name){
   const old = (PROFILE.likeNo || []).slice(), list = [...old.filter(x => normBand(x) !== normBand(name)), name].slice(-300);
   PROFILE.likeNo = list; cacheProfile(); if (S.tab === "home") renderHome();
@@ -303,8 +314,9 @@ async function likeHide(name){
   try { await updateDoc(doc(fdb, "users", ME.uid), { likeNo: list }); } catch (e) { handleWriteErr(e); }
 }
 document.addEventListener("click", e => {
-  const a = e.target.closest && e.target.closest("[data-likebk],[data-likeno]"); if (!a || a.closest("#modalRoot")) return;
+  const a = e.target.closest && e.target.closest("[data-likebk],[data-likeno],[data-likefol]"); if (!a || a.closest("#modalRoot")) return;
   if (a.dataset.likeno) return likeHide(a.dataset.likeno);
+  if (a.dataset.likefol) return likeFollow(a.dataset.likefol);
   const name = a.dataset.likebk, list = bucketOf(PROFILE);
   if (list.some(b => normBand(b) === normBand(name))) return;
   if (list.length >= 50) { toast("Bucket list is full (50 bands)"); return; }

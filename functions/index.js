@@ -458,15 +458,18 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
     for (const s of allMine) if (s.date >= today && L.lineup(s).length) { const lu = L.lineup(s); myTours.add(tourKey(lu, s.coHead)); myTours.add("h:" + C.normBand(lu[0])); if (s.tour && C.normBand(s.tour).length >= 4) myTours.add("t:" + C.normBand(s.tour)); }
     const onMyTour = (lu, co, tour) => myTours.has(tourKey(lu, co)) || myTours.has("h:" + C.normBand(lu[0] || "")) || (!!tour && myTours.has("t:" + C.normBand(tour)));
     const bucket = new Set((Array.isArray(u.data().bucket) ? u.data().bucket : []).map(C.normBand).filter(Boolean));
+    // ...and bands they follow by hand (tour alerts without the bucket list), which come next.
+    const folOff = new Set(Array.isArray(u.data().followOff) ? u.data().followOff : []);
+    const follow = new Set((Array.isArray(u.data().follow) ? u.data().follow : []).map(C.normBand).filter(k => k && !folOff.has(k) && !bucket.has(k)));
     // Only shows in reach: the person's area (their state, plus neighbors when they'll travel 40+ miles), or the
     // original region when they haven't set one. Every state is in the catalog now.
     const home = await db.doc(`users/${uid}/prefs/home`).get().then(d => d.exists ? d.data() : null).catch(() => null);
     const reach = new Set(home && home.state ? C.near(String(home.state).toUpperCase(), home.radius) : C.STATES);
     const inReach = city => reach.has(C.stateOf(city) || "PA");
-    const announced = recent.filter(r => inReach(r.y) && r.f >= weekAgo && r.d >= today && r.l.some(b => myBands.has(C.normBand(b)) || bucket.has(C.normBand(b))))
+    const announced = recent.filter(r => inReach(r.y) && r.f >= weekAgo && r.d >= today && r.l.some(b => myBands.has(C.normBand(b)) || bucket.has(C.normBand(b)) || follow.has(C.normBand(b))))
       .filter(r => !allMine.some(s => L.sameShow(s, { date: r.d, lineup: r.l, venue: r.v })) && !onMyTour(r.l, !!r.c, r.t))
-      .map(r => ({ r, bk: r.l.some(b => bucket.has(C.normBand(b))) })).sort((a, b) => (b.bk - a.bk) || a.r.d.localeCompare(b.r.d))
-      .slice(0, 8).map(({ r, bk }) => ({ ...L.showSummary({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y }), url: r.u, note: bk ? "On your bucket list" : "" }));
+      .map(r => ({ r, bk: r.l.some(b => bucket.has(C.normBand(b))), fl: r.l.some(b => follow.has(C.normBand(b))) })).sort((a, b) => (b.bk - a.bk) || (b.fl - a.fl) || a.r.d.localeCompare(b.r.d))
+      .slice(0, 8).map(({ r, bk, fl }) => ({ ...L.showSummary({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y }), url: r.u, note: bk ? "On your bucket list" : fl ? "You follow them" : "" }));
     // Bucket list bands with dates already on sale (announced before this week, or before the catalog started).
     const onSale = [];
     if (bucket.size) {
