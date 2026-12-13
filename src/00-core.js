@@ -1,8 +1,9 @@
 // Pit Log — Firebase edition
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { VENUES } from "./venues.js?v=142";
+const APP_V = "142"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -28,14 +29,68 @@ const DB_ID = "pit-log"; // Firestore database ID (created as "pit-log", not "(d
    no offline copy and plain HTTP requests instead of a streaming connection. Safe mode is used for a day after
    your shows fail to load (another Pit Log tab or installed-app window holding the offline copy, or a work or
    school network that blocks streaming). See the slow-load check in startApp. */
+/* Phones keep the offline copy for one tab only. Sharing it across tabs makes every tab coordinate through the
+   browser's storage on each change, which is slow on iPhone, and on a phone Pit Log is nearly always one tab or the
+   home-screen app. A second tab simply works without the offline copy. Computers keep the shared one. */
+const ON_PHONE = /iphone|ipad|ipod|android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const DB_SAFE = (() => { try { return Number(localStorage.getItem("pitlog.dbSafe") || 0) > Date.now(); } catch (_) { return false; } })();
 let fdb;
 try { fdb = DB_SAFE ? initializeFirestore(app, { localCache: memoryLocalCache(), experimentalForceLongPolling: true }, DB_ID)
-  : initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }, DB_ID); }
+  : initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: ON_PHONE ? persistentSingleTabManager({ forceOwnership: false }) : persistentMultipleTabManager() }) }, DB_ID); }
 catch (_) { fdb = initializeFirestore(app, { experimentalForceLongPolling: true }, DB_ID); }
 const storage = getStorage(app);
 
 const $ = s => document.querySelector(s);
+/* Lazy chunks: rarely used screens (admin, share images, Year in review) are separate files (lazy-<name>.min.js),
+   loaded the first time they're needed, so the app itself is smaller to download and start. Built by tools/split.js. */
+const LAZY = {}, LAZY_DONE = {};
+const lazy = n => LAZY[n] || (LAZY[n] = import(`./lazy-${n}.min.js?v=${APP_V}`).then(m => (LAZY_DONE[n] = m)).catch(e => { delete LAZY[n]; throw e; }));
+/* Long lists draw a screenful at a time; the "Show more" button at the end loads the next batch by itself once you
+   scroll near it (each button is watched once, even if a redraw keeps the same button). */
+const AUTO_MORE = new WeakSet();
+function autoMore(sel){ const b = $(sel); if (!b || AUTO_MORE.has(b) || !("IntersectionObserver" in window)) return; AUTO_MORE.add(b);
+  const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); if (b.isConnected) b.click(); } }, { rootMargin: "700px" }); io.observe(b); }
+/* ---------- Update only what changed ----------
+   Background updates (your crew's data arriving or changing) used to rebuild the whole screen. During those redraws
+   the screen is patched instead: the new HTML is compared with what's there and only the differences are applied, so
+   pictures don't reload, carousels and inner scroll positions stay put and there's far less work for the phone.
+   Nodes are matched by id or by their data-open / data-gkey / data-tband / data-key / data-bandp key, else by position.
+   An element marked data-async is filled in later by its own code, so a patch leaves what it already shows alone. */
+const IH = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
+const morphKey = n => n.nodeType === 1 ? (n.id || n.getAttribute("data-key") || n.getAttribute("data-open") || n.getAttribute("data-gkey") || n.getAttribute("data-tband") || n.getAttribute("data-bandp") || null) : null;
+function morphNode(a, b){
+  if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  for (const at of [...a.attributes]) if (!b.hasAttribute(at.name)) a.removeAttribute(at.name);
+  for (const at of b.attributes) if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
+  if (a.hasAttribute("data-async") && a.childNodes.length) return;
+  const tag = a.tagName;
+  if (tag === "TEXTAREA") { if (document.activeElement !== a && a.value !== b.value) a.value = b.value; return; }
+  morphKids(a, b);
+  if (tag === "INPUT" && document.activeElement !== a) { const v = b.getAttribute("value") || ""; if (a.type !== "checkbox" && a.type !== "radio" && a.type !== "file" && a.value !== v) a.value = v; a.checked = b.hasAttribute("checked"); }
+  if (tag === "SELECT") { const o = [...b.options].find(x => x.hasAttribute("selected")); if (o && a.value !== o.value) a.value = o.value; }
+}
+function morphKids(a, b){
+  const keyed = new Map(); for (const c of a.childNodes) { const k = morphKey(c); if (k && !keyed.has(k)) keyed.set(k, c); }
+  let cur = a.firstChild;
+  for (const nb of [...b.childNodes]) {
+    const k = morphKey(nb); let m = null;
+    if (k) { m = keyed.get(k) || null; if (m && m.tagName !== nb.tagName) m = null; if (m) keyed.delete(k); }
+    else if (cur && !morphKey(cur) && cur.nodeType === nb.nodeType && (cur.nodeType !== 1 || cur.tagName === nb.tagName)) m = cur;
+    if (!m) { a.insertBefore(nb, cur); continue; }
+    if (m === cur) cur = cur.nextSibling; else a.insertBefore(m, cur);
+    morphNode(m, nb);
+  }
+  while (cur) { const nx = cur.nextSibling; a.removeChild(cur); cur = nx; }
+}
+function morphHTML(el, html){ const t = document.createElement("template"); IH.set.call(t, html); morphKids(el, t.content); }
+// Run a redraw with innerHTML writes inside #view turned into patches (only for the duration of fn).
+function patchRender(fn){
+  const view = $("#view"); if (!view) return fn();
+  Object.defineProperty(Element.prototype, "innerHTML", { configurable: true, enumerable: IH.enumerable, get(){ return IH.get.call(this); },
+    set(h){ if (this.isConnected && (this === view || view.contains(this))) morphHTML(this, h); else IH.set.call(this, h); } });
+  try { return fn(); } finally { Object.defineProperty(Element.prototype, "innerHTML", IH); }
+}
+const lazyFail = e => { console.warn("lazy", e); toast("Couldn't load that. Check your connection and try again.", 3500); };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];

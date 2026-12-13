@@ -713,11 +713,23 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
   // 35. Show index: one short doc per person, rebuilt when missing, kept in step after that
   { store.set("users/ix/shows/a", { date: "2025-01-01", lineup: ["Converge", "Botch"], venue: "UT", city: "Philadelphia, PA", rating: 4, photos: [{ url: "x" }], notes: "private-ish", ticket: 40 });
     await F.updateShowIndex("ix", "a", store.get("users/ix/shows/a"));
-    let ix = store.get("users/ix/meta/showIndex"); assert.strictEqual(ix.v, 1); assert.deepStrictEqual(ix.s.a.lineup, ["Converge", "Botch"]); assert.strictEqual(ix.s.a.np, 1);
+    let ix = store.get("users/ix/meta/showIndex"); assert.strictEqual(ix.v, 2); assert.deepStrictEqual(ix.s.a.lineup, ["Converge", "Botch"]); assert.strictEqual(ix.s.a.np, 1);
     assert.ok(!("notes" in ix.s.a) && !("ticket" in ix.s.a), "short form leaves out notes and spend");
     store.set("users/ix/shows/b", { date: "2026-02-02", lineup: ["Gojira"] }); await F.updateShowIndex("ix", "b", store.get("users/ix/shows/b"));
     ix = store.get("users/ix/meta/showIndex"); assert.ok(ix.s.a && ix.s.b, "added");
     await F.updateShowIndex("ix", "a", null); ix = store.get("users/ix/meta/showIndex"); assert.ok(!ix.s.a && ix.s.b, "deleted"); }
+  // 35b. v2 keeps festival details; the nightly backfill builds missing or v1 indexes and leaves current ones alone
+  { const bill = Array.from({ length: 12 }, (_, i) => "Fest Band " + i);
+    store.set("users/ix/shows/f", { date: "2025-06-01", endDate: "2025-06-03", fest: true, festName: "Sonic Temple", lineup: bill, watched: ["Fest Band 2", "Fest Band 9"], bandDay: { "Fest Band 2": "2025-06-01" } });
+    await F.updateShowIndex("ix", "f", store.get("users/ix/shows/f")); const e = store.get("users/ix/meta/showIndex").s.f;
+    assert.strictEqual(e.lineup.length, 12, "festival keeps the whole bill"); assert.deepStrictEqual(e.watched, ["Fest Band 2", "Fest Band 9"]); assert.ok(e.fest && e.festName === "Sonic Temple" && e.bandDay["Fest Band 2"]);
+    store.set("users/bf1", { name: "A" }); store.set("users/bf1/shows/x", { date: "2024-01-01", lineup: ["Polaris"] });
+    store.set("users/bf2", { name: "B" }); store.set("users/bf2/meta/showIndex", { v: 1, s: {} }); store.set("users/bf2/shows/y", { date: "2024-02-01", lineup: ["Currents"] });
+    const before = store.get("users/ix/meta/showIndex").at;
+    const n = await F.runIndexBackfill(1000);
+    assert.ok(store.get("users/bf1/meta/showIndex").s.x && store.get("users/bf2/meta/showIndex").v === 2 && store.get("users/bf2/meta/showIndex").s.y, "missing and v1 rebuilt");
+    assert.strictEqual(store.get("users/ix/meta/showIndex").at, before, "current index left alone"); assert.ok(n >= 2);
+    for (const k of ["users/bf1", "users/bf1/shows/x", "users/bf1/meta/showIndex", "users/bf2", "users/bf2/shows/y", "users/bf2/meta/showIndex", "users/ix/shows/f"]) store.delete(k); }
 
   // 36. Moderation: suspend turns off sign-in and closes their reports; unsuspend turns it back on
   { store.set("users/bad", { name: "Bad", handle: "bad" }); store.set("reports/r1", { by: "vic", target: "bad", reason: "Spam", at: { toMillis: () => 5 } });

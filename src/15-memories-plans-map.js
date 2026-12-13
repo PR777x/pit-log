@@ -383,6 +383,7 @@ document.addEventListener("click", e => {
 
 /* ---------- Site-wide banner (posted from the admin page) ---------- */
 let ANNOUNCE = null;
+const setAnnounce = v => { ANNOUNCE = v; }; // the admin chunk posts the banner
 async function loadAnnounce(){
   try { const d = await getDoc(doc(fdb, "config", "announce")); ANNOUNCE = d.exists() ? d.data() : null; } catch (_) { ANNOUNCE = null; }
   drawAnnounce();
@@ -450,3 +451,16 @@ function restorePlace2(){
 let placeT = 0;
 addEventListener("scroll", () => { clearTimeout(placeT); placeT = setTimeout(savePlace, 250); }, { passive: true });
 addEventListener("pagehide", savePlace); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") savePlace(); });
+
+/* ---------- Admin entry (the admin page itself is the lazy chunk "admin") ---------- */
+const ADM = { data: null, err: "", tab: "overview", sort: "last", open: "", run: null, res: {}, showNone: false, q: "", arm: "", nudged: {}, busy: "", showHandled: {} };
+try { ADM.tab = localStorage.getItem("pitlog.admTab") || "overview"; } catch (_) {}
+const admPulseCount = () => { const p = FEAT.pulse; return p ? (p.setlists ? 1 : 0) + (p.reports || 0) + (p.errors ? 1 : 0) + (p.caps ? 1 : 0) + (p.dupShows ? 1 : 0) + (p.tourAsks || 0) : 0; };
+function renderAdmin(fresh){
+  if (LAZY_DONE.admin) return LAZY_DONE.admin.renderAdminNow(fresh);
+  $("#view").innerHTML = `<div class="wload" style="padding:30px 0"><div class="spin"></div><div class="ro">Opening admin…</div></div>`;
+  lazy("admin").then(m => { if (S.tab === "admin") m.renderAdminNow(fresh); }).catch(lazyFail);
+}
+// Until the admin chunk is loaded, its own click handler isn't there yet, so open it from here.
+document.addEventListener("click", e => { if (LAZY_DONE.admin) return; const t = e.target.closest && e.target.closest("[data-admin]"); if (!t) return;
+  S.tab = "admin"; renderTab(); window.scrollTo(0, 0); });

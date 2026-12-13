@@ -202,7 +202,7 @@ async function drawJustAnnounced(){
     return `<div class="bandhit"><button class="prow tap prow-show" data-catadd="${i}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[(p.m||1)-1]} ${p.y}</span>
       <div class="pt"><div class="nm" style="font-size:20px">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.join(" · "))}</div>` : ""}<div class="ro">${esc([sh.venue, sh.city].filter(Boolean).join(" — "))}</div></div></button>
       <div class="tagrow who"><span class="lbl">${x.bk ? "On your bucket list" : x.fol ? "You follow them" : x.you ? "You've seen them" : "Your crew's seen them"}</span>${ticketLink(sh.url)}<button class="chip catadd" data-catadd="${i}">+ Add to my log</button></div></div>`; }).join("")
-    : `<div class="ro">Nothing new in the last two weeks for your bucket list, bands you follow or bands in your log.</div>`}</section>` : "") + `<div id="bkann"></div>`;
+    : `<div class="ro">Nothing new in the last two weeks for your bucket list, bands you follow or bands in your log.</div>`}</section>` : "") + `<div id="bkann" data-async></div>`;
   const sale = (await bucketOnSale()).filter(sh => !hits.some(x => x.r.i === sh.id.replace(/^cat_/, "")) && !onMyTour(MYK, lineup(sh), sh.coHead, sh.tour));
   const b2 = $("#bkann"); if (!b2 || !sale.length) return;
   BK.list = sale.slice(0, 10);
@@ -280,7 +280,7 @@ function renderHome(){
     `<div class="hrow">${big(up.length, "coming up")}${big(thisYear.length, "seen in " + yr)}${big(past.length, "all time")}</div>` +
     (last ? `<div class="hlast"><span class="lbl">Last show</span> <b>${esc(headline(last))}</b> <span class="ro">${esc(fmtDate(last.date))}</span> ${skulls(Number(last.rating) || 0)}</div>` : ""), "All shows");
   // Discover (filled in after the catalog loads)
-  const disc = card("disc", "Discover", `<div id="hdisc"><div class="ro">Checking new tour dates…</div></div>`, "Find shows");
+  const disc = card("disc", "Discover", `<div id="hdisc" data-async><div class="ro">Checking new tour dates…</div></div>`, "Find shows");
   // Stats (this year, falling back to all time)
   const base = thisYear.length ? thisYear : past, lbl = thisYear.length ? yr : "all time";
   const bands = counts(base.flatMap(counted)), venues = counts(base.map(s => s.venue || "")).filter(v => v.name);

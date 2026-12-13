@@ -8,6 +8,10 @@ require('./run.js')(async (p, shot) => {
   await step('home', async () => { assert.ok(await has('.home, .kpis, #view')); await p.waitForTimeout(800);
     assert.ok(await has('.otd [data-otd="s9"]'), 'on this day card'); assert.ok(await has('.plans [data-planans="p1|going"]'), "who's in card");
     assert.ok(await p.evaluate(() => /10th show/.test(document.querySelector('.fmile')?.textContent || '')), 'feed milestone'); });
+  await step('background update patches, not rebuilds', async () => {
+    await p.evaluate(() => { window.__keep = document.querySelector('#view .ylike') || document.querySelector('#view .hcard'); document.querySelector('#ylrow') && (document.querySelector('#ylrow').scrollLeft = 0); });
+    await p.evaluate(() => { window.__STORE['users/fr1'].name = 'Dana Q'; window.__fireAll(); }); await p.waitForTimeout(600);
+    assert.ok(await p.evaluate(() => window.__keep && window.__keep.isConnected), 'same elements kept after a crew update'); });
   await step('feed events and sort', async () => {
     const t = await p.textContent('.feed'); assert.ok(/rated/.test(t) && /Rated Band/.test(t), 'rating event'); assert.ok(/added 1 photo from/.test(t), 'photos event');
     await p.selectOption('[data-feedsortsel]', 'dateAsc'); await p.waitForTimeout(300);
@@ -131,6 +135,10 @@ require('./run.js')(async (p, shot) => {
     await p.click('.psub [data-venuep]'); await p.waitForSelector('.venuep'); const txt = await p.textContent('.venuep');
     assert.ok(/Nights here/.test(txt) && /Directions/.test(txt), txt.slice(0, 200)); await shot('venue-view'); await p.click('[data-venueback]');
   });
+  await step('lazy share + year in review', async () => {
+    await p.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-wrapped', ''); document.body.appendChild(b); b.click(); b.remove(); });
+    await p.waitForSelector('#modalRoot .wrapped', { timeout: 8000 }); await p.waitForTimeout(1500); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+    await p.evaluate(() => { const r = document.querySelector('#modalRoot'); if (r) r.innerHTML = ''; }); });
   await step('vault', async () => { await p.click('#tab-vault'); await p.waitForTimeout(500); });
   await step('stats all', async () => { await p.click('#tab-stats'); await p.waitForTimeout(400); await p.click('[data-statv="all"]'); await p.waitForTimeout(300); assert.ok(await p.evaluate(() => /Songs heard live/.test(document.body.innerText))); assert.ok(await p.evaluate(() => /Firsts and streaks/.test(document.body.innerText)), 'firsts and streaks'); });
   await step('venue map', async () => { await p.click('[data-statv="map"]'); await p.waitForTimeout(800); assert.ok(await has('#vmap.fake-map'));

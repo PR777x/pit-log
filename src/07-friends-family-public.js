@@ -208,7 +208,7 @@ function friendLight(f){
     f.raw = [...m.values()]; applyPrivacy(f); f.loaded = true; f.err = ""; rerenderSoft(); };
   f.unsub = onSnapshot(doc(fdb, "users", uid, "meta", "showIndex"), snap => {
     const d = snap.exists() ? snap.data() : null;
-    if (!d || d.v !== 1 || !d.s) { friendFull(f); return; }
+    if (!d || !(d.v >= 1) || !d.s) { friendFull(f); return; } // v1 or v2 (v2 adds festival fields)
     f.idx = Object.entries(d.s).map(([id, x]) => ({ id, photos: [], merch: [], ...x, light: true })); merge();
   }, () => friendFull(f));
   const recent = (field, val, mp) => onSnapshot(query(collection(fdb, "users", uid, "shows"), where(field, ">=", val)), snap => {
@@ -237,7 +237,10 @@ function syncFriends(){
    your crew lands too). Redraw once per burst instead of once per update: every redraw rebuilds the whole screen. */
 let SOFT_T = 0;
 function rerenderSoft(){ updateCrewBadge(); if (SOFT_T) return; SOFT_T = setTimeout(rerenderSoftNow, 120); }
-function rerenderSoftNow(){ SOFT_T = 0; if (S.tab === "search") return; if (S.open || LB || $("#modalRoot").innerHTML) return; if (S.tab !== "vault") renderTab(); }
+function rerenderSoftNow(){ SOFT_T = 0; if (S.tab === "search") return; if (S.open || LB || $("#modalRoot").innerHTML) return; if (S.tab !== "vault") { if (MORPH_TABS.has(S.tab)) patchRender(renderTab); else renderTab(); } }
+// Tabs whose background redraws are patched in place (see patchRender). Others still rebuild: their screens set
+// things up on specific elements after drawing (maps, croppers, charts).
+const MORPH_TABS = new Set(["home", "shows", "crew", "me", "disc"]);
 
 async function sendRequest(raw){
   const h = String(raw||"").trim().replace(/^@/, "").toLowerCase();

@@ -197,7 +197,7 @@ function renderCrew(){
   let html = `<div class="crew">
     <section class="me-slim">${avatar(PROFILE.photoURL, PROFILE.name)}<div class="pt"><div class="nm">${esc(PROFILE.name || "You")}</div><button type="button" class="hd linkbtn" data-copyhandle aria-label="Copy your username">@${esc(PROFILE.handle)}</button></div>
       <button class="btn ghost sm" data-myprofile2>Profile</button><button class="btn red sm" data-crewadd>+ Add</button></section>
-    <div id="pymk">${pymkBlock()}</div>`;
+    <div id="pymk" data-async>${pymkBlock()}</div>`;
   if (inc.length) html += `<section class="sect"><h3>Requests <span class="lbl">${inc.length}</span></h3><div class="plist">${inc.map(r => { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)}</div></div>
       <button class="btn red" data-accept="${esc(r.id)}">Accept</button><button class="btn ghost" data-decline="${esc(r.id)}">Decline</button></div>`; }).join("")}</div></section>`;
@@ -360,7 +360,7 @@ function bucketBlock(){
     ${list.length ? `<div class="tagrow bklist">${list.map((b, i) => { const k = normBand(b), st = going.has(k) ? "going" : seen.has(k) ? "seen" : "";
       return `<span class="chip bk ${st}">${st === "seen" ? "✓ " : ""}${esc(b)}${st === "going" ? ` <i>got tickets</i>` : st === "seen" ? ` <i>seen</i>` : ""}<button class="bkx" data-bkdel="${i}" aria-label="Remove ${esc(b)}">×</button></span>`; }).join("")}</div>`
       : `<div class="ro">Nothing yet. Try the bands you keep missing.</div>`}
-    ${list.length ? `<div id="bkshows"></div>` : ""}</section>`;
+    ${list.length ? `<div id="bkshows" data-async></div>` : ""}</section>`;
 }
 // Every announced date on sale for your bucket list bands, not just this week's (so nothing is missed),
 // but only within your Discover area (ZIP + how far you'll travel), the same reach Discover uses.
@@ -610,7 +610,7 @@ async function saveSetting(key, val){
   PROFILE.settings = { ...(PROFILE.settings || {}), [key]: val }; cacheProfile();
   if (key === "defaultView") { S.showView = val; try { localStorage.setItem("pitlog.showView", val); } catch (_) {} }
   if (key === "defaultSort") { S.sort = val; try { localStorage.setItem("pitlog.sort", val); } catch (_) {} }
-  if (key === "crewDefault") { S.crewOn = val === "on"; if (S.crewOn) ensureCrewFull(); try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} }
+  if (key === "crewDefault") { S.crewOn = val === "on"; try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} }
   try { await updateDoc(doc(fdb, "users", ME.uid), { ["settings." + key]: val }); toast("Saved"); schedulePublish(); }
   catch (e) { handleWriteErr(e); }
 }

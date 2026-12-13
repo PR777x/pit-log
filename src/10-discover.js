@@ -3,7 +3,7 @@
    A card is flagged when the tour plays a venue you've been to; expanding it lists the dates with
    those venues first. Tours you already have a date for are hidden by default, and any tour can be
    hidden for good ("Don't show this tour"), which is saved to your profile so it sticks after refreshes. */
-const DISC = { months: null, data: new Map(), meta: null, split: false, states: null, groups: [], open: new Set(), limit: 60 };
+const DISC = { months: null, data: new Map(), meta: null, split: false, states: null, groups: [], open: new Set(), limit: 25 };
 S.disc = { mode: "foryou", q: "", st: "", g: "", sort: "listed", minDates: 1, sameTour: false, showHidden: false };
 const DMODES = [["all", "All bands"], ["foryou", "For you"], ["mine", "My bands"], ["seen", "Seen"], ["bucket", "Bucket list"]];
 try {
@@ -267,7 +267,7 @@ function discFilters(){
     if (b.dataset.fst !== undefined) { d.st = b.dataset.fst; d.stSet = true; save("pitlog.discSt", d.st); refresh(); }
     else if (b.dataset.fsort) { d.sort = b.dataset.fsort; save("pitlog.discSort", d.sort); refresh(); }
     else if (b.dataset.fg !== undefined) { d.g = b.dataset.fg; save("pitlog.discG", d.g); refresh(); }
-    else if (b.dataset.fmin) { d.minDates = Number(b.dataset.fmin) || 1; save("pitlog.discMin", String(d.minDates)); DISC.limit = 60; refresh(); }
+    else if (b.dataset.fmin) { d.minDates = Number(b.dataset.fmin) || 1; save("pitlog.discMin", String(d.minDates)); DISC.limit = 25; refresh(); }
     else if (b.hasAttribute("data-freset")) { d.st = S.home ? "near" : ""; d.sort = "listed"; d.g = ""; d.minDates = 1; d.sameTour = false; d.showHidden = false; ["pitlog.discSort", "pitlog.discG", "pitlog.discMin", "pitlog.discTour"].forEach(k => save(k, "")); save("pitlog.discSt", d.st); refresh(); }
     else if (b.hasAttribute("data-fhome")) { root.innerHTML = ""; root.onclick = null; homeAreaModal(); }
     else if (b.hasAttribute("data-fdone")) { root.innerHTML = ""; root.onclick = null; }
@@ -302,7 +302,7 @@ function restorePlace(){
   const d = c.getBoundingClientRect().top - a.top; if (Math.abs(d) > 1) window.scrollBy({ top: d, behavior: "instant" });
 }
 for (const ev of ["wheel", "touchmove", "keydown"]) addEventListener(ev, () => { KEEP.a = null; }, { passive: true });
-function drawDiscover(){ drawDiscover0(); restorePlace(); }
+function drawDiscover(){ drawDiscover0(); restorePlace(); autoMore("[data-dmore]"); }
 function drawDiscover0(){
   const box = $("#dres"); if (!box || S.tab !== "disc") return;
   if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="empty"><h3>No tours yet</h3><div>Upcoming shows from Ticketmaster load every morning. Check back after the next update.</div></div>`; return; }
@@ -375,10 +375,10 @@ document.addEventListener("click", e => {
   const t = e.target.closest && e.target.closest("[data-dfilters],[data-dmode],[data-dst],[data-homearea],[data-dmore],[data-dadd],[data-dtoggle],[data-dhide],[data-dunhide],[data-dint],[data-dallmonths]"); if (!t || S.tab !== "disc") return;
   if (t.matches("[data-dmore],[data-dtoggle],[data-dint],[data-dunhide]")) keepPlace(t); else if (t.matches("[data-dhide]")) keepPlace(t, "next"); else KEEP.a = null;
   if (t.hasAttribute("data-dfilters")) { discFilters(); return; }
-  if (t.dataset.dmode) { S.disc.mode = t.dataset.dmode; try { localStorage.setItem("pitlog.discMode", S.disc.mode); } catch (_) {} document.querySelectorAll("[data-dmode]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); DISC.limit = 60; drawDiscover(); }
+  if (t.dataset.dmode) { S.disc.mode = t.dataset.dmode; try { localStorage.setItem("pitlog.discMode", S.disc.mode); } catch (_) {} document.querySelectorAll("[data-dmode]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); DISC.limit = 25; drawDiscover(); }
   else if (t.hasAttribute("data-homearea")) homeAreaModal();
   else if (t.dataset.dst !== undefined) { S.disc.st = t.dataset.dst; S.disc.stSet = true; try { localStorage.setItem("pitlog.discSt", S.disc.st); } catch (_) {} document.querySelectorAll("[data-dst]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-pressed", b === t); }); const box = $("#dres"); if (box && discKeys().some(k => !DISC.data.has(k))) box.innerHTML = `<div class="ro">Loading tours…</div>`; loadDiscover().then(drawDiscover); }
-  else if (t.hasAttribute("data-dmore")) { DISC.limit += 60; drawDiscover(); }
+  else if (t.hasAttribute("data-dmore")) { DISC.limit += 40; drawDiscover(); }
   else if (t.hasAttribute("data-dallmonths")) { DISC.allMonths = true; const box = $("#dres"); if (box) box.insertAdjacentHTML("beforeend", `<div class="ro">Loading later months…</div>`); loadDiscover().then(drawDiscover); }
   else if (t.dataset.dtoggle !== undefined) { const g = DISC.groups[Number(t.dataset.dtoggle)]; if (!g) return; DISC.open.has(g.key) ? DISC.open.delete(g.key) : DISC.open.add(g.key); drawDiscover(); }
   else if (t.dataset.dint !== undefined) { const g = DISC.groups[Number(t.dataset.dint)]; if (g) toggleInterested(g); }
@@ -390,7 +390,7 @@ document.addEventListener("input", e => { if (e.target.id === "dq") { S.disc.q =
 document.addEventListener("change", e => {
   if (S.tab !== "disc") return;
   if (e.target.id === "dg") { S.disc.g = e.target.value; try { localStorage.setItem("pitlog.discG", S.disc.g); } catch (_) {} drawDiscover(); }
-  if (e.target.id === "dmin") { S.disc.minDates = Number(e.target.value) || 1; try { localStorage.setItem("pitlog.discMin", String(S.disc.minDates)); } catch (_) {} DISC.limit = 60; drawDiscover(); }
+  if (e.target.id === "dmin") { S.disc.minDates = Number(e.target.value) || 1; try { localStorage.setItem("pitlog.discMin", String(S.disc.minDates)); } catch (_) {} DISC.limit = 25; drawDiscover(); }
   if (e.target.id === "dsort") { S.disc.sort = e.target.value; try { localStorage.setItem("pitlog.discSort", S.disc.sort); } catch (_) {} drawDiscover(); }
   if (e.target.id === "dtour") { S.disc.sameTour = e.target.checked; try { localStorage.setItem("pitlog.discTour", S.disc.sameTour ? "1" : ""); } catch (_) {} drawDiscover(); }
   if (e.target.id === "dshowhid") { S.disc.showHidden = e.target.checked; drawDiscover(); }

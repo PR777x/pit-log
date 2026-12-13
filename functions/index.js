@@ -1202,10 +1202,16 @@ module.exports.underCap = underCap; module.exports.CAPS = CAPS;
 /* ---------- Show index: one small doc per person with every show in short form ----------
    Crew members read this one doc instead of every show doc, and only load full shows when they need them
    (opening someone's profile or a show, or turning on Crew shows). Rebuilt from scratch when missing. */
-const IDX_FIELDS = ["date", "endDate", "venue", "city", "tour", "rating", "coHead", "unsure", "addedAt", "linkId", "poster", "ticketUrl"];
+// v2 adds festival fields (fest, festName, watched, bandDay and the full bill), so crew festivals count right without
+// loading the full show. Older v1 indexes are rebuilt on the next write, or by the nightly showIndexBackfill.
+const IDX_V = 2;
+const IDX_FIELDS = ["date", "endDate", "venue", "city", "tour", "rating", "coHead", "unsure", "addedAt", "linkId", "poster", "ticketUrl", "fest", "festName"];
 function showIndexEntry(s){
   const o = {}; for (const k of IDX_FIELDS) if (s[k] != null && s[k] !== "") o[k] = typeof s[k] === "string" ? s[k].slice(0, 160) : s[k];
-  o.lineup = (Array.isArray(s.lineup) ? s.lineup : []).slice(0, 8).map(x => String(x).slice(0, 80));
+  const fest = !!(s.fest || (s.endDate && s.endDate > s.date));
+  o.lineup = (Array.isArray(s.lineup) ? s.lineup : []).slice(0, fest ? 80 : 8).map(x => String(x).slice(0, 80));
+  if (fest && Array.isArray(s.watched) && s.watched.length) o.watched = s.watched.slice(0, 80);
+  if (fest && s.bandDay && typeof s.bandDay === "object") o.bandDay = s.bandDay;
   if (s.bandRatings && typeof s.bandRatings === "object") o.bandRatings = s.bandRatings;
   if (Array.isArray(s.taggedUids) && s.taggedUids.length) { o.taggedUids = s.taggedUids.slice(0, 30); o.tagged = (s.tagged || []).slice(0, 30); }
   if (Array.isArray(s.wentWith) && s.wentWith.length) o.wentWith = s.wentWith.slice(0, 30);
@@ -1215,15 +1221,26 @@ function showIndexEntry(s){
 async function rebuildShowIndex(uid){
   const all = await db.collection(`users/${uid}/shows`).get(), m = {};
   for (const d of all.docs) m[d.id] = showIndexEntry(d.data());
-  await db.doc(`users/${uid}/meta/showIndex`).set({ v: 1, s: m, n: all.size, at: Date.now() });
+  await db.doc(`users/${uid}/meta/showIndex`).set({ v: IDX_V, s: m, n: all.size, at: Date.now() });
   return all.size;
 }
 async function updateShowIndex(uid, showId, after){
   const ref = db.doc(`users/${uid}/meta/showIndex`), cur = await ref.get();
-  if (!cur.exists || cur.data().v !== 1) return rebuildShowIndex(uid);
+  if (!cur.exists || cur.data().v !== IDX_V) return rebuildShowIndex(uid);
   await ref.set({ s: { [showId]: after ? showIndexEntry(after) : FieldValue.delete() }, at: Date.now() }, { merge: true });
 }
-module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowIndex = rebuildShowIndex; module.exports.showIndexEntry = showIndexEntry;
+/* Nightly: anyone whose index is missing or out of date (people who haven't logged a show since it was added) gets one,
+   so their crew loads one small doc for them instead of every show. A few hundred people a night. */
+async function runIndexBackfill(limit = 300){
+  const users = await db.collection("users").get(); let built = 0;
+  for (const u of users.docs) { if (built >= limit) break;
+    const cur = await db.doc(`users/${u.id}/meta/showIndex`).get();
+    if (cur.exists && cur.data().v === IDX_V) continue;
+    await rebuildShowIndex(u.id); built++; }
+  return built;
+}
+exports.showIndexBackfill = onSchedule({ schedule: "47 3 * * *", timeZone: "America/New_York", timeoutSeconds: 540 }, async () => { const n = await runIndexBackfill(); logger.info(`show index backfill: ${n}`); });
+module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowIndex = rebuildShowIndex; module.exports.showIndexEntry = showIndexEntry; module.exports.runIndexBackfill = runIndexBackfill; module.exports.IDX_V = IDX_V;
 
 // Band page "Toured with": about 20 setlist.fm calls per band, against setlist.fm's daily allowance, so each
 // band's answer is kept for 30 days and new lookups are capped at 30 bands a day for the whole site.

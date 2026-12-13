@@ -100,9 +100,9 @@ function renderShows(){
     : `<div class="empty"><h3>Nothing matches</h3><div>Try another band, venue or name${S.listYear !== "all" ? `, or <button class="linkbtn" data-lyear="all">search all years</button>` : ""}.</div></div>`;
   else {
     const counts = {}; for (const s of list) { const g = groupOf(s).join("|"); counts[g] = (counts[g]||0) + 1; }
-    // Long lists draw 80 cards at a time; more load as you scroll to the end.
-    const lkey = [S.listYear, S.filter, S.sort, q, S.crewOn].join("|"); if (S.listKey !== lkey) { S.listKey = lkey; S.listN = 80; }
-    const shown = list.slice(0, S.listN || 80);
+    // Long lists draw 30 cards first (quick on phones), then 60 more each time you scroll near the end.
+    const lkey = [S.listYear, S.filter, S.sort, q, S.crewOn].join("|"); if (S.listKey !== lkey) { S.listKey = lkey; S.listN = 30; }
+    const shown = list.slice(0, S.listN || 30);
     let lastKey = null; html += `<div class="list${S.lview === "wall" ? " wall" : ""}">`;
     for (const s of shown) {
       const [g, sub] = groupOf(s), key = g + "|" + sub;
@@ -113,7 +113,7 @@ function renderShows(){
     if (list.length > shown.length) html += `<button class="btn ghost dmore" data-listmore>Show more (${list.length - shown.length} left)</button>`;
   }
   $("#view").innerHTML = html;
-  const more = $("[data-listmore]"); if (more && "IntersectionObserver" in window) { const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); if (more.isConnected) more.click(); } }, { rootMargin: "600px" }); io.observe(more); }
+  autoMore("[data-listmore]");
 }
 
 /* ---------- Vault tab ---------- */
