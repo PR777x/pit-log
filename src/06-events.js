@@ -150,7 +150,8 @@ document.addEventListener("keydown", e => {
 });
 // Swipe between items in the viewer
 let tx = null;
-document.addEventListener("touchstart", e => { if (LB && e.target.closest(".lbimg") && !e.target.closest("video")) tx = e.touches[0].clientX; }, { passive: true });
+// Not while a photo is zoomed in or being pinched: then the finger is panning the photo.
+document.addEventListener("touchstart", e => { if (LB && e.touches.length === 1 && e.target.closest(".lbimg") && !e.target.closest("video") && !e.target.closest(".zoomed")) tx = e.touches[0].clientX; else tx = null; }, { passive: true });
 document.addEventListener("touchend", e => { if (tx === null || !LB) return; const dx = e.changedTouches[0].clientX - tx; tx = null;
   if (dx > 50 && LB.i > 0) { LB.i--; LB.confirm=false; drawLB(); } else if (dx < -50 && LB.i < LB.list.length-1) { LB.i++; LB.confirm=false; drawLB(); } }, { passive: true });
 

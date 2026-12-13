@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=140";
+import { VENUES } from "./venues.js?v=141";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -1717,8 +1717,8 @@ function drawLB(){
   const lu = lineup(s), bands = e.it.bands || [], ppl = (e.it.people || []), owner = e.owner || (ME && ME.uid);
   const rot = Number(e.it.rot) || 0, rs = rot ? ` style="transform:rotate(${rot}deg)" class="rot${rot}"` : "";
   const media = e.it.type === "video"
-    ? `<video src="${src(e.it.id)}" controls playsinline preload="metadata"${e.it.thumb ? ` poster="${esc(src(e.it.thumb))}"` : ""}${rs}></video>`
-    : `<img src="${src(e.it.id)}" alt="">`;
+    ? `<video src="${src(e.it.id)}" data-zoom controls playsinline preload="metadata"${e.it.thumb ? ` poster="${esc(src(e.it.thumb))}"` : ""}${rs}></video>`
+    : `<img src="${src(e.it.id)}" alt="" data-zoom>`;
   const pplShown = ppl.filter(p => !mediaDeclined(p.uid, owner, s.id));
   const crewRow = tagEditable ? mediaCrew(s) : [];
   $("#lbRoot").innerHTML = `<div class="lightbox" role="dialog" aria-modal="true" aria-label="Media viewer">
@@ -1859,7 +1859,7 @@ function openTicket(showId, i){
   if (t.type === "pdf") { window.open(t.url, "_blank", "noopener"); return; }
   const root = $("#modalRoot");
   root.innerHTML = `<div class="modal tixview" role="dialog" aria-modal="true" aria-label="Saved ticket copy"><div class="tixbox"><div class="tixtop"><span class="lbl">${esc(headline(s || {}))} · saved copy ${(i || 0) + 1} of ${list.length}</span><button class="btn ghost sm" data-tixclose>Close</button></div>
-    <div class="tixwarn">${esc(TIX_NOTE)}</div><img src="${esc(t.url)}" alt="Saved ticket copy">
+    <div class="tixwarn">${esc(TIX_NOTE)}</div><img src="${esc(t.url)}" alt="Saved ticket copy" data-zoom>
     ${list.length > 1 ? `<div class="tagrow">${list.map((_, j) => `<button class="chip${j === (i || 0) ? " on" : ""}" data-tixgo="${j}">Ticket ${j + 1}</button>`).join("")}</div>` : ""}</div></div>`;
   root.onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.hasAttribute("data-tixclose")) { root.innerHTML = ""; root.onclick = null; } else if (b.dataset.tixgo) openTicket(showId, Number(b.dataset.tixgo)); };
 }
@@ -1935,6 +1935,46 @@ function ptsAdd(i){
   openSheet(g[0]); setTimeout(() => { if (draft && draft.id === g[0]) handleFiles("photos", g[1]); }, 120);
 }
 document.addEventListener("change", e => { if (e.target.id !== "ptsFiles") return; const files = [...(e.target.files || [])]; e.target.value = ""; photosToShows(files); });
+
+/* ---------- Pinch to zoom on photos, videos and saved tickets ----------
+   The app itself doesn't zoom (viewport meta + touch-action), so screens stay put. Media marked data-zoom gets its own
+   pinch-zoom: two fingers to zoom (up to 5×), one finger to pan while zoomed, double-tap to jump to 2.5× and back. */
+const ZOOM = new WeakMap();
+const zoomOf = el => { let z = ZOOM.get(el); if (!z) { z = { s: 1, x: 0, y: 0, base: el.style.transform || "" }; ZOOM.set(el, z); } return z; };
+function zoomSet(el, z){
+  const r = el.getBoundingClientRect(), w = r.width / z.s, h = r.height / z.s, mx = (z.s - 1) * w / 2, my = (z.s - 1) * h / 2;
+  if (z.s <= 1.02) { z.s = 1; z.x = 0; z.y = 0; } else { z.x = Math.max(-mx, Math.min(mx, z.x)); z.y = Math.max(-my, Math.min(my, z.y)); }
+  el.style.transform = (z.s > 1 ? `translate(${z.x}px,${z.y}px) scale(${z.s}) ` : "") + z.base;
+  el.classList.toggle("zoomed", z.s > 1);
+}
+let ZG = null, ZTAP = { t: 0, x: 0, y: 0 };
+const zMid = t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 }), zDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+document.addEventListener("touchstart", e => {
+  const el = e.target.closest && e.target.closest("[data-zoom]"); if (!el) { ZG = null; return; }
+  const z = zoomOf(el), r = el.getBoundingClientRect(), c = { x: r.left + r.width / 2 - z.x, y: r.top + r.height / 2 - z.y };
+  if (e.touches.length === 2) { e.preventDefault(); ZG = { el, pinch: true, d0: zDist(e.touches), m0: zMid(e.touches), s0: z.s, x0: z.x, y0: z.y, c }; return; }
+  if (e.touches.length === 1) {
+    const t = e.touches[0], now = Date.now();
+    if (now - ZTAP.t < 300 && Math.hypot(t.clientX - ZTAP.x, t.clientY - ZTAP.y) < 30 && !e.target.closest("video")) { // double-tap
+      e.preventDefault(); ZTAP.t = 0;
+      if (z.s > 1) z.s = 1; else { const s = 2.5; z.x = (c.x - t.clientX) * (s - 1); z.y = (c.y - t.clientY) * (s - 1); z.s = s; }
+      zoomSet(el, z); ZG = null; return; }
+    ZTAP = { t: now, x: t.clientX, y: t.clientY };
+    ZG = z.s > 1 ? { el, pinch: false, p0: { x: t.clientX, y: t.clientY }, x0: z.x, y0: z.y } : null;
+  }
+}, { passive: false });
+document.addEventListener("touchmove", e => {
+  if (!ZG) return; const z = zoomOf(ZG.el);
+  if (ZG.pinch && e.touches.length === 2) { e.preventDefault();
+    const s = Math.max(1, Math.min(5, ZG.s0 * zDist(e.touches) / ZG.d0)), m = zMid(e.touches);
+    // keep the spot that was under your fingers under them
+    z.x = m.x - ZG.c.x - s * (ZG.m0.x - ZG.c.x - ZG.x0) / ZG.s0; z.y = m.y - ZG.c.y - s * (ZG.m0.y - ZG.c.y - ZG.y0) / ZG.s0; z.s = s; zoomSet(ZG.el, z); }
+  else if (!ZG.pinch && e.touches.length === 1 && z.s > 1) { e.preventDefault(); z.x = ZG.x0 + e.touches[0].clientX - ZG.p0.x; z.y = ZG.y0 + e.touches[0].clientY - ZG.p0.y; zoomSet(ZG.el, z); }
+}, { passive: false });
+document.addEventListener("touchend", e => { if (ZG && e.touches.length === 0) { zoomSet(ZG.el, zoomOf(ZG.el)); ZG = null; } }, { passive: true });
+// iPhone Safari ignores user-scalable=no; its pinch gestures are stopped here (media zoom above uses touch events).
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("gesturechange", e => e.preventDefault());
 /* ---------- Events ---------- */
 document.addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) return;
@@ -2087,7 +2127,8 @@ document.addEventListener("keydown", e => {
 });
 // Swipe between items in the viewer
 let tx = null;
-document.addEventListener("touchstart", e => { if (LB && e.target.closest(".lbimg") && !e.target.closest("video")) tx = e.touches[0].clientX; }, { passive: true });
+// Not while a photo is zoomed in or being pinched: then the finger is panning the photo.
+document.addEventListener("touchstart", e => { if (LB && e.touches.length === 1 && e.target.closest(".lbimg") && !e.target.closest("video") && !e.target.closest(".zoomed")) tx = e.touches[0].clientX; else tx = null; }, { passive: true });
 document.addEventListener("touchend", e => { if (tx === null || !LB) return; const dx = e.changedTouches[0].clientX - tx; tx = null;
   if (dx > 50 && LB.i > 0) { LB.i--; LB.confirm=false; drawLB(); } else if (dx < -50 && LB.i < LB.list.length-1) { LB.i++; LB.confirm=false; drawLB(); } }, { passive: true });
 
@@ -3025,6 +3066,56 @@ document.addEventListener("toggle", e => { const d = e.target; if (!d || !d.data
 /* Following a band: new tour dates near you as a phone alert. Bands you rate 4+ skulls are followed unless you unfollow them. */
 function bandAvg(name){ const k = normBand(name); const r = S.shows.filter(s => !isUpcoming(s)).map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean); return r.length ? r.reduce((a, b) => a + b, 0) / r.length : 0; }
 function follows(name, avg){ const k = normBand(name); if ((PROFILE.followOff || []).includes(k)) return false; return (PROFILE.follow || []).some(b => normBand(b) === k) || (avg || 0) >= 4; }
+/* ---------- Follow and Bucket list: one control, everywhere a band shows up ----------
+   Bucket list is an elevated Follow: it gets everything Follow does (new tour dates near you, in Discover, Just
+   announced, the Sunday recap and on your phone), plus the top spot in those lists and the On sale now tracker.
+   States: "" (neither), "follow", "bucket". Follow tap: on/off (from Bucket list it turns both off).
+   Bucket list tap: on, or off back down to Follow. Bands rated 4+ skulls count as followed until you unfollow them. */
+function trackOf(name, avg){ const k = normBand(name);
+  if (bucketOf(PROFILE).some(b => normBand(b) === k)) return "bucket";
+  return follows(name, avg == null ? bandAvg(name) : avg) ? "follow" : ""; }
+function trackBtns(name, v, avg){
+  const st = trackOf(name, avg), f = st !== "", b = st === "bucket", n = esc(name);
+  const fl = b ? "★ Following" : f ? "★ Following" : "☆ Follow", bl = b ? "✓ Bucket list" : "+ Bucket list";
+  if (v === "mini") return `<span class="track mini" data-tband="${n}" data-tv="mini" role="group" aria-label="${n}">
+    <button type="button" class="tkb${f ? " on" : ""}${b ? " inc" : ""}" data-trk="follow" aria-pressed="${f}" aria-label="${f ? "Unfollow" : "Follow"} ${n}"><i>${f ? "★" : "☆"}</i><span>${f ? "Following" : "Follow"}</span></button>
+    <button type="button" class="tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${b ? "Take " + n + " off your bucket list" : "Add " + n + " to your bucket list"}"><i>${b ? "✓" : "+"}</i><span>Bucket</span></button></span>`;
+  return `<span class="track" data-tband="${n}" data-tv="${v || "full"}" role="group" aria-label="${n}">
+    <button type="button" class="btn sm tkb${f ? " on" : ""}${b ? " inc" : ""}" data-trk="follow" aria-pressed="${f}">${fl}</button>
+    <button type="button" class="btn sm tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}">${bl}</button></span>`;
+}
+const TRACK_HELP = "Follow: new tour dates near you. Bucket list: the same, plus top of every list and the On sale now tracker.";
+async function setTrack(name, next, quiet){
+  const k = normBand(name), old = { bucket: bucketOf(PROFILE).slice(), follow: (PROFILE.follow || []).slice(), followOff: (PROFILE.followOff || []).slice() };
+  const was = trackOf(name);
+  let bucket = old.bucket.filter(b => normBand(b) !== k), follow = old.follow.filter(b => normBand(b) !== k), off = old.followOff.filter(x => x !== k);
+  if (next === "bucket") { if (bucket.length >= 50) { toast("Bucket list is full (50 bands)"); return; } bucket.push(name); }
+  else if (next === "follow") follow.push(name);
+  else off.push(k); // neither: also stops the automatic follow for bands rated 4+
+  const v = { bucket, follow: follow.slice(-300), followOff: off.slice(-300) };
+  const put = async val => { Object.assign(PROFILE, val); cacheProfile(); refreshTrack(name);
+    try { await updateDoc(doc(fdb, "users", ME.uid), val); } catch (e) { handleWriteErr(e); } };
+  await put(v);
+  if (quiet) return;
+  const where = alertsOn() ? "New tour dates near you go to your phone" : "New dates show in Discover and your Sunday recap";
+  const msg = next === "bucket" ? `${name} is on your bucket list. ${where}.` : next === "follow" ? (was === "bucket" ? `${name} is off your bucket list. Still following.` : `Following ${name}. ${where}.`)
+    : was === "bucket" ? `${name} is off your bucket list and unfollowed` : `Unfollowed ${name}`;
+  toastUndo(msg, () => put(old));
+}
+// Redraw every control for that band in place (keeps scroll), then the screens whose lists depend on it.
+function refreshTrack(name){
+  const k = normBand(name);
+  document.querySelectorAll(".track[data-tband]").forEach(el => { if (normBand(el.dataset.tband) !== k) return; const w = document.createElement("span"); w.innerHTML = trackBtns(el.dataset.tband, el.dataset.tv); el.replaceWith(w.firstElementChild); });
+  if (S.tab === "me") renderMe(); else if (S.tab === "home") renderHome(); else if (S.tab === "band" && normBand(S.band) === k) renderBand();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-trk]"); if (!b) return; const box = b.closest(".track"); if (!box) return;
+  e.preventDefault(); e.stopPropagation();
+  const name = box.dataset.tband, st = trackOf(name);
+  if (b.dataset.trk === "follow") setTrack(name, st ? "" : "follow");
+  else setTrack(name, st === "bucket" ? "follow" : "bucket");
+}, true);
+
 function renderBand(){
   const name = S.band || "", k = normBand(name);
   const has = s => (isUpcoming(s) ? lineup(s) : counted(s)).some(b => normBand(b) === k);
@@ -3054,8 +3145,8 @@ function renderBand(){
         <div class="bmeta">${I ? esc([I.origin, I.formed ? (I.ended ? `${I.formed}–${I.ended === "yes" ? "" : I.ended}` : `since ${I.formed}`) : ""].filter(Boolean).join(" · ")) : `<span class="ro">Looking them up…</span>`}</div>
         ${I && I.genres && I.genres.length ? `<div class="tagrow">${I.genres.map(g => `<span class="chip dim">${esc(g)}</span>`).join("")}</div>` : ""}</div></section>
     <div class="tagrow">${link(spotifyUrl(name) && (I && I.links && I.links.spotify || spotifyUrl(name)), "▶ Spotify")}${I && I.links ? link(I.links.site, "Website") + link(I.links.instagram, "Instagram") + link(I.links.bandcamp, "Bandcamp") + link(I.links.youtube, "YouTube") : ""}
-      <button class="chip${inBucket ? " bkc" : ""}" data-bandbucket>${inBucket ? "✓ On your bucket list" : "+ Bucket list"}</button>${!inBucket && (seen.length || followOf(PROFILE).some(b => normBand(b) === k)) ? `<button class="chip${follows(name, avgB) ? " bkc" : ""}" data-bandfollow aria-pressed="${follows(name, avgB)}" title="New tour dates near you go to your phone">${follows(name, avgB) ? "★ Following" : "☆ Follow"}</button>` : ""}</div>
-    ${seen.length && follows(name, avgB) && !(PROFILE.follow || []).some(b => normBand(b) === k) ? `<div class="ro bfollow">Following because you rated them ${fmtRating(avgB)}. New tour dates near you go to your phone.</div>` : ""}
+</div>
+    <div class="btrack">${trackBtns(name, "full", avgB)}<div class="ro">${!inBucket && seen.length && follows(name, avgB) && !(PROFILE.follow || []).some(b => normBand(b) === k) ? `Following because you rated them ${fmtRating(avgB)}. ` : ""}${TRACK_HELP}</div></div>
     ${I && I.about ? `<section class="sect"><h3>About</h3><p class="babout">${esc(I.about)}</p>${I.wiki ? `<div class="ro">From <a href="${esc(I.wiki)}" target="_blank" rel="noopener">Wikipedia</a>${I.image ? `, photo ${I.imageCredit === "your Vault" ? "from your Vault" : "via " + esc(I.imageCredit || "Wikimedia Commons")}` : ""}.</div>` : ""}</section>` : ready && !I.found ? `<div class="ro" style="margin-top:8px">No profile found for this band yet.</div>` : ""}
     <section class="sect"><h3>You and ${esc((I && I.name) || name)}</h3>
       ${seen.length || coming.length ? `<div class="tiles">${tile("Times seen", seen.length)}${tile("As headliner", head)}${tile("First seen", seen.length ? parse(seen[seen.length - 1].date).y : "–")}${tile("Your rating", avgB ? fmtRating(avgB) : "–")}</div>
@@ -3099,7 +3190,7 @@ function renderBands(){
 function drawBands(){
   const box = $("#bres"); if (!box) return;
   const q = BANDQ.q.trim().toLowerCase(), all = bandDirectory().filter(e => !q || e.name.toLowerCase().includes(q));
-  const card = e => `<button class="bandcard" data-bandp="${esc(e.name)}"><span class="bc-n">${esc(e.name)}</span><span class="bc-m">${[e.bucket ? `<span class="chip bkc">Bucket list</span>` : e.fol ? `<span class="chip bkc">Following</span>` : "", e.seen ? `<span class="chip">Seen ${e.seen}×</span>` : "", e.up ? `<span class="chip up">Going</span>` : "", e.dates ? `<span class="chip pvc">${e.dates} date${e.dates > 1 ? "s" : ""}</span>` : "", e.crew.size && !e.seen ? `<span class="chip tog">${e.crew.size} crew</span>` : ""].join("")}</span><span class="chev">›</span></button>`;
+  const card = e => `<div class="bandcard"><button type="button" class="bc-main" data-bandp="${esc(e.name)}"><span class="bc-n">${esc(e.name)}</span><span class="bc-m">${[ e.seen ? `<span class="chip">Seen ${e.seen}×</span>` : "", e.up ? `<span class="chip up">Going</span>` : "", e.dates ? `<span class="chip pvc">${e.dates} date${e.dates > 1 ? "s" : ""}</span>` : "", e.crew.size && !e.seen ? `<span class="chip tog">${e.crew.size} crew</span>` : ""].join("")}</span></button>${trackBtns(e.name, "mini")}</div>`;
   const sect = (title, list, note, lim) => list.length ? `<section class="sect"><h3>${title} <span class="lbl">${list.length}</span></h3>${note ? `<div class="ro" style="margin-bottom:6px">${note}</div>` : ""}<div class="bandlist">${list.slice(0, lim || list.length).map(card).join("")}</div>${!q && list.length > 12 ? `<div class="ro">+${list.length - 12} more. Search above to find them.</div>` : ""}</section>` : "";
   const by = f => (a, b) => f(b) - f(a) || a.name.localeCompare(b.name);
   const bucket = all.filter(e => e.bucket).sort(by(e => e.dates * 10 + e.crew.size));
@@ -3122,12 +3213,6 @@ function bandClick(t){
   if (t.dataset.bandp) { openBand(t.dataset.bandp); return true; }
   if (S.tab !== "band") return false;
   if (t.hasAttribute("data-bandback")) { S.tab = S.bandBack && S.bandBack !== "band" ? S.bandBack : "home"; renderTab(); return true; }
-  if (t.hasAttribute("data-bandbucket")) { const k = normBand(S.band), list = PROFILE.bucket || []; const on = list.some(b => normBand(b) === k);
-    saveBucket(on ? list.filter(b => normBand(b) !== k) : [...list, S.band]).then(() => {}); setTimeout(renderBand, 30); toast(on ? "Off your bucket list" : "On your bucket list"); return true; }
-  if (t.hasAttribute("data-bandfollow")) { const k = normBand(S.band), on = follows(S.band, bandAvg(S.band)); const f = (PROFILE.follow || []).filter(b => normBand(b) !== k), off = (PROFILE.followOff || []).filter(x => x !== k);
-    if (on) off.push(k); else f.push(S.band);
-    PROFILE.follow = f; PROFILE.followOff = off; cacheProfile(); renderBand(); toast(on ? "Unfollowed" : alertsOn() ? "Following: new tour dates near you go to your phone" : "Following: new dates show in Discover and your Sunday recap");
-    updateDoc(doc(fdb, "users", ME.uid), { follow: f, followOff: off }).catch(() => toast("Couldn't save. Check your connection.")); return true; }
   if (t.dataset.bandadd !== undefined) { const r = (S.bandDates || [])[Number(t.dataset.bandadd)]; if (r) openSheetFrom({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t || "" }); return true; }
   if (t.hasAttribute("data-bandmore")) { S.disc.view = "up"; S.disc.q = S.band; S.disc.mode = "all"; S.tab = "disc"; renderTab(); return true; }
   if (t.hasAttribute("data-bandpast")) { S.disc.view = "past"; PAST.q = S.band; S.tab = "disc"; renderTab(); searchPast(false); return true; }
@@ -4814,29 +4899,13 @@ function followBlock(){
   return `<section class="sect follow"><h3>Following <span class="lbl">${list.length}</span></h3>
     <div class="ro" style="margin:-4px 0 10px">Bands you want to keep an eye on without putting them on your bucket list. ${where}</div>
     ${alertsOn() || typeof pushSupported !== "function" || !pushSupported() ? "" : `<div class="tagrow" style="margin-bottom:10px"><button class="btn sm" data-pushon>Get them on your phone too</button></div>`}
-    <div class="fol-list">${list.map(b => `<div class="folrow"><button type="button" class="linkbtn folname" data-bandp="${esc(b)}">${esc(b)}</button>
-      <button type="button" class="btn sm" data-folbk="${esc(b)}" aria-label="Move ${esc(b)} to your bucket list">→ Bucket list</button>
-      <button type="button" class="ylx" data-folx="${esc(b)}" aria-label="Unfollow ${esc(b)}">✕</button></div>`).join("")}</div></section>`;
+    <div class="fol-list">${list.map(b => `<div class="folrow"><button type="button" class="linkbtn folname" data-bandp="${esc(b)}">${esc(b)}</button>${trackBtns(b, "mini")}</div>`).join("")}</div></section>`;
 }
-async function saveFollow(v){
-  Object.assign(PROFILE, v); cacheProfile(); if (S.tab === "me") renderMe(); else if (S.tab === "home") renderHome();
-  try { await updateDoc(doc(fdb, "users", ME.uid), v); } catch (e) { handleWriteErr(e); }
-}
-document.addEventListener("click", e => {
-  const x = e.target.closest && e.target.closest("[data-folx],[data-folbk]"); if (!x) return;
-  if (x.dataset.folx) { const name = x.dataset.folx, k = normBand(name), old = { follow: (PROFILE.follow || []).slice(), followOff: (PROFILE.followOff || []).slice() };
-    saveFollow({ follow: old.follow.filter(b => normBand(b) !== k), followOff: [...old.followOff.filter(o => o !== k), k].slice(-300) });
-    toastUndo(`Unfollowed ${name}`, () => saveFollow(old)); return; }
-  const name = x.dataset.folbk, list = bucketOf(PROFILE);
-  if (list.length >= 50) { toast("Bucket list is full (50 bands)"); return; }
-  if (!list.some(b => normBand(b) === normBand(name))) saveBucket([...list, name]);
-  toast(`${name} moved to your bucket list`);
-});
 function bucketBlock(){
   const list = bucketOf(PROFILE);
   const seen = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(normBand)), going = new Set(S.shows.filter(isUpcoming).flatMap(lineup).map(normBand));
   return `<section class="sect bucket"><h3>Bucket list <span class="lbl">${list.length}</span></h3>
-    <div class="ro" style="margin:-4px 0 10px">Bands you want to see. When they announce a date nearby, it shows up in Search → Bands → Just announced and in your Sunday recap.</div>
+    <div class="ro" style="margin:-4px 0 10px">The bands you most want to see. Everything Follow does (new dates near you in Discover, Just announced, your Sunday recap and on your phone), plus the top of every list and the On sale now tracker below.</div>
     <div class="bkadd acwrap"><input id="bk-in" data-ac="band" autocomplete="off" maxlength="60" placeholder="Ex: Gojira" aria-label="Add a bucket list band"><div class="acbox" hidden></div><button class="btn red" data-bkadd>Add</button></div>
     ${list.length ? `<div class="tagrow bklist">${list.map((b, i) => { const k = normBand(b), st = going.has(k) ? "going" : seen.has(k) ? "seen" : "";
       return `<span class="chip bk ${st}">${st === "seen" ? "✓ " : ""}${esc(b)}${st === "going" ? ` <i>got tickets</i>` : st === "seen" ? ` <i>seen</i>` : ""}<button class="bkx" data-bkdel="${i}" aria-label="Remove ${esc(b)}">×</button></span>`; }).join("")}</div>`
@@ -5948,6 +6017,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 141, date: "2026-12-13", icon: "★", t: "Follow or bucket list any band", d: "Every band now has Follow and Bucket list buttons, in Discover → Bands, on band pages and in You might like. Follow gets you their new tour dates near you. Bucket list does the same and keeps them at the top of every list. Your Following list is on your profile." },
   { b: 137, date: "2026-12-13", icon: "📰", t: "A livelier crew feed", d: "See when your crew rates a show, adds photos or a tour poster, or just saw a band, and sort the feed by most recent, most relevant, or show date either way." },
   { b: 137, date: "2026-12-13", icon: "🖼️", t: "Tour posters from anyone who was there", d: "If someone outside your crew logged the same tour with a poster, you'll be offered it. Sharing your username on posters you share is up to you in Settings → Privacy." },
   { b: 136, date: "2026-12-13", icon: "🎪", t: "Festivals done right", d: "Log a festival as one entry with the whole bill, put bands on their day, then tick the sets you actually saw. Only those count in your stats, and nothing counts until you've ticked them." },
@@ -6355,7 +6425,7 @@ document.addEventListener("mouseover", e => { const w = e.target.closest && e.ta
 /* ---------- You might like: bands your crew rates highly, from crew who rate the same bands highly as you ----------
    A person's score for a band = their per-band ratings for it, or the show rating when it was the headliner.
    Crew who share at least one 4+ band with you suggest their other 4+ bands you haven't seen, aren't on your bucket list
-   and don't follow. Each card: + Bucket list (want to see them), Follow (tour alerts only, the middle ground), or ✕. */
+   and don't follow. Each card: the shared Follow / Bucket list control (see trackBtns), or ✕ to stop suggesting it. */
 function bandScores(shows){
   const per = new Map(), head = new Map(), add = (m, b, v) => { const k = normBand(b), e = m.get(k) || { name: b, sum: 0, n: 0 }; e.sum += v; e.n++; m.set(k, e); };
   for (const s of shows || []) { if (!s.date || isUpcoming(s)) continue;
@@ -6403,23 +6473,13 @@ function likeSection(){
     <div class="ylrow" id="ylrow">${list.map(c => { const w = c.why.sort((a, b) => b.r - a.r)[0], more = c.why.length - 1;
       return `<div class="ylc"><button type="button" class="ylname" data-bandp="${esc(c.name)}"><b>${esc(c.name)}</b>
         <span class="ro">${w.tour ? `Toured with ${esc(w.both)}${w.n > 1 ? ` (${w.n} tours)` : ""}${more ? ` +${more}` : ""}, a band you rate 4+` : `@${esc(w.f.handle)}${more ? ` +${more}` : ""} <span class="skulls">${[1,2,3,4,5].map(i => SKULLV(w.r, i)).join("")}</span> · you both love ${esc(w.both)}`}</span></button>
-        <span class="ylbtns"><button type="button" class="btn sm red" data-likebk="${esc(c.name)}" aria-label="Add ${esc(c.name)} to your bucket list">+ Bucket list</button>
-        <button type="button" class="btn sm ghost" data-likefol="${esc(c.name)}" aria-label="Follow ${esc(c.name)}: new tour dates near you go to your phone">☆ Follow</button>
+        <span class="ylbtns">${trackBtns(c.name, "full", 0)}
         <button type="button" class="ylx" data-likeno="${esc(c.name)}" aria-label="Don't suggest ${esc(c.name)} again">✕</button></span></div>`; }).join("")}</div></section>`;
 }
 // Carousel: arrows step one card; the counter follows swipes.
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-ylgo]"); if (!b) return; const r = $("#ylrow"); if (r) r.scrollBy({ left: Number(b.dataset.ylgo) * r.clientWidth, behavior: "smooth" }); });
 document.addEventListener("scroll", e => { const r = e.target; if (!r || r.id !== "ylrow") return; const n = r.children.length, i = Math.min(n, Math.round(r.scrollLeft / Math.max(1, r.clientWidth)) + 1), pos = $(".ylpos");
   if (pos) pos.textContent = `${i} / ${n}`; r.closest(".ylike").querySelectorAll("[data-ylgo]").forEach(x => { x.disabled = Number(x.dataset.ylgo) < 0 ? i <= 1 : i >= n; }); }, true);
-// Follow: the middle ground between Bucket list and ✕. New tour dates near you go to your phone; the band leaves You might like.
-async function likeFollow(name){
-  const k = normBand(name), old = { follow: (PROFILE.follow || []).slice(), followOff: (PROFILE.followOff || []).slice() };
-  if (old.follow.some(b => normBand(b) === k)) return;
-  const next = { follow: [...old.follow, name].slice(-300), followOff: old.followOff.filter(x => x !== k) };
-  const put = async v => { Object.assign(PROFILE, v); cacheProfile(); if (S.tab === "home") renderHome(); try { await updateDoc(doc(fdb, "users", ME.uid), v); } catch (e) { handleWriteErr(e); } };
-  toastUndo(alertsOn() ? `Following ${name}: new tour dates near you go to your phone` : `Following ${name}: new dates show in Discover and your Sunday recap`, () => put(old));
-  await put(next);
-}
 async function likeHide(name){
   const old = (PROFILE.likeNo || []).slice(), list = [...old.filter(x => normBand(x) !== normBand(name)), name].slice(-300);
   PROFILE.likeNo = list; cacheProfile(); if (S.tab === "home") renderHome();
@@ -6427,14 +6487,8 @@ async function likeHide(name){
   try { await updateDoc(doc(fdb, "users", ME.uid), { likeNo: list }); } catch (e) { handleWriteErr(e); }
 }
 document.addEventListener("click", e => {
-  const a = e.target.closest && e.target.closest("[data-likebk],[data-likeno],[data-likefol]"); if (!a || a.closest("#modalRoot")) return;
-  if (a.dataset.likeno) return likeHide(a.dataset.likeno);
-  if (a.dataset.likefol) return likeFollow(a.dataset.likefol);
-  const name = a.dataset.likebk, list = bucketOf(PROFILE);
-  if (list.some(b => normBand(b) === normBand(name))) return;
-  if (list.length >= 50) { toast("Bucket list is full (50 bands)"); return; }
-  saveBucket([...list, name]).then(() => { if (S.tab === "home") renderHome(); });
-  toastUndo(`${name} added to your bucket list`, () => saveBucket(bucketOf(PROFILE).filter(b => normBand(b) !== normBand(name))).then(() => { if (S.tab === "home") renderHome(); }));
+  const a = e.target.closest && e.target.closest("[data-likeno]"); if (!a || a.closest("#modalRoot")) return;
+  likeHide(a.dataset.likeno);
 });
 
 /* ---------- Crew profile → Together: their copy of each shared night, plus where tagging stands ---------- */

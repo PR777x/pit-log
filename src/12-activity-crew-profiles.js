@@ -349,29 +349,13 @@ function followBlock(){
   return `<section class="sect follow"><h3>Following <span class="lbl">${list.length}</span></h3>
     <div class="ro" style="margin:-4px 0 10px">Bands you want to keep an eye on without putting them on your bucket list. ${where}</div>
     ${alertsOn() || typeof pushSupported !== "function" || !pushSupported() ? "" : `<div class="tagrow" style="margin-bottom:10px"><button class="btn sm" data-pushon>Get them on your phone too</button></div>`}
-    <div class="fol-list">${list.map(b => `<div class="folrow"><button type="button" class="linkbtn folname" data-bandp="${esc(b)}">${esc(b)}</button>
-      <button type="button" class="btn sm" data-folbk="${esc(b)}" aria-label="Move ${esc(b)} to your bucket list">→ Bucket list</button>
-      <button type="button" class="ylx" data-folx="${esc(b)}" aria-label="Unfollow ${esc(b)}">✕</button></div>`).join("")}</div></section>`;
+    <div class="fol-list">${list.map(b => `<div class="folrow"><button type="button" class="linkbtn folname" data-bandp="${esc(b)}">${esc(b)}</button>${trackBtns(b, "mini")}</div>`).join("")}</div></section>`;
 }
-async function saveFollow(v){
-  Object.assign(PROFILE, v); cacheProfile(); if (S.tab === "me") renderMe(); else if (S.tab === "home") renderHome();
-  try { await updateDoc(doc(fdb, "users", ME.uid), v); } catch (e) { handleWriteErr(e); }
-}
-document.addEventListener("click", e => {
-  const x = e.target.closest && e.target.closest("[data-folx],[data-folbk]"); if (!x) return;
-  if (x.dataset.folx) { const name = x.dataset.folx, k = normBand(name), old = { follow: (PROFILE.follow || []).slice(), followOff: (PROFILE.followOff || []).slice() };
-    saveFollow({ follow: old.follow.filter(b => normBand(b) !== k), followOff: [...old.followOff.filter(o => o !== k), k].slice(-300) });
-    toastUndo(`Unfollowed ${name}`, () => saveFollow(old)); return; }
-  const name = x.dataset.folbk, list = bucketOf(PROFILE);
-  if (list.length >= 50) { toast("Bucket list is full (50 bands)"); return; }
-  if (!list.some(b => normBand(b) === normBand(name))) saveBucket([...list, name]);
-  toast(`${name} moved to your bucket list`);
-});
 function bucketBlock(){
   const list = bucketOf(PROFILE);
   const seen = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(normBand)), going = new Set(S.shows.filter(isUpcoming).flatMap(lineup).map(normBand));
   return `<section class="sect bucket"><h3>Bucket list <span class="lbl">${list.length}</span></h3>
-    <div class="ro" style="margin:-4px 0 10px">Bands you want to see. When they announce a date nearby, it shows up in Search → Bands → Just announced and in your Sunday recap.</div>
+    <div class="ro" style="margin:-4px 0 10px">The bands you most want to see. Everything Follow does (new dates near you in Discover, Just announced, your Sunday recap and on your phone), plus the top of every list and the On sale now tracker below.</div>
     <div class="bkadd acwrap"><input id="bk-in" data-ac="band" autocomplete="off" maxlength="60" placeholder="Ex: Gojira" aria-label="Add a bucket list band"><div class="acbox" hidden></div><button class="btn red" data-bkadd>Add</button></div>
     ${list.length ? `<div class="tagrow bklist">${list.map((b, i) => { const k = normBand(b), st = going.has(k) ? "going" : seen.has(k) ? "seen" : "";
       return `<span class="chip bk ${st}">${st === "seen" ? "✓ " : ""}${esc(b)}${st === "going" ? ` <i>got tickets</i>` : st === "seen" ? ` <i>seen</i>` : ""}<button class="bkx" data-bkdel="${i}" aria-label="Remove ${esc(b)}">×</button></span>`; }).join("")}</div>`

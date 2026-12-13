@@ -188,8 +188,8 @@ function drawLB(){
   const lu = lineup(s), bands = e.it.bands || [], ppl = (e.it.people || []), owner = e.owner || (ME && ME.uid);
   const rot = Number(e.it.rot) || 0, rs = rot ? ` style="transform:rotate(${rot}deg)" class="rot${rot}"` : "";
   const media = e.it.type === "video"
-    ? `<video src="${src(e.it.id)}" controls playsinline preload="metadata"${e.it.thumb ? ` poster="${esc(src(e.it.thumb))}"` : ""}${rs}></video>`
-    : `<img src="${src(e.it.id)}" alt="">`;
+    ? `<video src="${src(e.it.id)}" data-zoom controls playsinline preload="metadata"${e.it.thumb ? ` poster="${esc(src(e.it.thumb))}"` : ""}${rs}></video>`
+    : `<img src="${src(e.it.id)}" alt="" data-zoom>`;
   const pplShown = ppl.filter(p => !mediaDeclined(p.uid, owner, s.id));
   const crewRow = tagEditable ? mediaCrew(s) : [];
   $("#lbRoot").innerHTML = `<div class="lightbox" role="dialog" aria-modal="true" aria-label="Media viewer">
@@ -330,7 +330,7 @@ function openTicket(showId, i){
   if (t.type === "pdf") { window.open(t.url, "_blank", "noopener"); return; }
   const root = $("#modalRoot");
   root.innerHTML = `<div class="modal tixview" role="dialog" aria-modal="true" aria-label="Saved ticket copy"><div class="tixbox"><div class="tixtop"><span class="lbl">${esc(headline(s || {}))} · saved copy ${(i || 0) + 1} of ${list.length}</span><button class="btn ghost sm" data-tixclose>Close</button></div>
-    <div class="tixwarn">${esc(TIX_NOTE)}</div><img src="${esc(t.url)}" alt="Saved ticket copy">
+    <div class="tixwarn">${esc(TIX_NOTE)}</div><img src="${esc(t.url)}" alt="Saved ticket copy" data-zoom>
     ${list.length > 1 ? `<div class="tagrow">${list.map((_, j) => `<button class="chip${j === (i || 0) ? " on" : ""}" data-tixgo="${j}">Ticket ${j + 1}</button>`).join("")}</div>` : ""}</div></div>`;
   root.onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.hasAttribute("data-tixclose")) { root.innerHTML = ""; root.onclick = null; } else if (b.dataset.tixgo) openTicket(showId, Number(b.dataset.tixgo)); };
 }
@@ -406,3 +406,43 @@ function ptsAdd(i){
   openSheet(g[0]); setTimeout(() => { if (draft && draft.id === g[0]) handleFiles("photos", g[1]); }, 120);
 }
 document.addEventListener("change", e => { if (e.target.id !== "ptsFiles") return; const files = [...(e.target.files || [])]; e.target.value = ""; photosToShows(files); });
+
+/* ---------- Pinch to zoom on photos, videos and saved tickets ----------
+   The app itself doesn't zoom (viewport meta + touch-action), so screens stay put. Media marked data-zoom gets its own
+   pinch-zoom: two fingers to zoom (up to 5×), one finger to pan while zoomed, double-tap to jump to 2.5× and back. */
+const ZOOM = new WeakMap();
+const zoomOf = el => { let z = ZOOM.get(el); if (!z) { z = { s: 1, x: 0, y: 0, base: el.style.transform || "" }; ZOOM.set(el, z); } return z; };
+function zoomSet(el, z){
+  const r = el.getBoundingClientRect(), w = r.width / z.s, h = r.height / z.s, mx = (z.s - 1) * w / 2, my = (z.s - 1) * h / 2;
+  if (z.s <= 1.02) { z.s = 1; z.x = 0; z.y = 0; } else { z.x = Math.max(-mx, Math.min(mx, z.x)); z.y = Math.max(-my, Math.min(my, z.y)); }
+  el.style.transform = (z.s > 1 ? `translate(${z.x}px,${z.y}px) scale(${z.s}) ` : "") + z.base;
+  el.classList.toggle("zoomed", z.s > 1);
+}
+let ZG = null, ZTAP = { t: 0, x: 0, y: 0 };
+const zMid = t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 }), zDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+document.addEventListener("touchstart", e => {
+  const el = e.target.closest && e.target.closest("[data-zoom]"); if (!el) { ZG = null; return; }
+  const z = zoomOf(el), r = el.getBoundingClientRect(), c = { x: r.left + r.width / 2 - z.x, y: r.top + r.height / 2 - z.y };
+  if (e.touches.length === 2) { e.preventDefault(); ZG = { el, pinch: true, d0: zDist(e.touches), m0: zMid(e.touches), s0: z.s, x0: z.x, y0: z.y, c }; return; }
+  if (e.touches.length === 1) {
+    const t = e.touches[0], now = Date.now();
+    if (now - ZTAP.t < 300 && Math.hypot(t.clientX - ZTAP.x, t.clientY - ZTAP.y) < 30 && !e.target.closest("video")) { // double-tap
+      e.preventDefault(); ZTAP.t = 0;
+      if (z.s > 1) z.s = 1; else { const s = 2.5; z.x = (c.x - t.clientX) * (s - 1); z.y = (c.y - t.clientY) * (s - 1); z.s = s; }
+      zoomSet(el, z); ZG = null; return; }
+    ZTAP = { t: now, x: t.clientX, y: t.clientY };
+    ZG = z.s > 1 ? { el, pinch: false, p0: { x: t.clientX, y: t.clientY }, x0: z.x, y0: z.y } : null;
+  }
+}, { passive: false });
+document.addEventListener("touchmove", e => {
+  if (!ZG) return; const z = zoomOf(ZG.el);
+  if (ZG.pinch && e.touches.length === 2) { e.preventDefault();
+    const s = Math.max(1, Math.min(5, ZG.s0 * zDist(e.touches) / ZG.d0)), m = zMid(e.touches);
+    // keep the spot that was under your fingers under them
+    z.x = m.x - ZG.c.x - s * (ZG.m0.x - ZG.c.x - ZG.x0) / ZG.s0; z.y = m.y - ZG.c.y - s * (ZG.m0.y - ZG.c.y - ZG.y0) / ZG.s0; z.s = s; zoomSet(ZG.el, z); }
+  else if (!ZG.pinch && e.touches.length === 1 && z.s > 1) { e.preventDefault(); z.x = ZG.x0 + e.touches[0].clientX - ZG.p0.x; z.y = ZG.y0 + e.touches[0].clientY - ZG.p0.y; zoomSet(ZG.el, z); }
+}, { passive: false });
+document.addEventListener("touchend", e => { if (ZG && e.touches.length === 0) { zoomSet(ZG.el, zoomOf(ZG.el)); ZG = null; } }, { passive: true });
+// iPhone Safari ignores user-scalable=no; its pinch gestures are stopped here (media zoom above uses touch events).
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("gesturechange", e => e.preventDefault());
