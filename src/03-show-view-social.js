@@ -62,7 +62,7 @@ function renderShowView(fresh){
     ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
     ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
     ${people.length ? `<div class="sect" id="vj-crew"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div></div>` : ""}
-    ${!ro && d.id !== "__new" && ME ? `<div class="sect" id="vj-tix"><h3>Your tickets</h3>${ticketStrip(d, { edit: true })}<div class="ro">Private: only you can see this, not your crew.${up ? " Tickets open full screen on show day." : ""}</div></div>` : ""}
+    ${!ro && d.id !== "__new" && ME ? `<div class="sect" id="vj-tix"><h3>Your tickets</h3>${ticketStrip(d, { edit: true })}<div class="ro">Private: only you can see this, not your crew. Note where you bought them${up ? " and save a copy for reference, so you know where to find them on show day" : ""}.</div></div>` : ""}
     ${!up && d.id !== "__new" ? `<div id="rcmp"></div>` : ""}
     ${money.length ? `<div class="sect"><h3>The damage</h3><div class="ro vmoney">${money.map(esc).join(" · ")}</div></div>` : ""}
     ${!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}

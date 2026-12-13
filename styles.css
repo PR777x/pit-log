@@ -1440,3 +1440,4 @@ body:has(#pselbar) nav.tabs .add{display:none!important}
 /* ===================== Build 137: feed sort, poster sharing ===================== */
 .vhid{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .feedsort select{background:var(--crypt);border:1px solid var(--iron);color:var(--bone);padding:7px 28px 7px 10px;font-family:var(--f-label);font-weight:600;font-size:14px;max-width:220px}
+.tixwarn{font-size:13px;line-height:1.4;color:#e09a5a;border-left:3px solid rgba(201,118,47,.8);background:rgba(201,118,47,.08);padding:6px 10px;margin:6px 0}

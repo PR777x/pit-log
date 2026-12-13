@@ -278,6 +278,12 @@ async function lbRemove(){
 const MAX_TICKET = 10 * 1024 * 1024;
 const TIX_FROM = ["Ticketmaster", "Live Nation", "AXS", "DICE", "Eventbrite", "See Tickets", "Etix", "Ticketweb", "Tixr", "SeatGeek", "StubHub", "Vivid Seats", "Venue box office", "From a friend"];
 const TIXP = new Map();
+// A saved copy is a reminder, not a ticket: venues scan the live ticket in the seller's app.
+const TIX_NOTE = "This is a saved copy to remind you, not your ticket. Most venues only scan the live ticket in the seller's app or site, so use that at the door.";
+const TIX_URL = { "Ticketmaster": "https://www.ticketmaster.com/user/orders", "Live Nation": "https://www.livenation.com", "AXS": "https://www.axs.com", "DICE": "https://dice.fm", "Eventbrite": "https://www.eventbrite.com/mytickets", "See Tickets": "https://www.seetickets.us", "Etix": "https://www.etix.com", "Ticketweb": "https://www.ticketweb.com", "Tixr": "https://www.tixr.com", "SeatGeek": "https://seatgeek.com", "StubHub": "https://www.stubhub.com", "Vivid Seats": "https://www.vividseats.com" };
+// "Open AXS for your tickets" when you've noted where you bought them.
+function tixVendorBtn(s, cls){ const v = tixOf(s.id), f = v && (v.from || "").trim(); if (!f) return ""; const u = TIX_URL[f];
+  return u ? `<a class="${cls || "btn"}" href="${u}" target="_blank" rel="noopener">Open ${esc(f)} for your tickets</a>` : `<span class="ro">Your tickets: ${esc(f)}</span>`; }
 const tixRef = id => doc(fdb, "users", ME.uid, "private", "tix_" + id);
 function tixOf(id){
   if (TIXP.has(id)) { const v = TIXP.get(id); return v === "loading" ? null : v; }
@@ -313,7 +319,7 @@ async function addTickets(showId, files){
   }
   if (!out.length) return;
   const cur = tixOf(showId) || {};
-  if (await saveTix(showId, { tickets: [...(cur.tickets || []), ...out] })) toast(out.length > 1 ? `${out.length} tickets saved` : "Ticket saved. It'll be on Show day.");
+  if (await saveTix(showId, { tickets: [...(cur.tickets || []), ...out] })) toast(out.length > 1 ? `${out.length} copies saved for reference` : "Saved for reference. At the door, use the seller's app.", 5000);
 }
 async function removeTicket(showId, i){
   const cur = tixOf(showId) || {}, t = (cur.tickets || [])[i]; if (!t) return;
@@ -323,8 +329,8 @@ function openTicket(showId, i){
   const s = S.shows.find(x => x.id === showId), list = ((tixOf(showId) || {}).tickets) || [], t = list[i || 0]; if (!t) return;
   if (t.type === "pdf") { window.open(t.url, "_blank", "noopener"); return; }
   const root = $("#modalRoot");
-  root.innerHTML = `<div class="modal tixview" role="dialog" aria-modal="true" aria-label="Your ticket"><div class="tixbox"><div class="tixtop"><span class="lbl">${esc(headline(s || {}))} · ticket ${(i || 0) + 1} of ${list.length}</span><button class="btn ghost sm" data-tixclose>Close</button></div>
-    <img src="${esc(t.url)}" alt="Your ticket"><div class="ro">Turn your screen brightness up so the scanner can read it.</div>
+  root.innerHTML = `<div class="modal tixview" role="dialog" aria-modal="true" aria-label="Saved ticket copy"><div class="tixbox"><div class="tixtop"><span class="lbl">${esc(headline(s || {}))} · saved copy ${(i || 0) + 1} of ${list.length}</span><button class="btn ghost sm" data-tixclose>Close</button></div>
+    <div class="tixwarn">${esc(TIX_NOTE)}</div><img src="${esc(t.url)}" alt="Saved ticket copy">
     ${list.length > 1 ? `<div class="tagrow">${list.map((_, j) => `<button class="chip${j === (i || 0) ? " on" : ""}" data-tixgo="${j}">Ticket ${j + 1}</button>`).join("")}</div>` : ""}</div></div>`;
   root.onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.hasAttribute("data-tixclose")) { root.innerHTML = ""; root.onclick = null; } else if (b.dataset.tixgo) openTicket(showId, Number(b.dataset.tixgo)); };
 }
@@ -335,8 +341,9 @@ function ticketStrip(s, opts = {}){
   const list = v.tickets || [], from = v.from || "", known = !from || TIX_FROM.includes(from), up = isUpcoming(s) || s.date === todayISO;
   return `<label class="field tixfrom"><span class="lbl">Bought from</span><select data-tixfrom="${esc(s.id)}" aria-label="Where you bought the tickets"><option value="">Not set</option>${TIX_FROM.map(x => `<option${x === from ? " selected" : ""}>${esc(x)}</option>`).join("")}<option value="__other"${!known ? " selected" : ""}>Somewhere else…</option></select></label>
     ${!known ? `<input class="tixother" data-tixother="${esc(s.id)}" value="${esc(from)}" maxlength="60" placeholder="Where?" aria-label="Where you bought the tickets">` : ""}
-    ${up || list.length ? `<div class="tixstrip">${list.map((t, i) => `<span class="tixitem"><button class="chip tixopen" data-tixopen="${esc(s.id)}:${i}">${t.type === "pdf" ? "PDF" : "Ticket"} ${i + 1}</button>${opts.edit ? `<button class="tixdel" data-tixdel="${esc(s.id)}:${i}" aria-label="Remove ticket ${i + 1}">×</button>` : ""}</span>`).join("")}
-      ${up ? `<label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : "Add your ticket"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Add a ticket screenshot or PDF"></label>` : ""}</div>` : ""}`;
+    ${up || list.length ? `<div class="tixstrip">${list.map((t, i) => `<span class="tixitem"><button class="chip tixopen" data-tixopen="${esc(s.id)}:${i}">${t.type === "pdf" ? "PDF" : "Copy"} ${i + 1}</button>${opts.edit ? `<button class="tixdel" data-tixdel="${esc(s.id)}:${i}" aria-label="Remove ticket ${i + 1}">×</button>` : ""}</span>`).join("")}
+      ${tixVendorBtn(s, "chip blink")}${up ? `<label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : "Save a copy for reference"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Save a ticket screenshot or PDF for reference"></label>` : ""}</div>` : ""}
+    ${list.length ? `<div class="tixwarn">${esc(TIX_NOTE)}</div>` : ""}`;
 }
 document.addEventListener("change", e => { const t = e.target, ds = t.dataset || {};
   if (ds.tixfile) { const files = [...(t.files || [])]; t.value = ""; addTickets(ds.tixfile, files); }

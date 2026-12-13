@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=137";
+import { VENUES } from "./venues.js?v=138";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -1093,7 +1093,7 @@ function renderShowView(fresh){
     ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
     ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
     ${people.length ? `<div class="sect" id="vj-crew"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div></div>` : ""}
-    ${!ro && d.id !== "__new" && ME ? `<div class="sect" id="vj-tix"><h3>Your tickets</h3>${ticketStrip(d, { edit: true })}<div class="ro">Private: only you can see this, not your crew.${up ? " Tickets open full screen on show day." : ""}</div></div>` : ""}
+    ${!ro && d.id !== "__new" && ME ? `<div class="sect" id="vj-tix"><h3>Your tickets</h3>${ticketStrip(d, { edit: true })}<div class="ro">Private: only you can see this, not your crew. Note where you bought them${up ? " and save a copy for reference, so you know where to find them on show day" : ""}.</div></div>` : ""}
     ${!up && d.id !== "__new" ? `<div id="rcmp"></div>` : ""}
     ${money.length ? `<div class="sect"><h3>The damage</h3><div class="ro vmoney">${money.map(esc).join(" · ")}</div></div>` : ""}
     ${!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
@@ -1807,6 +1807,12 @@ async function lbRemove(){
 const MAX_TICKET = 10 * 1024 * 1024;
 const TIX_FROM = ["Ticketmaster", "Live Nation", "AXS", "DICE", "Eventbrite", "See Tickets", "Etix", "Ticketweb", "Tixr", "SeatGeek", "StubHub", "Vivid Seats", "Venue box office", "From a friend"];
 const TIXP = new Map();
+// A saved copy is a reminder, not a ticket: venues scan the live ticket in the seller's app.
+const TIX_NOTE = "This is a saved copy to remind you, not your ticket. Most venues only scan the live ticket in the seller's app or site, so use that at the door.";
+const TIX_URL = { "Ticketmaster": "https://www.ticketmaster.com/user/orders", "Live Nation": "https://www.livenation.com", "AXS": "https://www.axs.com", "DICE": "https://dice.fm", "Eventbrite": "https://www.eventbrite.com/mytickets", "See Tickets": "https://www.seetickets.us", "Etix": "https://www.etix.com", "Ticketweb": "https://www.ticketweb.com", "Tixr": "https://www.tixr.com", "SeatGeek": "https://seatgeek.com", "StubHub": "https://www.stubhub.com", "Vivid Seats": "https://www.vividseats.com" };
+// "Open AXS for your tickets" when you've noted where you bought them.
+function tixVendorBtn(s, cls){ const v = tixOf(s.id), f = v && (v.from || "").trim(); if (!f) return ""; const u = TIX_URL[f];
+  return u ? `<a class="${cls || "btn"}" href="${u}" target="_blank" rel="noopener">Open ${esc(f)} for your tickets</a>` : `<span class="ro">Your tickets: ${esc(f)}</span>`; }
 const tixRef = id => doc(fdb, "users", ME.uid, "private", "tix_" + id);
 function tixOf(id){
   if (TIXP.has(id)) { const v = TIXP.get(id); return v === "loading" ? null : v; }
@@ -1842,7 +1848,7 @@ async function addTickets(showId, files){
   }
   if (!out.length) return;
   const cur = tixOf(showId) || {};
-  if (await saveTix(showId, { tickets: [...(cur.tickets || []), ...out] })) toast(out.length > 1 ? `${out.length} tickets saved` : "Ticket saved. It'll be on Show day.");
+  if (await saveTix(showId, { tickets: [...(cur.tickets || []), ...out] })) toast(out.length > 1 ? `${out.length} copies saved for reference` : "Saved for reference. At the door, use the seller's app.", 5000);
 }
 async function removeTicket(showId, i){
   const cur = tixOf(showId) || {}, t = (cur.tickets || [])[i]; if (!t) return;
@@ -1852,8 +1858,8 @@ function openTicket(showId, i){
   const s = S.shows.find(x => x.id === showId), list = ((tixOf(showId) || {}).tickets) || [], t = list[i || 0]; if (!t) return;
   if (t.type === "pdf") { window.open(t.url, "_blank", "noopener"); return; }
   const root = $("#modalRoot");
-  root.innerHTML = `<div class="modal tixview" role="dialog" aria-modal="true" aria-label="Your ticket"><div class="tixbox"><div class="tixtop"><span class="lbl">${esc(headline(s || {}))} · ticket ${(i || 0) + 1} of ${list.length}</span><button class="btn ghost sm" data-tixclose>Close</button></div>
-    <img src="${esc(t.url)}" alt="Your ticket"><div class="ro">Turn your screen brightness up so the scanner can read it.</div>
+  root.innerHTML = `<div class="modal tixview" role="dialog" aria-modal="true" aria-label="Saved ticket copy"><div class="tixbox"><div class="tixtop"><span class="lbl">${esc(headline(s || {}))} · saved copy ${(i || 0) + 1} of ${list.length}</span><button class="btn ghost sm" data-tixclose>Close</button></div>
+    <div class="tixwarn">${esc(TIX_NOTE)}</div><img src="${esc(t.url)}" alt="Saved ticket copy">
     ${list.length > 1 ? `<div class="tagrow">${list.map((_, j) => `<button class="chip${j === (i || 0) ? " on" : ""}" data-tixgo="${j}">Ticket ${j + 1}</button>`).join("")}</div>` : ""}</div></div>`;
   root.onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.hasAttribute("data-tixclose")) { root.innerHTML = ""; root.onclick = null; } else if (b.dataset.tixgo) openTicket(showId, Number(b.dataset.tixgo)); };
 }
@@ -1864,8 +1870,9 @@ function ticketStrip(s, opts = {}){
   const list = v.tickets || [], from = v.from || "", known = !from || TIX_FROM.includes(from), up = isUpcoming(s) || s.date === todayISO;
   return `<label class="field tixfrom"><span class="lbl">Bought from</span><select data-tixfrom="${esc(s.id)}" aria-label="Where you bought the tickets"><option value="">Not set</option>${TIX_FROM.map(x => `<option${x === from ? " selected" : ""}>${esc(x)}</option>`).join("")}<option value="__other"${!known ? " selected" : ""}>Somewhere else…</option></select></label>
     ${!known ? `<input class="tixother" data-tixother="${esc(s.id)}" value="${esc(from)}" maxlength="60" placeholder="Where?" aria-label="Where you bought the tickets">` : ""}
-    ${up || list.length ? `<div class="tixstrip">${list.map((t, i) => `<span class="tixitem"><button class="chip tixopen" data-tixopen="${esc(s.id)}:${i}">${t.type === "pdf" ? "PDF" : "Ticket"} ${i + 1}</button>${opts.edit ? `<button class="tixdel" data-tixdel="${esc(s.id)}:${i}" aria-label="Remove ticket ${i + 1}">×</button>` : ""}</span>`).join("")}
-      ${up ? `<label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : "Add your ticket"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Add a ticket screenshot or PDF"></label>` : ""}</div>` : ""}`;
+    ${up || list.length ? `<div class="tixstrip">${list.map((t, i) => `<span class="tixitem"><button class="chip tixopen" data-tixopen="${esc(s.id)}:${i}">${t.type === "pdf" ? "PDF" : "Copy"} ${i + 1}</button>${opts.edit ? `<button class="tixdel" data-tixdel="${esc(s.id)}:${i}" aria-label="Remove ticket ${i + 1}">×</button>` : ""}</span>`).join("")}
+      ${tixVendorBtn(s, "chip blink")}${up ? `<label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : "Save a copy for reference"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Save a ticket screenshot or PDF for reference"></label>` : ""}</div>` : ""}
+    ${list.length ? `<div class="tixwarn">${esc(TIX_NOTE)}</div>` : ""}`;
 }
 document.addEventListener("change", e => { const t = e.target, ds = t.dataset || {};
   if (ds.tixfile) { const files = [...(t.files || [])]; t.value = ""; addTickets(ds.tixfile, files); }
@@ -2819,8 +2826,8 @@ function renderShowDay(){
     <div class="sdhero"><span class="lbl">Tonight</span><h2>${esc(headline(x))}</h2>${support(x).length ? `<div class="sdsup">w/ ${esc(support(x).join(" · "))}</div>` : ""}
       <div class="ro">${esc([x.venue, x.city].filter(Boolean).join(" · "))}${x.tour ? ` · ${esc(x.tour)}` : ""}</div>
       ${when ? `<div class="sdwhen">${esc(when)}</div>` : `<div class="ro sdwhen">Start time not listed. Check your ticket.</div>`}${wxLine(x)}</div>
-    <div class="sdbtns">${hasTickets(x) ? `<button class="btn red" data-tixopen="${esc(x.id)}:0">Show my ticket</button>` : ""}<a class="btn${hasTickets(x) ? "" : " red"}" href="${esc(maps)}" target="_blank" rel="noopener">Directions</a>${url && !hasTickets(x) ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Tickets</a>` : ""}<button class="btn" data-sdphotos>Add photos</button><button class="btn" data-sdshare>Share</button></div>
-    <section class="sect"><h3>Your ticket</h3>${ticketStrip(x, { edit: true })}<div class="ro">Only you can see these.</div></section>
+    <div class="sdbtns">${tixVendorBtn(x, "btn red")}<a class="btn${tixVendorBtn(x) ? "" : " red"}" href="${esc(maps)}" target="_blank" rel="noopener">Directions</a>${hasTickets(x) ? `<button class="btn" data-tixopen="${esc(x.id)}:0">Saved ticket info</button>` : ""}${url && !tixVendorBtn(x) ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Tickets</a>` : ""}<button class="btn" data-sdphotos>Add photos</button><button class="btn" data-sdshare>Share</button></div>
+    <section class="sect"><h3>Your tickets</h3>${ticketStrip(x, { edit: true })}<div class="ro">Private: only you can see this.</div></section>
     ${crew.length || tags.length ? `<section class="sect"><h3>Your crew tonight</h3><div class="chips">${crew.map(f => `<span class="chip tog">@${esc(f.handle)}</span>`).join("")}${tags.map(tg => `<span class="chip">${esc(personLabel(tg.uid, tg.name))}</span>`).join("")}</div></section>` : ""}
     <section class="sect"><h3>The lineup</h3><div class="ro">Rate each band when their set ends. It saves right away.</div>
       <div class="sdlu">${order.map((b, i) => `<div class="sdband"><div><span class="sdpos lbl">${i === order.length - 1 ? "Headliner" : i === 0 ? "Opener" : "&nbsp;"}</span><button class="n bandlink" data-bandp="${esc(b)}">${esc(b)}</button></div>${skulls("sdband", Number(br[b]) || 0, b)}</div>`).join("")}</div></section>
@@ -5879,7 +5886,7 @@ const WHATS_NEW = [
   { b: 133, date: "2026-12-13", icon: "📆", t: "Your shows in your calendar, always up to date", d: "Settings → Your data has a private calendar link for Google, Apple or Outlook that updates itself. There's also a spreadsheet download of your whole log.", go: "me:data" },
   { b: 133, date: "2026-12-13", icon: "🔥", t: "Firsts, streaks and a live setlist", d: "Stats shows your longest streaks and first-timers, show pages say when you last saw each band, and on show day you can tap songs as they're played." },
   { b: 133, date: "2026-12-13", icon: "📸", t: "Photos find their show", d: "Add photos from the Vault and each one goes to the show on the day it was taken." },
-  { b: 132, date: "2026-12-13", icon: "🎫", t: "Your tickets, ready at the door", d: "Add a ticket screenshot or PDF to an upcoming show. On show day it's one tap away, full screen. The week of the show you'll also see the weather there." },
+  { b: 132, date: "2026-12-13", icon: "🎫", t: "Know where your tickets are", d: "Note where you bought tickets for a show and save a screenshot or PDF for reference. On show day, one tap opens the seller's app or site, where your real ticket lives. The week of the show you'll also see the weather there." },
   { b: 131, date: "2026-12-13", icon: "🏟️", t: "Venue pages", d: "Tap a venue anywhere for your nights there, the bands you've seen there, your crew, your photos, directions and what's coming up." },
   { b: 131, date: "2026-12-13", icon: "★", t: "Follow bands", d: "Follow a band from its page to get new tour dates near you on your phone. Bands you rate 4+ skulls are followed for you." },
   { b: 130, date: "2026-12-13", icon: "⏪", t: "Catch up on years of shows", d: "In Discover → Past shows, tick every night you were at and add them all at once, with the full bill and setlists. New here? Get started walks you through it.", go: "backfill" },
