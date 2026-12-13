@@ -10,6 +10,9 @@ on:
         options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "fetch-fonts"]
         default: "sync-crew-copies"
 
+permissions:
+  contents: write
+
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -225,9 +228,8 @@ jobs:
           for w in 400 500 600; do cp node_modules/@fontsource/barlow/files/barlow-latin-$w-normal.woff2 out/; done
           cp node_modules/@fontsource/barlow/LICENSE out/OFL-barlow.txt || true; cp node_modules/@fontsource/pirata-one/LICENSE out/OFL-pirata-one.txt || true
           ls -la out
-      - name: Upload fonts
+      - name: Push fonts to a branch
         if: ${{ inputs.task == 'fetch-fonts' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: fonts
-          path: /tmp/f/out
+        run: |
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git checkout -B fonts-drop && mkdir -p fonts-drop && cp /tmp/f/out/* fonts-drop/ && git add fonts-drop && git commit -qm "fonts" && git push -fq origin fonts-drop
