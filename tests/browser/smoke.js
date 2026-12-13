@@ -82,6 +82,13 @@ require('./run.js')(async (p, shot) => {
     assert.ok(/2 nights picked/.test(await p.textContent('#pselbar'))); await p.click('[data-paddsel]');
     await p.waitForFunction(() => !document.querySelector('#pselbar'), null, { timeout: 8000 }); await shot('past-multi-view');
   });
+  await step('ticket wallet', async () => {
+    await p.click('#tab-shows'); await p.waitForTimeout(300); await p.click('.ticket.upcoming >> nth=0'); await p.waitForSelector('[data-tixfile]');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    await p.setInputFiles('[data-tixfile]', { name: 'ticket.png', mimeType: 'image/png', buffer: png });
+    await p.waitForSelector('[data-tixopen]', { timeout: 8000 }); assert.ok(/Ticket 1/.test(await p.textContent('.tixstrip')));
+    await p.click('[data-tixopen]'); await p.waitForSelector('.tixview img'); await shot('ticket-view'); await p.click('[data-tixclose]'); await p.click('[data-close]');
+  });
   await step('venue page', async () => {
     await p.click('#tab-shows'); await p.waitForTimeout(300); await p.click('.ticket >> nth=1'); await p.waitForSelector('[data-venuep]');
     await p.click('.psub [data-venuep]'); await p.waitForSelector('.venuep'); const txt = await p.textContent('.venuep');

@@ -348,8 +348,9 @@ function renderShowDay(){
     ${list.length > 1 ? `<div class="seg" role="group" aria-label="Today's shows">${list.map(y => `<button data-sdpick="${esc(y.id)}" aria-pressed="${y.id === x.id}">${esc(headline(y))}</button>`).join("")}</div>` : ""}
     <div class="sdhero"><span class="lbl">Tonight</span><h2>${esc(headline(x))}</h2>${support(x).length ? `<div class="sdsup">w/ ${esc(support(x).join(" · "))}</div>` : ""}
       <div class="ro">${esc([x.venue, x.city].filter(Boolean).join(" · "))}${x.tour ? ` · ${esc(x.tour)}` : ""}</div>
-      ${when ? `<div class="sdwhen">${esc(when)}</div>` : `<div class="ro sdwhen">Start time not listed. Check your ticket.</div>`}</div>
-    <div class="sdbtns"><a class="btn red" href="${esc(maps)}" target="_blank" rel="noopener">Directions</a>${url ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Tickets</a>` : ""}<button class="btn" data-sdphotos>Add photos</button><button class="btn" data-sdshare>Share</button></div>
+      ${when ? `<div class="sdwhen">${esc(when)}</div>` : `<div class="ro sdwhen">Start time not listed. Check your ticket.</div>`}${wxLine(x)}</div>
+    <div class="sdbtns">${(x.tickets || []).length ? `<button class="btn red" data-tixopen="${esc(x.id)}:0">Show my ticket</button>` : ""}<a class="btn${(x.tickets || []).length ? "" : " red"}" href="${esc(maps)}" target="_blank" rel="noopener">Directions</a>${url && !(x.tickets || []).length ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Tickets</a>` : ""}<button class="btn" data-sdphotos>Add photos</button><button class="btn" data-sdshare>Share</button></div>
+    <section class="sect"><h3>Your ticket</h3>${ticketStrip(x, { edit: true })}<div class="ro">Only you can see these.</div></section>
     ${crew.length || tags.length ? `<section class="sect"><h3>Your crew tonight</h3><div class="chips">${crew.map(f => `<span class="chip tog">@${esc(f.handle)}</span>`).join("")}${tags.map(tg => `<span class="chip">${esc(personLabel(tg.uid, tg.name))}</span>`).join("")}</div></section>` : ""}
     <section class="sect"><h3>The lineup</h3><div class="ro">Rate each band when their set ends. It saves right away.</div>
       <div class="sdlu">${order.map((b, i) => `<div class="sdband"><div><span class="sdpos lbl">${i === order.length - 1 ? "Headliner" : i === 0 ? "Opener" : "&nbsp;"}</span><button class="n bandlink" data-bandp="${esc(b)}">${esc(b)}</button></div>${skulls("sdband", Number(br[b]) || 0, b)}</div>`).join("")}</div></section>
@@ -442,4 +443,35 @@ function gsGo(k){
   else if (k === "install") { if (INSTALL_EVT && !PHONE_UA.inApp) { const ev = INSTALL_EVT; ev.prompt(); ev.userChoice.then(c => { INSTALL_EVT = null; tipRerender(); }).catch(() => {}); return; }
     S.showInstall = true; renderHome(); setTimeout(() => { const c = $("#homeInstall"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60); }
   else if (k === "push") { S.tab = "settings"; S.setSec = "push"; renderTab(); window.scrollTo(0, 0); }
+}
+
+/* ---------- Show day weather (Open-Meteo, free, no key) ----------
+   The venue's spot comes from the tour listing when it's in the catalog, otherwise the city is looked up.
+   Forecasts reach about two weeks out; shown from a week before the show. Cached for the session. */
+const WX = new Map();
+const ST_NAMES = { AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"District of Columbia",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming" };
+const WX_CODE = c => c === 0 ? "Clear" : c <= 2 ? "Partly cloudy" : c === 3 ? "Cloudy" : c <= 48 ? "Fog" : c <= 57 ? "Drizzle" : c <= 67 ? "Rain" : c <= 77 ? "Snow" : c <= 82 ? "Showers" : c <= 86 ? "Snow showers" : "Thunderstorms";
+function wxFor(x){
+  if (!x || !x.date) return null;
+  const days = Math.round((parse(x.date).dt - parse(todayISO).dt) / 864e5); if (days < 0 || days > 7) return null;
+  const k = x.date + "|" + (x.venue || "") + "|" + (x.city || ""); if (WX.has(k)) return WX.get(k);
+  WX.set(k, "loading");
+  (async () => {
+    let lat = null, lng = null; const cat = catalogFor(x); if (cat && cat.a != null) { lat = cat.a; lng = cat.n; }
+    if (lat == null && x.city) { const [c, st] = x.city.split(",").map(t => t.trim());
+      const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(c)}&count=10&language=en&format=json`).then(r => r.json()).catch(() => ({}));
+      const hit = (g.results || []).find(r => !st || r.admin1 === ST_NAMES[st] || r.country_code === st) || (g.results || [])[0]; if (hit) { lat = hit.latitude; lng = hit.longitude; } }
+    if (lat == null) { WX.set(k, false); return; }
+    const C = KM(), u = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=temperature_2m&temperature_unit=${C ? "celsius" : "fahrenheit"}&timezone=auto&start_date=${x.date}&end_date=${x.date}`;
+    const f = await fetch(u).then(r => r.json()).catch(() => null);
+    if (!f || !f.daily || !f.daily.time || !f.daily.time.length) { WX.set(k, false); return; }
+    const ev = f.hourly && f.hourly.temperature_2m ? f.hourly.temperature_2m[20] : null;
+    WX.set(k, { desc: WX_CODE(f.daily.weathercode[0]), hi: Math.round(f.daily.temperature_2m_max[0]), lo: Math.round(f.daily.temperature_2m_min[0]), rain: f.daily.precipitation_probability_max[0], eve: ev != null ? Math.round(ev) : null, unit: C ? "C" : "F" });
+    if (S.tab === "showday") renderShowDay(); else if (S.open === x.id && draft && !S.editing) renderSheet();
+  })();
+  return "loading";
+}
+function wxLine(x){
+  const w = wxFor(x); if (!w || w === "loading") return "";
+  return `<div class="wxline" title="Forecast from Open-Meteo"><span class="lbl">Weather</span> ${esc(w.desc)} · ${w.hi}°/${w.lo}°${w.unit}${w.eve != null ? ` · about ${w.eve}° at 8 PM` : ""}${w.rain >= 20 ? ` · ${w.rain}% chance of rain` : ""}</div>`;
 }

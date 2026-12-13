@@ -130,6 +130,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 132, date: "2026-12-13", icon: "🎫", t: "Your tickets, ready at the door", d: "Add a ticket screenshot or PDF to an upcoming show. On show day it's one tap away, full screen. The week of the show you'll also see the weather there." },
   { b: 131, date: "2026-12-13", icon: "🏟️", t: "Venue pages", d: "Tap a venue anywhere for your nights there, the bands you've seen there, your crew, your photos, directions and what's coming up." },
   { b: 131, date: "2026-12-13", icon: "★", t: "Follow bands", d: "Follow a band from its page to get new tour dates near you on your phone. Bands you rate 4+ skulls are followed for you." },
   { b: 130, date: "2026-12-13", icon: "⏪", t: "Catch up on years of shows", d: "In Discover → Past shows, tick every night you were at and add them all at once, with the full bill and setlists. New here? Get started walks you through it.", go: "backfill" },

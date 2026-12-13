@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=131";
+import { VENUES } from "./venues.js?v=132";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -1060,6 +1060,7 @@ function renderShowView(fresh){
     </div>` : ""}
     ${vjump}<div class="sect" id="vj-bill"><h3>The bill</h3><div class="vbands">${lu.map(b => `<div class="vband"><span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}<span class="bchev" aria-hidden="true">›</span></button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}</span>
       <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify" title="Listen on Spotify"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg></a></span></div>`).join("")}</div>
+      ${up && d.date && d.id !== "__new" ? wxLine(d) : ""}
       ${up && d.date ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}</div>` : ""}
     </div>
     ${allSongs ? `<div class="sect" id="vj-setlist"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} songs from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
@@ -1067,6 +1068,7 @@ function renderShowView(fresh){
     ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
     ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
     ${people.length ? `<div class="sect" id="vj-crew"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div></div>` : ""}
+    ${up && !ro && d.id !== "__new" ? `<div class="sect" id="vj-tix"><h3>Your tickets</h3>${ticketStrip(d, { edit: true })}<div class="ro">Only you can see these. They open full screen on show day.</div></div>` : ""}
     ${!up && d.id !== "__new" ? `<div id="rcmp"></div>` : ""}
     ${money.length ? `<div class="sect"><h3>The damage</h3><div class="ro vmoney">${money.map(esc).join(" · ")}</div></div>` : ""}
     ${!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
@@ -1730,6 +1732,56 @@ async function lbRemove(){
   } catch(err){ handleWriteErr(err); }
 }
 
+
+/* ---------- Ticket wallet ----------
+   A screenshot or PDF of your ticket, kept with an upcoming show and only visible to you. Images are kept sharp
+   (barcodes need it); HEIC photos are converted to JPEG. Show day opens it full screen. */
+const MAX_TICKET = 10 * 1024 * 1024;
+async function addTickets(showId, files){
+  const s = S.shows.find(x => x.id === showId); if (!s || !files.length) return;
+  const out = [];
+  for (const f0 of files.slice(0, 6)) {
+    try {
+      const pdf = f0.type === "application/pdf" || /\.pdf$/i.test(f0.name || "");
+      let f = f0; if (!pdf && isHeic(f0)) f = await heicToJpeg(f0);
+      if (!pdf && !/^image\//.test(f.type)) { toast("Use a screenshot or a PDF of the ticket"); continue; }
+      if (f.size > MAX_TICKET) { toast("That file is over 10 MB"); continue; }
+      toast(`Saving ticket ${out.length + 1}…`, 20000);
+      const ext = pdf ? "pdf" : /png/.test(f.type) ? "png" : /webp/.test(f.type) ? "webp" : "jpg";
+      const path = `users/${ME.uid}/shows/${showId}/ticket-${rid()}.${ext}`, r = sref(storage, path);
+      await uploadBytes(r, f, { contentType: pdf ? "application/pdf" : f.type || "image/jpeg", cacheControl: "private,max-age=31536000" });
+      out.push({ url: await getDownloadURL(r), path, type: pdf ? "pdf" : "image", name: String(f0.name || "").slice(0, 80) });
+    } catch (e) { console.error(e); toast(e && e.code === "storage/unauthorized" ? "Couldn't save that file type yet. Try a screenshot." : "Couldn't save the ticket. Check your connection."); }
+  }
+  if (!out.length) return;
+  const tickets = [...(s.tickets || []), ...out];
+  try { await updateDoc(myShow(s.id), { tickets }); s.tickets = tickets; if (draft && draft.id === s.id) { draft.tickets = tickets; renderSheet(); } if (S.tab === "showday") renderShowDay(); toast(out.length > 1 ? `${out.length} tickets saved` : "Ticket saved. It'll be on Show day."); }
+  catch (e) { handleWriteErr(e); }
+}
+async function removeTicket(showId, i){
+  const s = S.shows.find(x => x.id === showId); if (!s) return; const t = (s.tickets || [])[i]; if (!t) return;
+  const tickets = s.tickets.filter((_, j) => j !== i);
+  try { await updateDoc(myShow(s.id), { tickets }); s.tickets = tickets; if (draft && draft.id === s.id) { draft.tickets = tickets; renderSheet(); } if (S.tab === "showday") renderShowDay(); removeFile(t.path); toast("Ticket removed"); }
+  catch (e) { handleWriteErr(e); }
+}
+function openTicket(showId, i){
+  const s = S.shows.find(x => x.id === showId); const list = (s && s.tickets) || []; const t = list[i || 0]; if (!t) return;
+  if (t.type === "pdf") { window.open(t.url, "_blank", "noopener"); return; }
+  const root = $("#modalRoot");
+  root.innerHTML = `<div class="modal tixview" role="dialog" aria-modal="true" aria-label="Your ticket"><div class="tixbox"><div class="tixtop"><span class="lbl">${esc(headline(s))} · ticket ${(i || 0) + 1} of ${list.length}</span><button class="btn ghost sm" data-tixclose>Close</button></div>
+    <img src="${esc(t.url)}" alt="Your ticket"><div class="ro">Turn your screen brightness up so the scanner can read it.</div>
+    ${list.length > 1 ? `<div class="tagrow">${list.map((_, j) => `<button class="chip${j === (i || 0) ? " on" : ""}" data-tixgo="${j}">Ticket ${j + 1}</button>`).join("")}</div>` : ""}</div></div>`;
+  root.onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.hasAttribute("data-tixclose")) { root.innerHTML = ""; root.onclick = null; } else if (b.dataset.tixgo) openTicket(showId, Number(b.dataset.tixgo)); };
+}
+// The wallet strip on a show page and on Show day.
+function ticketStrip(s, opts = {}){
+  const list = s.tickets || [];
+  return `<div class="tixstrip">${list.map((t, i) => `<span class="tixitem"><button class="chip tixopen" data-tixopen="${esc(s.id)}:${i}">${t.type === "pdf" ? "PDF" : "Ticket"} ${i + 1}</button>${opts.edit ? `<button class="tixdel" data-tixdel="${esc(s.id)}:${i}" aria-label="Remove ticket ${i + 1}">×</button>` : ""}</span>`).join("")}
+    <label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : "Add your ticket"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Add a ticket screenshot or PDF"></label></div>`;
+}
+document.addEventListener("change", e => { const id = e.target.dataset && e.target.dataset.tixfile; if (!id) return; const files = [...(e.target.files || [])]; e.target.value = ""; addTickets(id, files); });
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tixopen],[data-tixdel]"); if (!b || b.closest("#modalRoot")) return;
+  const [id, i] = (b.dataset.tixopen || b.dataset.tixdel).split(":"); if (b.dataset.tixopen) openTicket(id, Number(i)); else removeTicket(id, Number(i)); });
 /* ---------- Events ---------- */
 document.addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) return;
@@ -2615,8 +2667,9 @@ function renderShowDay(){
     ${list.length > 1 ? `<div class="seg" role="group" aria-label="Today's shows">${list.map(y => `<button data-sdpick="${esc(y.id)}" aria-pressed="${y.id === x.id}">${esc(headline(y))}</button>`).join("")}</div>` : ""}
     <div class="sdhero"><span class="lbl">Tonight</span><h2>${esc(headline(x))}</h2>${support(x).length ? `<div class="sdsup">w/ ${esc(support(x).join(" · "))}</div>` : ""}
       <div class="ro">${esc([x.venue, x.city].filter(Boolean).join(" · "))}${x.tour ? ` · ${esc(x.tour)}` : ""}</div>
-      ${when ? `<div class="sdwhen">${esc(when)}</div>` : `<div class="ro sdwhen">Start time not listed. Check your ticket.</div>`}</div>
-    <div class="sdbtns"><a class="btn red" href="${esc(maps)}" target="_blank" rel="noopener">Directions</a>${url ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Tickets</a>` : ""}<button class="btn" data-sdphotos>Add photos</button><button class="btn" data-sdshare>Share</button></div>
+      ${when ? `<div class="sdwhen">${esc(when)}</div>` : `<div class="ro sdwhen">Start time not listed. Check your ticket.</div>`}${wxLine(x)}</div>
+    <div class="sdbtns">${(x.tickets || []).length ? `<button class="btn red" data-tixopen="${esc(x.id)}:0">Show my ticket</button>` : ""}<a class="btn${(x.tickets || []).length ? "" : " red"}" href="${esc(maps)}" target="_blank" rel="noopener">Directions</a>${url && !(x.tickets || []).length ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Tickets</a>` : ""}<button class="btn" data-sdphotos>Add photos</button><button class="btn" data-sdshare>Share</button></div>
+    <section class="sect"><h3>Your ticket</h3>${ticketStrip(x, { edit: true })}<div class="ro">Only you can see these.</div></section>
     ${crew.length || tags.length ? `<section class="sect"><h3>Your crew tonight</h3><div class="chips">${crew.map(f => `<span class="chip tog">@${esc(f.handle)}</span>`).join("")}${tags.map(tg => `<span class="chip">${esc(personLabel(tg.uid, tg.name))}</span>`).join("")}</div></section>` : ""}
     <section class="sect"><h3>The lineup</h3><div class="ro">Rate each band when their set ends. It saves right away.</div>
       <div class="sdlu">${order.map((b, i) => `<div class="sdband"><div><span class="sdpos lbl">${i === order.length - 1 ? "Headliner" : i === 0 ? "Opener" : "&nbsp;"}</span><button class="n bandlink" data-bandp="${esc(b)}">${esc(b)}</button></div>${skulls("sdband", Number(br[b]) || 0, b)}</div>`).join("")}</div></section>
@@ -2709,6 +2762,37 @@ function gsGo(k){
   else if (k === "install") { if (INSTALL_EVT && !PHONE_UA.inApp) { const ev = INSTALL_EVT; ev.prompt(); ev.userChoice.then(c => { INSTALL_EVT = null; tipRerender(); }).catch(() => {}); return; }
     S.showInstall = true; renderHome(); setTimeout(() => { const c = $("#homeInstall"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60); }
   else if (k === "push") { S.tab = "settings"; S.setSec = "push"; renderTab(); window.scrollTo(0, 0); }
+}
+
+/* ---------- Show day weather (Open-Meteo, free, no key) ----------
+   The venue's spot comes from the tour listing when it's in the catalog, otherwise the city is looked up.
+   Forecasts reach about two weeks out; shown from a week before the show. Cached for the session. */
+const WX = new Map();
+const ST_NAMES = { AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"District of Columbia",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming" };
+const WX_CODE = c => c === 0 ? "Clear" : c <= 2 ? "Partly cloudy" : c === 3 ? "Cloudy" : c <= 48 ? "Fog" : c <= 57 ? "Drizzle" : c <= 67 ? "Rain" : c <= 77 ? "Snow" : c <= 82 ? "Showers" : c <= 86 ? "Snow showers" : "Thunderstorms";
+function wxFor(x){
+  if (!x || !x.date) return null;
+  const days = Math.round((parse(x.date).dt - parse(todayISO).dt) / 864e5); if (days < 0 || days > 7) return null;
+  const k = x.date + "|" + (x.venue || "") + "|" + (x.city || ""); if (WX.has(k)) return WX.get(k);
+  WX.set(k, "loading");
+  (async () => {
+    let lat = null, lng = null; const cat = catalogFor(x); if (cat && cat.a != null) { lat = cat.a; lng = cat.n; }
+    if (lat == null && x.city) { const [c, st] = x.city.split(",").map(t => t.trim());
+      const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(c)}&count=10&language=en&format=json`).then(r => r.json()).catch(() => ({}));
+      const hit = (g.results || []).find(r => !st || r.admin1 === ST_NAMES[st] || r.country_code === st) || (g.results || [])[0]; if (hit) { lat = hit.latitude; lng = hit.longitude; } }
+    if (lat == null) { WX.set(k, false); return; }
+    const C = KM(), u = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=temperature_2m&temperature_unit=${C ? "celsius" : "fahrenheit"}&timezone=auto&start_date=${x.date}&end_date=${x.date}`;
+    const f = await fetch(u).then(r => r.json()).catch(() => null);
+    if (!f || !f.daily || !f.daily.time || !f.daily.time.length) { WX.set(k, false); return; }
+    const ev = f.hourly && f.hourly.temperature_2m ? f.hourly.temperature_2m[20] : null;
+    WX.set(k, { desc: WX_CODE(f.daily.weathercode[0]), hi: Math.round(f.daily.temperature_2m_max[0]), lo: Math.round(f.daily.temperature_2m_min[0]), rain: f.daily.precipitation_probability_max[0], eve: ev != null ? Math.round(ev) : null, unit: C ? "C" : "F" });
+    if (S.tab === "showday") renderShowDay(); else if (S.open === x.id && draft && !S.editing) renderSheet();
+  })();
+  return "loading";
+}
+function wxLine(x){
+  const w = wxFor(x); if (!w || w === "loading") return "";
+  return `<div class="wxline" title="Forecast from Open-Meteo"><span class="lbl">Weather</span> ${esc(w.desc)} · ${w.hi}°/${w.lo}°${w.unit}${w.eve != null ? ` · about ${w.eve}° at 8 PM` : ""}${w.rain >= 20 ? ` · ${w.rain}% chance of rain` : ""}</div>`;
 }
 /* ---------- Band profile: photo + bio (MusicBrainz / Wikipedia), your history, crew, upcoming dates ---------- */
 const BANDINFO = new Map();
@@ -5528,6 +5612,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 132, date: "2026-12-13", icon: "🎫", t: "Your tickets, ready at the door", d: "Add a ticket screenshot or PDF to an upcoming show. On show day it's one tap away, full screen. The week of the show you'll also see the weather there." },
   { b: 131, date: "2026-12-13", icon: "🏟️", t: "Venue pages", d: "Tap a venue anywhere for your nights there, the bands you've seen there, your crew, your photos, directions and what's coming up." },
   { b: 131, date: "2026-12-13", icon: "★", t: "Follow bands", d: "Follow a band from its page to get new tour dates near you on your phone. Bands you rate 4+ skulls are followed for you." },
   { b: 130, date: "2026-12-13", icon: "⏪", t: "Catch up on years of shows", d: "In Discover → Past shows, tick every night you were at and add them all at once, with the full bill and setlists. New here? Get started walks you through it.", go: "backfill" },

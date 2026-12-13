@@ -269,3 +269,53 @@ async function lbRemove(){
   } catch(err){ handleWriteErr(err); }
 }
 
+
+/* ---------- Ticket wallet ----------
+   A screenshot or PDF of your ticket, kept with an upcoming show and only visible to you. Images are kept sharp
+   (barcodes need it); HEIC photos are converted to JPEG. Show day opens it full screen. */
+const MAX_TICKET = 10 * 1024 * 1024;
+async function addTickets(showId, files){
+  const s = S.shows.find(x => x.id === showId); if (!s || !files.length) return;
+  const out = [];
+  for (const f0 of files.slice(0, 6)) {
+    try {
+      const pdf = f0.type === "application/pdf" || /\.pdf$/i.test(f0.name || "");
+      let f = f0; if (!pdf && isHeic(f0)) f = await heicToJpeg(f0);
+      if (!pdf && !/^image\//.test(f.type)) { toast("Use a screenshot or a PDF of the ticket"); continue; }
+      if (f.size > MAX_TICKET) { toast("That file is over 10 MB"); continue; }
+      toast(`Saving ticket ${out.length + 1}…`, 20000);
+      const ext = pdf ? "pdf" : /png/.test(f.type) ? "png" : /webp/.test(f.type) ? "webp" : "jpg";
+      const path = `users/${ME.uid}/shows/${showId}/ticket-${rid()}.${ext}`, r = sref(storage, path);
+      await uploadBytes(r, f, { contentType: pdf ? "application/pdf" : f.type || "image/jpeg", cacheControl: "private,max-age=31536000" });
+      out.push({ url: await getDownloadURL(r), path, type: pdf ? "pdf" : "image", name: String(f0.name || "").slice(0, 80) });
+    } catch (e) { console.error(e); toast(e && e.code === "storage/unauthorized" ? "Couldn't save that file type yet. Try a screenshot." : "Couldn't save the ticket. Check your connection."); }
+  }
+  if (!out.length) return;
+  const tickets = [...(s.tickets || []), ...out];
+  try { await updateDoc(myShow(s.id), { tickets }); s.tickets = tickets; if (draft && draft.id === s.id) { draft.tickets = tickets; renderSheet(); } if (S.tab === "showday") renderShowDay(); toast(out.length > 1 ? `${out.length} tickets saved` : "Ticket saved. It'll be on Show day."); }
+  catch (e) { handleWriteErr(e); }
+}
+async function removeTicket(showId, i){
+  const s = S.shows.find(x => x.id === showId); if (!s) return; const t = (s.tickets || [])[i]; if (!t) return;
+  const tickets = s.tickets.filter((_, j) => j !== i);
+  try { await updateDoc(myShow(s.id), { tickets }); s.tickets = tickets; if (draft && draft.id === s.id) { draft.tickets = tickets; renderSheet(); } if (S.tab === "showday") renderShowDay(); removeFile(t.path); toast("Ticket removed"); }
+  catch (e) { handleWriteErr(e); }
+}
+function openTicket(showId, i){
+  const s = S.shows.find(x => x.id === showId); const list = (s && s.tickets) || []; const t = list[i || 0]; if (!t) return;
+  if (t.type === "pdf") { window.open(t.url, "_blank", "noopener"); return; }
+  const root = $("#modalRoot");
+  root.innerHTML = `<div class="modal tixview" role="dialog" aria-modal="true" aria-label="Your ticket"><div class="tixbox"><div class="tixtop"><span class="lbl">${esc(headline(s))} · ticket ${(i || 0) + 1} of ${list.length}</span><button class="btn ghost sm" data-tixclose>Close</button></div>
+    <img src="${esc(t.url)}" alt="Your ticket"><div class="ro">Turn your screen brightness up so the scanner can read it.</div>
+    ${list.length > 1 ? `<div class="tagrow">${list.map((_, j) => `<button class="chip${j === (i || 0) ? " on" : ""}" data-tixgo="${j}">Ticket ${j + 1}</button>`).join("")}</div>` : ""}</div></div>`;
+  root.onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.hasAttribute("data-tixclose")) { root.innerHTML = ""; root.onclick = null; } else if (b.dataset.tixgo) openTicket(showId, Number(b.dataset.tixgo)); };
+}
+// The wallet strip on a show page and on Show day.
+function ticketStrip(s, opts = {}){
+  const list = s.tickets || [];
+  return `<div class="tixstrip">${list.map((t, i) => `<span class="tixitem"><button class="chip tixopen" data-tixopen="${esc(s.id)}:${i}">${t.type === "pdf" ? "PDF" : "Ticket"} ${i + 1}</button>${opts.edit ? `<button class="tixdel" data-tixdel="${esc(s.id)}:${i}" aria-label="Remove ticket ${i + 1}">×</button>` : ""}</span>`).join("")}
+    <label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : "Add your ticket"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Add a ticket screenshot or PDF"></label></div>`;
+}
+document.addEventListener("change", e => { const id = e.target.dataset && e.target.dataset.tixfile; if (!id) return; const files = [...(e.target.files || [])]; e.target.value = ""; addTickets(id, files); });
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tixopen],[data-tixdel]"); if (!b || b.closest("#modalRoot")) return;
+  const [id, i] = (b.dataset.tixopen || b.dataset.tixdel).split(":"); if (b.dataset.tixopen) openTicket(id, Number(i)); else removeTicket(id, Number(i)); });
