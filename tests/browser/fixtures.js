@@ -13,6 +13,9 @@
   for (let i = 1; i < 9; i++) S["users/fr1/shows/old" + i] = { date: d(-400 - i * 20), lineup: ["Band " + i], venue: "Somewhere", city: "Philadelphia, PA", rating: i === 1 ? 5 : i === 2 ? 3 : 0 };
   S["users/fr1/shows/f1"] = { date: d(-60), lineup: ["Lacuna Coil"], venue: "Reverb", city: "Reading, PA", rating: 2, tagged: [{ name: "Pat", uid: "me" }], taggedUids: ["me"], wentWith: ["Pat"] };
   S["users/fr1/shows/f2"] = { date: d(14), lineup: ["Insomnium"], venue: "Reverb", city: "Reading, PA", tagged: [{ name: "Pat", uid: "me" }], taggedUids: ["me"], wentWith: ["Pat"] };
+  // Build 137: feed events (a rating added later, photos added, a show from two days ago)
+  S["users/fr3/shows/fe1"] = { date: d(-200), lineup: ["Rated Band"], venue: "Union Transfer", city: "Philadelphia, PA", rating: 4.5, ratedAt: Date.now() - 600e3 };
+  S["users/fr3/shows/fe2"] = { date: d(-2), lineup: ["Recent Band"], venue: "Reverb", city: "Reading, PA", photos: [{ url: "http://img.test/p.jpg", type: "image" }], photosAt: Date.now() - 1200e3 };
   S["users/fr1/shows/f0"] = { date: d(-17), lineup: ["Imminence", "Dying Wish"], venue: "The Fillmore Philadelphia", city: "Philadelphia, PA", rating: 5, addedAt: Date.now() - 3600e3 };
   for (let i = 2; i <= 9; i++) { S["users/fr" + i] = { name: ["", "", "Ash Vale", "Bo Kerr", "Cy Moss", "Dee Rook", "Eli Fenn", "Fay Dorn", "Gus Pike", "Hal Wren"][i], handle: "crew" + i, settings: {} };
     S[`friendRequests/fr${i}_me`] = { from: "fr" + i, to: "me", status: "accepted" }; }

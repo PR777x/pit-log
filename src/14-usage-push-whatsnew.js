@@ -130,6 +130,8 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 137, date: "2026-12-13", icon: "📰", t: "A livelier crew feed", d: "See when your crew rates a show, adds photos or a tour poster, or just saw a band, and sort the feed by most recent, most relevant, or show date either way." },
+  { b: 137, date: "2026-12-13", icon: "🖼️", t: "Tour posters from anyone who was there", d: "If someone outside your crew logged the same tour with a poster, you'll be offered it. Sharing your username on posters you share is up to you in Settings → Privacy." },
   { b: 136, date: "2026-12-13", icon: "🎪", t: "Festivals done right", d: "Log a festival as one entry with the whole bill, put bands on their day, then tick the sets you actually saw. Only those count in your stats, and nothing counts until you've ticked them." },
   { b: 133, date: "2026-12-13", icon: "📆", t: "Your shows in your calendar, always up to date", d: "Settings → Your data has a private calendar link for Google, Apple or Outlook that updates itself. There's also a spreadsheet download of your whole log.", go: "me:data" },
   { b: 133, date: "2026-12-13", icon: "🔥", t: "Firsts, streaks and a live setlist", d: "Stats shows your longest streaks and first-timers, show pages say when you last saw each band, and on show day you can tap songs as they're played." },

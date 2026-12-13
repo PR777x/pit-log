@@ -22,7 +22,7 @@ function agoText(ms){
   const d = Math.round(h / 24); if (d < 7) return d + "d"; const dt = new Date(ms); return MONTHS[dt.getMonth()] + " " + dt.getDate();
 }
 function actLine(a){
-  const who = `<b>@${esc(a.fromHandle || "someone")}</b>`, sh = a.show ? ` <span class="ro">${esc((a.show.lineup || [])[0] || a.show.headline || "a show")}${a.show.date ? " · " + esc(fmtDate(a.show.date)) : ""}</span>` : "";
+  const who = a.anon ? `<b>Someone who was there</b>` : `<b>@${esc(a.fromHandle || "someone")}</b>`, sh = a.show ? ` <span class="ro">${esc((a.show.lineup || [])[0] || a.show.headline || "a show")}${a.show.date ? " · " + esc(fmtDate(a.show.date)) : ""}</span>` : "";
   switch (a.type) {
     case "request": return ["👋", `${who} wants you in their crew`];
     case "requestReminder": return ["⏳", `${who} is still waiting on your crew request`];
@@ -420,7 +420,10 @@ function settingsBody(id){
   const set = MY();
   if (id === "privacy") return `<div class="ro" style="margin:4px 0 10px">Choose who sees each part of your log. Family only means people you've linked with Crew Family. Public covers your whole crew today, and anyone on Pit Log if public profiles are added later.</div>
       ${PRIVACY.map(([k, l, h]) => selectRow(k, l, h, LEVELS, set[k])).join("")}
-      ${selectRow("suggestMe", "Suggest me to others", "Show you under People you may know for friends of your crew and people who logged the same show.", [["on", "On"], ["off", "Off"]], set.suggestMe || "on")}`;
+      ${selectRow("suggestMe", "Suggest me to others", "Show you under People you may know for friends of your crew and people who logged the same show.", [["on", "On"], ["off", "Off"]], set.suggestMe || "on")}
+      <h3 class="mh" style="margin-top:18px">Tour posters</h3>
+      ${selectRow("posterCredit", "Show my username on posters I share", "When your poster is offered to people outside your crew who logged the same tour, they see your @username and can open your profile. Off: it says someone who was there shared it. Your crew always sees who shared it. Posters are only offered outside your crew when your Tour poster setting above is Public.", [["hide", "Off"], ["show", "On"]], set.posterCredit || "hide")}
+      ${selectRow("posterOffersFrom", "Poster offers for my shows", "Who can offer you a tour poster for a show of yours that doesn't have one.", [["anyone", "Anyone who logged the tour"], ["crew", "Only my crew"]], set.posterOffersFrom || "anyone")}`;
   if (id === "push") return pushBlock() + [
       selectRow("pushRequests", "Crew requests", "Crew requests and Crew Family invites.", [["on", "On"], ["off", "Off"]], set.pushRequests),
       selectRow("pushTags", "Tags", "When someone tags you on a show.", [["on", "On"], ["off", "Off"]], set.pushTags),

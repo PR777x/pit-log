@@ -144,7 +144,7 @@ function bandClick(t){
 // Posters your crew offered on this show (the server adds these when someone in your crew adds one), minus any you turned down.
 const posterOffersOf = s => !s || s.poster ? [] : (Array.isArray(s.posterOffers) ? s.posterOffers : []).filter(o => o && o.url && !(s.posterDeclined || []).includes(o.url));
 async function posterCandidates(s){
-  const offered = posterOffersOf(s).map(o => ({ url: o.url, who: { uid: o.from, handle: o.handle || "someone" }, show: { date: o.date || s.date, venue: o.venue || "" } }));
+  const offered = posterOffersOf(s).map(o => ({ url: o.url, who: o.anon ? { uid: "", handle: "" } : { uid: o.from, handle: o.handle || "" }, show: { date: o.date || s.date, venue: o.venue || "" } }));
   const head = normBand(lineup(s)[0] || ""); if (!head || !s.date) return offered;
   const tour = normBand(s.tour || ""), day = iso => parse(iso).dt.getTime() / 864e5;
   const fits = o => { if (!o || !o.poster || !o.date) return false; const lu = lineup(o).map(normBand); if (!lu.includes(head)) return false;
@@ -153,7 +153,7 @@ async function posterCandidates(s){
   const out = [...offered], seen = new Set([...(s.posterDeclined || []), ...offered.map(o => o.url)]);
   const push = (o, who) => { const u = pid(o.poster); if (!u || seen.has(u)) return; seen.add(u); out.push({ url: u, who, show: o }); };
   for (const f of friendList()) for (const o of (f.shows || [])) if (fits(o)) push(o, f);
-  try { await fetchPublicBand(head); for (const o of (MATCH.pub.get("bandKeys:" + head) || [])) if (fits(o)) push(o, { uid: o.ownerUid, handle: o.ownerHandle || "someone" }); } catch (_) {}
+  try { await fetchPublicBand(head); for (const o of (MATCH.pub.get("bandKeys:" + head) || [])) if (fits(o) && o.ownerUid !== (ME && ME.uid)) push(o, o.posterCredit ? { uid: o.ownerUid, handle: o.ownerHandle || "" } : { uid: "", handle: "" }); } catch (_) {}
   return out.slice(0, 4);
 }
 async function offerPoster(s, afterSave){
@@ -165,9 +165,9 @@ async function offerPoster(s, afterSave){
   const root = $("#modalRoot");
   const draw = () => { root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Tour poster available"><div class="mbox posteroffer">
     <h3>Tour poster available</h3>
-    <div class="ro">${list.length > 1 ? `${list.length} people logged this tour with a poster. Pick one for` : `@${esc(list[0].who.handle || "someone")} logged this tour with a poster. Use it for`} <b class="bone">${esc(headline(s))}</b> on ${esc(fmtDate(s.date))}?</div>
-    <div class="poprev"><img src="${esc(src(list[pick].url))}" alt="Tour poster from @${esc(list[pick].who.handle || "")}" onerror="this.alt='Preview unavailable'"></div>
-    <div class="ro" style="text-align:center">From @${esc(list[pick].who.handle || "someone")}'s ${esc(fmtDate(list[pick].show.date))} show${list[pick].show.venue ? " at " + esc(list[pick].show.venue) : ""}</div>
+    <div class="ro">${list.length > 1 ? `${list.length} people logged this tour with a poster. Pick one for` : `${list[0].who.handle ? "@" + esc(list[0].who.handle) : "Someone who was there"} logged this tour with a poster. Use it for`} <b class="bone">${esc(headline(s))}</b> on ${esc(fmtDate(s.date))}?</div>
+    <div class="poprev"><img src="${esc(src(list[pick].url))}" alt="Tour poster${list[pick].who.handle ? " from @" + esc(list[pick].who.handle) : ""}" onerror="this.alt='Preview unavailable'"></div>
+    <div class="ro" style="text-align:center">From ${list[pick].who.handle ? "@" + esc(list[pick].who.handle) + "'s" : "a"} ${esc(fmtDate(list[pick].show.date))} show${list[pick].show.venue ? " at " + esc(list[pick].show.venue) : ""}</div>
     ${list.length > 1 ? `<div class="pothumbs">${list.map((c, i) => `<button class="pothumb${i === pick ? " on" : ""}" data-popick="${i}" aria-label="Poster ${i + 1}"><img src="${esc(src(c.url))}" alt=""></button>`).join("")}</div>` : ""}
     <div class="mbtns"><button class="btn ghost" data-pono>No thanks</button><button class="btn red" data-poyes>Use this poster</button></div></div></div>`; };
   draw();
@@ -180,7 +180,7 @@ async function offerPoster(s, afterSave){
     if (b.hasAttribute("data-poyes")) {
       const c = list[pick]; b.disabled = true; b.textContent = "Adding…";
       try { const m = await copyMedia({ url: c.url, type: "image" }, s.id, "poster", c.who.uid);
-        await updateDoc(myShow(s.id), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) }, posterOffers: [] });
+        await updateDoc(myShow(s.id), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) }, posterOffers: [], posterAt: Date.now() });
         toast("Poster added 🤘"); } catch (err) { handleWriteErr(err); }
       root.innerHTML = ""; root.onclick = null;
     }
@@ -197,19 +197,54 @@ function openPosterOffer(id){
 
 /* ---------- Crew feed: what your crew added lately ---------- */
 const relTime = ms => { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return "just now"; if (m < 60) return m + "m ago"; const h = Math.round(m / 60); if (h < 24) return h + "h ago"; const d = Math.round(h / 24); return d < 7 ? d + "d ago" : fmtDate(new Date(ms).toISOString().slice(0, 10)); };
+/* Feed events: logged / going, rated, photos added, tour poster added, and "just saw" for shows from the last few
+   days. Several things one person did to one show within two hours read as one line ("logged and rated"). */
+const KIND_ORDER = ["logged", "going", "attended", "rated", "photos", "poster"];
+const FEED_SORTS = [["recent", "Most recent"], ["relevant", "Most relevant"], ["dateDesc", "Show date, newest first"], ["dateAsc", "Show date, oldest first"]];
 function feedItems(){
-  const out = [];
+  const raw = [], dayMs = iso => parse(iso).dt.getTime();
+  const myBands = new Set([...S.shows.flatMap(x => isUpcoming(x) ? [] : counted(x)), ...bucketOf(PROFILE)].map(normBand));
   for (const f of friendList()) for (const s of (f.shows || [])) {
     if (ME && s.addedBy === ME.uid) continue; // shows you put in their log (Crew Family)
-    const at = Number(s.addedAt) || 0;
-    const near = Math.abs((parse(s.date).dt - parse(todayISO).dt) / 864e5) <= 60;
-    if (!at && !near) continue;
-    const same = out.find(x => sameShow(x.s, s));
-    if (same) { if (!same.who.some(w => w.uid === f.uid)) same.who.push(f); same.at = Math.max(same.at, at); continue; }
-    out.push({ s, f, who: [f], at });
+    if (!s.date) continue;
+    const up = isUpcoming(s) || s.date === todayISO, ago = (dayMs(todayISO) - dayMs(s.date)) / 864e5;
+    const ev = (kind, at) => raw.push({ kind, at, s, f });
+    if (Number(s.addedAt)) ev(up ? "going" : "logged", Number(s.addedAt));
+    if (Number(s.ratedAt) && Number(s.rating) && !up) ev("rated", Number(s.ratedAt));
+    if (Number(s.photosAt) && items(s, "photos").length) ev("photos", Number(s.photosAt));
+    if (Number(s.posterAt) && s.poster) ev("poster", Number(s.posterAt));
+    if (!up && ago >= 0 && ago <= 3 && !raw.some(e => e.s === s)) ev("attended", dayMs(s.date) + 23 * 36e5); // "just saw", when nothing else happened
+    if (!raw.some(e => e.s === s) && Math.abs(ago) <= 60) ev(up ? "going" : "attended", 0); // older shows with no timestamps
   }
-  const bySort = S.feedSort === "date" ? (a, b) => (b.s.date || "").localeCompare(a.s.date || "") : (a, b) => (b.at - a.at) || (b.s.date || "").localeCompare(a.s.date || "");
-  return out.sort(bySort);
+  // One person, one show, close together: one line.
+  const merged = [];
+  for (const e of raw.sort((a, b) => b.at - a.at)) {
+    const m = merged.find(x => x.f.uid === e.f.uid && x.s === e.s && (Math.abs(x.at - e.at) < 2 * 36e5 || !e.at || e.kind === "attended"));
+    if (m) { if (!m.kinds.includes(e.kind) && e.kind !== "attended") { m.kinds.push(e.kind); m.kinds.sort((p, q) => KIND_ORDER.indexOf(p) - KIND_ORDER.indexOf(q)); } continue; }
+    merged.push({ ...e, kinds: [e.kind] });
+  }
+  // The same night logged by several of your crew reads as one line.
+  const out = [];
+  for (const e of merged) {
+    const same = out.find(x => x.kinds.join() === e.kinds.join() && ["logged", "going", "attended"].includes(e.kinds[0]) && e.kinds.length === 1 && sameShow(x.s, e.s));
+    if (same) { if (!same.who.some(w => w.uid === e.f.uid)) same.who.push(e.f); same.at = Math.max(same.at, e.at); continue; }
+    out.push({ ...e, who: [e.f] });
+  }
+  const score = x => { const s = x.s, up = isUpcoming(s) || s.date === todayISO, age = x.at ? (Date.now() - x.at) / 864e5 : 30;
+    let v = 4 * Math.exp(-age / 10);
+    if (sameAny(s, S.shows)) v += 3; if (Array.isArray(s.taggedUids) && ME && s.taggedUids.includes(ME.uid)) v += 3;
+    if (lineup(s).some(b => myBands.has(normBand(b)))) v += 2; if (up && !sameAny(s, S.shows)) v += 1.5;
+    if (x.kinds.includes("photos") || x.kinds.includes("poster")) v += 1; if (Number(s.rating) >= 4.5) v += .5; if (x.who.length > 1) v += .5 * (x.who.length - 1);
+    return v; };
+  const sort = S.feedSort, byDate = (a, b) => (a.s.date || "").localeCompare(b.s.date || "");
+  const cmp = sort === "relevant" ? (a, b) => score(b) - score(a) : sort === "dateDesc" ? (a, b) => byDate(b, a) || b.at - a.at : sort === "dateAsc" ? (a, b) => byDate(a, b) || b.at - a.at : (a, b) => (b.at - a.at) || byDate(b, a);
+  return out.sort(cmp);
+}
+function feedVerb(x, plural){
+  const s = x.s, n = items(s, "photos").length, words = { logged: "logged", going: plural ? "are going to" : "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} from`, poster: "added a tour poster for", attended: plural ? "just saw" : "just saw" };
+  const k = x.kinds; if (k.length === 1) return k[0] === "logged" && x.at && Date.now() - x.at < 864e5 ? "just logged" : words[k[0]];
+  const parts = k.map(t => ({ logged: "logged", going: "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} to`, poster: "added a poster to", attended: "saw" })[t]);
+  return parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
 }
 const FEED_OPEN = new Set();
 function feedBlock(){
@@ -217,13 +252,13 @@ function feedBlock(){
   if (!fl.length) return `<section class="feed"><h2 class="hh2 fh">Crew feed</h2><div class="empty"><h3>No crew yet</h3><div>Add friends on the Crew tab and the shows they log show up here.</div></div></section>`;
   const all = feedItems(), n = S.feedN || 15, list = all.slice(0, n);
   const skull = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
-  const rows = list.map(({ s, f, who, at }) => {
+  const rows = list.map(item => { const { s, f, who, at } = item;
     const up = isUpcoming(s) || s.date === todayISO, mine = sameAny(s, S.shows);
     const tagged = Array.isArray(s.taggedUids) && ME && s.taggedUids.includes(ME.uid);
     const names = who.map(w => esc(personLabel(w.uid, "@" + w.handle)));
     const whoTxt = names.length > 2 ? `${names[0]}, ${names[1]} +${names.length - 2}` : names.join(" and ");
-    const verb = at ? (up ? (names.length > 1 ? "are going to" : "is going to") : "logged") : (up ? "going to" : "saw");
-    const thumb = s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
+    const verb = feedVerb(item, names.length > 1);
+    const thumb = item.kinds.includes("photos") ? (m0 => m0.thumb || m0.url)(items(s, "photos").filter(m => m.type !== "video").slice(-1)[0] || {}) : s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
     const chips = [];
     if (mine) chips.push(`<span class="chip tog">${up ? "You're going too" : "You were there too"}</span>`);
     else if (tagged) chips.push(`<span class="chip up">You're tagged</span>`);
@@ -243,7 +278,7 @@ function feedBlock(){
     </article>`;
   }).join("");
   return `<section class="feed"><div class="fhead"><h2 class="hh2 fh">Crew feed</h2>
-      <div class="seg" role="group" aria-label="Sort feed"><button data-feedsort="added" aria-pressed="${S.feedSort !== "date"}">Newest</button><button data-feedsort="date" aria-pressed="${S.feedSort === "date"}">Show date</button></div></div>
+      <label class="feedsort"><span class="vhid">Sort the feed</span><select data-feedsortsel aria-label="Sort the feed">${FEED_SORTS.map(([k, l]) => `<option value="${k}"${(S.feedSort || "recent") === k ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
     ${list.length ? `<div class="flist">${rows}</div>` : `<div class="ro">Nothing new from your crew yet. Shows they add will land here.</div>`}
     ${all.length > n ? `<button class="btn ghost dmore" data-feedmore>Show more</button>` : ""}</section>`;
 }
@@ -404,3 +439,5 @@ function venueClick(t){
   if (t.hasAttribute("data-venuevault")) { S.vault.by = "venue"; S.vault.sel = S.venue.name; S.tab = "vault"; renderTab(); return true; }
   return false;
 }
+
+document.addEventListener("change", e => { if (!e.target.matches || !e.target.matches("select[data-feedsortsel]")) return; S.feedSort = e.target.value; S.feedN = 15; try { localStorage.setItem("pitlog.feedSort", S.feedSort); } catch (_) {} renderHome(); });

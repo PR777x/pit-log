@@ -1436,3 +1436,7 @@ body:has(#pselbar) nav.tabs .add{display:none!important}
 .vband .psel + .bn{flex:1;text-align:left}
 .fday{margin:10px 0 2px;color:var(--ash)}
 .fdaysel{display:block;margin-top:6px;background:var(--void);border:1px solid var(--iron);color:var(--ash);padding:3px 6px;font-size:13px;font-family:var(--f-body)}
+
+/* ===================== Build 137: feed sort, poster sharing ===================== */
+.vhid{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.feedsort select{background:var(--crypt);border:1px solid var(--iron);color:var(--bone);padding:7px 28px 7px 10px;font-family:var(--f-label);font-weight:600;font-size:14px;max-width:220px}

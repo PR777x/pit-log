@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=136";
+import { VENUES } from "./venues.js?v=137";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -1500,6 +1500,8 @@ async function save(){
   if (!draft.date || !lineup(draft).length) { toast("Add a date and at least one band"); return; }
   busy = true; renderSheet();
   const body = {...draft}; delete body.id;
+  // When the rating changes, note it for your crew's feed ("rated").
+  { const prev = S.shows.find(x => x.id === draft.id); if (Number(body.rating) > 0 && (!prev || Number(prev.rating) !== Number(body.rating))) body.ratedAt = Date.now(); }
   try {
     if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); draft.id = ref.id; S.open = ref.id; toast("Show added"); }
     else { await setDoc(myShow(draft.id), body); toast("Saved"); pushShared(body); }
@@ -1691,7 +1693,7 @@ async function doUpload(kind, files, tags){
   if (!out.length) { toast(why ? `Nothing uploaded: ${why}. Trim it on your phone and try again.` : skipped ? "Nothing uploaded. Use photos under 20 MB, or videos up to 60 seconds." : "Nothing uploaded", 6000); return; }
   const s = S.shows.find(x=>x.id===showId); if (!s) return;
   const old = s.poster;
-  const patch = kind === "poster" ? { poster: { url: out[0].url, path: out[0].path } } : { [kind]: [...items(s,kind), ...out] };
+  const patch = kind === "poster" ? { poster: { url: out[0].url, path: out[0].path }, posterAt: Date.now() } : { [kind]: [...items(s,kind), ...out], ...(kind === "photos" ? { photosAt: Date.now() } : {}) };
   try {
     await updateDoc(myShow(s.id), patch); if (draft && draft.id === s.id) { Object.assign(draft, patch); renderSheet(); }
     const saved = before > after ? ` · ${fmtBytes(before)} → ${fmtBytes(after)}` : "";
@@ -2358,7 +2360,7 @@ const tourWords = t => [...new Set(String(t || "").toLowerCase().split(/[^a-z0-9
 const PUBLIC_FIELDS = { ticketCost: ["ticket", "ticketQty", "ticketTotal"], merchCost: ["merchSpend"], photos: ["photos", "merch"], poster: ["poster"],
   ratings: ["rating", "pit", "best"], notes: ["notes", "highlight", "setlist"], wentWith: ["wentWith"], spot: ["spot", "miles"] };
 function publicPayload(sh, set){
-  const o = { ownerUid: ME.uid, ownerHandle: PROFILE.handle || "", ownerName: PROFILE.name || "", ownerPhoto: PROFILE.photoURL || "", showId: sh.id,
+  const o = { posterCredit: set.posterCredit === "show", ownerUid: ME.uid, ownerHandle: PROFILE.handle || "", ownerName: PROFILE.name || "", ownerPhoto: PROFILE.photoURL || "", showId: sh.id,
     date: sh.date || "", lineup: lineup(sh), bandKeys: [...new Set(lineup(sh).map(normBand).filter(Boolean))], venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", tourWords: tourWords(sh.tour), unsure: !!sh.unsure, coHead: !!sh.coHead };
   for (const [k, fields] of Object.entries(PUBLIC_FIELDS)) if (set[k] === "public") for (const fld of fields) {
     let v = sh[fld]; if (v === undefined) v = null;
@@ -2847,7 +2849,7 @@ function showDayClick(t){
   if (t.dataset.sdslband) { S.sdBand = t.dataset.sdslband; renderShowDay(); return true; }
   if (t.dataset.sdsong) { sdSong(t.dataset.sdsong); return true; }
   if (t.dataset.sdslundo !== undefined) { sdSong("", Number(t.dataset.sdslundo)); return true; }
-  if (t.dataset.sdall) { sdSave({ rating: stepRating(Number(x.rating) || 0, Number(t.dataset.sdall)) }); return true; }
+  if (t.dataset.sdall) { const nv = stepRating(Number(x.rating) || 0, Number(t.dataset.sdall)); sdSave({ rating: nv, ...(nv ? { ratedAt: Date.now() } : {}) }); return true; }
   if (t.dataset.sdpit) { sdSave({ pit: stepRating(Number(x.pit) || 0, Number(t.dataset.sdpit)) }); return true; }
   if (t.hasAttribute("data-sdphotos")) { openSheet(x.id); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); return true; }
   if (t.hasAttribute("data-sdshare")) { shareShow(x); return true; }
@@ -3129,7 +3131,7 @@ function bandClick(t){
 // Posters your crew offered on this show (the server adds these when someone in your crew adds one), minus any you turned down.
 const posterOffersOf = s => !s || s.poster ? [] : (Array.isArray(s.posterOffers) ? s.posterOffers : []).filter(o => o && o.url && !(s.posterDeclined || []).includes(o.url));
 async function posterCandidates(s){
-  const offered = posterOffersOf(s).map(o => ({ url: o.url, who: { uid: o.from, handle: o.handle || "someone" }, show: { date: o.date || s.date, venue: o.venue || "" } }));
+  const offered = posterOffersOf(s).map(o => ({ url: o.url, who: o.anon ? { uid: "", handle: "" } : { uid: o.from, handle: o.handle || "" }, show: { date: o.date || s.date, venue: o.venue || "" } }));
   const head = normBand(lineup(s)[0] || ""); if (!head || !s.date) return offered;
   const tour = normBand(s.tour || ""), day = iso => parse(iso).dt.getTime() / 864e5;
   const fits = o => { if (!o || !o.poster || !o.date) return false; const lu = lineup(o).map(normBand); if (!lu.includes(head)) return false;
@@ -3138,7 +3140,7 @@ async function posterCandidates(s){
   const out = [...offered], seen = new Set([...(s.posterDeclined || []), ...offered.map(o => o.url)]);
   const push = (o, who) => { const u = pid(o.poster); if (!u || seen.has(u)) return; seen.add(u); out.push({ url: u, who, show: o }); };
   for (const f of friendList()) for (const o of (f.shows || [])) if (fits(o)) push(o, f);
-  try { await fetchPublicBand(head); for (const o of (MATCH.pub.get("bandKeys:" + head) || [])) if (fits(o)) push(o, { uid: o.ownerUid, handle: o.ownerHandle || "someone" }); } catch (_) {}
+  try { await fetchPublicBand(head); for (const o of (MATCH.pub.get("bandKeys:" + head) || [])) if (fits(o) && o.ownerUid !== (ME && ME.uid)) push(o, o.posterCredit ? { uid: o.ownerUid, handle: o.ownerHandle || "" } : { uid: "", handle: "" }); } catch (_) {}
   return out.slice(0, 4);
 }
 async function offerPoster(s, afterSave){
@@ -3150,9 +3152,9 @@ async function offerPoster(s, afterSave){
   const root = $("#modalRoot");
   const draw = () => { root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Tour poster available"><div class="mbox posteroffer">
     <h3>Tour poster available</h3>
-    <div class="ro">${list.length > 1 ? `${list.length} people logged this tour with a poster. Pick one for` : `@${esc(list[0].who.handle || "someone")} logged this tour with a poster. Use it for`} <b class="bone">${esc(headline(s))}</b> on ${esc(fmtDate(s.date))}?</div>
-    <div class="poprev"><img src="${esc(src(list[pick].url))}" alt="Tour poster from @${esc(list[pick].who.handle || "")}" onerror="this.alt='Preview unavailable'"></div>
-    <div class="ro" style="text-align:center">From @${esc(list[pick].who.handle || "someone")}'s ${esc(fmtDate(list[pick].show.date))} show${list[pick].show.venue ? " at " + esc(list[pick].show.venue) : ""}</div>
+    <div class="ro">${list.length > 1 ? `${list.length} people logged this tour with a poster. Pick one for` : `${list[0].who.handle ? "@" + esc(list[0].who.handle) : "Someone who was there"} logged this tour with a poster. Use it for`} <b class="bone">${esc(headline(s))}</b> on ${esc(fmtDate(s.date))}?</div>
+    <div class="poprev"><img src="${esc(src(list[pick].url))}" alt="Tour poster${list[pick].who.handle ? " from @" + esc(list[pick].who.handle) : ""}" onerror="this.alt='Preview unavailable'"></div>
+    <div class="ro" style="text-align:center">From ${list[pick].who.handle ? "@" + esc(list[pick].who.handle) + "'s" : "a"} ${esc(fmtDate(list[pick].show.date))} show${list[pick].show.venue ? " at " + esc(list[pick].show.venue) : ""}</div>
     ${list.length > 1 ? `<div class="pothumbs">${list.map((c, i) => `<button class="pothumb${i === pick ? " on" : ""}" data-popick="${i}" aria-label="Poster ${i + 1}"><img src="${esc(src(c.url))}" alt=""></button>`).join("")}</div>` : ""}
     <div class="mbtns"><button class="btn ghost" data-pono>No thanks</button><button class="btn red" data-poyes>Use this poster</button></div></div></div>`; };
   draw();
@@ -3165,7 +3167,7 @@ async function offerPoster(s, afterSave){
     if (b.hasAttribute("data-poyes")) {
       const c = list[pick]; b.disabled = true; b.textContent = "Adding…";
       try { const m = await copyMedia({ url: c.url, type: "image" }, s.id, "poster", c.who.uid);
-        await updateDoc(myShow(s.id), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) }, posterOffers: [] });
+        await updateDoc(myShow(s.id), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) }, posterOffers: [], posterAt: Date.now() });
         toast("Poster added 🤘"); } catch (err) { handleWriteErr(err); }
       root.innerHTML = ""; root.onclick = null;
     }
@@ -3182,19 +3184,54 @@ function openPosterOffer(id){
 
 /* ---------- Crew feed: what your crew added lately ---------- */
 const relTime = ms => { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return "just now"; if (m < 60) return m + "m ago"; const h = Math.round(m / 60); if (h < 24) return h + "h ago"; const d = Math.round(h / 24); return d < 7 ? d + "d ago" : fmtDate(new Date(ms).toISOString().slice(0, 10)); };
+/* Feed events: logged / going, rated, photos added, tour poster added, and "just saw" for shows from the last few
+   days. Several things one person did to one show within two hours read as one line ("logged and rated"). */
+const KIND_ORDER = ["logged", "going", "attended", "rated", "photos", "poster"];
+const FEED_SORTS = [["recent", "Most recent"], ["relevant", "Most relevant"], ["dateDesc", "Show date, newest first"], ["dateAsc", "Show date, oldest first"]];
 function feedItems(){
-  const out = [];
+  const raw = [], dayMs = iso => parse(iso).dt.getTime();
+  const myBands = new Set([...S.shows.flatMap(x => isUpcoming(x) ? [] : counted(x)), ...bucketOf(PROFILE)].map(normBand));
   for (const f of friendList()) for (const s of (f.shows || [])) {
     if (ME && s.addedBy === ME.uid) continue; // shows you put in their log (Crew Family)
-    const at = Number(s.addedAt) || 0;
-    const near = Math.abs((parse(s.date).dt - parse(todayISO).dt) / 864e5) <= 60;
-    if (!at && !near) continue;
-    const same = out.find(x => sameShow(x.s, s));
-    if (same) { if (!same.who.some(w => w.uid === f.uid)) same.who.push(f); same.at = Math.max(same.at, at); continue; }
-    out.push({ s, f, who: [f], at });
+    if (!s.date) continue;
+    const up = isUpcoming(s) || s.date === todayISO, ago = (dayMs(todayISO) - dayMs(s.date)) / 864e5;
+    const ev = (kind, at) => raw.push({ kind, at, s, f });
+    if (Number(s.addedAt)) ev(up ? "going" : "logged", Number(s.addedAt));
+    if (Number(s.ratedAt) && Number(s.rating) && !up) ev("rated", Number(s.ratedAt));
+    if (Number(s.photosAt) && items(s, "photos").length) ev("photos", Number(s.photosAt));
+    if (Number(s.posterAt) && s.poster) ev("poster", Number(s.posterAt));
+    if (!up && ago >= 0 && ago <= 3 && !raw.some(e => e.s === s)) ev("attended", dayMs(s.date) + 23 * 36e5); // "just saw", when nothing else happened
+    if (!raw.some(e => e.s === s) && Math.abs(ago) <= 60) ev(up ? "going" : "attended", 0); // older shows with no timestamps
   }
-  const bySort = S.feedSort === "date" ? (a, b) => (b.s.date || "").localeCompare(a.s.date || "") : (a, b) => (b.at - a.at) || (b.s.date || "").localeCompare(a.s.date || "");
-  return out.sort(bySort);
+  // One person, one show, close together: one line.
+  const merged = [];
+  for (const e of raw.sort((a, b) => b.at - a.at)) {
+    const m = merged.find(x => x.f.uid === e.f.uid && x.s === e.s && (Math.abs(x.at - e.at) < 2 * 36e5 || !e.at || e.kind === "attended"));
+    if (m) { if (!m.kinds.includes(e.kind) && e.kind !== "attended") { m.kinds.push(e.kind); m.kinds.sort((p, q) => KIND_ORDER.indexOf(p) - KIND_ORDER.indexOf(q)); } continue; }
+    merged.push({ ...e, kinds: [e.kind] });
+  }
+  // The same night logged by several of your crew reads as one line.
+  const out = [];
+  for (const e of merged) {
+    const same = out.find(x => x.kinds.join() === e.kinds.join() && ["logged", "going", "attended"].includes(e.kinds[0]) && e.kinds.length === 1 && sameShow(x.s, e.s));
+    if (same) { if (!same.who.some(w => w.uid === e.f.uid)) same.who.push(e.f); same.at = Math.max(same.at, e.at); continue; }
+    out.push({ ...e, who: [e.f] });
+  }
+  const score = x => { const s = x.s, up = isUpcoming(s) || s.date === todayISO, age = x.at ? (Date.now() - x.at) / 864e5 : 30;
+    let v = 4 * Math.exp(-age / 10);
+    if (sameAny(s, S.shows)) v += 3; if (Array.isArray(s.taggedUids) && ME && s.taggedUids.includes(ME.uid)) v += 3;
+    if (lineup(s).some(b => myBands.has(normBand(b)))) v += 2; if (up && !sameAny(s, S.shows)) v += 1.5;
+    if (x.kinds.includes("photos") || x.kinds.includes("poster")) v += 1; if (Number(s.rating) >= 4.5) v += .5; if (x.who.length > 1) v += .5 * (x.who.length - 1);
+    return v; };
+  const sort = S.feedSort, byDate = (a, b) => (a.s.date || "").localeCompare(b.s.date || "");
+  const cmp = sort === "relevant" ? (a, b) => score(b) - score(a) : sort === "dateDesc" ? (a, b) => byDate(b, a) || b.at - a.at : sort === "dateAsc" ? (a, b) => byDate(a, b) || b.at - a.at : (a, b) => (b.at - a.at) || byDate(b, a);
+  return out.sort(cmp);
+}
+function feedVerb(x, plural){
+  const s = x.s, n = items(s, "photos").length, words = { logged: "logged", going: plural ? "are going to" : "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} from`, poster: "added a tour poster for", attended: plural ? "just saw" : "just saw" };
+  const k = x.kinds; if (k.length === 1) return k[0] === "logged" && x.at && Date.now() - x.at < 864e5 ? "just logged" : words[k[0]];
+  const parts = k.map(t => ({ logged: "logged", going: "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} to`, poster: "added a poster to", attended: "saw" })[t]);
+  return parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
 }
 const FEED_OPEN = new Set();
 function feedBlock(){
@@ -3202,13 +3239,13 @@ function feedBlock(){
   if (!fl.length) return `<section class="feed"><h2 class="hh2 fh">Crew feed</h2><div class="empty"><h3>No crew yet</h3><div>Add friends on the Crew tab and the shows they log show up here.</div></div></section>`;
   const all = feedItems(), n = S.feedN || 15, list = all.slice(0, n);
   const skull = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
-  const rows = list.map(({ s, f, who, at }) => {
+  const rows = list.map(item => { const { s, f, who, at } = item;
     const up = isUpcoming(s) || s.date === todayISO, mine = sameAny(s, S.shows);
     const tagged = Array.isArray(s.taggedUids) && ME && s.taggedUids.includes(ME.uid);
     const names = who.map(w => esc(personLabel(w.uid, "@" + w.handle)));
     const whoTxt = names.length > 2 ? `${names[0]}, ${names[1]} +${names.length - 2}` : names.join(" and ");
-    const verb = at ? (up ? (names.length > 1 ? "are going to" : "is going to") : "logged") : (up ? "going to" : "saw");
-    const thumb = s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
+    const verb = feedVerb(item, names.length > 1);
+    const thumb = item.kinds.includes("photos") ? (m0 => m0.thumb || m0.url)(items(s, "photos").filter(m => m.type !== "video").slice(-1)[0] || {}) : s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
     const chips = [];
     if (mine) chips.push(`<span class="chip tog">${up ? "You're going too" : "You were there too"}</span>`);
     else if (tagged) chips.push(`<span class="chip up">You're tagged</span>`);
@@ -3228,7 +3265,7 @@ function feedBlock(){
     </article>`;
   }).join("");
   return `<section class="feed"><div class="fhead"><h2 class="hh2 fh">Crew feed</h2>
-      <div class="seg" role="group" aria-label="Sort feed"><button data-feedsort="added" aria-pressed="${S.feedSort !== "date"}">Newest</button><button data-feedsort="date" aria-pressed="${S.feedSort === "date"}">Show date</button></div></div>
+      <label class="feedsort"><span class="vhid">Sort the feed</span><select data-feedsortsel aria-label="Sort the feed">${FEED_SORTS.map(([k, l]) => `<option value="${k}"${(S.feedSort || "recent") === k ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
     ${list.length ? `<div class="flist">${rows}</div>` : `<div class="ro">Nothing new from your crew yet. Shows they add will land here.</div>`}
     ${all.length > n ? `<button class="btn ghost dmore" data-feedmore>Show more</button>` : ""}</section>`;
 }
@@ -3389,6 +3426,8 @@ function venueClick(t){
   if (t.hasAttribute("data-venuevault")) { S.vault.by = "venue"; S.vault.sel = S.venue.name; S.tab = "vault"; renderTab(); return true; }
   return false;
 }
+
+document.addEventListener("change", e => { if (!e.target.matches || !e.target.matches("select[data-feedsortsel]")) return; S.feedSort = e.target.value; S.feedN = 15; try { localStorage.setItem("pitlog.feedSort", S.feedSort); } catch (_) {} renderHome(); });
 /* ---------- Discover: upcoming tours from the daily catalog ----------
    Dates are grouped into one card per tour (by headliner; co-headliners in either order count as one).
    A card is flagged when the tour plays a venue you've been to; expanding it lists the dates with
@@ -3400,7 +3439,7 @@ const DMODES = [["all", "All bands"], ["foryou", "For you"], ["mine", "My bands"
 try {
   const m = localStorage.getItem("pitlog.discMode"); if (DMODES.some(x => x[0] === m)) S.disc.mode = m;
   if (localStorage.getItem("pitlog.discView") === "past") S.disc.view = "past";
-  S.recapOpen = localStorage.getItem("pitlog.recapOpen") === "1"; S.feedSort = localStorage.getItem("pitlog.feedSort") === "date" ? "date" : "added";
+  S.recapOpen = localStorage.getItem("pitlog.recapOpen") === "1"; S.feedSort = (v => ({ date: "dateDesc", added: "recent" })[v] || (["recent", "relevant", "dateDesc", "dateAsc"].includes(v) ? v : "recent"))(localStorage.getItem("pitlog.feedSort"));
   const md = Number(localStorage.getItem("pitlog.discMin")); if (md > 1) S.disc.minDates = md;
   const so = localStorage.getItem("pitlog.discSort"); if (so) S.disc.sort = so;
   S.disc.sameTour = localStorage.getItem("pitlog.discTour") === "1";
@@ -4421,7 +4460,7 @@ function agoText(ms){
   const d = Math.round(h / 24); if (d < 7) return d + "d"; const dt = new Date(ms); return MONTHS[dt.getMonth()] + " " + dt.getDate();
 }
 function actLine(a){
-  const who = `<b>@${esc(a.fromHandle || "someone")}</b>`, sh = a.show ? ` <span class="ro">${esc((a.show.lineup || [])[0] || a.show.headline || "a show")}${a.show.date ? " · " + esc(fmtDate(a.show.date)) : ""}</span>` : "";
+  const who = a.anon ? `<b>Someone who was there</b>` : `<b>@${esc(a.fromHandle || "someone")}</b>`, sh = a.show ? ` <span class="ro">${esc((a.show.lineup || [])[0] || a.show.headline || "a show")}${a.show.date ? " · " + esc(fmtDate(a.show.date)) : ""}</span>` : "";
   switch (a.type) {
     case "request": return ["👋", `${who} wants you in their crew`];
     case "requestReminder": return ["⏳", `${who} is still waiting on your crew request`];
@@ -4819,7 +4858,10 @@ function settingsBody(id){
   const set = MY();
   if (id === "privacy") return `<div class="ro" style="margin:4px 0 10px">Choose who sees each part of your log. Family only means people you've linked with Crew Family. Public covers your whole crew today, and anyone on Pit Log if public profiles are added later.</div>
       ${PRIVACY.map(([k, l, h]) => selectRow(k, l, h, LEVELS, set[k])).join("")}
-      ${selectRow("suggestMe", "Suggest me to others", "Show you under People you may know for friends of your crew and people who logged the same show.", [["on", "On"], ["off", "Off"]], set.suggestMe || "on")}`;
+      ${selectRow("suggestMe", "Suggest me to others", "Show you under People you may know for friends of your crew and people who logged the same show.", [["on", "On"], ["off", "Off"]], set.suggestMe || "on")}
+      <h3 class="mh" style="margin-top:18px">Tour posters</h3>
+      ${selectRow("posterCredit", "Show my username on posters I share", "When your poster is offered to people outside your crew who logged the same tour, they see your @username and can open your profile. Off: it says someone who was there shared it. Your crew always sees who shared it. Posters are only offered outside your crew when your Tour poster setting above is Public.", [["hide", "Off"], ["show", "On"]], set.posterCredit || "hide")}
+      ${selectRow("posterOffersFrom", "Poster offers for my shows", "Who can offer you a tour poster for a show of yours that doesn't have one.", [["anyone", "Anyone who logged the tour"], ["crew", "Only my crew"]], set.posterOffersFrom || "anyone")}`;
   if (id === "push") return pushBlock() + [
       selectRow("pushRequests", "Crew requests", "Crew requests and Crew Family invites.", [["on", "On"], ["off", "Off"]], set.pushRequests),
       selectRow("pushTags", "Tags", "When someone tags you on a show.", [["on", "On"], ["off", "Off"]], set.pushTags),
@@ -5831,6 +5873,8 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 137, date: "2026-12-13", icon: "📰", t: "A livelier crew feed", d: "See when your crew rates a show, adds photos or a tour poster, or just saw a band, and sort the feed by most recent, most relevant, or show date either way." },
+  { b: 137, date: "2026-12-13", icon: "🖼️", t: "Tour posters from anyone who was there", d: "If someone outside your crew logged the same tour with a poster, you'll be offered it. Sharing your username on posters you share is up to you in Settings → Privacy." },
   { b: 136, date: "2026-12-13", icon: "🎪", t: "Festivals done right", d: "Log a festival as one entry with the whole bill, put bands on their day, then tick the sets you actually saw. Only those count in your stats, and nothing counts until you've ticked them." },
   { b: 133, date: "2026-12-13", icon: "📆", t: "Your shows in your calendar, always up to date", d: "Settings → Your data has a private calendar link for Google, Apple or Outlook that updates itself. There's also a spreadsheet download of your whole log.", go: "me:data" },
   { b: 133, date: "2026-12-13", icon: "🔥", t: "Firsts, streaks and a live setlist", d: "Stats shows your longest streaks and first-timers, show pages say when you last saw each band, and on show day you can tap songs as they're played." },

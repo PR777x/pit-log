@@ -894,5 +894,21 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.ok(/BEGIN:VCALENDAR/.test(ics) && /SUMMARY:Polaris w\/ Thornhill/.test(ics) && /DTSTART;VALUE=DATE:20261220/.test(ics) && /DTEND;VALUE=DATE:20261221/.test(ics));
     assert.ok(/LOCATION:Union Transfer\\, Philadelphia\\, PA/.test(ics), "commas escaped"); assert.ok(!/Old/.test(ics), "old shows left out"); }
 
+  // 56. Posters beyond the crew: same-tour strangers get an anonymous offer unless the sharer turns credit on;
+  //     people who only want crew offers, and private posters, are skipped.
+  { store.set("users/sh1", { name: "Sharer", handle: "sharer", settings: {} });
+    store.set("users/st1", { name: "Stranger", handle: "stranger", settings: {} }); store.set("users/st2", { name: "Picky", handle: "picky", settings: { posterOffersFrom: "crew" } });
+    store.set("users/st1/shows/x", { date: "2026-04-10", lineup: ["Thornhill"], tour: "Heroine Tour" }); store.set("users/st2/shows/y", { date: "2026-04-11", lineup: ["Thornhill"], tour: "Heroine Tour" });
+    await F.updateShowIndex("st1", "x", store.get("users/st1/shows/x")); await F.updateShowIndex("st2", "y", store.get("users/st2/shows/y"));
+    const sh = { date: "2026-04-12", lineup: ["Thornhill"], tour: "Heroine Tour", poster: { url: "https://x/thorn.jpg" } };
+    let n = await F.posterOffers("sh1", "s1", sh, store.get("users/sh1")); assert.strictEqual(n, 1, "one stranger; the crew-only one skipped");
+    const o = store.get("users/st1/shows/x").posterOffers[0]; assert.ok(o.anon && !o.from && !o.handle, "anonymous by default"); assert.ok(store.get("users/st1/activity/poster_pub_s1_x").anon);
+    assert.ok(!store.get("users/st2/shows/y").posterOffers, "crew-only setting respected");
+    store.set("users/st1/shows/x", { ...store.get("users/st1/shows/x"), posterOffers: [] }); store.set("users/sh1", { name: "Sharer", handle: "sharer", settings: { posterCredit: "show" } });
+    sh.poster = { url: "https://x/thorn2.jpg" }; n = await F.posterOffers("sh1", "s2", sh, store.get("users/sh1"));
+    assert.strictEqual(store.get("users/st1/shows/x").posterOffers[0].handle, "sharer", "credited when turned on");
+    store.set("users/sh1", { name: "Sharer", handle: "sharer", settings: { poster: "crew" } }); sh.poster = { url: "https://x/thorn3.jpg" };
+    n = await F.posterOffers("sh1", "s3", sh, store.get("users/sh1")); assert.strictEqual(n, 0, "posters visible to crew only never go to strangers"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

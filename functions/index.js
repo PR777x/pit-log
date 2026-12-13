@@ -1345,6 +1345,9 @@ async function posterOffers(uid, showId, show, owner, { backfill = false } = {})
       n++;
     }
   }
+  // Beyond the crew: people who logged the same tour, when the poster is public. They get a short notice; the
+  // sharer's @username shows only if they turned on "Show my username on posters I share" (Settings → Privacy).
+  if (!backfill && L.LV[set.poster || "public"] >= L.LV.public && !L.isUpcoming(show.date, today)) n += await posterOffersPublic(uid, showId, show, owner, url).catch(e => { logger.warn("public poster offers", e.message); return 0; });
   return n;
 }
 // One-off: offer every poster that's already out there (Maintenance → poster-offers). No phone alerts.
@@ -1360,6 +1363,27 @@ async function backfillPosterOffers(){
   }
   return { posters: shows, offers: n };
 }
+async function posterOffersPublic(uid, showId, show, owner, url){
+  const set = owner.settings || {}, credit = set.posterCredit === "show", crew = new Set((await friendsOf(uid)).map(f => f.uid)), mine = new Set(owner.blocked || []);
+  const idx = await db.collectionGroup("meta").get(); let n = 0;
+  for (const d of idx.docs) {
+    if (d.id !== "showIndex") continue; const other = d.ref.path.split("/")[1]; if (!other || other === uid || crew.has(other) || mine.has(other)) continue;
+    const hits = Object.entries((d.data() || {}).s || {}).filter(([, e]) => e && !e.poster && sameTour(show, e)); if (!hits.length) continue;
+    const ou = await userDoc(other); if (!ou || ou.suspended || (ou.blocked || []).includes(uid) || ((ou.settings || {}).posterOffersFrom === "crew")) continue;
+    for (const [sid] of hits.slice(0, 3)) {
+      const ref = db.doc(`users/${other}/shows/${sid}`), sd = await ref.get(); if (!sd.exists) continue; const x = sd.data();
+      if (x.poster || (x.posterDeclined || []).includes(url) || (x.posterOffers || []).some(o => o.url === url)) continue;
+      const offer = { url, ...(credit ? { from: uid, handle: handleOf(owner) } : { anon: true }), fromShow: credit ? showId : "", date: show.date || "", venue: show.venue || "", at: Date.now(), outside: true };
+      await ref.update({ posterOffers: [...(x.posterOffers || []).filter(o => o && o.url !== url), offer].slice(-4) });
+      const sum = L.showSummary(x, sid);
+      await activity(other, `poster_pub_${showId}_${sid}`, { type: "posterOffer", ...(credit ? { from: uid, fromHandle: handleOf(owner), fromName: nameOf(owner) } : { anon: true }), owner: other, show: sum, url });
+      await pushTo(other, "posters", { title: "A tour poster is available", body: `${L.showLine(sum)} · ${L.placeLine(sum)}. ${credit ? `@${handleOf(owner)} shared it.` : "Someone who was there shared it."} Want it?`, url: `./?go=poster&s=${encodeURIComponent(sid)}`, tag: "poster-" + sid }, ou);
+      n++;
+    }
+  }
+  return n;
+}
+module.exports.posterOffersPublic = posterOffersPublic;
 module.exports.posterOffers = posterOffers; module.exports.backfillPosterOffers = backfillPosterOffers; module.exports._sameTour = sameTour;
 
 /* ---------- Moderation (admin only): report queue, suspend / unsuspend, remove a profile photo ---------- */

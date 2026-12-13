@@ -9,7 +9,7 @@ const DMODES = [["all", "All bands"], ["foryou", "For you"], ["mine", "My bands"
 try {
   const m = localStorage.getItem("pitlog.discMode"); if (DMODES.some(x => x[0] === m)) S.disc.mode = m;
   if (localStorage.getItem("pitlog.discView") === "past") S.disc.view = "past";
-  S.recapOpen = localStorage.getItem("pitlog.recapOpen") === "1"; S.feedSort = localStorage.getItem("pitlog.feedSort") === "date" ? "date" : "added";
+  S.recapOpen = localStorage.getItem("pitlog.recapOpen") === "1"; S.feedSort = (v => ({ date: "dateDesc", added: "recent" })[v] || (["recent", "relevant", "dateDesc", "dateAsc"].includes(v) ? v : "recent"))(localStorage.getItem("pitlog.feedSort"));
   const md = Number(localStorage.getItem("pitlog.discMin")); if (md > 1) S.disc.minDates = md;
   const so = localStorage.getItem("pitlog.discSort"); if (so) S.disc.sort = so;
   S.disc.sameTour = localStorage.getItem("pitlog.discTour") === "1";

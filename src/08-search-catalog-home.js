@@ -383,7 +383,7 @@ function showDayClick(t){
   if (t.dataset.sdslband) { S.sdBand = t.dataset.sdslband; renderShowDay(); return true; }
   if (t.dataset.sdsong) { sdSong(t.dataset.sdsong); return true; }
   if (t.dataset.sdslundo !== undefined) { sdSong("", Number(t.dataset.sdslundo)); return true; }
-  if (t.dataset.sdall) { sdSave({ rating: stepRating(Number(x.rating) || 0, Number(t.dataset.sdall)) }); return true; }
+  if (t.dataset.sdall) { const nv = stepRating(Number(x.rating) || 0, Number(t.dataset.sdall)); sdSave({ rating: nv, ...(nv ? { ratedAt: Date.now() } : {}) }); return true; }
   if (t.dataset.sdpit) { sdSave({ pit: stepRating(Number(x.pit) || 0, Number(t.dataset.sdpit)) }); return true; }
   if (t.hasAttribute("data-sdphotos")) { openSheet(x.id); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); return true; }
   if (t.hasAttribute("data-sdshare")) { shareShow(x); return true; }

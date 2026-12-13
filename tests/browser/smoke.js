@@ -8,6 +8,14 @@ require('./run.js')(async (p, shot) => {
   await step('home', async () => { assert.ok(await has('.home, .kpis, #view')); await p.waitForTimeout(800);
     assert.ok(await has('.otd [data-otd="s9"]'), 'on this day card'); assert.ok(await has('.plans [data-planans="p1|going"]'), "who's in card");
     assert.ok(await p.evaluate(() => /10th show/.test(document.querySelector('.fmile')?.textContent || '')), 'feed milestone'); });
+  await step('feed events and sort', async () => {
+    const t = await p.textContent('.feed'); assert.ok(/rated/.test(t) && /Rated Band/.test(t), 'rating event'); assert.ok(/added 1 photo from/.test(t), 'photos event');
+    await p.selectOption('[data-feedsortsel]', 'dateAsc'); await p.waitForTimeout(300);
+    const order = await p.evaluate(() => [...document.querySelectorAll('.fitem .fshow')].map(x => x.textContent));
+    assert.ok(order.indexOf('Rated Band') > -1 && order.indexOf('Rated Band') < order.indexOf('Recent Band'), 'oldest show first: ' + order.join(','));
+    await p.selectOption('[data-feedsortsel]', 'relevant'); await p.waitForTimeout(200); await p.selectOption('[data-feedsortsel]', 'recent'); await p.waitForTimeout(200);
+    await p.evaluate(() => document.querySelector('.feed').scrollIntoView()); await shot('feed-view');
+  });
   await step('you might like', async () => { assert.ok(await has('.ylike [data-likebk="Band 1"]'), 'suggests a 5-skull band from crew with shared taste'); assert.ok(!(await has('[data-likebk="Band 2"]')), 'not their 3-skull band');
     await p.click('[data-likebk="Band 1"]'); await p.waitForTimeout(400); assert.ok(await p.evaluate(() => window.__STORE['users/me'].bucket.includes('Band 1')), 'on bucket list'); assert.ok(!(await has('[data-likebk="Band 1"]')), 'gone once added'); });
   await step('answer plan', async () => { await p.click('[data-planans="p1|going"]'); await p.waitForTimeout(400);

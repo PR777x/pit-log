@@ -201,6 +201,8 @@ async function save(){
   if (!draft.date || !lineup(draft).length) { toast("Add a date and at least one band"); return; }
   busy = true; renderSheet();
   const body = {...draft}; delete body.id;
+  // When the rating changes, note it for your crew's feed ("rated").
+  { const prev = S.shows.find(x => x.id === draft.id); if (Number(body.rating) > 0 && (!prev || Number(prev.rating) !== Number(body.rating))) body.ratedAt = Date.now(); }
   try {
     if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); draft.id = ref.id; S.open = ref.id; toast("Show added"); }
     else { await setDoc(myShow(draft.id), body); toast("Saved"); pushShared(body); }
