@@ -34,7 +34,7 @@ function mapSetlist(x){
   const songs = [];
   for (const set of ((x.sets || {}).set || [])) for (const s of (set.song || [])) if (s && s.name) songs.push(s.name + (s.tape ? " (tape)" : ""));
   return { id: x.id, date: iso(x.eventDate), artist: (x.artist || {}).name || "", venue: v.name || "", city: [c.name, c.stateCode || (c.country || {}).code].filter(Boolean).join(", "),
-    tour: (x.tour || {}).name || "", songs, url: x.url || "" };
+    tour: (x.tour || {}).name || "", songs, url: x.url || "", encore: ((x.sets || {}).set || []).some(t => t && t.encore) };
 }
 async function findSetlist(key, artist, date, fetchImpl, opts){
   if (!artist || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { const e = new Error("need a band and a date"); e.status = 400; throw e; }
@@ -207,11 +207,21 @@ async function pastNight(key, { venueId, date }, fetchImpl){
   if (!/^[0-9a-f]{6,12}$/i.test(String(venueId || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) { const e = new Error("need a venue and a date"); e.status = 400; throw e; }
   const j = await get(key, `/search/setlists?venueId=${venueId}&date=${dmy(date)}&p=1`, fetchImpl);
   const sets = ((j && j.setlist) || []).map(mapSetlist);
-  const bands = []; const songs = {}; let tour = "";
-  for (const s of sets) { if (s.artist && !bands.includes(s.artist)) bands.push(s.artist); if (s.songs.length) songs[s.artist] = s.songs; if (s.tour && !tour) tour = s.tour; }
-  // Headliner usually plays the longest set.
-  bands.sort((a, b) => (songs[b] || []).length - (songs[a] || []).length);
-  return { bands, songs, tour, url: (sets.find(s => s.songs.length) || sets[0] || {}).url || "" };
+  const bands = []; const songs = {}, enc = new Set(), tours = []; let tour = "";
+  for (const s of sets) { if (s.artist && !bands.includes(s.artist)) bands.push(s.artist); if (s.songs.length) songs[s.artist] = s.songs; if (s.encore) enc.add(s.artist);
+    if (s.tour) { if (!tour) tour = s.tour; if (!tours.includes(s.tour)) tours.push(s.tour); } }
+  /* Who headlined. Song count alone gets it wrong (a grind band can play 25 one-minute songs as the opener), so first:
+     bands the tour is named after ("Fit For An Autopsy & The Acacia Strain Tour"), in the order the name lists them;
+     then bands that played an encore; song count only breaks ties. sure = one of those first two signals decided it. */
+  const nk = b => String(b || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, ""), tk = tours.map(nk);
+  const named = b => { const k = nk(b); if (k.length < 3) return -1; for (const t of tk) { const i = t.indexOf(k); if (i >= 0) return i; } return -1; };
+  const at = new Map(bands.map(b => [b, named(b)]));
+  const rank = b => at.get(b) >= 0 ? 2 : enc.has(b) ? 1 : 0;
+  bands.sort((a, b) => rank(b) - rank(a) || (rank(a) === 2 ? at.get(a) - at.get(b) : 0) || (songs[b] || []).length - (songs[a] || []).length);
+  const top = bands.filter(b => rank(b) === 2);
+  const sure = bands.length > 0 && rank(bands[0]) > 0 && (bands.length === 1 || rank(bands[0]) > rank(bands[bands.length - 1]));
+  const coHead = top.length >= 2 && tours.some(t => /&|\band\b|\bx\b|\+|\/|co-?headlin/i.test(t));
+  return { bands, songs, tour, sure, coHead, url: (sets.find(s => s.songs.length) || sets[0] || {}).url || "" };
 }
 /* Shared setlist cache (setlistCache/{date}__{band}): once anyone looks up a band's set for a night, everyone
    who logged that show gets it without another call. Found sets are kept; "not posted yet" is re-checked

@@ -92,6 +92,8 @@ require('./run.js')(async (p, shot) => {
     await p.click('[data-psel] >> nth=0'); await p.click('[data-psel] >> nth=1'); await p.waitForSelector('#pselbar');
     assert.ok(/2 nights picked/.test(await p.textContent('#pselbar'))); await p.click('[data-paddsel]');
     await p.waitForFunction(() => !document.querySelector('#pselbar'), null, { timeout: 8000 }); await shot('past-multi-view');
+    const lus = await p.evaluate(() => Object.values(window.__STORE).filter(v => v && v.source === 'setlist.fm').map(v => v.lineup));
+    assert.ok(lus.length && lus.every(l => l[0] !== 'Currents'), 'searched band headlines when setlist.fm is unsure: ' + JSON.stringify(lus));
   });
   await step('festival', async () => {
     await p.click('#navHome').catch(() => p.click('#homeBtn')); await p.waitForSelector('.fnudge'); assert.ok(/Sonic Temple/.test(await p.textContent('.fnudge')));

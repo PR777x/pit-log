@@ -451,6 +451,17 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
   const night = await SL.pastNight("k", { venueId: "3bd6bc5c", date: "2019-03-12" }, fake20);
   assert.deepStrictEqual(night.bands, ["Knocked Loose", "Varials"], "longest set first"); assert.strictEqual(night.tour, "Spring Tour"); assert.deepStrictEqual(night.songs.Varials, ["A", "B"]);
   await assert.rejects(SL.pastNight("k", { venueId: "x/../", date: "2019-03-12" }, fake20));
+  // 20b. headliner order: a grind opener's 25 short songs don't make it the headliner
+  const set = (artist, n, tour, encore) => ({ id: artist, eventDate: "09-03-2023", artist: { name: artist }, venue: { name: "Underground Arts", city: { name: "Philadelphia", stateCode: "PA" } }, ...(tour ? { tour: { name: tour } } : {}),
+    sets: { set: [{ song: Array.from({ length: n }, (_, i) => ({ name: artist + i })) }, ...(encore ? [{ encore: 1, song: [{ name: "E" }] }] : [])] } });
+  const nightOf = list => async () => ({ ok: true, status: 200, json: async () => ({ setlist: list }) });
+  const n1 = await SL.pastNight("k", { venueId: "abc123", date: "2023-03-09" }, nightOf([set("Full of Hell", 25, "Fit For An Autopsy & The Acacia Strain Tour"), set("The Acacia Strain", 14, "Fit For An Autopsy & The Acacia Strain Tour"), set("Fit For An Autopsy", 11, "Fit For An Autopsy & The Acacia Strain Tour"), set("Primitive Man", 5)]));
+  assert.deepStrictEqual(n1.bands, ["Fit For An Autopsy", "The Acacia Strain", "Full of Hell", "Primitive Man"], "tour name decides the headliners: " + n1.bands.join(","));
+  assert.ok(n1.sure && n1.coHead, "sure, and a co-headline");
+  const n2 = await SL.pastNight("k", { venueId: "abc123", date: "2023-03-09" }, nightOf([set("Full of Hell", 25), set("Fit For An Autopsy", 11, "", true)]));
+  assert.deepStrictEqual(n2.bands, ["Fit For An Autopsy", "Full of Hell"], "encore beats song count"); assert.ok(n2.sure && !n2.coHead);
+  const n3 = await SL.pastNight("k", { venueId: "abc123", date: "2023-03-09" }, nightOf([set("Full of Hell", 25), set("Fit For An Autopsy", 11)]));
+  assert.ok(!n3.sure, "song count alone isn't sure");
 
   // 21. 🤘 likes in the digest: grouped per show, never the headline
   const dl = L.buildDigest({ items: [

@@ -469,7 +469,18 @@ function billLine(x){
   if (b === "loading") return `<div class="pbill ro">Checking setlist.fm…</div>`;
   if (!b) return `<div class="pbill ro">Couldn't load the bill. Try again in a bit.</div>`;
   const others = b.bands.filter(n => ![x.artist, ...(x.with || [])].some(m => normBand(m) === normBand(n)));
-  return `<div class="pbill">${others.length ? `<span class="lbl">On the bill</span> ${b.bands.map(n => [x.artist, ...(x.with || [])].some(m => normBand(m) === normBand(n)) ? `<b>${esc(n)}</b>` : esc(n)).join(" · ")}` : `<span class="ro">setlist.fm lists no other bands for this night.</span>`}${b.tour && b.tour !== x.tour ? `<div class="ro">${esc(b.tour)}</div>` : ""}</div>`;
+  return `<div class="pbill">${others.length ? `<span class="lbl">On the bill</span> ${billOrder(x, b).bands.map(n => [x.artist, ...(x.with || [])].some(m => normBand(m) === normBand(n)) ? `<b>${esc(n)}</b>` : esc(n)).join(" · ")}` : `<span class="ro">setlist.fm lists no other bands for this night.</span>`}${b.tour && b.tour !== x.tour ? `<div class="ro">${esc(b.tour)}</div>` : ""}</div>`;
+}
+/* The night's bill in headliner order. setlist.fm doesn't say who headlined, so the server ranks bands by tour name and
+   encores ("sure"). When neither settles it, the band(s) you searched for go first: you looked them up, and song count
+   alone would put a grind opener with 25 short songs on top. */
+function billOrder(x, night){
+  const want = [x.artist, ...(x.with || [])].filter(Boolean);
+  let bands = night && night.bands && night.bands.length ? night.bands.slice() : [];
+  for (const b of want) if (!bands.some(o => normBand(o) === normBand(b))) bands.push(b);
+  if (!(night && night.sure)) { const isW = b => want.some(w => normBand(w) === normBand(b));
+    bands = [...want.map(w => bands.find(b => normBand(b) === normBand(w))).filter(Boolean), ...bands.filter(b => !isW(b))]; }
+  return { bands, coHead: !!(night && night.sure && night.coHead) };
 }
 async function loadBill(x){
   const k = billKey(x); if (PAST.bill.has(k) && PAST.bill.get(k) !== false) return PAST.bill.get(k);
@@ -488,6 +499,14 @@ function pastRow(x, gi, di){
       ${billLine(x)}
       <div class="tagrow">${x.mine ? `<span class="chip tog">In your log</span>` : `<button class="chip catadd" data-padd="${gi}:${di}">+ Add to my shows</button>`}<button type="button" class="chip pbillbtn${PAST.billOpen.has(billKey(x)) ? " on" : ""}" data-pbill="${gi}:${di}" aria-expanded="${PAST.billOpen.has(billKey(x))}">ⓘ Who played</button>${x.url ? `<a class="chip" href="${esc(x.url)}" target="_blank" rel="noopener">setlist.fm ›</a>` : ""}</div></div></div>`;
 }
+/* setlist.fm hands back the newest shows first, so an older night usually isn't on the first page. Say how far back
+   the list goes and make the next step obvious. */
+function pmoreBlock(r){
+  if (!r.more) return "";
+  const old = r.shows.length ? r.shows[r.shows.length - 1].date : "", p = old ? parse(old) : null;
+  return `<div class="pmore"><div class="ro">${p ? `Showing back to <b class="bone">${MONTHS[(p.m || 1) - 1]} ${p.y}</b>. Your night is older? Keep going.` : "There are more shows on setlist.fm."}${PAST.year ? "" : " Picking a year jumps straight there."}</div>
+    <button class="btn red dmore" data-pmore ${PAST.loading ? "disabled" : ""}>${PAST.loading ? "Digging…" : `Dig further back${p ? ` · before ${MONTHS[(p.m || 1) - 1]} ${p.y}` : ""} ›`}</button></div>`;
+}
 function drawPast(){ drawPast0(); drawSelBar(); restorePlace(); }
 function drawSelBar(){
   let bar = $("#pselbar"); const n = PAST.sel.size;
@@ -503,9 +522,8 @@ async function addSelectedPast(){
   for (const x of picks) {
     if (S.shows.some(o => sameShow(o, { date: x.date, venue: x.venue, lineup: [x.artist, ...(x.with || [])] }))) continue;
     let night = null; if (rows.length < 40) { try { const nb = await loadBill(x); night = nb && nb !== "loading" ? nb : null; } catch (_) {} }
-    const bands = night && night.bands && night.bands.length ? night.bands.slice() : [x.artist];
-    for (const b of [x.artist, ...(x.with || [])]) if (!bands.some(o => normBand(o) === normBand(b))) bands.push(b);
-    rows.push({ addedAt: Date.now(), date: x.date, lineup: bands, venue: x.venue || "", city: x.city || "", tour: (night && night.tour) || x.tour || "", songs: (night && night.songs) || {}, ...(night && night.url ? { setlistUrl: night.url } : {}), wentWith: [], photos: [], merch: [], rating: 0, pit: 0, source: "setlist.fm" });
+    const { bands, coHead } = billOrder(x, night);
+    rows.push({ addedAt: Date.now(), date: x.date, lineup: bands, ...(coHead ? { coHead: true } : {}), venue: x.venue || "", city: x.city || "", tour: (night && night.tour) || x.tour || "", songs: (night && night.songs) || {}, ...(night && night.url ? { setlistUrl: night.url } : {}), wentWith: [], photos: [], merch: [], rating: 0, pit: 0, source: "setlist.fm" });
     toast(`Adding ${rows.length} of ${picks.length}…`, 4000);
   }
   try {
@@ -522,8 +540,8 @@ function drawPast0(){
   if (!r.shows.length) {
     const tog = r.together && r.parts.length > 1;
     box.innerHTML = `<div class="empty"><h3>${tog ? "No shared nights found" : "No past shows found"}</h3><div>${tog
-      ? `In the ${r.parts.reduce((n, p) => n + p.got, 0)} most recent shows we checked, ${esc(r.parts.map(p => p.artist).join(" and "))} never played the same night.${r.more ? " Load older shows below, or pick a year." : PAST.year ? " Try another year." : ""}`
-      : `setlist.fm has nothing for "${esc(r.artist)}"${PAST.year ? ` in ${esc(PAST.year)}` : ""}. Check the spelling${PAST.year ? " or try Any year" : ""}.`}</div></div>${r.more ? `<button class="btn ghost dmore" data-pmore ${PAST.loading ? "disabled" : ""}>${PAST.loading ? "Loading…" : "Load older shows"}</button>` : ""}`; return; }
+      ? `In the ${r.parts.reduce((n, p) => n + p.got, 0)} most recent shows we checked, ${esc(r.parts.map(p => p.artist).join(" and "))} never played the same night.${r.more ? " Dig further back below, or pick a year." : PAST.year ? " Try another year." : ""}`
+      : `setlist.fm has nothing for "${esc(r.artist)}"${PAST.year ? ` in ${esc(PAST.year)}` : ""}. Check the spelling${PAST.year ? " or try Any year" : ""}.`}</div></div>${pmoreBlock(r)}`; return; }
   const list = pastGroups(); PAST.groups = list;
   const cards = list.map((g, gi) => {
     const open = PAST.open.has(g.key) || g.dates.length === 1;
@@ -542,7 +560,7 @@ function drawPast0(){
     <div class="dchips" role="group" aria-label="Group by">${[["tour", "By tour"], ["venue", "By venue"], ["year", "By year"]].map(([k, l]) => `<button class="dchip${PAST.by === k ? " on" : ""}" data-pby="${k}" aria-pressed="${PAST.by === k}">${l}</button>`).join("")}${homeState() ? `<button class="dchip${PAST.near ? " on" : ""}" data-pnear aria-pressed="${PAST.near}">Only in ${esc(homeState())}</button>` : ""}</div>
     <div class="ro psel-tip">Tick every night you were at, then add them all at once.</div>
     <div class="ro dcount" style="margin-top:10px">${list.length} group${list.length === 1 ? "" : "s"} · ${(n => `${n} show${n === 1 ? "" : "s"}`)(list.reduce((n, g) => n + g.dates.length, 0))}</div>${cards}
-    ${r.more ? `<button class="btn ghost dmore" data-pmore ${PAST.loading ? "disabled" : ""}>${PAST.loading ? "Loading…" : "Load older shows"}</button>` : ""}
+    ${pmoreBlock(r)}
     <div class="ro" style="margin-top:14px">Past shows come from <a href="https://www.setlist.fm" target="_blank" rel="noopener">setlist.fm</a>, built by fans. If your night is missing, add it by hand with + Add show.</div>`;
 }
 // One band: that band's shows. Several: each band's shows, either merged, or only the nights they shared a venue.
@@ -588,9 +606,8 @@ function combinePast(parts, together){
 async function addPast(x){
   toast("Getting the full bill…", 2500);
   const nb = await loadBill(x), night = nb && nb !== "loading" ? nb : null;
-  let bands = night && night.bands && night.bands.length ? night.bands.slice() : [x.artist];
-  for (const b of [x.artist, ...(x.with || [])]) if (!bands.some(o => normBand(o) === normBand(b))) bands.push(b);
-  openSheetFrom({ date: x.date, lineup: bands, venue: x.venue, city: x.city, tour: (night && night.tour) || x.tour || "" });
+  const { bands, coHead } = billOrder(x, night);
+  openSheetFrom({ date: x.date, lineup: bands, coHead, venue: x.venue, city: x.city, tour: (night && night.tour) || x.tour || "" });
   if (draft && night && night.songs && Object.keys(night.songs).length) { draft.songs = night.songs; if (night.url) draft.setlistUrl = night.url; renderSheet(); }
 }
 document.addEventListener("click", e => {

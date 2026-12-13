@@ -417,6 +417,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 .dtour{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--bone);padding:8px 10px;border:1px solid var(--iron);background:var(--crypt);cursor:pointer}
 .dtour input{width:18px;height:18px;accent-color:var(--blood-hi);flex:none}
 .dmore{width:100%;margin-top:12px}
+.pmore{margin-top:16px;padding:12px;border:1px solid var(--iron);border-left:3px solid var(--blood);background:var(--crypt)}.pmore .dmore{margin-top:10px}
 .chip.bkc{color:var(--bone);border-color:var(--rust);background:rgba(201,118,47,.15)}
 .matchbox{display:grid;gap:6px;margin:2px 0 12px;padding:10px;border:1px solid var(--blood);background:linear-gradient(180deg,rgba(181,18,27,.14),rgba(181,18,27,0) 70%),var(--crypt)}
 .mcard{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--void);border:1px solid var(--iron)}
