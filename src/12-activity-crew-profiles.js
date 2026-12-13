@@ -378,16 +378,19 @@ function bucketBlock(){
       : `<div class="ro">Nothing yet. Try the bands you keep missing.</div>`}
     ${list.length ? `<div id="bkshows"></div>` : ""}</section>`;
 }
-// Every announced date on sale for your bucket list bands, not just this week's (so nothing is missed).
+// Every announced date on sale for your bucket list bands, not just this week's (so nothing is missed),
+// but only within your Discover area (ZIP + how far you'll travel), the same reach Discover uses.
 const BK = { key: "", p: null, list: [] };
-function bucketOnSale(){
-  const keys = [...new Set(bucketOf(PROFILE).map(normBand).filter(Boolean))], ck = keys.join(",");
+async function bucketOnSale(){
+  if (HOME_READY.p) await HOME_READY.p.catch(() => {});
+  const keys = [...new Set(bucketOf(PROFILE).map(normBand).filter(Boolean))], h = S.home || {}, ck = keys.join(",") + "|" + [h.lat, h.lng, h.state, h.radius].join(",");
   if (!keys.length) return Promise.resolve([]);
   if (BK.key === ck && BK.p) return BK.p;
   BK.key = ck;
   const chunks = []; for (let i = 0; i < keys.length; i += 30) chunks.push(keys.slice(i, i + 30));
-  BK.p = Promise.all(chunks.map(c => getDocs(query(collection(fdb, "catalog"), where("bandKeys", "array-contains-any", c), limit(200)))
-      .then(snap => snap.docs.map(d => catShow({ id: d.id, ...d.data() }))).catch(e => { console.warn("bucket", e); return []; })))
+  BK.p = Promise.all(chunks.map(c => getDocs(query(collection(fdb, "catalog"), where("bandKeys", "array-contains-any", c), limit(500)))
+      .then(snap => snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => inRadius({ a: x.lat, n: x.lng, y: x.city || "" })).map(catShow))
+      .catch(e => { console.warn("bucket", e); return []; })))
     .then(lists => { const seen = new Set();
       return lists.flat().filter(sh => sh.date >= todayISO && sh.status !== "cancelled" && !seen.has(sh.id) && seen.add(sh.id))
         .sort((a, b) => a.date.localeCompare(b.date)); });

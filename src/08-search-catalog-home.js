@@ -194,7 +194,7 @@ async function drawJustAnnounced(){
   const mine = new Set(S.shows.flatMap(lineup).map(normBand)), crewB = new Set(friendList().flatMap(f => (f.shows || []).flatMap(lineup)).map(normBand)), bucket = new Set(bucketOf(PROFILE).map(normBand)), fol = new Set(followOf(PROFILE).map(normBand));
   const MYK = myTourKeys();
   const have = r => S.shows.some(s => s.date === r.d && lineup(s).some(b => r.l.some(x => normBand(x) === normBand(b)))) || onMyTour(MYK, r.l, !!r.c, r.t);
-  const hits = recent.filter(r => r.d >= todayISO && !have(r)).map(r => ({ r, bk: r.l.some(b => bucket.has(normBand(b))), fol: r.l.some(b => fol.has(normBand(b))), you: r.l.some(b => mine.has(normBand(b))), crew: r.l.some(b => crewB.has(normBand(b))) }))
+  const hits = recent.filter(r => r.d >= todayISO && inRadius(r) && !have(r)).map(r => ({ r, bk: r.l.some(b => bucket.has(normBand(b))), fol: r.l.some(b => fol.has(normBand(b))), you: r.l.some(b => mine.has(normBand(b))), crew: r.l.some(b => crewB.has(normBand(b))) }))
     .filter(x => x.bk || x.fol || x.you || x.crew).sort((a, b) => (b.bk - a.bk) || (b.fol - a.fol) || (b.you - a.you) || b.r.f.localeCompare(a.r.f) || a.r.d.localeCompare(b.r.d)).slice(0, 15);
   CAT.list = hits.map(x => catShow({ id: x.r.i, date: x.r.d, lineup: x.r.l, coHead: !!x.r.c, venue: x.r.v, city: x.r.y, tour: x.r.t, url: x.r.u }));
   box.innerHTML = (recent.length ? `<section class="sect"><h3>Just announced</h3><div class="ro" style="margin:-4px 0 8px">New dates for your bucket list, bands you follow, and bands you and your crew have seen. Checked every morning.</div>${hits.length ? hits.map((x, i) => {

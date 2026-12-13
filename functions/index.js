@@ -465,8 +465,10 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
     // original region when they haven't set one. Every state is in the catalog now.
     const home = await db.doc(`users/${uid}/prefs/home`).get().then(d => d.exists ? d.data() : null).catch(() => null);
     const reach = new Set(home && home.state ? C.near(String(home.state).toUpperCase(), home.radius) : C.STATES);
-    const inReach = city => reach.has(C.stateOf(city) || "PA");
-    const announced = recent.filter(r => inReach(r.y) && r.f >= weekAgo && r.d >= today && r.l.some(b => myBands.has(C.normBand(b)) || bucket.has(C.normBand(b)) || follow.has(C.normBand(b))))
+    // Within their radius in miles when the show and their ZIP both have coordinates (same as the app), else by state.
+    const mi = (a1, o1, a2, o2) => { const r = x => x * Math.PI / 180, h = Math.sin(r(a2 - a1) / 2) ** 2 + Math.cos(r(a1)) * Math.cos(r(a2)) * Math.sin(r(o2 - o1) / 2) ** 2; return 7917.6 * Math.asin(Math.min(1, Math.sqrt(h))); };
+    const inReach = (city, lat, lng) => home && home.radius && home.lat != null && lat != null && lng != null ? mi(home.lat, home.lng, lat, lng) <= Number(home.radius) : reach.has(C.stateOf(city) || "PA");
+    const announced = recent.filter(r => inReach(r.y, r.a, r.n) && r.f >= weekAgo && r.d >= today && r.l.some(b => myBands.has(C.normBand(b)) || bucket.has(C.normBand(b)) || follow.has(C.normBand(b))))
       .filter(r => !allMine.some(s => L.sameShow(s, { date: r.d, lineup: r.l, venue: r.v })) && !onMyTour(r.l, !!r.c, r.t))
       .map(r => ({ r, bk: r.l.some(b => bucket.has(C.normBand(b))), fl: r.l.some(b => follow.has(C.normBand(b))) })).sort((a, b) => (b.bk - a.bk) || (b.fl - a.fl) || a.r.d.localeCompare(b.r.d))
       .slice(0, 8).map(({ r, bk, fl }) => ({ ...L.showSummary({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y }), url: r.u, note: bk ? "On your bucket list" : fl ? "You follow them" : "" }));
@@ -476,7 +478,7 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
       const keys = [...bucket];
       for (let i = 0; i < keys.length; i += 30) {
         const snap = await db.collection("catalog").where("bandKeys", "array-contains-any", keys.slice(i, i + 30)).limit(200).get();
-        for (const d of snap.docs) { const c = d.data(); if (c.date >= today && c.date <= L.addDays(today, 180) && c.status !== "cancelled" && inReach(c.city)) onSale.push(c); }
+        for (const d of snap.docs) { const c = d.data(); if (c.date >= today && c.date <= L.addDays(today, 180) && c.status !== "cancelled" && inReach(c.city, c.lat, c.lng)) onSale.push(c); }
       }
     }
     const shownNow = new Set(announced.map(a => a.date + "|" + a.venue));

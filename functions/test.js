@@ -294,6 +294,11 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
   emails.length = 0; await F.runRecap();
   assert.ok(!/Spiritbox/.test(sentTo("pat")[0].html.split("Just announced")[1] || ""), "unfollowed: left out");
   store.set("users/pat", { ...store.get("users/pat"), follow: [], followOff: [] });
+  // area in miles: a ZIP in Pittsburgh with a 50 mi radius leaves out Philadelphia dates (same state, ~300 mi away)
+  store.set("users/pat/prefs/home", { zip: "15213", state: "PA", lat: 40.44, lng: -79.95, radius: 50 });
+  emails.length = 0; await F.runRecap();
+  { const h = (sentTo("pat")[0] || { html: "" }).html; assert.ok(!/Still on sale: your bucket list/.test(h) && !/Gojira/.test(h.split("Just announced")[1] || ""), "out of range by miles: left out"); }
+  store.delete("users/pat/prefs/home");
 
   // 8b. a tour Pat already has a date for: no other dates of it in the recap
   store.set("users/pat/shows/gojtix", { date: L.addDays(today, 30), lineup: ["Gojira", "Mastodon"], coHead: true, venue: "Xfinity Mobile Arena" });

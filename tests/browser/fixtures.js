@@ -1,7 +1,10 @@
 (() => { const S = window.__STORE = {}; try { localStorage.clear(); } catch (_) {}
   const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
-  S["users/me"] = { name: "Pat Reeves", handle: "patpit", seenBuild: 999, settings: {}, bucket: ["Gojira"], follow: ["Spiritbox"], likeNo: ["Band 9"], welcomed: true };
+  S["users/me"] = { name: "Pat Reeves", handle: "patpit", seenBuild: 999, settings: {}, bucket: ["Gojira", "Pallbearer"], follow: ["Spiritbox"], likeNo: ["Band 9"], welcomed: true };
   S["handles/patpit"] = { uid: "me" };
+  // Bucket list "On sale now": one date inside Pat's area (Lansdale, 100 mi) and one far away (Dallas).
+  S["catalog/pb1"] = { date: d(50), lineup: ["Pallbearer"], venue: "Union Transfer", city: "Philadelphia, PA", lat: 39.96, lng: -75.15, url: "", bandKeys: ["pallbearer"], status: "onsale" };
+  S["catalog/pb2"] = { date: d(55), lineup: ["Pallbearer"], venue: "South Side Ballroom", city: "Dallas, TX", lat: 32.77, lng: -96.79, url: "", bandKeys: ["pallbearer"], status: "onsale" };
   S["users/me/prefs/home"] = { zip: "19446", lat: 40.24, lng: -75.28, state: "PA", place: "Lansdale", radius: 100 };
   const shows = [["Imminence", "The Fillmore Philadelphia", "Philadelphia, PA", -17], ["Lacuna Coil", "Reverb", "Reading, PA", -60], ["Knocked Loose", "Union Transfer", "Philadelphia, PA", -120], ["Insomnium", "Reverb", "Reading, PA", 14]];
   shows.forEach(([b, v, c, n], i) => S["users/me/shows/s" + i] = { date: d(n), lineup: i === 0 ? [b, "Dying Wish", "Gaerea"] : [b], venue: v, city: c, rating: n < 0 ? 4 : 0, photos: [], merch: [], ...(n < 0 ? { songs: { [b]: ["Heaven's a Lie", "Swamped", "Intro (tape)", "Song " + i] } } : {}) });

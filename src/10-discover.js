@@ -60,6 +60,7 @@ function loadDiscover(st){
 const RADII = [25, 50, 100, 150, 250];
 const radiusLabel = mi => KM() ? `${Math.round(Number(mi) * 1.609344)} km` : `${Math.round(Number(mi))} mi`;
 const homeKey = () => "pitlog.home." + (ME && ME.uid);
+const HOME_READY = { p: null }; // set at sign-in, so lists that depend on your area can wait for it
 async function loadHome(){
   try { const c = JSON.parse(localStorage.getItem(homeKey()) || "null"); if (c && c.state) S.home = c; } catch (_) {}
   try { const d = await getDoc(doc(fdb, "users", ME.uid, "prefs", "home")); S.home = d.exists() && d.data().state ? d.data() : null; try { localStorage.setItem(homeKey(), JSON.stringify(S.home)); } catch (_) {} } catch (e) { console.warn("home", e); return; }

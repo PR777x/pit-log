@@ -115,7 +115,7 @@ async function fetchAll({ apiKey, today, states = STATES, fetchImpl = fetch, pau
 }
 
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
-const compact = s => ({ i: s.id, d: s.date, l: s.lineup, c: s.coHead ? 1 : 0, v: s.venue, y: s.city, t: s.tour, u: s.url, f: s.firstSeen });
+const compact = s => ({ i: s.id, d: s.date, l: s.lineup, c: s.coHead ? 1 : 0, v: s.venue, y: s.city, t: s.tour, u: s.url, f: s.firstSeen, ...(s.lat && s.lng ? { a: s.lat, n: s.lng } : {}) }); // a/n: venue coordinates, for "within N miles"
 
 // Pure planning step: given today's listings and what's stored, decide what to write and delete.
 function plan({ shows, index, recent, today }){

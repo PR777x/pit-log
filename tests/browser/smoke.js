@@ -149,6 +149,7 @@ require('./run.js')(async (p, shot) => {
   await step('activity', async () => { await p.click('#bellBtn'); await p.waitForTimeout(400); assert.ok(await has('.inbox')); });
   await step('profile following', async () => { await p.click('#acct'); await p.click('[data-myprofile]'); await p.waitForTimeout(500);
     assert.ok(await has('.follow [data-folbk="Band 3"]') && await has('.follow [data-folx="Spiritbox"]'), 'Following list on profile');
+    await p.waitForTimeout(600); const sale = await p.textContent('#bkshows'); assert.ok(/Union Transfer/.test(sale) && !/Dallas/.test(sale), 'bucket list on sale: only dates in your area');
     await p.evaluate(() => document.querySelector('.follow').scrollIntoView()); await shot('following');
     await p.click('[data-folbk="Band 3"]'); await p.waitForTimeout(400);
     assert.ok(await p.evaluate(() => window.__STORE['users/me'].bucket.includes('Band 3') && !window.__STORE['users/me'].follow.includes('Band 3')), 'moved to bucket list, no longer followed');
