@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=143";
-const APP_V = "143"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=144";
+const APP_V = "144"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -529,7 +529,7 @@ const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) |
 const MY = () => settingsOf(PROFILE);
 /* Text size (Settings → Display). Pinch-zoom is off for screens, so this is how to make everything bigger. Kept on this
    device too, so the app opens at the right size before your profile loads. */
-function applyTextSize(v){ const z = ["1", "1.1", "1.2", "1.3"].includes(String(v)) ? String(v) : "1"; document.documentElement.style.zoom = z === "1" ? "" : z;
+function applyTextSize(v){ const z = ["1", "1.1", "1.2", "1.3", "1.4"].includes(String(v)) ? String(v) : "1"; document.documentElement.style.zoom = z === "1" ? "" : z;
   try { localStorage.setItem("pitlog.textSize", z); } catch (_) {} }
 try { applyTextSize(localStorage.getItem("pitlog.textSize") || "1"); } catch (_) {}
 // Family sees what's "family" and up; the rest of the crew sees "crew" and up.
@@ -4800,6 +4800,13 @@ document.addEventListener("keydown", e => { if (e.key !== "Enter") return; if (e
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "bk-in") { const box = e.target.parentElement.querySelector(".acbox"); if (box) box.hidden = true; e.preventDefault(); addBucket(); } });
 const selectRow = (key, label, help, opts, val) => `<label class="setrow"><span class="st"><b>${esc(label)}</b>${help ? `<span class="ro">${esc(help)}</span>` : ""}</span>
   <select data-setting="${key}" aria-label="${esc(label)}">${opts.map(([v, l]) => `<option value="${v}" ${val === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+// Text size: the usual phone pattern, a row of A's from small to big with the percentage, and a live preview.
+const TEXT_SIZES = ["1", "1.1", "1.2", "1.3", "1.4"];
+const textSizeRow = val => { const cur = TEXT_SIZES.includes(String(val)) ? String(val) : "1";
+  return `<div class="setrow tsrow"><span class="st"><b>Text size</b><span class="ro">Scales text and buttons across Pit Log. Saved to your account, so it follows you to your other devices.</span></span>
+    <div class="tsseg" role="radiogroup" aria-label="Text size">${TEXT_SIZES.map((v, i) => `<button type="button" role="radio" aria-checked="${v === cur}" data-textsize="${v}" aria-label="${Math.round(v * 100)}%${i === 0 ? ", standard" : ""}"><span class="tsa" style="font-size:${14 + i * 3}px">A</span><span class="tsp">${Math.round(v * 100)}%</span></button>`).join("")}</div>
+    <div class="tsprev ro">Preview: <b class="bone">Polaris</b> w/ Thornhill · Union Transfer · Dec 20</div></div>`; };
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-textsize]"); if (!b) return; saveSetting("textSize", b.dataset.textsize).then(() => rerenderSettingsish()); });
 // Settings live on their own screen: a short menu, and one section at a time.
 const SET_SECS = [["privacy", "Privacy", "Who sees each part of your log"], ["push", "Phone notifications", "Tags, comments, show day and more"], ["notify", "Email", "Daily digest and Sunday recap"],
   ["display", "Display", "Text size, default views, area, currency, hidden suggestions"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["linked", "Linked sites", "MerchBabes"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
@@ -4843,7 +4850,7 @@ function settingsBody(id){
       selectRow("emailNews", "News from Pit Log", "The occasional email about big new features. Rare.", [["on", "Email me"], ["off", "Off"]], set.emailNews),
       selectRow("emailWeekly", "Weekly recap", "Sunday mornings: open crew requests, your upcoming shows, crew going too, and new tour announcements for your bucket list, bands you follow and bands you've seen.", [["on", "Email me"], ["off", "Off"]], set.emailWeekly)].join("");
   if (id === "display") return [
-      selectRow("textSize", "Text size", "Makes everything in Pit Log bigger on this account.", [["1", "Default"], ["1.1", "Large"], ["1.2", "Larger"], ["1.3", "Largest"]], set.textSize),
+      textSizeRow(set.textSize),
       selectRow("defaultView", "Shows opens to", "", [["list", "List"], ["cal", "Calendar"]], set.defaultView),
       selectRow("defaultSort", "Default sort", "", Object.entries(SORTS), set.defaultSort),
       selectRow("crewDefault", "Crew shows mixed in", "Starting state of the Crew toggle.", [["off", "Off"], ["on", "On"]], set.crewDefault),
@@ -5858,7 +5865,6 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
-  { b: 143, date: "2026-12-13", icon: "🔠", t: "Bigger text", d: "Settings → Display → Text size makes everything in Pit Log larger: Large, Larger or Largest." },
   { b: 141, date: "2026-12-13", icon: "★", t: "Follow or bucket list any band", d: "Every band now has Follow and Bucket list buttons, in Discover → Bands, on band pages and in You might like. Follow gets you their new tour dates near you. Bucket list does the same and keeps them at the top of every list. Your Following list is on your profile." },
   { b: 137, date: "2026-12-13", icon: "📰", t: "A livelier crew feed", d: "See when your crew rates a show, adds photos or a tour poster, or just saw a band, and sort the feed by most recent, most relevant, or show date either way." },
   { b: 137, date: "2026-12-13", icon: "🖼️", t: "Tour posters from anyone who was there", d: "If someone outside your crew logged the same tour with a poster, you'll be offered it. Sharing your username on posters you share is up to you in Settings → Privacy." },

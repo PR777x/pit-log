@@ -238,7 +238,7 @@ const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) |
 const MY = () => settingsOf(PROFILE);
 /* Text size (Settings → Display). Pinch-zoom is off for screens, so this is how to make everything bigger. Kept on this
    device too, so the app opens at the right size before your profile loads. */
-function applyTextSize(v){ const z = ["1", "1.1", "1.2", "1.3"].includes(String(v)) ? String(v) : "1"; document.documentElement.style.zoom = z === "1" ? "" : z;
+function applyTextSize(v){ const z = ["1", "1.1", "1.2", "1.3", "1.4"].includes(String(v)) ? String(v) : "1"; document.documentElement.style.zoom = z === "1" ? "" : z;
   try { localStorage.setItem("pitlog.textSize", z); } catch (_) {} }
 try { applyTextSize(localStorage.getItem("pitlog.textSize") || "1"); } catch (_) {}
 // Family sees what's "family" and up; the rest of the crew sees "crew" and up.

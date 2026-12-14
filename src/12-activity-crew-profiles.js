@@ -446,6 +446,13 @@ document.addEventListener("keydown", e => { if (e.key !== "Enter") return; if (e
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "bk-in") { const box = e.target.parentElement.querySelector(".acbox"); if (box) box.hidden = true; e.preventDefault(); addBucket(); } });
 const selectRow = (key, label, help, opts, val) => `<label class="setrow"><span class="st"><b>${esc(label)}</b>${help ? `<span class="ro">${esc(help)}</span>` : ""}</span>
   <select data-setting="${key}" aria-label="${esc(label)}">${opts.map(([v, l]) => `<option value="${v}" ${val === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+// Text size: the usual phone pattern, a row of A's from small to big with the percentage, and a live preview.
+const TEXT_SIZES = ["1", "1.1", "1.2", "1.3", "1.4"];
+const textSizeRow = val => { const cur = TEXT_SIZES.includes(String(val)) ? String(val) : "1";
+  return `<div class="setrow tsrow"><span class="st"><b>Text size</b><span class="ro">Scales text and buttons across Pit Log. Saved to your account, so it follows you to your other devices.</span></span>
+    <div class="tsseg" role="radiogroup" aria-label="Text size">${TEXT_SIZES.map((v, i) => `<button type="button" role="radio" aria-checked="${v === cur}" data-textsize="${v}" aria-label="${Math.round(v * 100)}%${i === 0 ? ", standard" : ""}"><span class="tsa" style="font-size:${14 + i * 3}px">A</span><span class="tsp">${Math.round(v * 100)}%</span></button>`).join("")}</div>
+    <div class="tsprev ro">Preview: <b class="bone">Polaris</b> w/ Thornhill · Union Transfer · Dec 20</div></div>`; };
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-textsize]"); if (!b) return; saveSetting("textSize", b.dataset.textsize).then(() => rerenderSettingsish()); });
 // Settings live on their own screen: a short menu, and one section at a time.
 const SET_SECS = [["privacy", "Privacy", "Who sees each part of your log"], ["push", "Phone notifications", "Tags, comments, show day and more"], ["notify", "Email", "Daily digest and Sunday recap"],
   ["display", "Display", "Text size, default views, area, currency, hidden suggestions"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["linked", "Linked sites", "MerchBabes"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
@@ -489,7 +496,7 @@ function settingsBody(id){
       selectRow("emailNews", "News from Pit Log", "The occasional email about big new features. Rare.", [["on", "Email me"], ["off", "Off"]], set.emailNews),
       selectRow("emailWeekly", "Weekly recap", "Sunday mornings: open crew requests, your upcoming shows, crew going too, and new tour announcements for your bucket list, bands you follow and bands you've seen.", [["on", "Email me"], ["off", "Off"]], set.emailWeekly)].join("");
   if (id === "display") return [
-      selectRow("textSize", "Text size", "Makes everything in Pit Log bigger on this account.", [["1", "Default"], ["1.1", "Large"], ["1.2", "Larger"], ["1.3", "Largest"]], set.textSize),
+      textSizeRow(set.textSize),
       selectRow("defaultView", "Shows opens to", "", [["list", "List"], ["cal", "Calendar"]], set.defaultView),
       selectRow("defaultSort", "Default sort", "", Object.entries(SORTS), set.defaultSort),
       selectRow("crewDefault", "Crew shows mixed in", "Starting state of the Crew toggle.", [["off", "Off"], ["on", "On"]], set.crewDefault),

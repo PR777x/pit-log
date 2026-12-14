@@ -1468,3 +1468,13 @@ html{touch-action:pan-x pan-y}
 [data-zoom]{transform-origin:center;touch-action:none;will-change:transform}
 .tixview [data-zoom]{touch-action:pan-y}.tixview [data-zoom].zoomed{touch-action:none}
 .lbimg{overflow:hidden}
+
+/* Text size control (Settings → Display) */
+.tsrow{display:grid;gap:10px;grid-template-columns:1fr}
+.tsseg{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid var(--iron)}
+.tsseg button{display:grid;justify-items:center;align-content:end;gap:2px;min-height:58px;padding:6px 2px;background:var(--void);border:0;border-left:1px solid var(--iron);color:var(--ash);cursor:pointer}
+.tsseg button:first-child{border-left:0}
+.tsseg button[aria-checked="true"]{background:rgba(181,18,27,.18);color:var(--bone);box-shadow:inset 0 -3px 0 var(--blood)}
+.tsseg .tsa{font-family:var(--f-body);font-weight:600;line-height:1}
+.tsseg .tsp{font-size:11.5px;letter-spacing:.02em}
+.tsprev{margin:0}

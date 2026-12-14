@@ -179,8 +179,9 @@ require('./run.js')(async (p, shot) => {
     assert.ok(await p.evaluate(() => !window.__STORE['users/me'].follow.includes('Spiritbox')), 'unfollowed from the list'); await p.click('[data-undo]'); await p.waitForTimeout(400);
     assert.ok(await p.evaluate(() => window.__STORE['users/me'].follow.includes('Spiritbox')), 'undo brings it back'); });
   await step('hidden suggestions', async () => { await p.click('#acct'); await p.click('[data-msettings]'); await p.waitForTimeout(400); await p.click('[data-setsec="display"]'); await p.waitForTimeout(400);
-    await p.selectOption('[data-setting="textSize"]', '1.2'); await p.waitForTimeout(300); assert.strictEqual(await p.evaluate(() => document.documentElement.style.zoom), '1.2', 'text size applies');
-    await p.selectOption('[data-setting="textSize"]', '1'); await p.waitForTimeout(300);
+    await p.click('[data-textsize="1.2"]'); await p.waitForTimeout(300); assert.strictEqual(await p.evaluate(() => document.documentElement.style.zoom), '1.2', 'text size applies');
+    assert.strictEqual(await p.getAttribute('[data-textsize="1.2"]', 'aria-checked'), 'true'); await p.evaluate(() => document.querySelector('.tsrow').scrollIntoView()); await shot('text-size');
+    await p.click('[data-textsize="1"]'); await p.waitForTimeout(300);
     assert.ok(await has('[data-likeun="Band 9"]'), 'hidden band listed'); await p.click('[data-likeun="Band 9"]'); await p.waitForTimeout(400);
     assert.ok(!(await p.evaluate(() => window.__STORE['users/me'].likeNo.includes('Band 9'))), 'brought back'); assert.ok(!(await has('[data-likeun="Band 9"]')), 'list updated'); await p.click('[data-setsec=""]').catch(() => {}); });
   await step('settings', async () => { await p.click('#acct'); await p.click('[data-msettings]'); await p.waitForTimeout(400); assert.ok(await has('.setmenu')); });
