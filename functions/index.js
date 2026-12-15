@@ -1691,6 +1691,10 @@ function errorHint(m){ m = String(m || "");
   if (/AbortError|The user aborted|cancel/i.test(m)) return "Something was cancelled (closed a page or picker mid-way). Harmless.";
   if (/NotAllowedError|Permission denied|denied permission/i.test(m)) return "The person said no to a browser permission (notifications, camera, location). Harmless.";
   if (/Cannot read propert|undefined is not an object|is not a function|is not defined|null is not an object/i.test(m)) return "A bug in the app code: something expected data that wasn't there. Send me the message, screen and build and I'll fix it.";
+  if (/didn't load in \d+s even in safe mode/i.test(m)) return "Safe mode didn't help this person either, so it's their connection (very weak signal, or a network that blocks Pit Log). Where shows the connection type. Worth a look only if several people hit it at once, which would mean Firestore itself was slow.";
+  if (/didn't load in \d+s; offline copy/i.test(m)) return "The phone's offline copy of the log didn't answer (usually another Pit Log tab or app window holding it, or the browser's storage stuck), so the app switched to safe mode for a day and reloaded. That fixes it unless a second \"…even in safe mode\" entry follows for the same person.";
+  if (/didn't load in \d+s on a slow connection/i.test(m)) return "The offline copy was fine but the shows were slow to arrive, so after 25 seconds on screen the app switched to safe mode (plain requests that get through networks blocking the streaming connection). Harmless unless it's constant.";
+  if (/Shows didn't load in 10s; switched to safe mode/i.test(m)) return "From before Build 145: shows took over 10 seconds and the app reloaded in safe mode without checking why. Build 145 works out the cause first (stuck offline copy vs slow connection) and no longer counts time the app spent in the background. Mark handled.";
   if (/offline|unavailable|deadline|timeout|timed out/i.test(m)) return "A slow or dropped connection. Harmless unless it's constant.";
   return "Not a known pattern. Send me the message, screen and build and I'll look into it.";
 }

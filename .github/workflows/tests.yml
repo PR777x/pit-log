@@ -28,6 +28,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/smoke.js
+      - name: Slow-load check
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: node tests/browser/load-watchdog.js
       - name: Desktop layout test
         env:
           OUT: ${{ runner.temp }}/shots

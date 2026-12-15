@@ -220,19 +220,54 @@ function startApp(){
   // Remember this device's time zone so emails arrive at 6 PM / Sunday morning local time.
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz && (PROFILE.settings || {}).tz !== tz) { PROFILE.settings = { ...(PROFILE.settings || {}), tz }; updateDoc(doc(fdb, "users", ME.uid), { "settings.tz": tz }).catch(() => {}); } } catch (_) {}
   render();
-  // Shows not loaded after 10 seconds while online: switch to safe mode (see 00-core) and reload once.
-  const timer = setTimeout(() => {
-    if (S.loaded) return;
+  /* Load watchdog. Your shows normally arrive in a second or two (instantly from the offline copy once there is one).
+     If they haven't after 10 seconds of the app being on screen, work out why before doing anything:
+     - The offline copy doesn't answer (another Pit Log tab or app window holding it, or the browser's storage stuck):
+       switch to safe mode (see 00-core) and reload once. Safe mode skips the offline copy, so that fixes it.
+     - The offline copy answers, so it's the connection: keep waiting and say so. Only after 25 seconds on screen
+       switch to safe mode, whose plain requests get through networks that block the streaming connection.
+     Time with the app in the background doesn't count: phones pause pages you switch away from, and reloading the
+     moment someone comes back used to look like a crash. Each switch is logged with what was seen, so the admin
+     error list says which case it was; a second entry ("…even in safe mode") means safe mode didn't help either. */
+  const LW = { vis: 0, t0: Date.now(), stage: 0 };
+  const lwDetail = (cache) => { const c = navigator.connection || {};
+    return ["load", cache && "cache " + cache, c.effectiveType, c.saveData && "data saver", `on screen ${Math.round(LW.vis / 1000)}s of ${Math.round((Date.now() - LW.t0) / 1000)}s`,
+      DB_SAFE ? "safe mode" : ON_PHONE ? "one-tab copy" : "shared copy", navigator.serviceWorker && !navigator.serviceWorker.controller && "no service worker"].filter(Boolean).join(" · "); };
+  const cacheProbe = () => DB_SAFE ? Promise.resolve("off") : Promise.race([
+    getDocsFromCache(myShows()).then(q => "ok (" + q.size + ")", e => "error " + ((e && e.code) || "")),
+    new Promise(r => setTimeout(() => r("stuck"), 2500))]);
+  const toSafe = async (msg, detail) => {
+    if (DB_SAFE || S.loaded) return false;
     let tried = false; try { tried = sessionStorage.getItem("pitlog.dbSafeTried") === "1"; } catch (_) {}
-    if (!DB_SAFE && !tried && navigator.onLine !== false) {
-      try { localStorage.setItem("pitlog.dbSafe", String(Date.now() + 864e5)); sessionStorage.setItem("pitlog.dbSafeTried", "1"); } catch (_) {}
-      logError("Shows didn't load in 10s; switched to safe mode", "load"); setTimeout(() => location.reload(), 400); return;
+    if (tried || navigator.onLine === false) return false;
+    try { localStorage.setItem("pitlog.dbSafe", String(Date.now() + 864e5)); sessionStorage.setItem("pitlog.dbSafeTried", "1"); } catch (_) {}
+    // Give the report a moment to reach the server: the reload drops anything still waiting to be sent.
+    await Promise.race([Promise.resolve(logError(msg, detail)), new Promise(r => setTimeout(r, 2500))]);
+    if (!S.loaded) location.reload();
+    return true;
+  };
+  const timer = setInterval(async () => {
+    if (S.loaded) { clearInterval(timer); return; }
+    if (document.hidden || LW.busy) return;
+    LW.vis += 1000;
+    if (LW.stage === 0 && LW.vis >= 10000) {
+      LW.stage = 1; LW.busy = true;
+      const cache = await cacheProbe(); LW.busy = false;
+      if (S.loaded) return;
+      const detail = lwDetail(cache);
+      if (DB_SAFE) { S.slow = true; render(); logError("Shows didn't load in 10s even in safe mode", detail); return; }
+      if (!/^ok/.test(cache) && await toSafe("Shows didn't load in 10s; offline copy " + cache.split(" ")[0] + ", switched to safe mode", detail)) return;
+      S.slow = true; render();
+    } else if (LW.stage === 1 && LW.vis >= 25000) {
+      LW.stage = 2; clearInterval(timer);
+      if (S.loaded) return;
+      if (await toSafe("Shows didn't load in 25s on a slow connection; switched to safe mode", lwDetail(""))) return;
+      S.slow = true; render();
     }
-    S.slow = true; render();
-  }, 10000);
+  }, 1000);
   UNSUBS.push(onSnapshot(myShows(), { includeMetadataChanges: false }, snap => {
     S.shows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    if (!snap.metadata.fromCache || S.shows.length) { const first = !S.loaded; S.loaded = true; S.slow = false; clearTimeout(timer); if (first) setTimeout(restorePlace2, 0); }
+    if (!snap.metadata.fromCache || S.shows.length) { const first = !S.loaded; S.loaded = true; S.slow = false; clearInterval(timer); if (first) setTimeout(restorePlace2, 0); }
     if (friendList().some(f => f.family)) scheduleFamilySync();
     // Only redraw an open show when its photos/poster changed underneath it; otherwise leave
     // the form alone so nothing being typed gets lost or loses focus.
@@ -246,7 +281,7 @@ function startApp(){
     renderNext(); updateAcctBadge(); if (!WN_DONE) setTimeout(maybeWhatsNew, 1500); clearTimeout(checkNewPatches.t); checkNewPatches.t = setTimeout(checkNewPatches, 1600);
     schedulePublish();
     if (!S.open) renderTab(); else if (redraw || busy) renderSheet();
-  }, err => { clearTimeout(timer); S.loaded = true; S.error = err.code === "permission-denied" ? "Your log is blocked — the Firestore rules aren't published yet." : "The log couldn't load. Reload to try again."; render(); }));
+  }, err => { clearInterval(timer); S.loaded = true; S.error = err.code === "permission-denied" ? "Your log is blocked — the Firestore rules aren't published yet." : "The log couldn't load. Reload to try again."; render(); }));
   const reqs = (field, key) => onSnapshot(query(collection(fdb, "friendRequests"), where(field, "==", ME.uid)), snap => {
     REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data() })); syncFriends(); updateCrewBadge();
   }, err => console.error("requests", err));

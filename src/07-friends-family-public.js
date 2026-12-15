@@ -342,7 +342,7 @@ function logError(msg, where, stack){
     msg = String(msg || "").slice(0, 590); if (!msg || ERR_SEEN.has(msg) || ERR_SEEN.size >= 5) return; ERR_SEEN.add(msg);
     if (/ResizeObserver|Script error\.?$|network|Failed to fetch|Load failed|quota/i.test(msg)) return;
     let screen = ""; try { screen = String((S.open ? "show" : S.tab) || "").slice(0, 40); } catch (_) {}
-    addDoc(collection(fdb, "errors"), { msg, where: String(where || "").slice(0, 290), build: (() => { try { return String(MY_BUILD); } catch (_) { return "?"; } })(), screen, ...(stack ? { stack: String(stack).slice(0, 1190) } : {}), ua: navigator.userAgent.slice(0, 290), at: serverTimestamp(), ...(ME ? { uid: ME.uid } : {}) }).catch(() => {});
+    return addDoc(collection(fdb, "errors"), { msg, where: String(where || "").slice(0, 290), build: (() => { try { return String(MY_BUILD); } catch (_) { return "?"; } })(), screen, ...(stack ? { stack: String(stack).slice(0, 1190) } : {}), ua: navigator.userAgent.slice(0, 290), at: serverTimestamp(), ...(ME ? { uid: ME.uid } : {}) }).catch(() => {});
   } catch (_) {}
 }
 window.addEventListener("error", e => logError(e.message, (e.filename || "").split("/").pop() + ":" + e.lineno + ":" + e.colno, e.error && e.error.stack));

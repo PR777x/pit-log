@@ -3,6 +3,7 @@ document.addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) return;
   const inLB = !!t.closest("#lbRoot"), inModal = !!t.closest("#modalRoot");
   if (inModal) return;
+  if (t.hasAttribute("data-reloadapp")) { location.reload(); return; }
   if (inLB) {
     if (t.hasAttribute("data-lbclose")) closeLightbox();
     else if (t.hasAttribute("data-lbprev")) { LB.i--; LB.confirm=false; drawLB(); }

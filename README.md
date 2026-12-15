@@ -74,4 +74,5 @@ That bumps the version strings, joins `src/` into `app.js` (generated, readable,
 
 - `functions/test.js` covers the server (emails, alerts, crew links, setlists, traffic).
 - `tests/browser/smoke.js` opens the real app at phone size with a stand-in for Firebase (`fb.js`) and sample data (`fixtures.js`), and walks every main screen.
-- Both run automatically on every push (GitHub Actions → Tests). Screenshots are saved with each run.
+- `tests/browser/load-watchdog.js` checks what happens when your shows are slow to load (waits on a slow connection, safe mode only for a stuck offline copy).
+- All of them run automatically on every push (GitHub Actions → Tests). Screenshots are saved with each run.

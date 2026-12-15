@@ -35,7 +35,7 @@ function ticket(s, firsts, opts){
 
 function statusBlock(){
   let html = S.error ? `<div class="note">${esc(S.error)}</div>` : "";
-  if (!S.loaded) html += S.slow ? `<div class="empty"><h3>Still loading…</h3><div>The log can't be reached yet. Check your connection.${DB_SAFE ? " If you're on a work or school network, it may be blocking Pit Log; try your phone's data." : " Close any other Pit Log tabs or app windows, then reload."}</div></div>` : skel("tickets");
+  if (!S.loaded) html += S.slow ? `<div class="empty"><h3>Still loading…</h3><div>Your shows haven't arrived yet; Pit Log keeps trying on its own. ${DB_SAFE ? "If you're on a work or school network, it may be blocking Pit Log; try your phone's data." : "If it stays stuck, check your signal and close any other Pit Log tabs or app windows."}</div><button class="btn sm" data-reloadapp>Reload</button></div>` : skel("tickets");
   return html;
 }
 /* Grey outlines of the page while data loads (instead of "Loading…"). */
