@@ -5,7 +5,7 @@ const { chromium, devices } = require('playwright'); const fs = require('fs'), p
 const ROOT = path.resolve(__dirname, '../..'), H = __dirname;
 const OUT = process.env.OUT || path.join(H, 'out'); fs.mkdirSync(OUT, { recursive: true });
 module.exports = async (body) => {
-  const b = await chromium.launch(); const ctx = await b.newContext(process.env.DESKTOP ? { viewport: { width: Number(process.env.DESKTOP) || 1600, height: 1000 }, deviceScaleFactor: 1 } : process.env.VIEW ? { viewport: { width: Number(process.env.VIEW.split('x')[0]), height: Number(process.env.VIEW.split('x')[1]) }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: devices['Pixel 7'].userAgent } : { ...devices['Pixel 7'] }); const p = await ctx.newPage(); const errs = [];
+  const b = await chromium.launch(); const ctx = await b.newContext(process.env.DESKTOP ? { viewport: { width: Number(process.env.DESKTOP.split('x')[0]) || 1600, height: Number(process.env.DESKTOP.split('x')[1]) || 1000 }, deviceScaleFactor: 1 } : process.env.VIEW ? { viewport: { width: Number(process.env.VIEW.split('x')[0]), height: Number(process.env.VIEW.split('x')[1]) }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: devices['Pixel 7'].userAgent } : { ...devices['Pixel 7'] }); const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push('console: ' + m.text()); });
   await ctx.route('**/*', r => { const u = new URL(r.request().url());
     if (u.hostname === 'www.gstatic.com') return r.fulfill({ path: H + '/fb.js', contentType: 'text/javascript' });

@@ -1007,7 +1007,7 @@ details.spoil .fst{display:grid;gap:2px}details.spoil[open]>summary .chev{transf
 @media (max-width:420px){.brecent .setl{columns:1}}
 /* ---------- Build 85 ---------- */
 nav.tabs .add{transition:transform .2s ease,opacity .2s ease}
-nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
+@media (max-width:759px){nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}}
 @media (max-width:600px){ #view{padding-bottom:130px} }
 .dsearch .dfbtn{white-space:nowrap}
 .pastsearch .dyear{flex:none;width:auto;max-width:104px;background:var(--crypt);border:1px solid var(--iron);color:var(--bone);padding:0 6px;font:inherit;font-size:14px}
@@ -1166,14 +1166,14 @@ nav.tabs .add.fabhide{transform:translateY(140%);opacity:0;pointer-events:none}
 }
 /* Discover: tour cards in a grid. */
 @container view (min-width:900px){
-  #dres,#bres,#pres{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
+  #dres{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
   /* Cards in a row line up: same height, same text rhythm, Interested/Hide pinned to the bottom. */
   #dres>.tourcard{display:flex;flex-direction:column;gap:8px;height:100%;box-sizing:border-box}
   #dres>.tourcard>.tfoot{margin-top:auto}
   #dres>.tourcard .th1{min-width:0}#dres>.tourcard .th1 .nm,#dres>.tourcard .th1 .tn,#dres>.tourcard .th1>.ro:first-of-type{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #dres>.tourcard .th1{min-height:92px}#dres>.tourcard .tslot{display:block;min-height:1.35em}
   #dres>.tourcard>.tagrow{min-height:30px;align-content:flex-start}
-  #dres>.tourcard,#bres>*,#pres>*{margin-top:0}
+  #dres>.tourcard{margin-top:0}
   #dres>:not(.tourcard){grid-column:1/-1}
 }
 @container view (min-width:1250px){ #dres{grid-template-columns:repeat(3,minmax(0,1fr))} }
@@ -1478,3 +1478,46 @@ html{touch-action:pan-x pan-y}
 .tsseg .tsa{font-family:var(--f-body);font-weight:600;line-height:1}
 .tsseg .tsp{font-size:11.5px;letter-spacing:.02em}
 .tsprev{margin:0}
+/* ===================== Build 145: desktop polish =====================
+   The header row (logo, tabs, icons) stays together at the top when you scroll, on one backdrop the width of the
+   window, so the tabs never float on their own. */
+@media (min-width:760px){
+  header.hero h1.wm,.wrap>nav.tabs,header.hero .brand-r{position:sticky;top:10px;z-index:31;align-self:stretch}
+  header.hero h1.wm{display:flex;align-items:center;z-index:30}
+  header.hero .brand-r{display:flex;align-items:center}
+  .wrap>nav.tabs{display:flex;align-items:center}
+  header.hero h1.wm::before{content:"";position:absolute;z-index:-1;top:-10px;bottom:-10px;left:-100vw;right:-100vw;background:rgba(14,11,12,.97);border-bottom:1px solid var(--iron);box-shadow:0 10px 24px rgba(0,0,0,.45);opacity:0;transition:opacity .15s;pointer-events:none}
+  body.hstuck header.hero h1.wm::before{opacity:1}
+  html,body{overflow-x:clip} /* the backdrop reaches past the page edges without making the page scroll sideways */
+}
+/* Section counts sit next to their title, not across the page. */
+@media (min-width:760px){ .sect h3>.lbl{margin-right:auto} }
+/* Big screens get a little more width, not a stretched page. */
+@media (min-width:1800px){ .wrap{max-width:1600px} }
+@container view (min-width:900px){
+  /* Bands: each list runs the full width, with its bands in columns. */
+  #bres{display:block}
+  #bres>*+*{margin-top:14px}
+  #bres .bandlist{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}
+  #bres .bandcard{height:100%;box-sizing:border-box}
+  #bres>.seeall{display:inline-block;text-align:left;margin-top:8px}
+  #bres>.sect{margin-top:22px}
+  /* Past shows: the band name and the filter share a row, then one list of groups the full width.
+     An open group lays its nights out in columns. */
+  #pres{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,440px);column-gap:24px;row-gap:10px;align-items:center}
+  #pres>*{grid-column:1/-1;margin-top:0;margin-bottom:0}
+  #pres>.pasthead{grid-column:1;grid-row:1;margin:0}
+  #pres>#pf{grid-column:2;grid-row:1}
+  #pres>.dchips{grid-column:1;grid-row:2}
+  #pres>.psel-tip{grid-column:2;grid-row:2;text-align:right}
+  #pres>.dcount{margin-top:6px}
+  #pres>.tourcard .tdates{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:8px;align-items:start}
+  #pres>.tourcard .tdates>*{margin:0}
+  .disc>.padd1{justify-self:start;padding-left:0}
+}
+/* Stats: headline numbers and the Year in review banner run the full width; sections pair up below. */
+@container view (min-width:1000px){
+  .stats>.tiles,.stats>.wrapbtn,.stats>.two,.stats>.ro{grid-column:1/-1}
+  .stats>.wrapbtn{margin:0 0 4px}
+  .stats>.tiles{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+}

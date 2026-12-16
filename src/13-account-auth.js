@@ -328,3 +328,5 @@ getRedirectResult(auth).catch(e => { if ($("#signinMsg")) $("#signinMsg").textCo
   window.addEventListener("scroll", () => { const y = window.scrollY, b = document.querySelector("nav.tabs .add"); if (!b) return;
     if (y > lastY + 6 && y > 160) b.classList.add("fabhide"); else if (y < lastY - 6 || y < 160) b.classList.remove("fabhide");
     lastY = y; clearTimeout(fabT); fabT = setTimeout(() => b.classList.remove("fabhide"), 1400); }, { passive: true }); }
+// Desktop: the header row gets its backdrop once the page scrolls under it.
+window.addEventListener("scroll", () => document.body.classList.toggle("hstuck", window.scrollY > 12), { passive: true });

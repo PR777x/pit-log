@@ -158,7 +158,7 @@ function drawBands(){
   const box = $("#bres"); if (!box) return;
   const q = BANDQ.q.trim().toLowerCase(), all = bandDirectory().filter(e => !q || e.name.toLowerCase().includes(q));
   const card = e => `<div class="bandcard"><button type="button" class="bc-main" data-bandp="${esc(e.name)}"><span class="bc-n">${esc(e.name)}</span><span class="bc-m">${[ e.seen ? `<span class="chip">Seen ${e.seen}×</span>` : "", e.up ? `<span class="chip up">Going</span>` : "", e.dates ? `<span class="chip pvc">${e.dates} date${e.dates > 1 ? "s" : ""}</span>` : "", e.crew.size && !e.seen ? `<span class="chip tog">${e.crew.size} crew</span>` : ""].join("")}</span></button>${trackBtns(e.name, "mini")}</div>`;
-  const sect = (title, list, note, lim) => list.length ? `<section class="sect"><h3>${title} <span class="lbl">${list.length}</span></h3>${note ? `<div class="ro" style="margin-bottom:6px">${note}</div>` : ""}<div class="bandlist">${list.slice(0, lim || list.length).map(card).join("")}</div>${!q && lim && lim <= 12 && list.length > lim ? `<div class="ro">+${list.length - lim} more. Search above to find them.</div>` : ""}</section>` : "";
+  const sect = (title, list, note, lim) => list.length ? `<section class="sect"><h3>${title} <span class="lbl">${list.length}</span></h3>${note ? `<div class="ro" style="margin-bottom:6px">${note}</div>` : ""}<div class="bandlist">${list.slice(0, lim || list.length).map(card).join("")}</div></section>` : "";
   const by = f => (a, b) => f(b) - f(a) || a.name.localeCompare(b.name);
   const bucket = all.filter(e => e.bucket).sort(by(e => e.dates * 10 + e.crew.size));
   const following = all.filter(e => e.fol && !e.bucket).sort(by(e => e.dates * 10 + e.crew.size));
