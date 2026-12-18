@@ -31,7 +31,9 @@ document.addEventListener("click", e => {
   else if (t.dataset.feedadd) { const [u, id] = splitKey(t.dataset.feedadd); const f = FR[u], sh = f && (f.shows || []).find(x => x.id === id); if (sh) openSheetFrom(sh); }
   else if (t.dataset.sview) { if (t.dataset.sview !== "cal") { S.lview = t.dataset.sview; try { localStorage.setItem("pitlog.lview", S.lview); } catch (_) {} } S.showView = t.dataset.sview === "cal" ? "cal" : "list"; try { localStorage.setItem("pitlog.showView", S.showView); } catch (_) {} renderShows(); window.scrollTo(0, 0); }
   else if (t.dataset.year) { S.year = t.dataset.year; renderTab(); }
-  else if (t.dataset.lyear) { S.listYear = t.dataset.lyear; renderShows(); }
+  else if (t.dataset.lyear) { S.listYear = t.dataset.lyear; S.listYearAuto = false; S.ypick = false; renderShows(); }
+  else if ("ypick" in t.dataset) { S.ypick = !S.ypick; renderShows(); }
+  else if ("fclear" in t.dataset) { S.q = ""; S.filter = "all"; S.crewOn = false; S.sort = "newest"; S.listYear = defListYear(); S.ypick = false; try { localStorage.setItem("pitlog.sort", "newest"); localStorage.setItem("pitlog.crewOn", "0"); } catch (_) {} renderShows(); }
   else if (t.hasAttribute("data-listmore")) { const y = window.scrollY; S.listN = (S.listN || 30) + 60; renderShows(); window.scrollTo(0, y); }
   else if (t.dataset.caly) { S.cal.y = Number(t.dataset.caly); renderCal(); }
   else if (t.dataset.calm) { S.cal.m = Number(t.dataset.calm); renderCal(); }

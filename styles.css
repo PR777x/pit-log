@@ -1571,3 +1571,24 @@ button.t5t:focus-visible{outline:2px solid var(--blood-hi);outline-offset:2px}
 .t5item .t5fmain{cursor:default;gap:8px;grid-column:2/-1}
 .t5pct{align-self:center}
 .t5stat .tagrow,.t5prof .tagrow{margin-top:8px}
+/* ===================== Build 149: year stepper, one-list mode ===================== */
+.ystep{display:grid;grid-template-columns:44px minmax(0,1fr) 44px auto;gap:6px;margin:0 0 10px}
+.ystep button{background:none;border:1px solid var(--iron);color:var(--ash);font-family:var(--f-label);font-weight:700;letter-spacing:.06em;font-size:15px;min-height:42px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 12px}
+.ystep button:disabled{opacity:.3;cursor:default}
+.ystep .ic{font-style:normal;font-size:18px;line-height:1}
+.ystep .ysy.on,.ystep .ysall[aria-pressed="true"]{background:var(--blood);border-color:var(--blood);color:var(--bone)}
+.ystep .ysy{color:var(--bone)}
+.ystep .yn{font-size:11px;opacity:.75;letter-spacing:.04em}
+.ydrop{border:1px solid var(--iron);background:var(--crypt);padding:10px 12px 12px;margin:-4px 0 12px;display:grid;gap:6px}
+.ydrop .lbl{margin-top:4px}
+.ygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px}
+.ygrid button{background:none;border:1px solid var(--iron);color:var(--ash);font-family:var(--f-label);font-weight:700;font-size:14px;padding:8px 6px;display:flex;gap:5px;align-items:baseline;justify-content:center;cursor:pointer}
+.ygrid button[aria-pressed="true"]{background:var(--blood);border-color:var(--blood);color:var(--bone)}
+.ygrid .yn{font-size:11px;opacity:.7}
+.fcheck{display:flex;gap:10px;align-items:center;cursor:pointer;font-size:14px}
+.fcheck input{width:18px;height:18px;accent-color:var(--blood)}
+.fclear{font-size:14px;padding:4px 2px}
+.yearbreak{display:flex;align-items:baseline;gap:12px;margin:30px 0 0;padding:6px 0 4px;border-bottom:2px solid var(--blood);grid-column:1/-1}
+.yearbreak:first-child{margin-top:6px}
+.yearbreak b{font-family:var(--f-display);font-weight:400;font-size:40px;line-height:1;color:var(--bone)}
+.list.wall .yearbreak{grid-column:1/-1}

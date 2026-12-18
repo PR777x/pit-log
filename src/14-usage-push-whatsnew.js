@@ -132,6 +132,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 149, date: "2026-12-18", icon: "📅", t: "Easier years on your Shows list", d: "Logged 5 or more years? Step through them with the arrows or tap the year to jump straight to one. Only years you have shows in are listed. Prefer one long list? Filter → One list, all years, with a break at each year." },
   { b: 146, date: "2026-12-17", icon: "🏆", t: "Your top 5 of the year", d: "Rank the five best nights of your year from Home or Stats. Your crew sees your picks in their feed, and you can compare lists: nights you both picked, bands in both, and a match score. Older years can be ranked too." },
   { b: 141, date: "2026-12-13", icon: "★", t: "Follow or bucket list any band", d: "Every band now has Follow and Bucket list buttons, in Discover → Bands, on band pages and in You might like. Follow gets you their new tour dates near you. Bucket list does the same and keeps them at the top of every list. Your Following list is on your profile." },
   { b: 137, date: "2026-12-13", icon: "📰", t: "A livelier crew feed", d: "See when your crew rates a show, adds photos or a tour poster, or just saw a band, and sort the feed by most recent, most relevant, or show date either way." },

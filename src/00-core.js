@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=148";
-const APP_V = "148"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=149";
+const APP_V = "149"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -109,7 +109,7 @@ const fmtRating = r => (Math.round(r * 2) / 2).toString();
 const stepRating = (cur, i) => cur === i ? i - 0.5 : cur === i - 0.5 ? 0 : i;
 
 let S = { shows: [], loaded: false, slow: false, error: "", tab: "home", filter: "all", q: "",
-  open: null, canWrite: true, year: "all", listYear: String(new Date().getFullYear()), sort: (()=>{ try { const v = localStorage.getItem("pitlog.sort"); return ["newest","oldest","rating","venue","band"].includes(v) ? v : "newest"; } catch(_) { return "newest"; } })(), vault: { by: "band", sel: null, type: "all", q: "" },
+  open: null, canWrite: true, year: "all", listYear: "", sort: (()=>{ try { const v = localStorage.getItem("pitlog.sort"); return ["newest","oldest","rating","venue","band"].includes(v) ? v : "newest"; } catch(_) { return "newest"; } })(), vault: { by: "band", sel: null, type: "all", q: "" },
   cal: { y: new Date().getFullYear(), m: new Date().getMonth() }, statView: (() => { try { return localStorage.getItem("pitlog.statView") || "overview"; } catch (_) { return "overview"; } })() };
 let db = null, assets = null;
 let ME = null, PROFILE = null;
@@ -220,12 +220,28 @@ const years = () => [...new Set([new Date().getFullYear(), ...S.shows.map(s=>par
 const yearPick = () => `<label class="yearpick"><select data-yearsel aria-label="Year"><option value="all"${S.year === "all" ? " selected" : ""}>All years</option>${years().map(y => `<option value="${y}"${String(S.year) === String(y) ? " selected" : ""}>${y}</option>`).join("")}</select></label>`;
 document.addEventListener("change", e => { if (e.target.matches && e.target.matches("select[data-yearsel]")) { S.year = e.target.value; renderTab(); } });
 const yearSeg = () => `<div class="seg" role="group" aria-label="Year"><button data-year="all" aria-pressed="${S.year==="all"}">All years</button>${years().map(y=>`<button data-year="${y}" aria-pressed="${String(S.year)===String(y)}">${y}</button>`).join("")}</div>`;
-// The Shows list has its own year (starts on this year) with the choices always in view.
-const inListYear = s => S.listYear === "all" || parse(s.date).y === Number(S.listYear);
+// The Shows list has its own year. It starts on this year (or the latest year with shows, if none yet this year).
+// Fewer than 5 years with shows: a row of year chips. 5 or more: ‹ 2010 › with a drop-down of every year you have.
+// "One list, all years" (a Filter setting) drops the year filter for a single list with a break at each year.
+// Only years with shows are offered, in the chips, the drop-down and the arrows.
+const listYears = () => [...new Set(S.shows.map(s => parse(s.date).y).filter(Boolean))].sort((a, b) => b - a);
+const yearScroll = () => MY().yearScroll === "on";
+const defListYear = () => { const ys = listYears(), now = new Date().getFullYear(); return String(!ys.length || ys.includes(now) ? now : ys[0]); };
+const inListYear = s => yearScroll() || S.listYear === "all" || parse(s.date).y === Number(S.listYear);
 function yearBar(){
-  const yrs = years(), n = y => S.shows.filter(s => y === "all" || parse(s.date).y === y).length;
-  if (S.listYear !== "all" && !yrs.includes(Number(S.listYear))) yrs.unshift(Number(S.listYear));
-  return `<div class="yearbar" role="group" aria-label="Year">${yrs.map(y => `<button data-lyear="${y}" aria-pressed="${String(S.listYear) === String(y)}">${y}<span class="yn">${n(y)}</span></button>`).join("")}<button data-lyear="all" aria-pressed="${S.listYear === "all"}">All<span class="yn">${S.shows.length}</span></button></div>`;
+  if (yearScroll()) return "";
+  const yrs = listYears(), n = y => S.shows.filter(s => y === "all" || parse(s.date).y === y).length, cur = S.listYear;
+  if (cur !== "all" && !yrs.includes(Number(cur))) yrs.unshift(Number(cur)); // the default year, before it has shows
+  if (listYears().length < 5)
+    return `<div class="yearbar" role="group" aria-label="Year">${yrs.map(y => `<button data-lyear="${y}" aria-pressed="${String(cur) === String(y)}">${y}<span class="yn">${n(y)}</span></button>`).join("")}<button data-lyear="all" aria-pressed="${cur === "all"}">All<span class="yn">${S.shows.length}</span></button></div>`;
+  const real = listYears(), i = real.indexOf(Number(cur)), older = cur === "all" ? real[0] : real[i + 1], newer = cur === "all" ? null : i > 0 ? real[i - 1] : null;
+  const dec = {}; for (const y of real) (dec[Math.floor(y / 10) * 10] = dec[Math.floor(y / 10) * 10] || []).push(y);
+  return `<div class="ystep" role="group" aria-label="Year">
+    <button class="ysa" data-lyear="${older || ""}" ${older ? "" : "disabled"} aria-label="${older ? "Previous year with shows, " + older : "No earlier years"}"><i class="ic">‹</i></button>
+    <button class="ysy${cur === "all" ? "" : " on"}" data-ypick aria-expanded="${!!S.ypick}" aria-haspopup="true">${cur === "all" ? "All years" : esc(cur)}<span class="yn">${cur === "all" ? S.shows.length : n(Number(cur))} show${(cur === "all" ? S.shows.length : n(Number(cur))) === 1 ? "" : "s"}</span><i class="ic">▾</i></button>
+    <button class="ysa" data-lyear="${newer || ""}" ${newer ? "" : "disabled"} aria-label="${newer ? "Next year with shows, " + newer : "No later years"}"><i class="ic">›</i></button>
+    <button class="ysall" data-lyear="all" aria-pressed="${cur === "all"}">All<span class="yn">${S.shows.length}</span></button></div>
+  ${S.ypick ? `<div class="ydrop" role="dialog" aria-label="Pick a year">${Object.keys(dec).sort((a, b) => b - a).map(d => `<div class="lbl">${d}s</div><div class="ygrid">${dec[d].map(y => `<button data-lyear="${y}" aria-pressed="${String(cur) === String(y)}">${y}<span class="yn">${n(y)}</span></button>`).join("")}</div>`).join("")}</div>` : ""}`;
 }
 const norm = x => typeof x === "string" ? { id: x, url: x, type: "image", bands: [] } : { type: "image", bands: [], ...x, id: x.url || x.id };
 const pid = p => p ? (p.url || p) : null;

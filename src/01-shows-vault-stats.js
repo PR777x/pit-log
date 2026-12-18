@@ -70,6 +70,8 @@ function groupOf(s){
 
 function renderShows(){
   if (S.showView === "cal") return renderCal();
+  if (!S.listYear) { if (!S.loaded) S.listYear = String(new Date().getFullYear()); else S.listYear = defListYear(); S.listYearAuto = !S.loaded; }
+  else if (S.listYearAuto && S.loaded) { S.listYear = defListYear(); S.listYearAuto = false; }
   let list = [...S.shows, ...(S.crewOn ? crewOverlay() : [])].filter(inListYear);
   if (S.filter === "attended") list = list.filter(s => !isUpcoming(s));
   if (S.filter === "upcoming") list = list.filter(isUpcoming);
@@ -82,6 +84,8 @@ function renderShows(){
   if (S.filter !== "all") active.push([S.filter === "attended" ? "Attended" : "Upcoming", "data-filter", "all"]);
   if (S.crewOn) active.push(["Crew shows on", "data-crewtoggle", ""]);
   if (S.sort !== "newest") active.push([`Sort: ${SORTS[S.sort]}`, "data-sortreset", ""]);
+  if (!yearScroll() && S.listYear !== defListYear()) active.push([S.listYear === "all" ? "All years" : S.listYear, "data-lyear", defListYear()]);
+  const anyOn = active.length || S.q.trim();
   let html = `<div class="vrow">${viewSwitch()}</div>
   <div class="fbar"><input class="search" id="q" type="search" placeholder="Search band, venue, crew…" value="${esc(S.q)}" aria-label="Search shows">
     <button class="btn fbtn${S.fopen ? " on" : ""}" data-fpanel aria-expanded="${!!S.fopen}">Filter${active.length ? ` <b>${active.length}</b>` : ""}</button></div>
@@ -89,10 +93,12 @@ function renderShows(){
     <div class="frow"><span class="lbl">Show</span><div class="seg" role="group" aria-label="Filter">${["all","attended","upcoming"].map(f=>`<button data-filter="${f}" aria-pressed="${S.filter===f}">${f}</button>`).join("")}</div></div>
     ${friendList().length ? `<div class="frow"><span class="lbl">Crew</span>${crewToggle()}</div>` : ""}
     <div class="frow"><span class="lbl">Sort</span><select id="sort" aria-label="Sort shows">${Object.entries(SORTS).map(([v,l])=>`<option value="${v}" ${S.sort===v?"selected":""}>${l}</option>`).join("")}</select></div>
+    <label class="frow fcheck"><input type="checkbox" data-yearscroll ${yearScroll() ? "checked" : ""}> <span>One list, all years, with a break at each year</span></label>
+    ${anyOn ? `<button class="btn ghost sm" data-fclear>Clear filters</button>` : ""}
   </div>` : ""}
   ${yearBar()}
   ${top5Notice()}
-  ${active.length ? `<div class="tagrow fchips">${active.map(([l, a, v]) => `<button class="chip fchip" ${a}="${v}" aria-label="Remove filter ${esc(l)}">${esc(l)} ×</button>`).join("")}</div>` : ""}` + statusBlock();
+  ${anyOn ? `<div class="tagrow fchips">${active.map(([l, a, v]) => `<button class="chip fchip" ${a}="${v}" aria-label="Remove filter ${esc(l)}">${esc(l)} ×</button>`).join("")}${active.length + (S.q.trim() ? 1 : 0) > 1 || (S.q.trim() && !active.length) ? `<button class="linkbtn fclear" data-fclear>Clear all</button>` : ""}</div>` : ""}` + statusBlock();
   const famN = S.shows.filter(familyPending).length;
   if (famN) html += `<button class="fambanner" data-famreview><b>${famN} show${famN > 1 ? "s" : ""} added from your Crew Family's log.</b> Are they yours too? Tap to review.</button>`;
   if (!S.loaded) {}
@@ -104,9 +110,11 @@ function renderShows(){
     // Long lists draw 30 cards first (quick on phones), then 60 more each time you scroll near the end.
     const lkey = [S.listYear, S.filter, S.sort, q, S.crewOn].join("|"); if (S.listKey !== lkey) { S.listKey = lkey; S.listN = 30; }
     const shown = list.slice(0, S.listN || 30);
-    let lastKey = null; html += `<div class="list${S.lview === "wall" ? " wall" : ""}">`;
+    let lastKey = null, lastY = null; html += `<div class="list${S.lview === "wall" ? " wall" : ""}">`;
+    const breaks = yearScroll() && (S.sort === "newest" || S.sort === "oldest"), perY = {}; if (breaks) for (const s of list) { const y = parse(s.date).y; perY[y] = (perY[y] || 0) + 1; }
     for (const s of shown) {
       const [g, sub] = groupOf(s), key = g + "|" + sub;
+      if (breaks && parse(s.date).y !== lastY) { lastY = parse(s.date).y; html += `<div class="yearbreak" id="yb-${lastY}"><b>${lastY}</b><span class="lbl">${perY[lastY]} show${perY[lastY] === 1 ? "" : "s"}</span></div>`; }
       if (key !== lastKey) { html += `<div class="month">${esc(g)} <span class="lbl" style="font-size:13px">${esc(sub)}${S.sort!=="newest"&&S.sort!=="oldest" ? `${sub?" · ":""}${counts[key]}` : ""}</span></div>`; lastKey = key; }
       html += S.lview === "wall" ? wallTile(s, s._f ? { friend: s._f } : null) : ticket(s, firsts, s._f ? { friend: s._f } : null);
     }
@@ -235,7 +243,7 @@ const PRIVACY = [
 // Spending, notes and where you stood start at Crew; everything else Public. People can change any of it.
 const PRIVATE_BY_DEFAULT = { ticketCost: "crew", merchCost: "crew", notes: "crew", spot: "crew" };
 const SETTING_DEFAULTS = { ...Object.fromEntries(PRIVACY.map(([k]) => [k, PRIVATE_BY_DEFAULT[k] || "public"])),
-  textSize: "1", defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
+  textSize: "1", yearScroll: "off", defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
   emailRequests: "on", emailTags: "on", emailDigest: "daily", emailReminders: "on", emailWeekly: "on",
   pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on", pushPlans: "on", pushMemories: "on", pushPosters: "on" };
 const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) || {}) });
@@ -416,3 +424,7 @@ function firstsStreaks(done){
   const mlabel = ym => { const [y, m] = ym.split("-").map(Number); return `${MONTHS[m - 1]} ${y}`; };
   return `<section><h2>Firsts and streaks</h2><div class="tiles">${tile("Bands seen for the first time", nFirst)}${tile("Months in a row with a show", best, best > 1 ? `ending ${esc(mlabel(bestEnd))}` : "")}${tile("Most shows in a week", wk, wk > 1 ? `week of ${esc(fmtDate(new Date(wkAt).toISOString().slice(0, 10)))}` : "")}${gap ? tile("Longest wait to see a band again", `${Math.floor(gap.d / 365)}<small> yr${gap.d >= 730 ? "s" : ""}</small>`, `${esc(gap.b)}, back in ${parse(gap.date).y}`) : ""}</div></section>`;
 }
+// Shows: the "one list, all years" setting, and the year drop-down closing on Escape or a tap elsewhere.
+document.addEventListener("change", e => { if (e.target.matches && e.target.matches("[data-yearscroll]")) { const on = e.target.checked; saveSetting("yearScroll", on ? "on" : "off"); S.ypick = false; renderShows(); } });
+document.addEventListener("click", e => { if (S.ypick && S.tab === "shows" && !(e.target.closest && e.target.closest(".ystep,.ydrop"))) { S.ypick = false; renderShows(); } }, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && S.ypick) { S.ypick = false; renderShows(); } });

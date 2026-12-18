@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=148";
-const APP_V = "148"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=149";
+const APP_V = "149"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -109,7 +109,7 @@ const fmtRating = r => (Math.round(r * 2) / 2).toString();
 const stepRating = (cur, i) => cur === i ? i - 0.5 : cur === i - 0.5 ? 0 : i;
 
 let S = { shows: [], loaded: false, slow: false, error: "", tab: "home", filter: "all", q: "",
-  open: null, canWrite: true, year: "all", listYear: String(new Date().getFullYear()), sort: (()=>{ try { const v = localStorage.getItem("pitlog.sort"); return ["newest","oldest","rating","venue","band"].includes(v) ? v : "newest"; } catch(_) { return "newest"; } })(), vault: { by: "band", sel: null, type: "all", q: "" },
+  open: null, canWrite: true, year: "all", listYear: "", sort: (()=>{ try { const v = localStorage.getItem("pitlog.sort"); return ["newest","oldest","rating","venue","band"].includes(v) ? v : "newest"; } catch(_) { return "newest"; } })(), vault: { by: "band", sel: null, type: "all", q: "" },
   cal: { y: new Date().getFullYear(), m: new Date().getMonth() }, statView: (() => { try { return localStorage.getItem("pitlog.statView") || "overview"; } catch (_) { return "overview"; } })() };
 let db = null, assets = null;
 let ME = null, PROFILE = null;
@@ -220,12 +220,28 @@ const years = () => [...new Set([new Date().getFullYear(), ...S.shows.map(s=>par
 const yearPick = () => `<label class="yearpick"><select data-yearsel aria-label="Year"><option value="all"${S.year === "all" ? " selected" : ""}>All years</option>${years().map(y => `<option value="${y}"${String(S.year) === String(y) ? " selected" : ""}>${y}</option>`).join("")}</select></label>`;
 document.addEventListener("change", e => { if (e.target.matches && e.target.matches("select[data-yearsel]")) { S.year = e.target.value; renderTab(); } });
 const yearSeg = () => `<div class="seg" role="group" aria-label="Year"><button data-year="all" aria-pressed="${S.year==="all"}">All years</button>${years().map(y=>`<button data-year="${y}" aria-pressed="${String(S.year)===String(y)}">${y}</button>`).join("")}</div>`;
-// The Shows list has its own year (starts on this year) with the choices always in view.
-const inListYear = s => S.listYear === "all" || parse(s.date).y === Number(S.listYear);
+// The Shows list has its own year. It starts on this year (or the latest year with shows, if none yet this year).
+// Fewer than 5 years with shows: a row of year chips. 5 or more: ‹ 2010 › with a drop-down of every year you have.
+// "One list, all years" (a Filter setting) drops the year filter for a single list with a break at each year.
+// Only years with shows are offered, in the chips, the drop-down and the arrows.
+const listYears = () => [...new Set(S.shows.map(s => parse(s.date).y).filter(Boolean))].sort((a, b) => b - a);
+const yearScroll = () => MY().yearScroll === "on";
+const defListYear = () => { const ys = listYears(), now = new Date().getFullYear(); return String(!ys.length || ys.includes(now) ? now : ys[0]); };
+const inListYear = s => yearScroll() || S.listYear === "all" || parse(s.date).y === Number(S.listYear);
 function yearBar(){
-  const yrs = years(), n = y => S.shows.filter(s => y === "all" || parse(s.date).y === y).length;
-  if (S.listYear !== "all" && !yrs.includes(Number(S.listYear))) yrs.unshift(Number(S.listYear));
-  return `<div class="yearbar" role="group" aria-label="Year">${yrs.map(y => `<button data-lyear="${y}" aria-pressed="${String(S.listYear) === String(y)}">${y}<span class="yn">${n(y)}</span></button>`).join("")}<button data-lyear="all" aria-pressed="${S.listYear === "all"}">All<span class="yn">${S.shows.length}</span></button></div>`;
+  if (yearScroll()) return "";
+  const yrs = listYears(), n = y => S.shows.filter(s => y === "all" || parse(s.date).y === y).length, cur = S.listYear;
+  if (cur !== "all" && !yrs.includes(Number(cur))) yrs.unshift(Number(cur)); // the default year, before it has shows
+  if (listYears().length < 5)
+    return `<div class="yearbar" role="group" aria-label="Year">${yrs.map(y => `<button data-lyear="${y}" aria-pressed="${String(cur) === String(y)}">${y}<span class="yn">${n(y)}</span></button>`).join("")}<button data-lyear="all" aria-pressed="${cur === "all"}">All<span class="yn">${S.shows.length}</span></button></div>`;
+  const real = listYears(), i = real.indexOf(Number(cur)), older = cur === "all" ? real[0] : real[i + 1], newer = cur === "all" ? null : i > 0 ? real[i - 1] : null;
+  const dec = {}; for (const y of real) (dec[Math.floor(y / 10) * 10] = dec[Math.floor(y / 10) * 10] || []).push(y);
+  return `<div class="ystep" role="group" aria-label="Year">
+    <button class="ysa" data-lyear="${older || ""}" ${older ? "" : "disabled"} aria-label="${older ? "Previous year with shows, " + older : "No earlier years"}"><i class="ic">‹</i></button>
+    <button class="ysy${cur === "all" ? "" : " on"}" data-ypick aria-expanded="${!!S.ypick}" aria-haspopup="true">${cur === "all" ? "All years" : esc(cur)}<span class="yn">${cur === "all" ? S.shows.length : n(Number(cur))} show${(cur === "all" ? S.shows.length : n(Number(cur))) === 1 ? "" : "s"}</span><i class="ic">▾</i></button>
+    <button class="ysa" data-lyear="${newer || ""}" ${newer ? "" : "disabled"} aria-label="${newer ? "Next year with shows, " + newer : "No later years"}"><i class="ic">›</i></button>
+    <button class="ysall" data-lyear="all" aria-pressed="${cur === "all"}">All<span class="yn">${S.shows.length}</span></button></div>
+  ${S.ypick ? `<div class="ydrop" role="dialog" aria-label="Pick a year">${Object.keys(dec).sort((a, b) => b - a).map(d => `<div class="lbl">${d}s</div><div class="ygrid">${dec[d].map(y => `<button data-lyear="${y}" aria-pressed="${String(cur) === String(y)}">${y}<span class="yn">${n(y)}</span></button>`).join("")}</div>`).join("")}</div>` : ""}`;
 }
 const norm = x => typeof x === "string" ? { id: x, url: x, type: "image", bands: [] } : { type: "image", bands: [], ...x, id: x.url || x.id };
 const pid = p => p ? (p.url || p) : null;
@@ -361,6 +377,8 @@ function groupOf(s){
 
 function renderShows(){
   if (S.showView === "cal") return renderCal();
+  if (!S.listYear) { if (!S.loaded) S.listYear = String(new Date().getFullYear()); else S.listYear = defListYear(); S.listYearAuto = !S.loaded; }
+  else if (S.listYearAuto && S.loaded) { S.listYear = defListYear(); S.listYearAuto = false; }
   let list = [...S.shows, ...(S.crewOn ? crewOverlay() : [])].filter(inListYear);
   if (S.filter === "attended") list = list.filter(s => !isUpcoming(s));
   if (S.filter === "upcoming") list = list.filter(isUpcoming);
@@ -373,6 +391,8 @@ function renderShows(){
   if (S.filter !== "all") active.push([S.filter === "attended" ? "Attended" : "Upcoming", "data-filter", "all"]);
   if (S.crewOn) active.push(["Crew shows on", "data-crewtoggle", ""]);
   if (S.sort !== "newest") active.push([`Sort: ${SORTS[S.sort]}`, "data-sortreset", ""]);
+  if (!yearScroll() && S.listYear !== defListYear()) active.push([S.listYear === "all" ? "All years" : S.listYear, "data-lyear", defListYear()]);
+  const anyOn = active.length || S.q.trim();
   let html = `<div class="vrow">${viewSwitch()}</div>
   <div class="fbar"><input class="search" id="q" type="search" placeholder="Search band, venue, crew…" value="${esc(S.q)}" aria-label="Search shows">
     <button class="btn fbtn${S.fopen ? " on" : ""}" data-fpanel aria-expanded="${!!S.fopen}">Filter${active.length ? ` <b>${active.length}</b>` : ""}</button></div>
@@ -380,10 +400,12 @@ function renderShows(){
     <div class="frow"><span class="lbl">Show</span><div class="seg" role="group" aria-label="Filter">${["all","attended","upcoming"].map(f=>`<button data-filter="${f}" aria-pressed="${S.filter===f}">${f}</button>`).join("")}</div></div>
     ${friendList().length ? `<div class="frow"><span class="lbl">Crew</span>${crewToggle()}</div>` : ""}
     <div class="frow"><span class="lbl">Sort</span><select id="sort" aria-label="Sort shows">${Object.entries(SORTS).map(([v,l])=>`<option value="${v}" ${S.sort===v?"selected":""}>${l}</option>`).join("")}</select></div>
+    <label class="frow fcheck"><input type="checkbox" data-yearscroll ${yearScroll() ? "checked" : ""}> <span>One list, all years, with a break at each year</span></label>
+    ${anyOn ? `<button class="btn ghost sm" data-fclear>Clear filters</button>` : ""}
   </div>` : ""}
   ${yearBar()}
   ${top5Notice()}
-  ${active.length ? `<div class="tagrow fchips">${active.map(([l, a, v]) => `<button class="chip fchip" ${a}="${v}" aria-label="Remove filter ${esc(l)}">${esc(l)} ×</button>`).join("")}</div>` : ""}` + statusBlock();
+  ${anyOn ? `<div class="tagrow fchips">${active.map(([l, a, v]) => `<button class="chip fchip" ${a}="${v}" aria-label="Remove filter ${esc(l)}">${esc(l)} ×</button>`).join("")}${active.length + (S.q.trim() ? 1 : 0) > 1 || (S.q.trim() && !active.length) ? `<button class="linkbtn fclear" data-fclear>Clear all</button>` : ""}</div>` : ""}` + statusBlock();
   const famN = S.shows.filter(familyPending).length;
   if (famN) html += `<button class="fambanner" data-famreview><b>${famN} show${famN > 1 ? "s" : ""} added from your Crew Family's log.</b> Are they yours too? Tap to review.</button>`;
   if (!S.loaded) {}
@@ -395,9 +417,11 @@ function renderShows(){
     // Long lists draw 30 cards first (quick on phones), then 60 more each time you scroll near the end.
     const lkey = [S.listYear, S.filter, S.sort, q, S.crewOn].join("|"); if (S.listKey !== lkey) { S.listKey = lkey; S.listN = 30; }
     const shown = list.slice(0, S.listN || 30);
-    let lastKey = null; html += `<div class="list${S.lview === "wall" ? " wall" : ""}">`;
+    let lastKey = null, lastY = null; html += `<div class="list${S.lview === "wall" ? " wall" : ""}">`;
+    const breaks = yearScroll() && (S.sort === "newest" || S.sort === "oldest"), perY = {}; if (breaks) for (const s of list) { const y = parse(s.date).y; perY[y] = (perY[y] || 0) + 1; }
     for (const s of shown) {
       const [g, sub] = groupOf(s), key = g + "|" + sub;
+      if (breaks && parse(s.date).y !== lastY) { lastY = parse(s.date).y; html += `<div class="yearbreak" id="yb-${lastY}"><b>${lastY}</b><span class="lbl">${perY[lastY]} show${perY[lastY] === 1 ? "" : "s"}</span></div>`; }
       if (key !== lastKey) { html += `<div class="month">${esc(g)} <span class="lbl" style="font-size:13px">${esc(sub)}${S.sort!=="newest"&&S.sort!=="oldest" ? `${sub?" · ":""}${counts[key]}` : ""}</span></div>`; lastKey = key; }
       html += S.lview === "wall" ? wallTile(s, s._f ? { friend: s._f } : null) : ticket(s, firsts, s._f ? { friend: s._f } : null);
     }
@@ -526,7 +550,7 @@ const PRIVACY = [
 // Spending, notes and where you stood start at Crew; everything else Public. People can change any of it.
 const PRIVATE_BY_DEFAULT = { ticketCost: "crew", merchCost: "crew", notes: "crew", spot: "crew" };
 const SETTING_DEFAULTS = { ...Object.fromEntries(PRIVACY.map(([k]) => [k, PRIVATE_BY_DEFAULT[k] || "public"])),
-  textSize: "1", defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
+  textSize: "1", yearScroll: "off", defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
   emailRequests: "on", emailTags: "on", emailDigest: "daily", emailReminders: "on", emailWeekly: "on",
   pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on", pushPlans: "on", pushMemories: "on", pushPosters: "on" };
 const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) || {}) });
@@ -707,6 +731,10 @@ function firstsStreaks(done){
   const mlabel = ym => { const [y, m] = ym.split("-").map(Number); return `${MONTHS[m - 1]} ${y}`; };
   return `<section><h2>Firsts and streaks</h2><div class="tiles">${tile("Bands seen for the first time", nFirst)}${tile("Months in a row with a show", best, best > 1 ? `ending ${esc(mlabel(bestEnd))}` : "")}${tile("Most shows in a week", wk, wk > 1 ? `week of ${esc(fmtDate(new Date(wkAt).toISOString().slice(0, 10)))}` : "")}${gap ? tile("Longest wait to see a band again", `${Math.floor(gap.d / 365)}<small> yr${gap.d >= 730 ? "s" : ""}</small>`, `${esc(gap.b)}, back in ${parse(gap.date).y}`) : ""}</div></section>`;
 }
+// Shows: the "one list, all years" setting, and the year drop-down closing on Escape or a tap elsewhere.
+document.addEventListener("change", e => { if (e.target.matches && e.target.matches("[data-yearscroll]")) { const on = e.target.checked; saveSetting("yearScroll", on ? "on" : "off"); S.ypick = false; renderShows(); } });
+document.addEventListener("click", e => { if (S.ypick && S.tab === "shows" && !(e.target.closest && e.target.closest(".ystep,.ydrop"))) { S.ypick = false; renderShows(); } }, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && S.ypick) { S.ypick = false; renderShows(); } });
 /* ---------- Calendar tab ---------- */
 const MONTHS_LONG = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 function renderCal(){
@@ -1805,7 +1833,9 @@ document.addEventListener("click", e => {
   else if (t.dataset.feedadd) { const [u, id] = splitKey(t.dataset.feedadd); const f = FR[u], sh = f && (f.shows || []).find(x => x.id === id); if (sh) openSheetFrom(sh); }
   else if (t.dataset.sview) { if (t.dataset.sview !== "cal") { S.lview = t.dataset.sview; try { localStorage.setItem("pitlog.lview", S.lview); } catch (_) {} } S.showView = t.dataset.sview === "cal" ? "cal" : "list"; try { localStorage.setItem("pitlog.showView", S.showView); } catch (_) {} renderShows(); window.scrollTo(0, 0); }
   else if (t.dataset.year) { S.year = t.dataset.year; renderTab(); }
-  else if (t.dataset.lyear) { S.listYear = t.dataset.lyear; renderShows(); }
+  else if (t.dataset.lyear) { S.listYear = t.dataset.lyear; S.listYearAuto = false; S.ypick = false; renderShows(); }
+  else if ("ypick" in t.dataset) { S.ypick = !S.ypick; renderShows(); }
+  else if ("fclear" in t.dataset) { S.q = ""; S.filter = "all"; S.crewOn = false; S.sort = "newest"; S.listYear = defListYear(); S.ypick = false; try { localStorage.setItem("pitlog.sort", "newest"); localStorage.setItem("pitlog.crewOn", "0"); } catch (_) {} renderShows(); }
   else if (t.hasAttribute("data-listmore")) { const y = window.scrollY; S.listN = (S.listN || 30) + 60; renderShows(); window.scrollTo(0, y); }
   else if (t.dataset.caly) { S.cal.y = Number(t.dataset.caly); renderCal(); }
   else if (t.dataset.calm) { S.cal.m = Number(t.dataset.calm); renderCal(); }
@@ -5879,6 +5909,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 149, date: "2026-12-18", icon: "📅", t: "Easier years on your Shows list", d: "Logged 5 or more years? Step through them with the arrows or tap the year to jump straight to one. Only years you have shows in are listed. Prefer one long list? Filter → One list, all years, with a break at each year." },
   { b: 146, date: "2026-12-17", icon: "🏆", t: "Your top 5 of the year", d: "Rank the five best nights of your year from Home or Stats. Your crew sees your picks in their feed, and you can compare lists: nights you both picked, bands in both, and a match score. Older years can be ranked too." },
   { b: 141, date: "2026-12-13", icon: "★", t: "Follow or bucket list any band", d: "Every band now has Follow and Bucket list buttons, in Discover → Bands, on band pages and in You might like. Follow gets you their new tour dates near you. Bucket list does the same and keeps them at the top of every list. Your Following list is on your profile." },
   { b: 137, date: "2026-12-13", icon: "📰", t: "A livelier crew feed", d: "See when your crew rates a show, adds photos or a tour poster, or just saw a band, and sort the feed by most recent, most relevant, or show date either way." },
@@ -6658,7 +6689,7 @@ function top5Stats(yr){
 }
 // Shows list on a past year that hasn't been ranked: one short line, dismissable per year.
 function top5Notice(){
-  const y = S.listYear; if (!ME || !TOP5.loaded || y === "all" || !t5Pickable(y) || Number(y) === top5Year() || top5Of(ME.uid, y).length) return "";
+  const y = S.listYear; if (!ME || !TOP5.loaded || yearScroll() || y === "all" || !t5Pickable(y) || Number(y) === top5Year() || top5Of(ME.uid, y).length) return "";
   let no = []; try { no = JSON.parse(localStorage.getItem("pitlog.t5no") || "[]"); } catch (_) {}
   if (no.includes(String(y)) || t5Cands(y).length < 2) return "";
   return `<div class="t5note"><span>Rank your top 5 of ${esc(y)}?</span><button class="linkbtn" data-t5pick="${esc(y)}">Pick them ›</button><button class="t5ic" data-t5no="${esc(y)}" aria-label="Not now">✕</button></div>`;

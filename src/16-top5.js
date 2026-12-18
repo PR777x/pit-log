@@ -146,7 +146,7 @@ function top5Stats(yr){
 }
 // Shows list on a past year that hasn't been ranked: one short line, dismissable per year.
 function top5Notice(){
-  const y = S.listYear; if (!ME || !TOP5.loaded || y === "all" || !t5Pickable(y) || Number(y) === top5Year() || top5Of(ME.uid, y).length) return "";
+  const y = S.listYear; if (!ME || !TOP5.loaded || yearScroll() || y === "all" || !t5Pickable(y) || Number(y) === top5Year() || top5Of(ME.uid, y).length) return "";
   let no = []; try { no = JSON.parse(localStorage.getItem("pitlog.t5no") || "[]"); } catch (_) {}
   if (no.includes(String(y)) || t5Cands(y).length < 2) return "";
   return `<div class="t5note"><span>Rank your top 5 of ${esc(y)}?</span><button class="linkbtn" data-t5pick="${esc(y)}">Pick them ›</button><button class="t5ic" data-t5no="${esc(y)}" aria-label="Not now">✕</button></div>`;
