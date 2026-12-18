@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=147";
-const APP_V = "147"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=148";
+const APP_V = "148"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -406,6 +406,9 @@ function renderShows(){
   }
   $("#view").innerHTML = html;
   autoMore("[data-listmore]");
+  // Keep the picked year in view: the bar is redrawn on every change and would jump back to the first year.
+  const yb = $("#view .yearbar"), on = yb && yb.querySelector('[aria-pressed="true"]');
+  if (on) yb.scrollLeft = Math.max(0, on.offsetLeft - (yb.clientWidth - on.offsetWidth) / 2);
 }
 
 /* ---------- Vault tab ---------- */

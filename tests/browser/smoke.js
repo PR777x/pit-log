@@ -41,7 +41,8 @@ require('./run.js')(async (p, shot) => {
     await p.click('#tab-shows'); await p.waitForTimeout(300);
     const y = await p.evaluate(() => window.__STORE['users/me/shows/s10'].date.slice(0, 4));
     await p.evaluate(y => document.querySelector(`[data-lyear="${y}"]`)?.click(), y); await p.waitForTimeout(300);
-    assert.ok(await has(`.t5note [data-t5pick="${y}"]`), 'short notice to rank ' + y); await p.click(`[data-t5no="${y}"]`); await p.waitForTimeout(200);
+    assert.ok(await has(`.t5note [data-t5pick="${y}"]`), 'short notice to rank ' + y);
+    assert.ok(await p.evaluate(y => { const yb = document.querySelector('.yearbar'), b = yb.querySelector(`[data-lyear="${y}"]`).getBoundingClientRect(), r = yb.getBoundingClientRect(); return b.left >= r.left - 1 && b.right <= r.right + 1; }, y), 'picked year stays in view'); await p.click(`[data-t5no="${y}"]`); await p.waitForTimeout(200);
     assert.ok(!(await has('.t5note')), 'dismissed'); await p.evaluate(() => document.querySelector('[data-lyear="all"]')?.click()); await p.click('#navHome'); await p.waitForTimeout(400); });
   await step('you might like', async () => { assert.ok(await has('.ylike .track[data-tband="Band 1"]'), 'suggests a 5-skull band from crew with shared taste'); assert.ok(!(await has('.ylike .track[data-tband="Band 2"]')), 'not their 3-skull band');
     await p.click('.ylike .track[data-tband="Band 1"] [data-trk="bucket"]'); await p.waitForTimeout(400); assert.ok(await p.evaluate(() => window.__STORE['users/me'].bucket.includes('Band 1')), 'on bucket list'); assert.ok(!(await has('.ylike .track[data-tband="Band 1"]')), 'gone once added');

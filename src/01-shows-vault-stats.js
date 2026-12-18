@@ -115,6 +115,9 @@ function renderShows(){
   }
   $("#view").innerHTML = html;
   autoMore("[data-listmore]");
+  // Keep the picked year in view: the bar is redrawn on every change and would jump back to the first year.
+  const yb = $("#view .yearbar"), on = yb && yb.querySelector('[aria-pressed="true"]');
+  if (on) yb.scrollLeft = Math.max(0, on.offsetLeft - (yb.clientWidth - on.offsetWidth) / 2);
 }
 
 /* ---------- Vault tab ---------- */
