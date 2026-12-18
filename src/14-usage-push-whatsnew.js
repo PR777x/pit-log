@@ -112,7 +112,8 @@ function goTo(url){
   else if (go === "crew" || go === "disc") { S.tab = go; renderTab(); }
   else if (go === "poster") openPosterOffer(q.get("s"));
   else if (go === "backfill") startBackfill();
-  else if (go === "top5") { const y = q.get("y") || String(top5Year() || parse(todayISO).y - 1); if (q.get("pick")) openTop5Pick(y); else openTop5View(null, y); }
+  else if (go === "top5") { const y = q.get("y") || String(top5Year() || parse(todayISO).y - 1); let n = 0; // from the Dec 26 alert: wait for shows and picks to load
+    const open = () => { if ((!S.loaded || !TOP5.loaded) && n++ < 20) { setTimeout(open, 500); return; } S.tab = "home"; renderTab(); if (q.get("pick") && !top5Of(ME.uid, y).length) openTop5Pick(y); else openTop5View(null, y); }; open(); }
   else if (go === "wrapped") { S.tab = "home"; renderTab(); openWrapped(wrapYear() || parse(todayISO).y); }
   else if (go === "showday") { S.tab = "showday"; renderTab(); window.scrollTo(0, 0); }
   else if (go === "show") { const o = q.get("o"), id = q.get("s"); if (o === ME.uid && showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); return; } if (o === ME.uid) { if (S.shows.some(x => x.id === id)) { S.tab = "shows"; renderTab(); openSheet(id); } } else if (FR[o]) openFriendSheet(o, id); }

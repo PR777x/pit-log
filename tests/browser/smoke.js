@@ -107,6 +107,8 @@ require('./run.js')(async (p, shot) => {
     await p.click('[data-admtab="tools"]'); await p.fill('#anText', 'Maintenance tonight'); await p.click('[data-admann]'); await p.waitForSelector('#annBar'); assert.ok(/Maintenance tonight/.test(await p.textContent('#annBar')));
     await p.fill('#bcTitle', 'Hi'); await p.fill('#bcBody', 'Test'); await p.click('[data-admbc="test"]'); await p.waitForFunction(() => /Test sent/.test(document.querySelector('#bcMsg').textContent));
     await p.click('[data-anngone]'); assert.ok(!(await has('#annBar')), 'banner hides');
+    await p.click('[data-admt5="dry"]'); await p.waitForFunction(() => /10 members: 2 already picked, 4 with shows to rank, 4 with no shows/.test(document.querySelector('#t5Msg').textContent));
+    await p.click('[data-admt5="preview"]'); await p.waitForFunction(() => /Preview sent: 3 emails/.test(document.querySelector('#t5Msg').textContent));
     await p.click('[data-admtab="content"]'); await p.waitForSelector('[data-admmerge="band|0|s"]'); assert.ok(/Suggested:\s*Motionless in White/.test(await p.textContent('.admsug')), 'spelling suggestion shown'); await p.click('[data-admmerge="band|0|0"]'); await p.click('[data-admmerge="band|0|0"]'); await p.waitForTimeout(400);
     assert.ok(await has('[data-admnudge]')); await p.click('[data-admnudge]'); await p.waitForTimeout(300);
     await p.click('[data-admhandle="dup:fr1:a+b"]'); await p.waitForSelector('[data-admdone="dups"]'); assert.ok(!(await has('.admdl:not(.done)')), 'handled duplicate folds away');
