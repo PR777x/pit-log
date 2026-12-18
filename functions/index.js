@@ -674,6 +674,7 @@ async function deleteAccount(uid){
   await wipe(db.collection(`users/${uid}/push`));
   await wipe(db.collection(`users/${uid}/private`));
   await wipe(db.collection(`users/${uid}/prefs`));
+  await wipe(db.collection(`users/${uid}/lists`));
   await wipe(db.collection("publicShows").where("ownerUid", "==", uid));
   await wipe(db.collection("handles").where("uid", "==", uid));
   await wipe(db.collection("friendRequests").where("from", "==", uid));
@@ -866,11 +867,29 @@ exports.onReport = onDocumentCreated({ document: "reports/{id}", database: DB_ID
   await mailSupport(`Report: @${handleOf(target)} (${r.reason || "no reason"})`,
     `<p><b>@${L.esc(handleOf(by))}</b> (${L.esc(r.by)}) reported <b>@${L.esc(handleOf(target))}</b> (${L.esc(r.target)}).</p><p>Reason: ${L.esc(r.reason || "")}</p><p>${L.esc(r.note || "")}</p>`);
 });
+/* 🤘 and comments on someone's top 5 of the year (key owner__top5-2026): an Activity item and a phone alert, no email.
+   Only when the owner's list for that year exists. */
+const TOP5_KEY = /^top5-\d{4}$/;
+async function top5Social(owner, key, from, type, id, text){
+  const y = key.slice(5), list = await db.doc(`users/${owner}/lists/top5`).get();
+  if (!list.exists || !((list.data().y || {})[y] || {}).ids) return;
+  const ou = await userDoc(owner); if (!ou) return;
+  const by = await userDoc(from), show = { id: key, date: "", lineup: [`your top 5 of ${y}`], venue: "", city: "" };
+  if (type === "comment") {
+    await activity(owner, `cmt_${id}`, { type: "comment", from, owner, fromHandle: handleOf(by), fromName: nameOf(by), show, text: String(text || "").slice(0, 300) });
+    await pushTo(owner, "comments", { title: `@${handleOf(by)} commented on your top 5`, body: String(text || "").slice(0, 140), url: `./?go=top5&y=${y}`, tag: "cmt-" + key }, ou);
+  } else {
+    await activity(owner, `like_${key}_${from}`, { type: "like", from, owner, fromHandle: handleOf(by), fromName: nameOf(by), show });
+    await pushTo(owner, "likes", { title: `🤘 from @${handleOf(by)}`, body: `On your top 5 of ${y}`, url: `./?go=top5&y=${y}`, tag: "like-" + key }, ou);
+  }
+}
+module.exports.top5Social = top5Social;
 exports.onComment = onDocumentCreated({ document: "showComments/{key}/c/{id}", database: DB_ID }, async event => {
   const c = event.data && event.data.data(); if (!c) return;
   if (c.uid && !(await underCap(c.uid, "comments"))) return event.data.ref.delete();
   const [owner, showId] = String(event.params.key).split("__");
   if (!owner || !showId || c.uid === owner) return;
+  if (TOP5_KEY.test(showId)) return top5Social(owner, showId, c.uid, "comment", event.params.id, c.text);
   const show = await db.doc(`users/${owner}/shows/${showId}`).get(); if (!show.exists) return;
   const ou = await userDoc(owner); if (!ou) return;
   const by = await userDoc(c.uid);
@@ -884,6 +903,7 @@ exports.onLike = onDocumentCreated({ document: "showLikes/{key}/u/{uid}", databa
   const [owner, showId] = String(event.params.key).split("__"), uid = event.params.uid;
   if (!(await underCap(uid, "likes"))) return event.data.ref.delete();
   if (!owner || !showId || uid === owner) return;
+  if (TOP5_KEY.test(showId)) return top5Social(owner, showId, uid, "like");
   const show = await db.doc(`users/${owner}/shows/${showId}`).get(); if (!show.exists) return;
   const ou = await userDoc(owner); if (!ou) return;
   const by = await userDoc(uid);

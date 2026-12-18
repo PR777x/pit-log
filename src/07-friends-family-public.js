@@ -163,6 +163,7 @@ function watchFriend(uid, info){
     logError("friend profile listen: " + (e.code || e.message), "watchFriend"); oneRead();
     if (tries < 3 && FR[uid] === f) setTimeout(() => { if (FR[uid] === f) listen(tries + 1); }, 4000 * (tries + 1)); }); };
   listen(0); setTimeout(oneRead, 6000);
+  watchFriendTop5(f);
 }
 // Friends' privacy settings decide what this app shows of their log. f.raw keeps the full
 // docs for Crew Family syncing; everything you see goes through f.shows.
@@ -185,7 +186,7 @@ function applyPrivacy(f){
   f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !isUpcoming(s)).map(s => redactShow(s, set, f));
   f.statsHidden = !canSee(set, "stats", f);
 }
-function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubP && f.unsubP(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
+function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubP && f.unsubP(); f.unsubT && f.unsubT(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
 
 /* Crew data loads light by default: one short index doc with every show (kept by the server), plus the full docs
    for the last 60 days (for the feed and anything recent). The full log loads only when it's needed: opening their

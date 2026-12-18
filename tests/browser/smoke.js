@@ -20,6 +20,29 @@ require('./run.js')(async (p, shot) => {
     await p.selectOption('[data-feedsortsel]', 'relevant'); await p.waitForTimeout(200); await p.selectOption('[data-feedsortsel]', 'recent'); await p.waitForTimeout(200);
     await p.evaluate(() => document.querySelector('.feed').scrollIntoView()); await shot('feed-view');
   });
+  await step('top 5 in the feed', async () => {
+    assert.ok(await has('.t5item'), 'crew top 5 in the feed'); const t = await p.textContent('.t5item');
+    assert.ok(/picked their top 2 of/.test(t) && /Imminence/.test(t) && /Lacuna Coil/.test(t), 'their picks, best first: ' + t.slice(0, 120));
+    assert.ok(await has('.t5item .fsoc [data-like]'), 'horns and comments on a top 5'); });
+  await step('pick a top 5', async () => {
+    const Y = await p.evaluate(() => window.__STORE['users/fr1/lists/top5'] && Object.keys(window.__STORE['users/fr1/lists/top5'].y)[0]);
+    const btn = await p.$(`[data-t5pick="${Y}"]`); if (!btn) { console.log('    (top 5 picking is closed outside Dec/Jan; skipped)'); return; }
+    await btn.click(); await p.waitForSelector('.t5box'); const rows = await p.$$('.t5row'); assert.ok(rows.length >= 2, 'this year\'s shows to pick from');
+    const imm = await p.$('.t5row[data-t5txt*="imminence"]'); await p.click('.t5row:not([data-t5txt*="imminence"])'); await p.waitForTimeout(150);
+    if (imm) { await p.click('.t5row[data-t5txt*="imminence"]'); await p.waitForTimeout(150); await p.click('[data-t5up="1"]'); await p.waitForTimeout(150); }
+    await shot('top5-pick'); await p.click('[data-t5save]'); await p.waitForTimeout(500);
+    const saved = await p.evaluate(Y => window.__STORE['users/me/lists/top5'].y[Y], Y); assert.ok(saved && saved.ids.length >= 1 && saved.at, 'saved to your lists');
+    if (imm) assert.strictEqual(saved.ids[0], await imm.getAttribute('data-t5tog'), 'moved up to #1');
+    await p.click('#navHome'); await p.waitForTimeout(500); assert.ok(await has('.t5home.on .t5ol li'), 'Home shows your picks');
+    await p.click('.t5item [data-t5cmp]'); await p.waitForSelector('.t5match'); assert.ok(/%/.test(await p.textContent('.t5match')), 'match score');
+    if (imm) assert.ok(await has('.t5cols li.hit'), 'same night marked in both lists');
+    assert.ok(await has('.t5crew'), 'crew section'); await shot('top5-compare'); await p.keyboard.press('Escape'); await p.waitForTimeout(200); });
+  await step('top 5 notice on a past year', async () => {
+    await p.click('#tab-shows'); await p.waitForTimeout(300);
+    const y = await p.evaluate(() => window.__STORE['users/me/shows/s10'].date.slice(0, 4));
+    await p.evaluate(y => document.querySelector(`[data-lyear="${y}"]`)?.click(), y); await p.waitForTimeout(300);
+    assert.ok(await has(`.t5note [data-t5pick="${y}"]`), 'short notice to rank ' + y); await p.click(`[data-t5no="${y}"]`); await p.waitForTimeout(200);
+    assert.ok(!(await has('.t5note')), 'dismissed'); await p.evaluate(() => document.querySelector('[data-lyear="all"]')?.click()); await p.click('#navHome'); await p.waitForTimeout(400); });
   await step('you might like', async () => { assert.ok(await has('.ylike .track[data-tband="Band 1"]'), 'suggests a 5-skull band from crew with shared taste'); assert.ok(!(await has('.ylike .track[data-tband="Band 2"]')), 'not their 3-skull band');
     await p.click('.ylike .track[data-tband="Band 1"] [data-trk="bucket"]'); await p.waitForTimeout(400); assert.ok(await p.evaluate(() => window.__STORE['users/me'].bucket.includes('Band 1')), 'on bucket list'); assert.ok(!(await has('.ylike .track[data-tband="Band 1"]')), 'gone once added');
     assert.ok(await has('.ylike .track[data-tband="Band 3"] [data-trk="follow"]'), 'follow offered'); await p.click('.ylike .track[data-tband="Band 3"] [data-trk="follow"]'); await p.waitForTimeout(400);
@@ -117,7 +140,7 @@ require('./run.js')(async (p, shot) => {
     await shot('festival-view'); await p.click('[data-close]'); await p.waitForTimeout(300);
     await p.click('#tab-stats'); await p.click('[data-statv="overview"]'); await p.selectOption('[data-yearsel]', 'all'); await p.waitForTimeout(300);
     const n = await p.evaluate(() => { const t = [...document.querySelectorAll('.tile')].find(x => /Bands seen/i.test(x.textContent)); return t && t.querySelector('.v').textContent.trim(); });
-    assert.strictEqual(n, '8', 'six bands from regular shows plus the two festival bands ticked');
+    assert.strictEqual(n, '9', 'seven bands from regular shows plus the two festival bands ticked');
   });
   await step('ticket wallet', async () => {
     await p.click('#tab-shows'); await p.waitForTimeout(300); await p.click('.ticket.upcoming >> nth=0'); await p.waitForSelector('[data-tixfile]');

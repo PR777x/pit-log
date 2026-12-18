@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=145";
-const APP_V = "145"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=146";
+const APP_V = "146"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -382,6 +382,7 @@ function renderShows(){
     <div class="frow"><span class="lbl">Sort</span><select id="sort" aria-label="Sort shows">${Object.entries(SORTS).map(([v,l])=>`<option value="${v}" ${S.sort===v?"selected":""}>${l}</option>`).join("")}</select></div>
   </div>` : ""}
   ${yearBar()}
+  ${top5Notice()}
   ${active.length ? `<div class="tagrow fchips">${active.map(([l, a, v]) => `<button class="chip fchip" ${a}="${v}" aria-label="Remove filter ${esc(l)}">${esc(l)} ×</button>`).join("")}</div>` : ""}` + statusBlock();
   const famN = S.shows.filter(familyPending).length;
   if (famN) html += `<button class="fambanner" data-famreview><b>${famN} show${famN > 1 ? "s" : ""} added from your Crew Family's log.</b> Are they yours too? Tap to review.</button>`;
@@ -656,6 +657,7 @@ function renderStats(){
     <button class="wrapbtn" data-wrapped><span class="lbl">Your ${S.year === "all" ? parse(todayISO).y : S.year}</span><b>Year in review</b><span>Your shows, top bands and pit crew as shareable cards ›</span></button>
     ${S.crewOn ? crewStats() : ""}
     <div class="tiles">${tile("Shows attended", done.length)}${tile("Still to come", up.length)}${tile("Bands seen", bands.length)}${tile("Avg rating", `${avg}<small>/5</small>`)}</div>
+    ${top5Stats(yr)}
     <section><h2>${yr} by month</h2>
       <div class="bars">${byM.map((v,i)=>{const f=byMf[i]; const t=v+f; return `<div class="bar">${t?`<span>${t}</span>`:""}${f?`<i class="fut" style="height:${f/maxM*100}%"></i>`:""}<i style="height:${v/maxM*100}%"></i></div>`}).join("")}</div>
       <div class="barx">${MONTHS.map(m=>`<span>${m[0]}</span>`).join("")}</div>
@@ -2090,6 +2092,7 @@ function watchFriend(uid, info){
     logError("friend profile listen: " + (e.code || e.message), "watchFriend"); oneRead();
     if (tries < 3 && FR[uid] === f) setTimeout(() => { if (FR[uid] === f) listen(tries + 1); }, 4000 * (tries + 1)); }); };
   listen(0); setTimeout(oneRead, 6000);
+  watchFriendTop5(f);
 }
 // Friends' privacy settings decide what this app shows of their log. f.raw keeps the full
 // docs for Crew Family syncing; everything you see goes through f.shows.
@@ -2112,7 +2115,7 @@ function applyPrivacy(f){
   f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !isUpcoming(s)).map(s => redactShow(s, set, f));
   f.statsHidden = !canSee(set, "stats", f);
 }
-function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubP && f.unsubP(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
+function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubP && f.unsubP(); f.unsubT && f.unsubT(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
 
 /* Crew data loads light by default: one short index doc with every show (kept by the server), plus the full docs
    for the last 60 days (for the feed and anything recent). The full log loads only when it's needed: opening their
@@ -2622,7 +2625,7 @@ function renderHome(){
   const kpis = `<div class="kpis">${kpi(up.length, "coming up", "shows")}${kpi(thisYear.length, "seen in " + yr, "shows")}${kpi(counts(thisYear.flatMap(lineup)).length, "bands in " + yr, "stats")}${pending ? kpi(pending, "waiting on you", "inbox") : kpi(crew.length, "in your crew", "crew")}</div>`;
   const open = !!S.recapOpen;
   $("#view").innerHTML = `<div class="home"><p class="kick">${hello}, ${esc((PROFILE.name || PROFILE.handle || "").split(" ")[0])}</p>
-    ${showDayCta()}${festNudge()}${wrappedCard()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
+    ${showDayCta()}${festNudge()}${wrappedCard()}${top5Home()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
     <div class="rechead"><h2 class="hh2">Your recap</h2><button class="btn ghost sm" data-recap aria-expanded="${open}">${open ? "Hide details ▴" : "Details ▾"}</button></div>
     ${kpis}
     ${open ? `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>` : ""}
@@ -3114,10 +3117,12 @@ function feedItems(){
     if (same) { if (!same.who.some(w => w.uid === e.f.uid)) same.who.push(e.f); same.at = Math.max(same.at, e.at); continue; }
     out.push({ ...e, who: [e.f] });
   }
+  out.push(...top5FeedItems()); // "picked their top 5 of 2026"
   const score = x => { const s = x.s, up = isUpcoming(s) || s.date === todayISO, age = x.at ? (Date.now() - x.at) / 864e5 : 30;
     let v = 4 * Math.exp(-age / 10);
     if (sameAny(s, S.shows)) v += 3; if (Array.isArray(s.taggedUids) && ME && s.taggedUids.includes(ME.uid)) v += 3;
     if (lineup(s).some(b => myBands.has(normBand(b)))) v += 2; if (up && !sameAny(s, S.shows)) v += 1.5;
+    if (x.top5) { const sc = t5Score(top5Of(ME.uid, x.year), x.list); v += 2 + (sc ? sc.nights + sc.bands * .5 : 0); }
     if (x.kinds.includes("photos") || x.kinds.includes("poster")) v += 1; if (Number(s.rating) >= 4.5) v += .5; if (x.who.length > 1) v += .5 * (x.who.length - 1);
     return v; };
   const sort = S.feedSort, byDate = (a, b) => (a.s.date || "").localeCompare(b.s.date || "");
@@ -3136,7 +3141,7 @@ function feedBlock(){
   if (!fl.length) return `<section class="feed"><h2 class="hh2 fh">Crew feed</h2><div class="empty"><h3>No crew yet</h3><div>Add friends on the Crew tab and the shows they log show up here.</div></div></section>`;
   const all = feedItems(), n = S.feedN || 15, list = all.slice(0, n);
   const skull = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
-  const rows = list.map(item => { const { s, f, who, at } = item;
+  const rows = list.map(item => { if (item.top5) return top5FeedRow(item); const { s, f, who, at } = item;
     const up = isUpcoming(s) || s.date === todayISO, mine = sameAny(s, S.shows);
     const tagged = Array.isArray(s.taggedUids) && ME && s.taggedUids.includes(ME.uid);
     const names = who.map(w => esc(personLabel(w.uid, "@" + w.handle)));
@@ -4469,6 +4474,7 @@ function actGo(id){
   if (a.type === "admin") { if (a.tab) { ADM.tab = a.tab; ADM.data = null; } S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
   const sid = a.show && a.show.id; if (!sid) return;
+  if (/^top5-\d{4}$/.test(sid)) { openTop5View(null, sid.slice(5)); return; }
   if (a.type === "posterOffer") { openPosterOffer(sid); return; }
   if (a.owner === ME.uid || ["comment", "like"].includes(a.type)) { if (S.shows.some(x => x.id === sid)) openSheet(sid); else toast("That show was deleted"); return; }
   if (FR[a.owner || a.from]) openFriendSheet(a.owner || a.from, sid); else toast("That show isn't available anymore");
@@ -5035,7 +5041,7 @@ function deleteAccountFlow(){
 }
 function downloadBackup(){
   const shows = S.shows.map(x => { const o = { ...x }; delete o._f; return o; });
-  const lists = { bucket: bucketOf(PROFILE), follow: PROFILE.follow || [], followOff: PROFILE.followOff || [], likeNo: PROFILE.likeNo || [] }; // band lists come along too
+  const lists = { bucket: bucketOf(PROFILE), follow: PROFILE.follow || [], followOff: PROFILE.followOff || [], likeNo: PROFILE.likeNo || [], top5: TOP5.mine }; // band lists and top 5 picks come along too
   const blob = new Blob([JSON.stringify({ app: "pitlog", exportedAt: new Date().toISOString(), owner: PROFILE.handle, shows, lists }, null, 1)], { type: "application/json" });
   const url = URL.createObjectURL(blob), a = document.createElement("a");
   a.href = url; a.download = `pit-log-backup-${todayISO}.json`; document.body.appendChild(a); a.click(); a.remove();
@@ -5257,6 +5263,7 @@ function renderFriend(f){
     <button class="backlink" data-crewback>‹ The crew</button>
     ${f.err ? `<section class="prof">${profileTop({ name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "" }, false, f)}</section>`
       : profileBlock({ uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", shows: f.shows || [] }, false, f, { together: together.length, shared: shared.length })}
+    ${f.err ? "" : top5Friend(f)}
     <div class="seg big" role="group" aria-label="View">
       <button data-crewview="shows" aria-pressed="${v==="shows"}">Their shows</button>
       <button data-crewview="media" aria-pressed="${v==="media"}">Photos</button>
@@ -5656,7 +5663,7 @@ function startApp(){
     REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data() })); syncFriends(); updateCrewBadge();
   }, err => console.error("requests", err));
   UNSUBS.push(reqs("to", "in"), reqs("from", "out"));
-  watchActivity(); watchPlans(); HOME_READY.p = loadHome();
+  watchActivity(); watchPlans(); watchMyTop5(); HOME_READY.p = loadHome();
   setTimeout(claimInvite, 3000); setTimeout(loadFeatures, 1200);
   if (START_GO) setTimeout(() => goTo(START_GO), 1800);
 }
@@ -5849,6 +5856,7 @@ function goTo(url){
   else if (go === "crew" || go === "disc") { S.tab = go; renderTab(); }
   else if (go === "poster") openPosterOffer(q.get("s"));
   else if (go === "backfill") startBackfill();
+  else if (go === "top5") { const y = q.get("y") || String(top5Year() || parse(todayISO).y - 1); if (q.get("pick")) openTop5Pick(y); else openTop5View(null, y); }
   else if (go === "wrapped") { S.tab = "home"; renderTab(); openWrapped(wrapYear() || parse(todayISO).y); }
   else if (go === "showday") { S.tab = "showday"; renderTab(); window.scrollTo(0, 0); }
   else if (go === "show") { const o = q.get("o"), id = q.get("s"); if (o === ME.uid && showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); return; } if (o === ME.uid) { if (S.shows.some(x => x.id === id)) { S.tab = "shows"; renderTab(); openSheet(id); } } else if (FR[o]) openFriendSheet(o, id); }
@@ -5867,6 +5875,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 146, date: "2026-12-17", icon: "🏆", t: "Your top 5 of the year", d: "Rank the five best nights of your year from Home or Stats. Your crew sees your picks in their feed, and you can compare lists: nights you both picked, bands in both, and a match score. Older years can be ranked too." },
   { b: 141, date: "2026-12-13", icon: "★", t: "Follow or bucket list any band", d: "Every band now has Follow and Bucket list buttons, in Discover → Bands, on band pages and in You might like. Follow gets you their new tour dates near you. Bucket list does the same and keeps them at the top of every list. Your Following list is on your profile." },
   { b: 137, date: "2026-12-13", icon: "📰", t: "A livelier crew feed", d: "See when your crew rates a show, adds photos or a tour poster, or just saw a band, and sort the feed by most recent, most relevant, or show date either way." },
   { b: 137, date: "2026-12-13", icon: "🖼️", t: "Tour posters from anyone who was there", d: "If someone outside your crew logged the same tour with a poster, you'll be offered it. Sharing your username on posters you share is up to you in Settings → Privacy." },
@@ -6498,5 +6507,206 @@ function renderAdmin(fresh){
 document.addEventListener("click", e => { if (LAZY_DONE.admin) return; const t = e.target.closest && e.target.closest("[data-admin]"); if (!t) return;
   S.tab = "admin"; renderTab(); window.scrollTo(0, 0); });
 
+/* ---------- Top 5 of the year ----------
+   Each person ranks the five best nights of a year. Stored in users/{uid}/lists/top5 as
+   { y: { "2026": { ids: [showId, ...best first], at: first saved (ms), upd: last change (ms) } } },
+   readable by their crew (same people who can read their shows). The crew sees new picks in the feed and can
+   compare lists. Picking is front and centre in December and January (for the year just ending); older years get
+   a short notice on the Shows list when that year is picked. Crew picks follow their "ratings" privacy setting. */
+const TOP5 = { mine: {}, loaded: false };
+const T5_MAX = 5;
+// The year being wrapped up: December for this year, January for last year.
+function top5Year(){ const p = parse(todayISO); return p.m === 12 ? p.y : p.m === 1 ? p.y - 1 : 0; }
+// A year can be picked once it's (nearly) over: any past year, or the year being wrapped up.
+const t5Pickable = y => Number(y) < parse(todayISO).y || Number(y) === top5Year();
+const t5Cands = y => S.shows.filter(s => countsAsShow(s) && !isUpcoming(s) && (s.date || "").startsWith(String(y)));
+const t5Entry = (map, y) => { const e = map && map[String(y)]; return e && Array.isArray(e.ids) && e.ids.length ? e : null; };
+// Someone's picks for a year as shows, best first (missing or hidden shows dropped).
+function top5Of(uid, y){
+  if (!ME || uid === ME.uid) { const e = t5Entry(TOP5.mine, y); return e ? e.ids.map(id => S.shows.find(s => s.id === id)).filter(Boolean) : []; }
+  const f = FR[uid]; if (!f || !t5Visible(f)) return [];
+  const e = t5Entry(f.top5, y); return e ? e.ids.map(id => (f.shows || []).find(s => s.id === id)).filter(Boolean) : [];
+}
+const t5Visible = f => !!f && canSee(settingsOf(f), "ratings", f);
+const t5Years = map => Object.keys(map || {}).filter(y => t5Entry(map, y)).sort().reverse();
+function watchMyTop5(){
+  TOP5.mine = {}; TOP5.loaded = false;
+  UNSUBS.push(onSnapshot(doc(fdb, "users", ME.uid, "lists", "top5"), snap => {
+    TOP5.mine = (snap.exists() && snap.data().y) || {}; TOP5.loaded = true;
+    if (!S.open && !$("#modalRoot").innerHTML && ["home", "stats", "shows", "crew"].includes(S.tab)) renderTab();
+  }, () => { TOP5.loaded = true; }));
+}
+function watchFriendTop5(f){
+  try { f.unsubT && f.unsubT(); } catch (_) {}
+  f.unsubT = onSnapshot(doc(fdb, "users", f.uid, "lists", "top5"), snap => { f.top5 = (snap.exists() && snap.data().y) || {}; rerenderSoft(); }, () => { f.top5 = {}; });
+}
+// The crew members (plus you) who picked a year, each with their list.
+function t5Board(y){
+  const me = ME ? [{ uid: ME.uid, me: true, name: PROFILE.name || "You", handle: PROFILE.handle || "", photo: PROFILE.photoURL || "", list: top5Of(ME.uid, y) }] : [];
+  const crew = friendList().map(f => ({ uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, list: top5Of(f.uid, y) }));
+  return [...me, ...crew].filter(p => p.list.length);
+}
+const t5Line = s => [s.venue, fmtDate(s.date)].filter(Boolean).join(" · ");
+const t5Who = p => p.me ? "You" : esc(personLabel(p.uid, "@" + p.handle));
+// How one list lines up against another: same night (same date and venue or band) or the same headliner.
+function t5Match(s, other){
+  const n = other.findIndex(o => sameShow(s, o)); if (n >= 0) return { night: true, rank: n + 1 };
+  const b = other.findIndex(o => normBand(headline(o)) === normBand(headline(s))); return b >= 0 ? { band: true, rank: b + 1 } : null;
+}
+function t5Score(a, b){
+  if (!a.length || !b.length) return null;
+  let nights = 0, bands = 0; for (const s of a) { const m = t5Match(s, b); if (m && m.night) nights++; else if (m) bands++; }
+  return { nights, bands, pct: Math.min(100, Math.round((nights * 2 + bands) / (2 * Math.min(a.length, b.length)) * 100)) };
+}
+
+/* ----- Picking ----- */
+const T5P = { y: 0, ids: [], q: "" };
+function openTop5Pick(y){
+  y = String(y); const cands = t5Cands(y);
+  if (!cands.length) { toast(`No shows logged in ${y} yet.`); return; }
+  const e = t5Entry(TOP5.mine, y); T5P.y = y; T5P.q = ""; T5P.ids = e ? e.ids.filter(id => cands.some(s => s.id === id)) : [];
+  drawTop5Pick();
+}
+function drawTop5Pick(){
+  const y = T5P.y, cands = t5Cands(y).sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || (b.date || "").localeCompare(a.date || "")), max = Math.min(T5_MAX, cands.length);
+  const byId = id => cands.find(s => s.id === id), skull = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
+  const slots = Array.from({ length: max }, (_, i) => { const s = byId(T5P.ids[i]);
+    return s ? `<li class="t5slot on"><span class="t5n">${i + 1}</span><span class="t5t"><b>${esc(headline(s))}</b><span class="ro">${esc(t5Line(s))}</span></span>
+      <span class="t5mv"><button class="t5ic" data-t5up="${i}" ${i ? "" : "disabled"} aria-label="Move ${esc(headline(s))} up">▲</button><button class="t5ic" data-t5dn="${i}" ${i < T5P.ids.length - 1 ? "" : "disabled"} aria-label="Move ${esc(headline(s))} down">▼</button><button class="t5ic" data-t5rm="${i}" aria-label="Take ${esc(headline(s))} off your top 5">✕</button></span></li>`
+      : `<li class="t5slot"><span class="t5n">${i + 1}</span><span class="ro">${i === T5P.ids.length ? "Tap a show below" : "Empty"}</span></li>`; }).join("");
+  const rows = cands.map(s => { const r = T5P.ids.indexOf(s.id);
+    return `<button class="t5row${r >= 0 ? " on" : ""}" data-t5tog="${esc(s.id)}" data-t5txt="${esc([headline(s), ...lineup(s), s.venue, s.city].join(" ").toLowerCase())}" aria-pressed="${r >= 0}">
+      <span class="t5badge">${r >= 0 ? r + 1 : ""}</span><span class="t5t"><b>${esc(headline(s))}</b><span class="ro">${esc(t5Line(s))}</span></span>${skull(Number(s.rating))}</button>`; }).join("");
+  const full = T5P.ids.length >= max, root = $("#modalRoot");
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Your top 5 of ${y}"><div class="mbox t5box">
+    <h3>Your top ${max} of ${y}</h3>
+    <div class="ro">${cands.length < T5_MAX ? `You logged ${cands.length} show${cands.length > 1 ? "s" : ""} in ${y}, so rank ${cands.length > 1 ? "them" : "it"}.` : "Tap your five best nights, best first. Use the arrows to reorder."} Your crew sees your picks and can compare theirs.</div>
+    <ol class="t5slots">${slots}</ol>
+    ${cands.length > 8 ? `<input class="search" id="t5q" type="search" placeholder="Find a show in ${y}…" aria-label="Find a show" value="${esc(T5P.q)}">` : ""}
+    <div class="lbl">${full ? "Your top " + max + " is full. Tap a pick to take it off." : `Your ${y} shows · ${cands.length}`}</div>
+    <div class="t5rows">${rows}</div>
+    <div class="mbtns"><button class="btn ghost" data-t5close>Cancel</button>${t5Entry(TOP5.mine, y) ? `<button class="btn ghost" data-t5clear>Clear</button>` : ""}<button class="btn red" data-t5save ${T5P.ids.length ? "" : "disabled"}>Save${T5P.ids.length && T5P.ids.length < max ? ` ${T5P.ids.length} of ${max}` : ""}</button></div></div></div>`;
+  t5Filter();
+}
+function t5Filter(){ const q = T5P.q.trim().toLowerCase(); document.querySelectorAll("#modalRoot [data-t5tog]").forEach(b => { b.hidden = !!q && !b.dataset.t5txt.includes(q); }); }
+async function saveTop5(clear){
+  const y = T5P.y, prev = t5Entry(TOP5.mine, y), now = Date.now(), ids = clear ? [] : T5P.ids.slice(0, T5_MAX);
+  const entry = { ids, at: (prev && prev.at) || (TOP5.mine[y] && TOP5.mine[y].at) || now, upd: now };
+  const before = TOP5.mine[y]; TOP5.mine = { ...TOP5.mine, [y]: entry }; $("#modalRoot").innerHTML = "";
+  try { await setDoc(doc(fdb, "users", ME.uid, "lists", "top5"), { y: { [y]: entry } }, { merge: true }); }
+  catch (e) { TOP5.mine = { ...TOP5.mine, [y]: before }; handleWriteErr(e); return; }
+  renderTab();
+  if (clear) toast(`Top 5 of ${y} cleared`);
+  else toast(prev ? `Top 5 of ${y} updated` : friendList().length ? `Top 5 of ${y} saved. It's in your crew's feed now.` : `Top 5 of ${y} saved.`, 4000);
+}
+
+/* ----- One person's list, compared with yours, and the whole crew's picks ----- */
+function openTop5View(uid, y){
+  y = String(y); const root = $("#modalRoot"), mine = top5Of(ME.uid, y), board = t5Board(y);
+  const other = uid && uid !== ME.uid ? board.find(p => p.uid === uid) || (FR[uid] ? { uid, name: FR[uid].name, handle: FR[uid].handle, photo: FR[uid].photo, list: [] } : null) : null;
+  const col = (p, vs) => `<div class="t5col"><div class="lbl">${p.me ? "Your picks" : t5Who(p)}</div>${p.list.length ? `<ol class="t5ol">${p.list.map((s, i) => { const m = vs && vs.length ? t5Match(s, vs) : null;
+      return `<li class="${m ? (m.night ? "hit" : "near") : ""}"><span class="t5n">${i + 1}</span><span class="t5t"><b>${esc(headline(s))}</b><span class="ro">${esc(t5Line(s))}</span>${m ? `<span class="chip ${m.night ? "tog" : "up"}">${m.night ? "Same night" : "Same band"}${p.me ? ` · their #${m.rank}` : ` · your #${m.rank}`}</span>` : !p.me && sameAny(s, S.shows) ? `<span class="chip">You were there</span>` : ""}</span></li>`; }).join("")}</ol>`
+      : p.me ? `<div class="ro">You haven't picked yours yet.</div>${t5Pickable(y) && t5Cands(y).length ? `<button class="btn red sm" data-t5pick="${y}">Pick your top 5</button>` : ""}` : `<div class="ro">No picks yet.</div>`}</div>`;
+  let top = "";
+  if (other) {
+    const sc = t5Score(mine, other.list), you = { me: true, list: mine };
+    top = `<div class="t5vs">${sc ? `<div class="t5match"><b class="num">${sc.pct}%</b><span>Top 5 match<span class="ro">${sc.nights ? `${sc.nights} night${sc.nights > 1 ? "s" : ""} in both lists` : "No nights in both lists"}${sc.bands ? ` · ${sc.bands} more with the same headliner` : ""}</span></span></div>` : ""}
+      <div class="t5cols">${col(you, other.list)}${col(other, mine)}</div></div>`;
+  } else top = `<div class="t5cols one">${col({ me: true, list: mine })}</div>`;
+  // The crew's picks: who picked, bands and nights more than one of you put in a top 5.
+  const ppl = board.filter(p => !other || (p.uid !== other.uid && !p.me));
+  const bandN = new Map(), nightN = [];
+  for (const p of board) { const seen = new Set();
+    for (const s of p.list) { const k = normBand(headline(s)); if (!seen.has(k)) { seen.add(k); const e = bandN.get(k) || { name: headline(s), who: [] }; e.who.push(p); bandN.set(k, e); }
+      const g = nightN.find(x => sameShow(x.s, s)); if (g) { if (!g.who.includes(p)) g.who.push(p); } else nightN.push({ s, who: [p] }); } }
+  const shared = arr => arr.filter(x => x.who.length > 1).sort((a, b) => b.who.length - a.who.length).slice(0, 6);
+  const names = who => who.map(t5Who).join(", ");
+  const waiting = friendList().filter(f => t5Visible(f) && !top5Of(f.uid, y).length && (f.shows || []).some(s => !isUpcoming(s) && (s.date || "").startsWith(y))).length;
+  const crewSec = `<section class="t5crew"><h4>Your crew's top 5s</h4>
+    ${ppl.length ? `<div class="t5ppl">${ppl.map(p => `<div class="t5p">${avatar(p.photo, p.name, "sm")}<span class="t5t"><b>${t5Who(p)}</b><span class="ro">#1 ${esc(headline(p.list[0]))}</span></span>${p.me ? "" : `<button class="btn sm" data-t5cmp="${esc(p.uid)}|${y}">Compare</button>`}</div>`).join("")}</div>` : `<div class="ro">${other ? "Nobody else in your crew has picked yet." : "Nobody in your crew has picked yet."}</div>`}
+    ${waiting ? `<div class="ro">${waiting} more in your crew saw shows in ${y} but haven't picked.</div>` : ""}
+    ${shared([...bandN.values()]).length ? `<div class="lbl">Bands in more than one top 5</div><div class="rank">${shared([...bandN.values()]).map(x => `<div class="row"><span class="n">${esc(x.name)} <span class="ro">· ${names(x.who)}</span></span><span class="num lbl" style="color:var(--bone)">${x.who.length}</span></div>`).join("")}</div>` : ""}
+    ${shared(nightN).length ? `<div class="lbl">Nights more than one of you picked</div><div class="rank">${shared(nightN).map(x => `<div class="row"><span class="n">${esc(headline(x.s))} <span class="ro">· ${esc(t5Line(x.s))} · ${names(x.who)}</span></span><span class="num lbl" style="color:var(--bone)">${x.who.length}</span></div>`).join("")}</div>` : ""}</section>`;
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Top 5 of ${y}"><div class="mbox t5box wide">
+    <h3>Top 5 of ${y}</h3>${other ? `<div class="ro">You vs ${t5Who(other)}</div>` : ""}
+    ${top}${friendList().length ? crewSec : ""}
+    <div class="mbtns"><button class="btn ghost" data-t5close>Close</button>${mine.length && t5Pickable(y) ? `<button class="btn" data-t5pick="${y}">Edit yours</button>` : ""}</div></div></div>`;
+}
+
+/* ----- Where it shows up ----- */
+// Home, December and January: pick your top 5, or yours plus how many of your crew have picked.
+function top5Home(){
+  const y = top5Year(); if (!y || !ME) return ""; let gone = false; try { gone = localStorage.getItem("pitlog.t5gone") === String(y); } catch (_) {}
+  const n = t5Cands(y).length; if (gone || !n || !TOP5.loaded) return "";
+  const mine = top5Of(ME.uid, y), crewN = t5Board(y).filter(p => !p.me).length;
+  const crewTxt = crewN ? `${crewN} of your crew ${crewN > 1 ? "have" : "has"} picked` : friendList().length ? "None of your crew have picked yet" : "";
+  if (!mine.length) return `<section class="t5home"><button class="wrapbtn t5cta" data-t5pick="${y}"><span class="lbl">Your ${y}</span><b>Pick your top 5</b><span>${n < T5_MAX ? `Rank your ${n} show${n > 1 ? "s" : ""}` : `The five best of your ${n} shows`}, best first. Your crew sees your picks and you can compare lists${crewTxt ? ` · ${crewTxt}` : ""} ›</span></button><button class="linkbtn" data-t5gone="${y}">Hide</button></section>`;
+  return `<section class="t5home on"><div class="t5hhead"><span class="lbl">Your top 5 of ${y}</span><button class="linkbtn" data-t5pick="${y}">Edit</button><button class="linkbtn" data-t5gone="${y}">Hide</button></div>
+    <ol class="t5ol mini">${mine.map((s, i) => `<li><span class="t5n">${i + 1}</span><span class="t5t"><b>${esc(headline(s))}</b><span class="ro">${esc(t5Line(s))}</span></span></li>`).join("")}</ol>
+    ${friendList().length ? `<button class="linkbtn t5more" data-t5view="${y}">${crewTxt}. ${crewN ? "Compare picks ›" : "See the crew board ›"}</button>` : ""}</section>`;
+}
+// Stats overview: the picked year's list, or a way to pick it.
+function top5Stats(yr){
+  if (!ME || !TOP5.loaded) return ""; const mine = top5Of(ME.uid, yr);
+  if (mine.length) return `<section class="t5stat"><h2>Top 5 of ${yr}</h2><ol class="t5ol mini">${mine.map((s, i) => `<li><span class="t5n">${i + 1}</span><span class="t5t"><b>${esc(headline(s))}</b><span class="ro">${esc(t5Line(s))}</span></span></li>`).join("")}</ol>
+    <div class="tagrow">${friendList().length ? `<button class="btn sm" data-t5view="${yr}">Compare with your crew</button>` : ""}<button class="btn ghost sm" data-t5pick="${yr}">Edit</button></div></section>`;
+  return t5Pickable(yr) && t5Cands(yr).length ? `<section class="t5stat"><h2>Top 5 of ${yr}</h2><div class="ro">Rank the best nights of ${yr}. Your crew sees your picks and can compare theirs.</div><div class="tagrow"><button class="btn red sm" data-t5pick="${yr}">Pick your top 5</button></div></section>` : "";
+}
+// Shows list on a past year that hasn't been ranked: one short line, dismissable per year.
+function top5Notice(){
+  const y = S.listYear; if (!ME || !TOP5.loaded || y === "all" || !t5Pickable(y) || Number(y) === top5Year() || top5Of(ME.uid, y).length) return "";
+  let no = []; try { no = JSON.parse(localStorage.getItem("pitlog.t5no") || "[]"); } catch (_) {}
+  if (no.includes(String(y)) || t5Cands(y).length < 2) return "";
+  return `<div class="t5note"><span>Rank your top 5 of ${esc(y)}?</span><button class="linkbtn" data-t5pick="${esc(y)}">Pick them ›</button><button class="t5ic" data-t5no="${esc(y)}" aria-label="Not now">✕</button></div>`;
+}
+// A crew member's profile: their latest top 5, with Compare.
+function top5Friend(f){
+  if (!t5Visible(f)) return ""; const y = t5Years(f.top5).find(yy => top5Of(f.uid, yy).length); if (!y) return "";
+  const list = top5Of(f.uid, y), mine = top5Of(ME.uid, y);
+  return `<section class="sect t5prof"><h3>Top 5 of ${y}</h3><ol class="t5ol mini">${list.map((s, i) => { const m = mine.length ? t5Match(s, mine) : null;
+    return `<li><span class="t5n">${i + 1}</span><span class="t5t"><b>${esc(headline(s))}</b><span class="ro">${esc(t5Line(s))}</span>${m ? `<span class="chip ${m.night ? "tog" : "up"}">${m.night ? "Same night" : "Same band"} · your #${m.rank}</span>` : ""}</span></li>`; }).join("")}</ol>
+    <div class="tagrow"><button class="btn sm" data-t5cmp="${esc(f.uid)}|${y}">${mine.length ? "Compare with yours" : "Compare"}</button></div></section>`;
+}
+// Crew feed: "picked their top 5 of 2026", with the list and how it lines up with yours.
+function top5FeedItems(){
+  const out = [];
+  for (const f of friendList()) { if (!t5Visible(f)) continue;
+    for (const y of t5Years(f.top5)) { const e = f.top5[y], list = top5Of(f.uid, y); if (!list.length || !Number(e.at)) continue;
+      out.push({ top5: true, kinds: ["top5"], kind: "top5", year: y, list, at: Number(e.at), f, who: [f], s: list[0] }); } }
+  return out;
+}
+function top5FeedRow(item){
+  const { f, year: y, list, at } = item, mine = top5Of(ME.uid, y), sc = t5Score(mine, list), key = `${f.uid}__top5-${y}`;
+  const c = SOC.get(key), open = FEED_OPEN.has(key);
+  return `<article class="fitem t5item">${avatar(f.photo, f.name, "sm")}
+    <div class="fmain t5fmain"><div class="fwho"><b>${esc(personLabel(f.uid, "@" + f.handle))}</b> picked their top ${list.length} of ${esc(y)}${at ? ` <span class="ro">· ${esc(relTime(at))}</span>` : ""}</div>
+      <ol class="t5ol mini">${list.map((s, i) => { const m = mine.length ? t5Match(s, mine) : null;
+        return `<li><span class="t5n">${i + 1}</span><button class="t5t t5open" data-fopen="${esc(f.uid)}|${esc(s.id)}"><b>${esc(headline(s))}</b><span class="ro">${esc(t5Line(s))}</span></button>${m ? `<span class="chip ${m.night ? "tog" : "up"}">${m.night ? "In your top 5" : "Same band"} · #${m.rank}</span>` : sameAny(s, S.shows) ? `<span class="chip">You were there</span>` : ""}</li>`; }).join("")}</ol>
+      <div class="tagrow">${sc ? `<span class="ro t5pct"><b class="bone">${sc.pct}%</b> match with yours</span><button class="chip catadd" data-t5cmp="${esc(f.uid)}|${esc(y)}">Compare</button>` : t5Pickable(y) && t5Cands(y).length ? `<button class="chip catadd" data-t5pick="${esc(y)}">Pick yours to compare</button>` : `<button class="chip catadd" data-t5cmp="${esc(f.uid)}|${esc(y)}">See the crew's picks</button>`}</div></div>
+    <div class="fsoc" data-soc="${esc(key)}">${hornsBtn(key, c)}<button class="fcm${open ? " on" : ""}" data-fcmt="${esc(key)}" aria-expanded="${open}"><span>💬</span><b>${c && c.comments.length || ""}</b></button><span class="likers ro">${c && c.likes.length ? "🤘 " + esc(likeNames(c)) : ""}</span></div>
+    ${open ? `<div class="fthread" data-thread="${esc(key)}"><div class="cmlist">${c ? commentHTML(key, c) : `<div class="ro">Loading…</div>`}</div><div class="cform"><input class="fin" data-fin="${esc(key)}" maxlength="500" placeholder="Say something…" aria-label="Write a comment"><button class="btn red" data-fpost="${esc(key)}">Post</button></div></div>` : ""}
+  </article>`;
+}
+
+document.addEventListener("click", e => {
+  if (e.target.classList && e.target.classList.contains("modal") && e.target.querySelector(".t5box")) { $("#modalRoot").innerHTML = ""; return; }
+  const b = e.target.closest && e.target.closest("[data-t5pick],[data-t5view],[data-t5cmp],[data-t5gone],[data-t5no],[data-t5tog],[data-t5up],[data-t5dn],[data-t5rm],[data-t5save],[data-t5clear],[data-t5close]"); if (!b || !ME) return;
+  const d = b.dataset;
+  if (d.t5pick) { e.preventDefault(); e.stopPropagation(); openTop5Pick(d.t5pick); }
+  else if (d.t5view) { e.preventDefault(); e.stopPropagation(); openTop5View(null, d.t5view); }
+  else if (d.t5cmp) { e.preventDefault(); e.stopPropagation(); const [uid, y] = d.t5cmp.split("|"); ensureFriendFull(uid); openTop5View(uid, y); }
+  else if (d.t5gone) { try { localStorage.setItem("pitlog.t5gone", d.t5gone); } catch (_) {} renderTab(); toastUndo("Top 5 hidden from Home. It's still on Stats.", () => { try { localStorage.removeItem("pitlog.t5gone"); } catch (_) {} renderTab(); }); }
+  else if (d.t5no) { try { const no = JSON.parse(localStorage.getItem("pitlog.t5no") || "[]"); no.push(d.t5no); localStorage.setItem("pitlog.t5no", JSON.stringify(no)); } catch (_) {} renderTab(); }
+  else if (d.t5tog) { const i = T5P.ids.indexOf(d.t5tog), max = Math.min(T5_MAX, t5Cands(T5P.y).length);
+    if (i >= 0) T5P.ids.splice(i, 1); else if (T5P.ids.length < max) T5P.ids.push(d.t5tog); else { toast(`Your top ${max} is full. Take one off first.`); return; }
+    const sc = $("#modalRoot .mbox").scrollTop; drawTop5Pick(); $("#modalRoot .mbox").scrollTop = sc; }
+  else if (d.t5up || d.t5dn) { const i = Number(d.t5up || d.t5dn), j = d.t5up ? i - 1 : i + 1; if (j < 0 || j >= T5P.ids.length) return; [T5P.ids[i], T5P.ids[j]] = [T5P.ids[j], T5P.ids[i]]; const sc = $("#modalRoot .mbox").scrollTop; drawTop5Pick(); $("#modalRoot .mbox").scrollTop = sc; }
+  else if (d.t5rm) { T5P.ids.splice(Number(d.t5rm), 1); const sc = $("#modalRoot .mbox").scrollTop; drawTop5Pick(); $("#modalRoot .mbox").scrollTop = sc; }
+  else if ("t5save" in d) saveTop5(false);
+  else if ("t5clear" in d) saveTop5(true);
+  else if ("t5close" in d) $("#modalRoot").innerHTML = "";
+}, true);
+document.addEventListener("input", e => { if (e.target.id === "t5q") { T5P.q = e.target.value; t5Filter(); } });
+
 // Used by the lazy chunks (tools/split.js)
-export { $, ADM, ANNOUNCE, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, TOURS, avatar, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, dist, distLbl, drawAnnounce, esc, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, parse, personLabel, pid, renderAdmin, renderTab, saveTours, setAnnounce, shortDate, slug, src, support, tagDeclined, tagsOf, toast, todayISO, tx };
+export { $, ADM, ANNOUNCE, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, dist, distLbl, drawAnnounce, esc, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, parse, personLabel, pid, renderAdmin, renderTab, saveTours, setAnnounce, shortDate, slug, src, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx };

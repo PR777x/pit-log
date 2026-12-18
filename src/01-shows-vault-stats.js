@@ -91,6 +91,7 @@ function renderShows(){
     <div class="frow"><span class="lbl">Sort</span><select id="sort" aria-label="Sort shows">${Object.entries(SORTS).map(([v,l])=>`<option value="${v}" ${S.sort===v?"selected":""}>${l}</option>`).join("")}</select></div>
   </div>` : ""}
   ${yearBar()}
+  ${top5Notice()}
   ${active.length ? `<div class="tagrow fchips">${active.map(([l, a, v]) => `<button class="chip fchip" ${a}="${v}" aria-label="Remove filter ${esc(l)}">${esc(l)} ×</button>`).join("")}</div>` : ""}` + statusBlock();
   const famN = S.shows.filter(familyPending).length;
   if (famN) html += `<button class="fambanner" data-famreview><b>${famN} show${famN > 1 ? "s" : ""} added from your Crew Family's log.</b> Are they yours too? Tap to review.</button>`;
@@ -365,6 +366,7 @@ function renderStats(){
     <button class="wrapbtn" data-wrapped><span class="lbl">Your ${S.year === "all" ? parse(todayISO).y : S.year}</span><b>Year in review</b><span>Your shows, top bands and pit crew as shareable cards ›</span></button>
     ${S.crewOn ? crewStats() : ""}
     <div class="tiles">${tile("Shows attended", done.length)}${tile("Still to come", up.length)}${tile("Bands seen", bands.length)}${tile("Avg rating", `${avg}<small>/5</small>`)}</div>
+    ${top5Stats(yr)}
     <section><h2>${yr} by month</h2>
       <div class="bars">${byM.map((v,i)=>{const f=byMf[i]; const t=v+f; return `<div class="bar">${t?`<span>${t}</span>`:""}${f?`<i class="fut" style="height:${f/maxM*100}%"></i>`:""}<i style="height:${v/maxM*100}%"></i></div>`}).join("")}</div>
       <div class="barx">${MONTHS.map(m=>`<span>${m[0]}</span>`).join("")}</div>

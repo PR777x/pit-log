@@ -115,6 +115,7 @@ function actGo(id){
   if (a.type === "admin") { if (a.tab) { ADM.tab = a.tab; ADM.data = null; } S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
   const sid = a.show && a.show.id; if (!sid) return;
+  if (/^top5-\d{4}$/.test(sid)) { openTop5View(null, sid.slice(5)); return; }
   if (a.type === "posterOffer") { openPosterOffer(sid); return; }
   if (a.owner === ME.uid || ["comment", "like"].includes(a.type)) { if (S.shows.some(x => x.id === sid)) openSheet(sid); else toast("That show was deleted"); return; }
   if (FR[a.owner || a.from]) openFriendSheet(a.owner || a.from, sid); else toast("That show isn't available anymore");
@@ -681,7 +682,7 @@ function deleteAccountFlow(){
 }
 function downloadBackup(){
   const shows = S.shows.map(x => { const o = { ...x }; delete o._f; return o; });
-  const lists = { bucket: bucketOf(PROFILE), follow: PROFILE.follow || [], followOff: PROFILE.followOff || [], likeNo: PROFILE.likeNo || [] }; // band lists come along too
+  const lists = { bucket: bucketOf(PROFILE), follow: PROFILE.follow || [], followOff: PROFILE.followOff || [], likeNo: PROFILE.likeNo || [], top5: TOP5.mine }; // band lists and top 5 picks come along too
   const blob = new Blob([JSON.stringify({ app: "pitlog", exportedAt: new Date().toISOString(), owner: PROFILE.handle, shows, lists }, null, 1)], { type: "application/json" });
   const url = URL.createObjectURL(blob), a = document.createElement("a");
   a.href = url; a.download = `pit-log-backup-${todayISO}.json`; document.body.appendChild(a); a.click(); a.remove();
@@ -903,6 +904,7 @@ function renderFriend(f){
     <button class="backlink" data-crewback>‹ The crew</button>
     ${f.err ? `<section class="prof">${profileTop({ name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "" }, false, f)}</section>`
       : profileBlock({ uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", shows: f.shows || [] }, false, f, { together: together.length, shared: shared.length })}
+    ${f.err ? "" : top5Friend(f)}
     <div class="seg big" role="group" aria-label="View">
       <button data-crewview="shows" aria-pressed="${v==="shows"}">Their shows</button>
       <button data-crewview="media" aria-pressed="${v==="media"}">Photos</button>

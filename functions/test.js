@@ -948,5 +948,13 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     store.set("users/sh1", { name: "Sharer", handle: "sharer", settings: { poster: "crew" } }); sh.poster = { url: "https://x/thorn3.jpg" };
     n = await F.posterOffers("sh1", "s3", sh, store.get("users/sh1")); assert.strictEqual(n, 0, "posters visible to crew only never go to strangers"); }
 
+  // 57. 🤘 and comments on a top 5: an Activity item for the owner pointing at their list; nothing if the list is gone.
+  { store.set("users/t5o", { name: "Owner", handle: "owner", settings: {} }); store.set("users/t5f", { name: "Fan", handle: "fan", settings: {} });
+    store.set("users/t5o/lists/top5", { y: { "2026": { ids: ["a", "b"], at: 1 } } });
+    await F.top5Social("t5o", "top5-2026", "t5f", "comment", "c1", "Great list");
+    const a = store.get("users/t5o/activity/cmt_c1"); assert.ok(a && a.type === "comment" && a.show.id === "top5-2026" && /top 5 of 2026/.test(a.show.lineup[0]), "comment on a top 5");
+    await F.top5Social("t5o", "top5-2026", "t5f", "like"); assert.ok(store.get("users/t5o/activity/like_top5-2026_t5f"), "horns on a top 5");
+    await F.top5Social("t5o", "top5-2025", "t5f", "comment", "c2", "?"); assert.ok(!store.get("users/t5o/activity/cmt_c2"), "no list that year: nothing sent"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

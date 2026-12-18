@@ -31,6 +31,12 @@ service cloud.firestore {
         allow read, write: if signedIn() && me() == uid;
       }
 
+      // Lists the owner keeps (top 5 of the year): their crew can read them, only they can write.
+      match /lists/{id} {
+        allow read: if signedIn() && (me() == uid || friends(me(), uid));
+        allow create, update: if signedIn() && me() == uid && request.resource.data.keys().hasOnly(['y']);
+        allow delete: if signedIn() && me() == uid;
+      }
       // Private to the owner only (ticket files and where they were bought). Crew can read shows, never this.
       match /private/{id} {
         allow read, write: if signedIn() && me() == uid;

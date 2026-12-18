@@ -280,10 +280,12 @@ function feedItems(){
     if (same) { if (!same.who.some(w => w.uid === e.f.uid)) same.who.push(e.f); same.at = Math.max(same.at, e.at); continue; }
     out.push({ ...e, who: [e.f] });
   }
+  out.push(...top5FeedItems()); // "picked their top 5 of 2026"
   const score = x => { const s = x.s, up = isUpcoming(s) || s.date === todayISO, age = x.at ? (Date.now() - x.at) / 864e5 : 30;
     let v = 4 * Math.exp(-age / 10);
     if (sameAny(s, S.shows)) v += 3; if (Array.isArray(s.taggedUids) && ME && s.taggedUids.includes(ME.uid)) v += 3;
     if (lineup(s).some(b => myBands.has(normBand(b)))) v += 2; if (up && !sameAny(s, S.shows)) v += 1.5;
+    if (x.top5) { const sc = t5Score(top5Of(ME.uid, x.year), x.list); v += 2 + (sc ? sc.nights + sc.bands * .5 : 0); }
     if (x.kinds.includes("photos") || x.kinds.includes("poster")) v += 1; if (Number(s.rating) >= 4.5) v += .5; if (x.who.length > 1) v += .5 * (x.who.length - 1);
     return v; };
   const sort = S.feedSort, byDate = (a, b) => (a.s.date || "").localeCompare(b.s.date || "");
@@ -302,7 +304,7 @@ function feedBlock(){
   if (!fl.length) return `<section class="feed"><h2 class="hh2 fh">Crew feed</h2><div class="empty"><h3>No crew yet</h3><div>Add friends on the Crew tab and the shows they log show up here.</div></div></section>`;
   const all = feedItems(), n = S.feedN || 15, list = all.slice(0, n);
   const skull = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
-  const rows = list.map(item => { const { s, f, who, at } = item;
+  const rows = list.map(item => { if (item.top5) return top5FeedRow(item); const { s, f, who, at } = item;
     const up = isUpcoming(s) || s.date === todayISO, mine = sameAny(s, S.shows);
     const tagged = Array.isArray(s.taggedUids) && ME && s.taggedUids.includes(ME.uid);
     const names = who.map(w => esc(personLabel(w.uid, "@" + w.handle)));

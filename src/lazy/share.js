@@ -194,6 +194,20 @@ async function openWrappedNow(year){
     return c;
   });
 
+  // My top 5 (when it's picked): ranked, with the venue and date under each.
+  const t5 = top5Of(ME.uid, yr);
+  if (t5.length) cards.push(async () => {
+    const { c, x } = await baseCanvas(); head(x, `My top ${t5.length} of ${yr}`);
+    const step = 260; let y = 330 + (T5_MAX - t5.length) * 110; // fewer picks sit lower, so the card isn't top-heavy
+    t5.forEach((s, k) => {
+      x.fillStyle = RED; x.font = '400 150px "Pirata One", Georgia, serif'; x.fillText(String(k + 1), 80, y + 40);
+      x.fillStyle = BONE; fitFont(x, headline(s), '400 @ "Pirata One", Georgia, serif', 780, k ? 92 : 112, 46); x.fillText(headline(s), 220, y);
+      x.fillStyle = ASH; x.font = '500 40px "Barlow", sans-serif'; wrapText(x, [s.venue, fmtDate(s.date)].filter(Boolean).join(" · "), 220, y + 60, 780, 48, 1);
+      y += step;
+    });
+    return c;
+  });
+
   // 2. Show of the year
   if (top) cards.push(async () => {
     const { c, x } = await baseCanvas(); head(x, "Show of the year");
