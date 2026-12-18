@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=150";
-const APP_V = "150"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=151";
+const APP_V = "151"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -3888,7 +3888,10 @@ function drawSelBar(){
   let bar = $("#pselbar"); const n = PAST.sel.size;
   if (!n || S.tab !== "disc" || S.disc.view !== "past") { if (bar) bar.remove(); return; }
   if (!bar) { bar = document.createElement("div"); bar.id = "pselbar"; bar.className = "pselbar"; document.body.appendChild(bar); }
-  bar.innerHTML = `<span><b>${n}</b> night${n > 1 ? "s" : ""} picked</span><button type="button" class="linkbtn" data-pclear>Clear</button><button type="button" class="btn red" data-paddsel ${PAST.adding ? "disabled" : ""}>${PAST.adding ? "Adding…" : `Add ${n} show${n > 1 ? "s" : ""}`}</button>`;
+  // Crew Family: everyone ticked (they get copies); untick anyone who wasn't at these nights.
+  const fam = friendList().filter(f => f.family), skip = PAST.famSkip || (PAST.famSkip = new Set());
+  bar.innerHTML = `<div class="psrow"><span><b>${n}</b> night${n > 1 ? "s" : ""} picked</span><button type="button" class="linkbtn" data-pclear>Clear</button><button type="button" class="btn red" data-paddsel ${PAST.adding ? "disabled" : ""}>${PAST.adding ? "Adding…" : `Add ${n} show${n > 1 ? "s" : ""}`}</button></div>
+    ${fam.length ? `<div class="psfam"><span class="lbl">Also add to</span>${fam.map(f => `<label class="fcheck"><input type="checkbox" data-pfam="${esc(f.uid)}" ${skip.has(f.uid) ? "" : "checked"}> <span>@${esc(f.handle)}'s log</span></label>`).join("")}</div>` : ""}`;
 }
 // Adds every ticked night: full bill and setlist from setlist.fm when it has them, otherwise the band(s) found.
 async function addSelectedPast(){
@@ -3899,7 +3902,8 @@ async function addSelectedPast(){
     if (S.shows.some(o => sameShow(o, { date: x.date, venue: x.venue, lineup: [x.artist, ...(x.with || [])] }))) continue;
     let night = null; if (rows.length < 40) { try { const nb = await loadBill(x); night = nb && nb !== "loading" ? nb : null; } catch (_) {} }
     const { bands, coHead } = billOrder(x, night);
-    rows.push({ addedAt: Date.now(), date: x.date, lineup: bands, ...(coHead ? { coHead: true } : {}), venue: x.venue || "", city: x.city || "", tour: (night && night.tour) || x.tour || "", songs: (night && night.songs) || {}, ...(night && night.url ? { setlistUrl: night.url } : {}), wentWith: [], photos: [], merch: [], rating: 0, pit: 0, source: "setlist.fm" });
+    const famSkip = friendList().filter(f => f.family && PAST.famSkip && PAST.famSkip.has(f.uid)).map(f => f.uid);
+    rows.push({ ...(famSkip.length ? { familySkip: famSkip } : {}), addedAt: Date.now(), date: x.date, lineup: bands, ...(coHead ? { coHead: true } : {}), venue: x.venue || "", city: x.city || "", tour: (night && night.tour) || x.tour || "", songs: (night && night.songs) || {}, ...(night && night.url ? { setlistUrl: night.url } : {}), wentWith: [], photos: [], merch: [], rating: 0, pit: 0, source: "setlist.fm" });
     toast(`Adding ${rows.length} of ${picks.length}…`, 4000);
   }
   try {
@@ -4011,7 +4015,7 @@ document.addEventListener("submit", e => { if (e.target.id === "pastForm") { e.p
 function redrawPicked(){ const b = $("#ppicked"); if (b) b.outerHTML = pastPicked(); }
 document.addEventListener("change", e => { if (e.target.id === "pall") { PAST.together = e.target.checked; try { localStorage.setItem("pitlog.pastAll", PAST.together ? "1" : "0"); } catch (_) {} redrawPicked(); } });
 document.addEventListener("input", e => { if (e.target.id === "pf") { PAST.filter = e.target.value; clearTimeout(PAST.t); PAST.t = setTimeout(() => { drawPast(); const i = $("#pf"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 200); } });
-
+document.addEventListener("change", e => { const c = e.target.closest && e.target.closest("[data-pfam]"); if (!c) return; const skip = PAST.famSkip || (PAST.famSkip = new Set()); c.checked ? skip.delete(c.dataset.pfam) : skip.add(c.dataset.pfam); });
 /* ---------- Logged-show matches for a new show ----------
    As you type a band or tour name, look through shows already logged (yours, your crew's, public ones)
    and offer to fill in the rest: full lineup, tour, venue, city and date. */

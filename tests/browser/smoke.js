@@ -143,7 +143,7 @@ require('./run.js')(async (p, shot) => {
     await shot('festival-view'); await p.click('[data-close]'); await p.waitForTimeout(300);
     await p.click('#tab-stats'); await p.click('[data-statv="overview"]'); await p.selectOption('[data-yearsel]', 'all'); await p.waitForTimeout(300);
     const n = await p.evaluate(() => { const t = [...document.querySelectorAll('.tile')].find(x => /Bands seen/i.test(x.textContent)); return t && t.querySelector('.v').textContent.trim(); });
-    assert.strictEqual(n, '9', 'seven bands from regular shows plus the two festival bands ticked');
+    assert.strictEqual(n, '12', 'bands from regular shows (incl. the two nights added from Past shows) plus the two festival bands ticked');
   });
   await step('ticket wallet', async () => {
     await p.click('#tab-shows'); await p.waitForTimeout(300); await p.click('.ticket.upcoming >> nth=0'); await p.waitForSelector('[data-tixfile]');

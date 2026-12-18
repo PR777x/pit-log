@@ -8,7 +8,9 @@ export const getAuth = () => ({ currentUser: user }); export class GoogleAuthPro
 export const onAuthStateChanged = (a, cb) => setTimeout(() => cb(user), 0);
 export const signInWithPopup = async () => {}, signInWithRedirect = async () => {}, getRedirectResult = async () => null, signOut = async () => {}, createUserWithEmailAndPassword = async () => {}, signInWithEmailAndPassword = async () => {}, sendPasswordResetEmail = async () => {}, updateProfile = async () => {}, applyActionCode = async () => {};
 export const initializeFirestore = () => ({}), persistentLocalCache = () => ({}), persistentMultipleTabManager = () => ({}), persistentSingleTabManager = () => ({}), memoryLocalCache = () => ({});
-export const doc = (_, ...p) => ({ path: p.join("/"), id: p[p.length - 1] });
+export const doc = (a, ...p) => { // doc(db, ...path), doc(collectionRef, id), or doc(collectionRef) for a new id
+  if (a && a.coll) { const id = p.length ? p.join("/") : "auto" + Math.random().toString(36).slice(2, 10); return { path: a.coll + "/" + id, id: id.split("/").pop() }; }
+  return { path: p.join("/"), id: p[p.length - 1] }; };
 export const collection = (_, ...p) => ({ coll: p.join("/") });
 export const where = (f, op, v) => ({ f, op, v }), orderBy = () => null, limit = () => null;
 export const query = (c, ...w) => ({ coll: c.coll, w: w.filter(Boolean) });

@@ -8,9 +8,23 @@ require('./run.js')(async (p, shot) => {
     await p.click('#addBtn'); await p.waitForSelector('#f-date'); await p.fill('#f-date', '2025-03-03'); await p.fill('.lu-in', band); await p.fill('#f-venue', 'Reverb');
     await p.waitForSelector('[data-famshare="fr2"]'); assert.ok(await p.isChecked('[data-famshare="fr2"]'), 'family ticked by default');
     if (untick) { await p.uncheck('[data-famshare="fr2"]'); await shot('family-untick'); }
-    await p.click('[data-save]'); await p.waitForTimeout(400); await p.keyboard.press('Escape'); await p.waitForTimeout(3500);
+    await p.click('[data-save]'); await p.waitForTimeout(600); if (await p.$('#sheetRoot [data-close]')) await p.click('#sheetRoot [data-close]'); await p.waitForTimeout(3500);
   };
   await add('Solo Night Band', true); assert.strictEqual(await theirs('Solo Night Band'), 0, 'unticked: no copy in their log');
   await add('Family Night Band', false); assert.strictEqual(await theirs('Family Night Band'), 1, 'ticked: copied to their log');
+  // Discover → Past shows multi-add: the same tick in the bar.
+  const mine = () => p.evaluate(() => Object.keys(window.__STORE).filter(k => k.startsWith('users/me/shows/')).length);
+  const fr2n = () => p.evaluate(() => Object.keys(window.__STORE).filter(k => k.startsWith('users/fr2/shows/')).length);
+  await p.click('#tab-disc'); await p.click('[data-dview="past"]'); await p.fill('#pq', 'Polaris'); await p.click('#pastForm [type=submit]'); await p.waitForSelector('#pres .tourcard');
+  await p.waitForFunction(() => document.querySelectorAll('[data-psel]').length >= 2, null, { timeout: 8000 });
+  const ticks = await p.$$eval('[data-psel]', a => a.length); assert.ok(ticks >= 2, 'two nights to pick: ' + ticks);
+  const m0 = await mine(), f0 = await fr2n();
+  await p.click('[data-psel] >> nth=0'); await p.waitForSelector('#pselbar [data-pfam="fr2"]'); assert.ok(await p.isChecked('#pselbar [data-pfam="fr2"]'), 'family ticked by default in the bar');
+  await p.uncheck('#pselbar [data-pfam="fr2"]'); await shot('family-pselbar'); await p.click('[data-paddsel]');
+  await p.waitForFunction(() => !document.querySelector('#pselbar'), null, { timeout: 8000 }); await p.waitForTimeout(3500);
+  assert.strictEqual(await mine(), m0 + 1, 'added to your log'); assert.strictEqual(await fr2n(), f0, 'unticked: not added to theirs');
+  await p.click('[data-psel] >> nth=0'); await p.waitForSelector('#pselbar'); assert.ok(!(await p.isChecked('#pselbar [data-pfam="fr2"]')), 'untick remembered while you keep adding');
+  await p.check('#pselbar [data-pfam="fr2"]'); await p.click('[data-paddsel]'); await p.waitForFunction(() => !document.querySelector('#pselbar'), null, { timeout: 8000 }); await p.waitForTimeout(3500);
+  assert.strictEqual(await fr2n(), f0 + 1, 'ticked: copied to theirs');
   console.log('family ok');
 });
