@@ -97,6 +97,7 @@ async function familySync(){
     for (const f of friendList().filter(f => f.family && f.loaded && !f.err)) {
       for (const s of S.shows) {
         if (Array.isArray(s.familySynced) && s.familySynced.includes(f.uid)) continue; // already shared (or they removed their copy)
+        if (Array.isArray(s.familySkip) && s.familySkip.includes(f.uid)) continue; // unticked when the show was added: not theirs
         const all = f.raw || f.shows;
         let p = s.linkId && all.find(x => x.linkId === s.linkId);
         if (!p) p = all.find(x => sameShow(s, x));

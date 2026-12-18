@@ -32,6 +32,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/years.js
+      - name: Crew Family test
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: node tests/browser/family.js
       - name: Desktop layout test
         env:
           OUT: ${{ runner.temp }}/shots

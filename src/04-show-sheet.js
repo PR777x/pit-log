@@ -111,6 +111,7 @@ function renderSheet(fresh){
     <div class="sect"><h3>${up ? "Going with" : "Went with"}</h3>
       <label class="field"><span class="lbl">Names, comma separated</span><input id="f-crew" value="${esc(crew(d).join(", "))}" placeholder="${up ? "Who's coming with you?" : "Who was in your crew?"}" ${ro?"disabled":""}></label>
       ${tagPicker(d, ro)}
+      ${isNew && !ro ? famShare(d) : ""}
     </div>
 
     ${up ? `<div class="sect"><h3>Tickets and plans <span class="chip up">Upcoming</span></h3>
@@ -193,6 +194,14 @@ function readForm(){
   draft.ticket = perTicket({ ticketQty: draft.ticketQty, ticketTotal: draft.ticketTotal });
   draft.tagged = tagsOf(draft).filter(t => draft.wentWith.some(n => ieq(n, t.name)));
   draft.taggedUids = [...new Set(draft.tagged.map(t => t.uid))];
+  // New show: Crew Family members unticked here don't get a copy in their log.
+  if (draft.id === "__new" && document.querySelector("[data-famshare]")) draft.familySkip = [...document.querySelectorAll("[data-famshare]")].filter(c => !c.checked).map(c => c.dataset.famshare);
+}
+// Crew Family on a new show: everyone ticked by default; untick someone to keep it out of their log.
+function famShare(d){
+  const fam = friendList().filter(f => f.family); if (!fam.length) return "";
+  const skip = d.familySkip || [];
+  return `<div class="field famshare"><span class="lbl">Crew Family</span>${fam.map(f => `<label class="fcheck"><input type="checkbox" data-famshare="${esc(f.uid)}" ${skip.includes(f.uid) ? "" : "checked"}> <span>Add to @${esc(f.handle)}'s log too</span></label>`).join("")}<div class="ro">Untick anyone who wasn't there. They won't get a copy.</div></div>`;
 }
 
 async function save(){

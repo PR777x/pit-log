@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=149";
-const APP_V = "149"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=150";
+const APP_V = "150"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -1231,6 +1231,7 @@ function renderSheet(fresh){
     <div class="sect"><h3>${up ? "Going with" : "Went with"}</h3>
       <label class="field"><span class="lbl">Names, comma separated</span><input id="f-crew" value="${esc(crew(d).join(", "))}" placeholder="${up ? "Who's coming with you?" : "Who was in your crew?"}" ${ro?"disabled":""}></label>
       ${tagPicker(d, ro)}
+      ${isNew && !ro ? famShare(d) : ""}
     </div>
 
     ${up ? `<div class="sect"><h3>Tickets and plans <span class="chip up">Upcoming</span></h3>
@@ -1313,6 +1314,14 @@ function readForm(){
   draft.ticket = perTicket({ ticketQty: draft.ticketQty, ticketTotal: draft.ticketTotal });
   draft.tagged = tagsOf(draft).filter(t => draft.wentWith.some(n => ieq(n, t.name)));
   draft.taggedUids = [...new Set(draft.tagged.map(t => t.uid))];
+  // New show: Crew Family members unticked here don't get a copy in their log.
+  if (draft.id === "__new" && document.querySelector("[data-famshare]")) draft.familySkip = [...document.querySelectorAll("[data-famshare]")].filter(c => !c.checked).map(c => c.dataset.famshare);
+}
+// Crew Family on a new show: everyone ticked by default; untick someone to keep it out of their log.
+function famShare(d){
+  const fam = friendList().filter(f => f.family); if (!fam.length) return "";
+  const skip = d.familySkip || [];
+  return `<div class="field famshare"><span class="lbl">Crew Family</span>${fam.map(f => `<label class="fcheck"><input type="checkbox" data-famshare="${esc(f.uid)}" ${skip.includes(f.uid) ? "" : "checked"}> <span>Add to @${esc(f.handle)}'s log too</span></label>`).join("")}<div class="ro">Untick anyone who wasn't there. They won't get a copy.</div></div>`;
 }
 
 async function save(){
@@ -2059,6 +2068,7 @@ async function familySync(){
     for (const f of friendList().filter(f => f.family && f.loaded && !f.err)) {
       for (const s of S.shows) {
         if (Array.isArray(s.familySynced) && s.familySynced.includes(f.uid)) continue; // already shared (or they removed their copy)
+        if (Array.isArray(s.familySkip) && s.familySkip.includes(f.uid)) continue; // unticked when the show was added: not theirs
         const all = f.raw || f.shows;
         let p = s.linkId && all.find(x => x.linkId === s.linkId);
         if (!p) p = all.find(x => sameShow(s, x));
