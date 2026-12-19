@@ -1592,3 +1592,11 @@ button.t5t:focus-visible{outline:2px solid var(--blood-hi);outline-offset:2px}
 .yearbreak:first-child{margin-top:6px}
 .yearbreak b{font-family:var(--f-display);font-weight:400;font-size:40px;line-height:1;color:var(--bone)}
 .list.wall .yearbreak{grid-column:1/-1}
+/* Build 152: ⋯ menu on a crew member's show */
+.shmenu{position:relative;display:inline-block}
+.shdots{min-width:48px;font-size:22px;line-height:1;letter-spacing:.1em}
+.shpop{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:260px;max-width:min(320px,86vw);background:var(--slab);border:1px solid var(--iron);box-shadow:0 12px 30px rgba(0,0,0,.6);display:grid}
+.shpop>button,.shpop>a{all:unset;cursor:pointer;display:grid;gap:3px;padding:12px 14px;color:var(--bone);font-family:var(--f-label);font-weight:700;letter-spacing:.04em;font-size:16px;border-bottom:1px solid var(--iron)}
+.shpop>*:last-child{border-bottom:0}
+.shpop>*:hover,.shpop>*:focus-visible{background:rgba(181,18,27,.14)}
+.shpop .ro{font-family:var(--f-body,inherit);font-weight:400;letter-spacing:0;font-size:13px}

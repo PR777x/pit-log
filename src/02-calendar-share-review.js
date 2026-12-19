@@ -111,5 +111,5 @@ async function canvasImg(url){
   return await loadImg(url + (url.includes("?") ? "&" : "?") + "pl=" + Date.now(), true);
 }
 // Share images and Year in review load the first time someone uses them.
-function shareShow(d){ return lazy("share").then(m => m.shareShowNow(d)).catch(lazyFail); }
+function shareShow(d){ if (S.openFriend && ME && S.openFriend !== ME.uid) return; return lazy("share").then(m => m.shareShowNow(d)).catch(lazyFail); }
 function openWrapped(y){ return lazy("share").then(m => m.openWrappedNow(y)).catch(lazyFail); }

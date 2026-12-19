@@ -34,7 +34,7 @@ function renderShowView(fresh){
   const vjump = jl.length > 2 ? `<nav class="vjump" aria-label="Jump to">${jl.map(([k, l]) => `<button type="button" data-vjump="${k}">${l}</button>`).join("")}</nav>` : "";
   $("#sheetRoot").innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Show details"><div class="panel sview">
     <div class="ptop"><button class="backlink" data-close>‹ Back</button>
-      <span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend]?.name || "Friend") + "'s show")}</span>` : ""}<button class="btn" data-share aria-label="Share this show">Share</button>${ro ? "" : `<button class="btn red" data-editmode>Edit</button>`}</span></div>
+      <span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend]?.name || "Friend") + "'s show")}</span>` : ""}${S.openFriend && ME && S.openFriend !== ME.uid ? friendShowMenu(d) : `<button class="btn" data-share aria-label="Share this show">Share</button>`}${ro ? "" : `<button class="btn red" data-editmode>Edit</button>`}</span></div>
     ${pending ? `<div class="fampend">Added from @${esc(FR[d.addedBy]?.handle || "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(d.id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(d.id)}">Not mine, remove it</button></span></div>` : ""}
     <div class="vhero${d.poster ? " hasposter" : ""}">
       ${d.poster ? `<button class="vposter" data-lbi="0" aria-label="View poster"><img src="${src(pid(d.poster))}" alt="Tour poster"></button>` : ""}
@@ -266,3 +266,32 @@ function festDaySel(d, b){ const dates = festDates(d), cur = (d.bandDay || {})[b
 document.addEventListener("change", async e => { const sel = e.target; if (!sel.dataset || sel.dataset.fday === undefined || !draft) return;
   const s = S.shows.find(x => x.id === draft.id); if (!s) return; const bd = { ...(s.bandDay || {}) }; if (sel.value) bd[sel.dataset.fday] = sel.value; else delete bd[sel.dataset.fday];
   s.bandDay = bd; draft.bandDay = bd; renderSheet(); try { await updateDoc(myShow(s.id), { bandDay: bd }); } catch (err) { handleWriteErr(err); } });
+
+/* ---------- A crew member's show: ⋯ menu ----------
+   Share cards are only made from your own shows. On someone else's show the ⋯ menu offers "Add to my shows":
+   the add-show form opens with the night itself (date, bill, venue, tour, setlist, festival details) and their
+   tour poster. Their ratings, tags, crew, notes, photos, merch and tickets stay theirs. */
+let SHOW_MENU = false;
+function friendShowMenu(d){
+  const mine = S.shows.find(o => sameShow(o, d));
+  return `<span class="shmenu"><button class="btn shdots" data-shmenu aria-haspopup="true" aria-expanded="${SHOW_MENU}" aria-label="Show options">⋯</button>${SHOW_MENU ? `<div class="shpop" role="menu">
+    ${mine ? `<button role="menuitem" data-openmine="${esc(mine.id)}">Already in your log · Open yours</button>` : `<button role="menuitem" data-copyshow>Add to my shows<span class="ro">The night, bill, setlist${d.poster ? " and tour poster" : ""}. Not their ratings, tags or photos.</span></button>`}
+    ${d.setlistUrl ? `<a role="menuitem" href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">Open on setlist.fm</a>` : ""}</div>` : ""}</span>`;
+}
+function copyFriendShow(d, owner){
+  SHOW_MENU = false;
+  const keep = { songs: d.songs && Object.keys(d.songs).length ? JSON.parse(JSON.stringify(d.songs)) : {}, ...(d.setlistUrl ? { setlistUrl: d.setlistUrl } : {}),
+    ...(isFest(d) ? { fest: true, festName: d.festName || "", endDate: d.endDate || "", ...(d.bandDay ? { bandDay: { ...d.bandDay } } : {}) } : {}),
+    ...(d.poster && d.poster.url ? { posterFrom: { url: d.poster.url, uid: owner } } : {}) };
+  closeSheet(); openSheetFrom(d);
+  Object.assign(draft, { lineup: lineup(d).slice(), coHead: !!d.coHead }, keep); renderSheet();
+  toast(`Copied from @${FR[owner]?.handle || "your crew"}. Add your own rating, then Add show.`, 4500);
+}
+// After the copy is saved: bring their tour poster over as your own copy.
+async function finishCopiedPoster(showId, pf){
+  try { const m = await copyMedia({ url: pf.url, type: "image" }, showId, "poster", pf.uid);
+    await updateDoc(myShow(showId), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) }, posterAt: Date.now() });
+    if (draft && draft.id === showId) { draft.poster = { url: m.url, path: m.path }; renderSheet(); } }
+  catch (e) { console.warn("poster copy", e); }
+}
+document.addEventListener("click", e => { if (SHOW_MENU && !(e.target.closest && e.target.closest(".shmenu"))) { SHOW_MENU = false; if (draft) renderSheet(); } }, true);

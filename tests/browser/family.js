@@ -26,5 +26,18 @@ require('./run.js')(async (p, shot) => {
   await p.click('[data-psel] >> nth=0'); await p.waitForSelector('#pselbar'); assert.ok(!(await p.isChecked('#pselbar [data-pfam="fr2"]')), 'untick remembered while you keep adding');
   await p.check('#pselbar [data-pfam="fr2"]'); await p.click('[data-paddsel]'); await p.waitForFunction(() => !document.querySelector('#pselbar'), null, { timeout: 8000 }); await p.waitForTimeout(3500);
   assert.strictEqual(await fr2n(), f0 + 1, 'ticked: copied to theirs');
+  // A crew member's show: ⋯ instead of Share; "Add to my shows" copies the night, not their personal bits.
+  await p.click('#tab-crew'); await p.waitForTimeout(400); await p.click('[data-friend="fr1"]'); await p.waitForTimeout(600);
+  await p.evaluate(() => document.querySelector('[data-fopen="fr1|f9"]')?.click()); await p.waitForSelector('#sheetRoot [data-shmenu]');
+  assert.ok(!(await p.$('#sheetRoot [data-share]')), 'no Share on their show');
+  await p.click('[data-shmenu]'); await p.waitForSelector('.shpop [data-copyshow]'); await shot('friend-menu');
+  await p.click('.shpop [data-copyshow]'); await p.waitForSelector('[data-save]');
+  const form = await p.evaluate(() => ({ bands: [...document.querySelectorAll('.lu-in')].map(x => x.value).filter(Boolean), venue: document.querySelector('#f-venue').value, crew: document.querySelector('#f-crew').value }));
+  assert.deepStrictEqual(form.bands, ['Bullet for My Valentine', 'Asking Alexandria', 'Cane Hill']); assert.strictEqual(form.venue, 'Starland Ballroom'); assert.strictEqual(form.crew, '', 'not their crew');
+  await p.click('[data-save]'); await p.waitForTimeout(1500);
+  const copy = await p.evaluate(() => Object.entries(window.__STORE).find(([k, v]) => k.startsWith('users/me/shows/') && (v.lineup || [])[0] === 'Bullet for My Valentine')?.[1]);
+  assert.ok(copy, 'saved to your log'); assert.ok(!copy.rating && !copy.pit && !(copy.wentWith || []).length && !(copy.photos || []).length && !copy.notes && !(copy.tagged || []).length, 'none of their ratings, crew, tags, notes or photos');
+  assert.strictEqual(copy.tour, 'Venom'); assert.ok(copy.songs && copy.songs['Bullet for My Valentine'], 'setlist comes along'); assert.ok(!copy.posterFrom, 'no helper field saved');
+  console.log('copy show ok');
   console.log('family ok');
 });

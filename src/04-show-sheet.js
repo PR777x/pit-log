@@ -7,7 +7,7 @@ function openSheet(id){
   const s = id === "__new" ? { id:"__new", date: todayISO, lineup: [], wentWith: [], photos: [], merch: [] } : S.shows.find(x=>x.id===id);
   if (!s) return;
   closeLightbox();
-  S.open = id; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; S.editing = id === "__new"; S.formOpen = new Map(); trackScreen(id === "__new" ? "add" : "show");
+  S.open = id; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; SHOW_MENU = false; S.editing = id === "__new"; S.formOpen = new Map(); trackScreen(id === "__new" ? "add" : "show");
   renderSheet(true);
   document.body.style.overflow = "hidden";
   if (id !== "__new") autoSetlist(s);
@@ -209,11 +209,11 @@ async function save(){
   readForm();
   if (!draft.date || !lineup(draft).length) { toast("Add a date and at least one band"); return; }
   busy = true; renderSheet();
-  const body = {...draft}; delete body.id;
+  const body = {...draft}; delete body.id; const posterFrom = body.posterFrom; delete body.posterFrom;
   // When the rating changes, note it for your crew's feed ("rated").
   { const prev = S.shows.find(x => x.id === draft.id); if (Number(body.rating) > 0 && (!prev || Number(prev.rating) !== Number(body.rating))) body.ratedAt = Date.now(); }
   try {
-    if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); draft.id = ref.id; S.open = ref.id; toast("Show added"); }
+    if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); draft.id = ref.id; S.open = ref.id; delete draft.posterFrom; toast("Show added"); if (posterFrom) finishCopiedPoster(ref.id, posterFrom); }
     else { await setDoc(myShow(draft.id), body); toast("Saved"); pushShared(body); }
     S.editing = false; clearTimeout(checkNewPatches.t); checkNewPatches.t = setTimeout(checkNewPatches, 1600);
     if (!body.poster && !body.posterSkip) { const saved = { ...body, id: draft.id }; setTimeout(() => offerPoster(saved, true), 700); }

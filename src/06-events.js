@@ -107,7 +107,10 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-editmode")) { S.editing = true; renderSheet(true); }
   else if (t.hasAttribute("data-viewmode")) { const s0 = S.shows.find(x => x.id === draft.id); if (s0) draft = JSON.parse(JSON.stringify(s0)); S.editing = false; S.multiOpen = false; renderSheet(true); }
   else if (t.dataset.brate) { readForm(); const [b, i] = [t.dataset.brate.slice(0, t.dataset.brate.lastIndexOf("|")), Number(t.dataset.brate.split("|").pop())]; draft.bandRatings = { ...(draft.bandRatings || {}) }; const nv = stepRating(Number(draft.bandRatings[b]) || 0, i); if (nv) draft.bandRatings[b] = nv; else delete draft.bandRatings[b]; renderSheet(); }
-  else if (t.hasAttribute("data-share")) shareShow(draft);
+  else if (t.hasAttribute("data-share")) { if (!(S.openFriend && ME && S.openFriend !== ME.uid)) shareShow(draft); } // share cards: your own shows only
+  else if (t.hasAttribute("data-shmenu")) { SHOW_MENU = !SHOW_MENU; renderSheet(); }
+  else if (t.hasAttribute("data-copyshow")) copyFriendShow(draft, S.openFriend);
+  else if (t.dataset.openmine) { const id = t.dataset.openmine; SHOW_MENU = false; closeSheet(); openSheet(id); }
   else if (t.hasAttribute("data-poopen")) offerPoster(S.shows.find(x => x.id === draft.id));
   else if (t.hasAttribute("data-getsetlist")) fetchSetlists(draft);
   else if (t.hasAttribute("data-cpost")) postComment();

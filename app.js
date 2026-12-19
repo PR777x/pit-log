@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=151";
-const APP_V = "151"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=152";
+const APP_V = "152"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -848,7 +848,7 @@ async function canvasImg(url){
   return await loadImg(url + (url.includes("?") ? "&" : "?") + "pl=" + Date.now(), true);
 }
 // Share images and Year in review load the first time someone uses them.
-function shareShow(d){ return lazy("share").then(m => m.shareShowNow(d)).catch(lazyFail); }
+function shareShow(d){ if (S.openFriend && ME && S.openFriend !== ME.uid) return; return lazy("share").then(m => m.shareShowNow(d)).catch(lazyFail); }
 function openWrapped(y){ return lazy("share").then(m => m.openWrappedNow(y)).catch(lazyFail); }
 /* ---------- Show view (read-only; Edit button for your own) ---------- */
 const daysBetweenIso = (a, b) => Math.round((parse(b).dt - parse(a).dt) / 864e5);
@@ -886,7 +886,7 @@ function renderShowView(fresh){
   const vjump = jl.length > 2 ? `<nav class="vjump" aria-label="Jump to">${jl.map(([k, l]) => `<button type="button" data-vjump="${k}">${l}</button>`).join("")}</nav>` : "";
   $("#sheetRoot").innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Show details"><div class="panel sview">
     <div class="ptop"><button class="backlink" data-close>‹ Back</button>
-      <span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend]?.name || "Friend") + "'s show")}</span>` : ""}<button class="btn" data-share aria-label="Share this show">Share</button>${ro ? "" : `<button class="btn red" data-editmode>Edit</button>`}</span></div>
+      <span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend]?.name || "Friend") + "'s show")}</span>` : ""}${S.openFriend && ME && S.openFriend !== ME.uid ? friendShowMenu(d) : `<button class="btn" data-share aria-label="Share this show">Share</button>`}${ro ? "" : `<button class="btn red" data-editmode>Edit</button>`}</span></div>
     ${pending ? `<div class="fampend">Added from @${esc(FR[d.addedBy]?.handle || "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(d.id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(d.id)}">Not mine, remove it</button></span></div>` : ""}
     <div class="vhero${d.poster ? " hasposter" : ""}">
       ${d.poster ? `<button class="vposter" data-lbi="0" aria-label="View poster"><img src="${src(pid(d.poster))}" alt="Tour poster"></button>` : ""}
@@ -1118,6 +1118,35 @@ function festDaySel(d, b){ const dates = festDates(d), cur = (d.bandDay || {})[b
 document.addEventListener("change", async e => { const sel = e.target; if (!sel.dataset || sel.dataset.fday === undefined || !draft) return;
   const s = S.shows.find(x => x.id === draft.id); if (!s) return; const bd = { ...(s.bandDay || {}) }; if (sel.value) bd[sel.dataset.fday] = sel.value; else delete bd[sel.dataset.fday];
   s.bandDay = bd; draft.bandDay = bd; renderSheet(); try { await updateDoc(myShow(s.id), { bandDay: bd }); } catch (err) { handleWriteErr(err); } });
+
+/* ---------- A crew member's show: ⋯ menu ----------
+   Share cards are only made from your own shows. On someone else's show the ⋯ menu offers "Add to my shows":
+   the add-show form opens with the night itself (date, bill, venue, tour, setlist, festival details) and their
+   tour poster. Their ratings, tags, crew, notes, photos, merch and tickets stay theirs. */
+let SHOW_MENU = false;
+function friendShowMenu(d){
+  const mine = S.shows.find(o => sameShow(o, d));
+  return `<span class="shmenu"><button class="btn shdots" data-shmenu aria-haspopup="true" aria-expanded="${SHOW_MENU}" aria-label="Show options">⋯</button>${SHOW_MENU ? `<div class="shpop" role="menu">
+    ${mine ? `<button role="menuitem" data-openmine="${esc(mine.id)}">Already in your log · Open yours</button>` : `<button role="menuitem" data-copyshow>Add to my shows<span class="ro">The night, bill, setlist${d.poster ? " and tour poster" : ""}. Not their ratings, tags or photos.</span></button>`}
+    ${d.setlistUrl ? `<a role="menuitem" href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">Open on setlist.fm</a>` : ""}</div>` : ""}</span>`;
+}
+function copyFriendShow(d, owner){
+  SHOW_MENU = false;
+  const keep = { songs: d.songs && Object.keys(d.songs).length ? JSON.parse(JSON.stringify(d.songs)) : {}, ...(d.setlistUrl ? { setlistUrl: d.setlistUrl } : {}),
+    ...(isFest(d) ? { fest: true, festName: d.festName || "", endDate: d.endDate || "", ...(d.bandDay ? { bandDay: { ...d.bandDay } } : {}) } : {}),
+    ...(d.poster && d.poster.url ? { posterFrom: { url: d.poster.url, uid: owner } } : {}) };
+  closeSheet(); openSheetFrom(d);
+  Object.assign(draft, { lineup: lineup(d).slice(), coHead: !!d.coHead }, keep); renderSheet();
+  toast(`Copied from @${FR[owner]?.handle || "your crew"}. Add your own rating, then Add show.`, 4500);
+}
+// After the copy is saved: bring their tour poster over as your own copy.
+async function finishCopiedPoster(showId, pf){
+  try { const m = await copyMedia({ url: pf.url, type: "image" }, showId, "poster", pf.uid);
+    await updateDoc(myShow(showId), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) }, posterAt: Date.now() });
+    if (draft && draft.id === showId) { draft.poster = { url: m.url, path: m.path }; renderSheet(); } }
+  catch (e) { console.warn("poster copy", e); }
+}
+document.addEventListener("click", e => { if (SHOW_MENU && !(e.target.closest && e.target.closest(".shmenu"))) { SHOW_MENU = false; if (draft) renderSheet(); } }, true);
 /* ---------- Detail sheet ---------- */
 let draft = null, confirmDel = false, busy = false;
 let SHEET_LIST = [];
@@ -1127,7 +1156,7 @@ function openSheet(id){
   const s = id === "__new" ? { id:"__new", date: todayISO, lineup: [], wentWith: [], photos: [], merch: [] } : S.shows.find(x=>x.id===id);
   if (!s) return;
   closeLightbox();
-  S.open = id; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; S.editing = id === "__new"; S.formOpen = new Map(); trackScreen(id === "__new" ? "add" : "show");
+  S.open = id; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; SHOW_MENU = false; S.editing = id === "__new"; S.formOpen = new Map(); trackScreen(id === "__new" ? "add" : "show");
   renderSheet(true);
   document.body.style.overflow = "hidden";
   if (id !== "__new") autoSetlist(s);
@@ -1329,11 +1358,11 @@ async function save(){
   readForm();
   if (!draft.date || !lineup(draft).length) { toast("Add a date and at least one band"); return; }
   busy = true; renderSheet();
-  const body = {...draft}; delete body.id;
+  const body = {...draft}; delete body.id; const posterFrom = body.posterFrom; delete body.posterFrom;
   // When the rating changes, note it for your crew's feed ("rated").
   { const prev = S.shows.find(x => x.id === draft.id); if (Number(body.rating) > 0 && (!prev || Number(prev.rating) !== Number(body.rating))) body.ratedAt = Date.now(); }
   try {
-    if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); draft.id = ref.id; S.open = ref.id; toast("Show added"); }
+    if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); draft.id = ref.id; S.open = ref.id; delete draft.posterFrom; toast("Show added"); if (posterFrom) finishCopiedPoster(ref.id, posterFrom); }
     else { await setDoc(myShow(draft.id), body); toast("Saved"); pushShared(body); }
     S.editing = false; clearTimeout(checkNewPatches.t); checkNewPatches.t = setTimeout(checkNewPatches, 1600);
     if (!body.poster && !body.posterSkip) { const saved = { ...body, id: draft.id }; setTimeout(() => offerPoster(saved, true), 700); }
@@ -1918,7 +1947,10 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-editmode")) { S.editing = true; renderSheet(true); }
   else if (t.hasAttribute("data-viewmode")) { const s0 = S.shows.find(x => x.id === draft.id); if (s0) draft = JSON.parse(JSON.stringify(s0)); S.editing = false; S.multiOpen = false; renderSheet(true); }
   else if (t.dataset.brate) { readForm(); const [b, i] = [t.dataset.brate.slice(0, t.dataset.brate.lastIndexOf("|")), Number(t.dataset.brate.split("|").pop())]; draft.bandRatings = { ...(draft.bandRatings || {}) }; const nv = stepRating(Number(draft.bandRatings[b]) || 0, i); if (nv) draft.bandRatings[b] = nv; else delete draft.bandRatings[b]; renderSheet(); }
-  else if (t.hasAttribute("data-share")) shareShow(draft);
+  else if (t.hasAttribute("data-share")) { if (!(S.openFriend && ME && S.openFriend !== ME.uid)) shareShow(draft); } // share cards: your own shows only
+  else if (t.hasAttribute("data-shmenu")) { SHOW_MENU = !SHOW_MENU; renderSheet(); }
+  else if (t.hasAttribute("data-copyshow")) copyFriendShow(draft, S.openFriend);
+  else if (t.dataset.openmine) { const id = t.dataset.openmine; SHOW_MENU = false; closeSheet(); openSheet(id); }
   else if (t.hasAttribute("data-poopen")) offerPoster(S.shows.find(x => x.id === draft.id));
   else if (t.hasAttribute("data-getsetlist")) fetchSetlists(draft);
   else if (t.hasAttribute("data-cpost")) postComment();
