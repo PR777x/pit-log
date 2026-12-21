@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=152";
-const APP_V = "152"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=153";
+const APP_V = "153"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -793,7 +793,7 @@ function renderTab(){
   else if (S.tab === "venue") renderVenue();
   else if (S.tab === "home") renderHome();
   else if (S.tab === "disc") renderDiscover();
-  else if (S.tab === "search") renderSearch(); else if (S.tab === "me") renderMe(); else if (S.tab === "settings") renderSettings(); else if (S.tab === "inbox") renderInbox(); else if (S.tab === "traffic") renderTraffic(); else if (S.tab === "moderation") renderModeration(); else if (S.tab === "admin") renderAdmin(); else if (S.tab === "showday") renderShowDay(); else if (S.tab === "crew") renderCrew(); else if (S.tab === "shows") renderShows(); else if (S.tab === "cal") renderCal(); else if (S.tab === "vault") renderVault(); else renderStats();
+  else if (S.tab === "search") renderSearch(); else if (S.tab === "me") renderMe(); else if (S.tab === "settings") { renderSettings(); if (!FEAT_OK) loadFeatures(); } else if (S.tab === "inbox") renderInbox(); else if (S.tab === "traffic") renderTraffic(); else if (S.tab === "moderation") renderModeration(); else if (S.tab === "admin") renderAdmin(); else if (S.tab === "showday") renderShowDay(); else if (S.tab === "crew") renderCrew(); else if (S.tab === "shows") renderShows(); else if (S.tab === "cal") renderCal(); else if (S.tab === "vault") renderVault(); else renderStats();
 }
 function render(){ renderNext(); renderTab(); if (S.open) renderSheet(); }
 
@@ -5500,7 +5500,7 @@ function accountMenu(){
     <div class="mbtns"><button class="btn warn" data-signout>Sign out</button><button class="btn ghost" data-mclose>Close</button></div>
   </div></div>`;
   root.querySelector("[data-mclose]").onclick = () => root.innerHTML = "";
-  root.querySelector("[data-signout]").onclick = () => { root.innerHTML = ""; try { localStorage.removeItem(profKey(ME.uid)); } catch (_) {} signOut(auth); };
+  root.querySelector("[data-signout]").onclick = () => { root.innerHTML = ""; try { localStorage.removeItem(profKey(ME.uid)); localStorage.removeItem("pitlog.adm"); } catch (_) {} signOut(auth); };
   root.querySelector("[data-myprofile]").onclick = () => { root.innerHTML = ""; S.tab = "me"; renderTab(); window.scrollTo(0, 0); };
   root.querySelector("[data-whatsnew]").onclick = () => showWhatsNew(true);
   root.querySelector("[data-msettings]").onclick = () => { root.innerHTML = ""; S.tab = "settings"; S.setSec = ""; renderTab(); window.scrollTo(0, 0); };
@@ -5645,7 +5645,23 @@ const verifyDone = !VERIFY_LINK ? Promise.resolve(null) : applyActionCode(auth, 
     else if (r) $("#signinMsg").textContent = r === "expired" ? "That confirm link has expired or was already used. Sign in and tap Resend for a new one." : "Couldn't confirm that link. Sign in and tap Resend."; return r; });
 // Which server features are switched on (setlist.fm needs its API key). Asked once per launch.
 const FEAT = { setlist: null };
-async function loadFeatures(){ if (FEAT.setlist !== null) return FEAT; try { const j = await callAccount("features"); FEAT.setlist = !!j.setlist; FEAT.admin = !!j.admin; FEAT.pulse = j.pulse || null; } catch (_) { FEAT.setlist = false; } if (S.tab !== "home" || S.open) { try { if (S.open) renderSheet(); else renderTab(); } catch (_) {} } return FEAT; }
+// If the call fails (phone waking up, flaky signal, server cold start) it retries with backoff, and again when the
+// app comes back to the foreground or Settings opens. The last answer is remembered on this device so the Admin
+// entry doesn't vanish while it re-checks; the server still checks every admin action itself.
+let FEAT_OK = false, FEAT_TRY = 0, FEAT_BUSY = null;
+function loadFeatures(){
+  if (FEAT_OK || !ME) return Promise.resolve(FEAT); if (FEAT_BUSY) return FEAT_BUSY;
+  if (!FEAT.admin) try { FEAT.admin = localStorage.getItem("pitlog.adm") === ME.uid; } catch (_) {}
+  FEAT_BUSY = (async () => {
+    try { const j = await callAccount("features"); FEAT.setlist = !!j.setlist; FEAT.admin = !!j.admin; FEAT.pulse = j.pulse || null; FEAT_OK = true;
+      try { if (FEAT.admin) localStorage.setItem("pitlog.adm", ME.uid); else localStorage.removeItem("pitlog.adm"); } catch (_) {} }
+    catch (_) { if (FEAT.setlist === null) FEAT.setlist = false; if (++FEAT_TRY < 6) setTimeout(loadFeatures, Math.min(60000, 3000 * 2 ** FEAT_TRY)); }
+    finally { FEAT_BUSY = null; }
+    if (S.tab !== "home" || S.open) { try { if (S.open) renderSheet(); else renderTab(); } catch (_) {} }
+    return FEAT; })();
+  return FEAT_BUSY;
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !FEAT_OK && ME) { FEAT_TRY = 0; loadFeatures(); } });
 const SOON_SETLIST = `<div class="soon"><b>Coming soon:</b> setlists from setlist.fm. We're finishing the connection, so this will switch on by itself shortly.</div>`;
 async function callAccount(action, extra){
   const tok = await ME.getIdToken();
