@@ -171,7 +171,14 @@ jobs:
               console.log("accounts matching the admin email:", hits.length);
               for (const [i, u] of hits.entries()) { const p = (await db.doc("users/" + u.uid).get()).data() || {};
                 console.log(`#${i + 1} main email matches: ${h(u.email) === SHA} | verified: ${u.emailVerified} | disabled: ${u.disabled} | sign-in: ${u.providerData.map(x => x.providerId).join("+")} | last sign-in: ${u.metadata.lastSignInTime} | created: ${u.metadata.creationTime} | suspended: ${!!p.suspended} | shows profile: ${!!p.handle}`);
-                const ct = await auth.createCustomToken(u.uid);
+                // Recent warnings/errors from the account endpoint (messages only, cut short).
+                try { const { GoogleAuth } = require("google-auth-library"); const c = await new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/logging.read"] }).getClient();
+                  const since = new Date(Date.now() - 4 * 864e5).toISOString();
+                  const lr = await c.request({ url: "https://logging.googleapis.com/v2/entries:list", method: "POST", data: { resourceNames: ["projects/pit-log"], filter: `(resource.labels.function_name="account" OR resource.labels.service_name="account") AND severity>=WARNING AND timestamp>="${since}"`, orderBy: "timestamp desc", pageSize: 40 } });
+                  const es = lr.data.entries || []; console.log("   account endpoint warnings/errors, last 4 days:", es.length);
+                  for (const e of es.slice(0, 25)) console.log("    ", e.timestamp, e.severity, String(e.textPayload || (e.jsonPayload && (e.jsonPayload.message || JSON.stringify(e.jsonPayload))) || (e.httpRequest ? "HTTP " + e.httpRequest.status + " " + e.httpRequest.latency : "")).replace(/[\w.+-]+@[\w.-]+/g, "[email]").slice(0, 200)); }
+                catch (e) { console.log("   logs:", e.message); }
+                let ct; try { ct = await auth.createCustomToken(u.uid); } catch (e) { console.log("   (cannot sign in as the account from here)"); continue; }
                 const ex = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=AIzaSyBBbSi3h5wPsIMMZoj2kUoHBa3d-dTb4Ik", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: ct, returnSecureToken: true }) }).then(r => r.json());
                 if (!ex.idToken) { console.log("   could not sign in as this account:", (ex.error || {}).message); continue; }
                 const r = await fetch("https://us-central1-pit-log.cloudfunctions.net/account", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + ex.idToken, Origin: "https://thepitlog.com" }, body: JSON.stringify({ action: "features" }) });
