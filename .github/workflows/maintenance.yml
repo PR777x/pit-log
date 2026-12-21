@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "fetch-fonts", "landing-data"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "fetch-fonts", "landing-data"]
         default: "sync-crew-copies"
 
 permissions:
@@ -155,6 +155,29 @@ jobs:
           node -e '
             const F = require("./index.js");
             F.adminOverview().then(r => console.log(`accounts ${r.totals.users} | shows ${r.totals.shows} | bands ${r.totals.bands} | venues ${r.totals.venues} | storage ${r.totals.gb} GB | setlist queue ${r.setlists.todoCount} | not on setlist.fm ${r.setlists.noneCount} | dupes ${r.bandDupes.length}/${r.venueDupes.length} | duplicate shows ${r.dupShows.length} (likely ${r.dupShows.filter(x => x.level >= 2).length}) | error groups ${r.health.errorGroups.length} (${r.health.errorGroups.map(g => g.n + "x builds " + g.builds.map(b => b.k).join("+")).join("; ")}) | screens tracked for ${r.people.filter(p => Object.keys(p.scr).length).length} | catalog states today ${r.health.catalogStates}/${r.health.catalogTotal}`)).catch(e => { console.error(e.stack || e.message); process.exit(1); });'
+      # Why the Admin menu isn't showing: finds the admin's sign-in account(s) by email hash and prints only flags
+      # (verified, disabled, sign-in methods, suspended), then signs in as that account and asks the server for
+      # "features", as the app does. No email, name or token is printed.
+      - name: Admin access check
+        if: ${{ inputs.task == 'admin-access-check' }}
+        working-directory: functions
+        run: |
+          node -e '
+            const crypto = require("crypto"); const { initializeApp } = require("firebase-admin/app"); const { getAuth } = require("firebase-admin/auth"); const { getFirestore } = require("firebase-admin/firestore");
+            initializeApp(); const db = getFirestore("pit-log"), auth = getAuth();
+            const SHA = "756dc8d665670c2e7b9550374dd0faca59ca1638be06ec438737d87fb810eae3", h = e => crypto.createHash("sha256").update(String(e || "").trim().toLowerCase()).digest("hex");
+            (async () => {
+              const hits = []; let tok; do { const r = await auth.listUsers(1000, tok); for (const u of r.users) { const em = [u.email, ...u.providerData.map(p => p.email)]; if (em.some(e => e && h(e) === SHA)) hits.push(u); } tok = r.pageToken; } while (tok);
+              console.log("accounts matching the admin email:", hits.length);
+              for (const [i, u] of hits.entries()) { const p = (await db.doc("users/" + u.uid).get()).data() || {};
+                console.log(`#${i + 1} main email matches: ${h(u.email) === SHA} | verified: ${u.emailVerified} | disabled: ${u.disabled} | sign-in: ${u.providerData.map(x => x.providerId).join("+")} | last sign-in: ${u.metadata.lastSignInTime} | created: ${u.metadata.creationTime} | suspended: ${!!p.suspended} | shows profile: ${!!p.handle}`);
+                const ct = await auth.createCustomToken(u.uid);
+                const ex = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=AIzaSyBBbSi3h5wPsIMMZoj2kUoHBa3d-dTb4Ik", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: ct, returnSecureToken: true }) }).then(r => r.json());
+                if (!ex.idToken) { console.log("   could not sign in as this account:", (ex.error || {}).message); continue; }
+                const r = await fetch("https://us-central1-pit-log.cloudfunctions.net/account", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + ex.idToken, Origin: "https://thepitlog.com" }, body: JSON.stringify({ action: "features" }) });
+                const j = await r.json().catch(() => ({})); console.log(`   server "features": HTTP ${r.status} | admin: ${j.admin} | setlist: ${j.setlist}${j.error ? " | error: " + j.error : ""}`); }
+            })().catch(e => { console.log("ERROR", e.message); process.exit(1); });
+          '
       # Prints what's saved for a few bands' "Toured with" lists (band data only, nothing personal).
       - name: Band tours check
         if: ${{ inputs.task == 'band-tours-check' }}
