@@ -1,7 +1,7 @@
 // Runs against the live database with throwaway accounts (ids start with zztest_), waits for the deployed functions to do
 // their part, checks the result, and deletes everything. Prints pass/fail lines only.
 const path = require("path"), F = require(path.join(__dirname, "../../functions/index.js"));
-const { getFirestore, FieldValue } = require(path.join(__dirname, "../../functions/node_modules/firebase-admin/firestore"));
+const { getFirestore, FieldValue } = require("module").createRequire(path.join(__dirname, "../../functions/index.js"))("firebase-admin/firestore");
 const db = getFirestore("pit-log"), T = Date.now().toString(36), A = "zztest_a_" + T, B = "zztest_b_" + T, C = "zztest_c_" + T, L = require(path.join(__dirname, "../../functions/lib.js"));
 const wait = ms => new Promise(r => setTimeout(r, ms)), get = async p => { const d = await db.doc(p).get(); return d.exists ? d.data() : null; };
 let bad = 0; const until = async (label, fn, secs = 40) => { for (let i = 0; i < secs * 2; i++) { try { if (await fn()) { console.log("RESULT ok   " + label); return true; } } catch (_) {} await wait(500); } bad++; console.log("RESULT FAIL " + label); return false; };
