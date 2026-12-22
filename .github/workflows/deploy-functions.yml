@@ -40,7 +40,7 @@ jobs:
         if: steps.gate.outputs.ok == 'true'
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
       - name: Security rules tests
         if: steps.gate.outputs.ok == 'true'
         working-directory: tests/rules
