@@ -40,7 +40,7 @@ async function linkNames(names, uid){
   try { await save(rows.map(([s, t]) => [s.id, t]), true); toastUndo(`Tagged @${f.handle} on ${rows.length} show${rows.length === 1 ? "" : "s"}`, async () => { await save(old, false); toast("Tags taken off"); }); } catch (e) { handleWriteErr(e); }
 }
 let NAMEQ = { asked: null, t: 0 };
-const NAMES_FROM = Date.UTC(2026, 11, 22, 12); // crew added before this existed aren't asked about; their profile still has Tags
+const NAMES_FROM = Date.UTC(2026, 11, 22, 12); // crew added before this existed aren't asked about; Settings → Crew names in your log looks back
 function watchNameAsk(){
   NAMEQ = { asked: null, t: 0 }; const uid = ME.uid;
   getDoc(doc(fdb, "users", uid, "prefs", "names")).then(d => { if (ME && ME.uid === uid) { NAMEQ.asked = (d.exists() && d.data().asked) || {}; askNamesSoon(); } }).catch(() => {});
@@ -58,18 +58,44 @@ function askNames(){
   if (!untaggedNames().length || !canSee(settingsOf(f), "tagMe", f)) { nameAsked(f.uid); return askNamesSoon(300); }
   nameModal(f);
 }
-function nameModal(f){
+// opts.walk: looking back from Settings; { left, next } goes on to the next person.
+function nameModal(f, opts){
+  const walk = opts && opts.walk;
   const list = rankNames(f), likely = list.filter(e => e.score >= NAME_LIKELY), rest = list.filter(e => e.score < NAME_LIKELY), root = $("#modalRoot");
   const row = (e, on) => `<label class="wcheck"><input type="checkbox" value="${esc(e.name)}" ${on ? "checked" : ""}><span>${esc(e.name)} <span class="ro">· ${e.n} show${e.n === 1 ? "" : "s"}</span></span></label>`;
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Is this someone in your log?"><div class="mbox namebox">
-    <div class="nmhead">${avatar(f.photo, f.name || f.handle)}<div><h3>Is ${esc(firstName(f))} already in your log?</h3><div class="ro">@${esc(f.handle)} just joined your crew. Tick any names you've typed that are really them, and those shows get tagged.</div></div></div>
+    <div class="nmhead">${avatar(f.photo, f.name || f.handle)}<div><h3>Is ${esc(firstName(f))} already in your log?</h3><div class="ro">@${esc(f.handle)}${walk ? "" : " just joined your crew"}. Tick any names you've typed that are really them, and those shows get tagged.</div></div></div>
     <div class="nmlist">${likely.length ? `<div class="lbl">Most likely</div>${likely.map((e, i) => row(e, i === 0 && e.score >= .85)).join("")}` : ""}
     ${rest.length ? `<div class="lbl">${likely.length ? "Other names" : "Names in your log"}</div>${rest.map(e => row(e, false)).join("")}` : ""}</div>
-    <div class="mbtns"><button type="button" class="btn ghost" data-nmno>None of these</button><button type="button" class="btn red" data-nmgo></button></div></div></div>`;
+    ${walk && walk.left ? `<div class="ro">${walk.left} more after this. <button type="button" class="linkbtn" data-nmstop>Stop here</button></div>` : ""}<div class="mbtns"><button type="button" class="btn ghost" data-nmno>None of these</button><button type="button" class="btn red" data-nmgo></button></div></div></div>`;
   const go = root.querySelector("[data-nmgo]"), picked = () => [...root.querySelectorAll(".nmlist input:checked")].map(i => i.value);
   const paint = () => { const n = picked(); go.disabled = !n.length; go.textContent = n.length ? "That's them" : "Tick a name"; }; paint(); root.onchange = paint;
-  const done = () => { root.innerHTML = ""; root.onclick = root.onchange = null; nameAsked(f.uid); askNamesSoon(5000); };
+  const done = () => { root.innerHTML = ""; root.onclick = root.onchange = null; nameAsked(f.uid); askNamesSoon(5000); if (walk) { if (S.tab === "settings") renderSettings(); } };
   root.onclick = async e => { const b = e.target.closest("button"); if (!b) return;
-    if (b.hasAttribute("data-nmno")) { done(); toast("Got it. You can link names later from their profile.", 3000); }
-    else if (b.hasAttribute("data-nmgo")) { const n = picked(); done(); await linkNames(n, f.uid); } };
+    if (b.hasAttribute("data-nmstop")) { root.innerHTML = ""; root.onclick = root.onchange = null; return; }
+    if (b.hasAttribute("data-nmno")) { done(); if (walk) walk.next(); else toast("Got it. You can link names later from their profile.", 3000); }
+    else if (b.hasAttribute("data-nmgo")) { const n = picked(); done(); await linkNames(n, f.uid); if (walk) walk.next(); } };
 }
+/* ---------- Settings → Crew names in your log ----------
+   The same question for crew you already have: everyone who takes tags, best match first. "Go through them" asks about
+   each person with a likely name, one after another. */
+const nameCrew = () => friendList().filter(f => canSee(settingsOf(f), "tagMe", f)).map(f => ({ f, likely: rankNames(f).filter(e => e.score >= NAME_LIKELY), linked: linkedNames(f.uid) }))
+  .sort((a, b) => ((b.likely[0] || {}).score || 0) - ((a.likely[0] || {}).score || 0) || String(a.f.name || a.f.handle).localeCompare(String(b.f.name || b.f.handle)));
+function crewNamesBody(){
+  const free = untaggedNames(), all = nameCrew(), hits = all.filter(x => x.likely.length);
+  const intro = `<div class="ro" style="margin:4px 0 12px">Names you typed under "Went with" before your crew joined Pit Log. Match them to the real person and every show with that name gets tagged. They get one alert to check them.</div>`;
+  if (!all.length) return intro + `<div class="ro">Add someone to your crew first.</div>`;
+  if (!free.length) return intro + `<div class="ro">Every name in your log is already matched. 🤘</div>`;
+  const row = ({ f, likely, linked }) => `<div class="prow">${avatar(f.photo, f.name || f.handle)}<div class="pt"><div class="nm" style="font-size:18px">${esc(f.name || "@" + f.handle)}</div><div class="ro">${likely.length ? `Maybe ${likely.slice(0, 3).map(e => `“${esc(e.name)}”`).join(", ")}` : linked.length ? `Matched: ${linked.slice(0, 3).map(e => esc(e.name)).join(", ")}` : "No close match"}</div></div><button type="button" class="btn sm${likely.length ? " red" : ""}" data-nmone="${esc(f.uid)}">Check</button></div>`;
+  return intro + `${hits.length ? `<button type="button" class="btn red" data-nmall style="margin-bottom:12px">Go through ${hits.length === 1 ? "1 likely match" : `${hits.length} likely matches`}</button>` : `<div class="ro" style="margin-bottom:10px">No obvious matches. Check anyone below if you typed a nickname for them.</div>`}
+    <div class="plist">${all.map(row).join("")}</div><div class="ro" style="margin-top:12px">Not matched yet: ${free.slice(0, 30).map(e => `${esc(e.name)} (${e.n})`).join(", ")}${free.length > 30 ? ` and ${free.length - 30} more` : ""}</div>`;
+}
+function walkNames(uids, likelyOnly){
+  // Checked again each time: a name just matched to one person may have been the next person's only likely one.
+  const left = uids.filter(u => { const top = FR[u] && rankNames(FR[u])[0]; return top && (!likelyOnly || top.score >= NAME_LIKELY); });
+  if (S.tab !== "settings") return;
+  if (!left.length) { renderSettings(); return; }
+  const rest = left.slice(1); nameModal(FR[left[0]], { walk: { left: rest.length, next: () => setTimeout(() => walkNames(rest, likelyOnly), 450) } });
+}
+document.addEventListener("click", e => { const t = e.target.closest && e.target.closest("[data-nmone],[data-nmall]"); if (!t) return;
+  walkNames(t.dataset.nmone ? [t.dataset.nmone] : nameCrew().filter(x => x.likely.length).map(x => x.f.uid), !t.dataset.nmone); });

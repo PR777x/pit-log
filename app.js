@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=158";
-const APP_V = "158"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=159";
+const APP_V = "159"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -4945,7 +4945,7 @@ const textSizeRow = val => { const cur = TEXT_SIZES.includes(String(val)) ? Stri
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-textsize]"); if (!b) return; saveSetting("textSize", b.dataset.textsize).then(() => rerenderSettingsish()); });
 // Settings live on their own screen: a short menu, and one section at a time.
 const SET_SECS = [["privacy", "Privacy", "Who sees each part of your log"], ["push", "Phone notifications", "Tags, comments, show day and more"], ["notify", "Email", "Daily digest and Sunday recap"],
-  ["display", "Display", "Text size, default views, area, currency, hidden suggestions"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["linked", "Linked sites", "MerchBabes"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
+  ["display", "Display", "Text size, default views, area, currency, hidden suggestions"], ["crewnames", "Crew names in your log", "Match names you've typed to your crew"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["linked", "Linked sites", "MerchBabes"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
 // Bands hidden from You might like (✕), with a way to bring each one back.
 function hiddenLikes(){
   const list = (PROFILE.likeNo || []).filter(Boolean); if (!list.length) return "";
@@ -5013,6 +5013,7 @@ function settingsBody(id){
       <div class="ro" style="margin:18px 0 8px"><b class="bone">Delete my account.</b> Permanently removes your profile, shows, photos and crew links. Shows you shared with Crew Family stay in their log.</div>
       <button class="btn warn" data-delacct>Delete my account</button>`;
   if (id === "names") return namesBody();
+  if (id === "crewnames") return crewNamesBody();
   if (id === "linked") { setTimeout(loadMbStatus, 0); return `<div class="ro" style="margin:4px 0 10px"><b class="bone">MerchBabes</b> is a fan-to-fan concert merch board. Link it and your show listings (date, bands, venue, city) stay in step on both sites, so fans and heroes heading to the same shows can find you there. Your crew, notes, photos, ratings and "maybe" shows never leave Pit Log.</div><div id="mbBox"><div class="ro">Checking…</div></div>`; }
   if (id === "help") return `<div class="support"><b>Need a hand?</b> Questions, bugs, ideas, or a show that won't save: email <a href="mailto:support@thepitlog.com?subject=Pit%20Log%20help%20(%40${encodeURIComponent(PROFILE.handle || "")})">support@thepitlog.com</a>. A real person reads every one.</div>
       <div class="setlinks"><button class="btn" data-whatsnew2>What's new in Pit Log</button><a class="btn" href="version-history.html">Full version history</a><a class="btn" href="privacy.html">Privacy policy</a><a class="btn" href="terms.html">Terms</a><a class="btn" href="rules.html">Community rules</a></div>`;
@@ -6028,6 +6029,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 159, date: "2026-12-22", icon: "🔎", t: "Match the crew you already have", d: "Typed your friends' names before they joined? Settings → Crew names in your log finds the likely matches and goes through them with you.", go: "me:crewnames" },
   { b: 158, date: "2026-12-22", icon: "🏷️", t: "Is that Bob in your log?", d: "When someone new joins your crew, you'll be asked if they're one of the names you've already typed, with the most likely at the top (Bob, Bobby and Rob can all be Robert). Tick them and every one of those shows gets tagged." },
   { b: 155, date: "2026-12-22", icon: "💬", t: "Show chat", d: "One thread per night for everyone going. Open it from any upcoming show: sort out rides and doors, pin the plan at the top, and mute or leave whenever. Chats clear 30 days after the show." },
   { b: 155, date: "2026-12-22", icon: "🎟️", t: "Got an extra ticket?", d: "Open an upcoming show and tap \"I have an extra ticket\". Your crew gets an alert, anyone can say they want it, and you pick who it goes to." },
@@ -6150,7 +6152,7 @@ function whatsNewGo(go){
   if (tab === "disc") { S.disc.view = sub || "up"; }
   if (tab === "vault" && S.vault) S.vault.type = "videos";
   if (tab === "stats" && sub) S.statView = sub;
-  if (tab === "me" && (sub === "push" || sub === "linked" || sub === "data")) { S.tab = "settings"; S.setSec = sub; renderTab(); window.scrollTo(0, 0); return; }
+  if (tab === "me" && (sub === "push" || sub === "linked" || sub === "crewnames" || sub === "data")) { S.tab = "settings"; S.setSec = sub; renderTab(); window.scrollTo(0, 0); return; }
   S.tab = tab; renderTab(); window.scrollTo(0, 0);
 }
 // Once per launch, after your log has loaded, if nothing else is open.
@@ -7185,7 +7187,7 @@ async function linkNames(names, uid){
   try { await save(rows.map(([s, t]) => [s.id, t]), true); toastUndo(`Tagged @${f.handle} on ${rows.length} show${rows.length === 1 ? "" : "s"}`, async () => { await save(old, false); toast("Tags taken off"); }); } catch (e) { handleWriteErr(e); }
 }
 let NAMEQ = { asked: null, t: 0 };
-const NAMES_FROM = Date.UTC(2026, 11, 22, 12); // crew added before this existed aren't asked about; their profile still has Tags
+const NAMES_FROM = Date.UTC(2026, 11, 22, 12); // crew added before this existed aren't asked about; Settings → Crew names in your log looks back
 function watchNameAsk(){
   NAMEQ = { asked: null, t: 0 }; const uid = ME.uid;
   getDoc(doc(fdb, "users", uid, "prefs", "names")).then(d => { if (ME && ME.uid === uid) { NAMEQ.asked = (d.exists() && d.data().asked) || {}; askNamesSoon(); } }).catch(() => {});
@@ -7203,21 +7205,47 @@ function askNames(){
   if (!untaggedNames().length || !canSee(settingsOf(f), "tagMe", f)) { nameAsked(f.uid); return askNamesSoon(300); }
   nameModal(f);
 }
-function nameModal(f){
+// opts.walk: looking back from Settings; { left, next } goes on to the next person.
+function nameModal(f, opts){
+  const walk = opts && opts.walk;
   const list = rankNames(f), likely = list.filter(e => e.score >= NAME_LIKELY), rest = list.filter(e => e.score < NAME_LIKELY), root = $("#modalRoot");
   const row = (e, on) => `<label class="wcheck"><input type="checkbox" value="${esc(e.name)}" ${on ? "checked" : ""}><span>${esc(e.name)} <span class="ro">· ${e.n} show${e.n === 1 ? "" : "s"}</span></span></label>`;
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Is this someone in your log?"><div class="mbox namebox">
-    <div class="nmhead">${avatar(f.photo, f.name || f.handle)}<div><h3>Is ${esc(firstName(f))} already in your log?</h3><div class="ro">@${esc(f.handle)} just joined your crew. Tick any names you've typed that are really them, and those shows get tagged.</div></div></div>
+    <div class="nmhead">${avatar(f.photo, f.name || f.handle)}<div><h3>Is ${esc(firstName(f))} already in your log?</h3><div class="ro">@${esc(f.handle)}${walk ? "" : " just joined your crew"}. Tick any names you've typed that are really them, and those shows get tagged.</div></div></div>
     <div class="nmlist">${likely.length ? `<div class="lbl">Most likely</div>${likely.map((e, i) => row(e, i === 0 && e.score >= .85)).join("")}` : ""}
     ${rest.length ? `<div class="lbl">${likely.length ? "Other names" : "Names in your log"}</div>${rest.map(e => row(e, false)).join("")}` : ""}</div>
-    <div class="mbtns"><button type="button" class="btn ghost" data-nmno>None of these</button><button type="button" class="btn red" data-nmgo></button></div></div></div>`;
+    ${walk && walk.left ? `<div class="ro">${walk.left} more after this. <button type="button" class="linkbtn" data-nmstop>Stop here</button></div>` : ""}<div class="mbtns"><button type="button" class="btn ghost" data-nmno>None of these</button><button type="button" class="btn red" data-nmgo></button></div></div></div>`;
   const go = root.querySelector("[data-nmgo]"), picked = () => [...root.querySelectorAll(".nmlist input:checked")].map(i => i.value);
   const paint = () => { const n = picked(); go.disabled = !n.length; go.textContent = n.length ? "That's them" : "Tick a name"; }; paint(); root.onchange = paint;
-  const done = () => { root.innerHTML = ""; root.onclick = root.onchange = null; nameAsked(f.uid); askNamesSoon(5000); };
+  const done = () => { root.innerHTML = ""; root.onclick = root.onchange = null; nameAsked(f.uid); askNamesSoon(5000); if (walk) { if (S.tab === "settings") renderSettings(); } };
   root.onclick = async e => { const b = e.target.closest("button"); if (!b) return;
-    if (b.hasAttribute("data-nmno")) { done(); toast("Got it. You can link names later from their profile.", 3000); }
-    else if (b.hasAttribute("data-nmgo")) { const n = picked(); done(); await linkNames(n, f.uid); } };
+    if (b.hasAttribute("data-nmstop")) { root.innerHTML = ""; root.onclick = root.onchange = null; return; }
+    if (b.hasAttribute("data-nmno")) { done(); if (walk) walk.next(); else toast("Got it. You can link names later from their profile.", 3000); }
+    else if (b.hasAttribute("data-nmgo")) { const n = picked(); done(); await linkNames(n, f.uid); if (walk) walk.next(); } };
 }
+/* ---------- Settings → Crew names in your log ----------
+   The same question for crew you already have: everyone who takes tags, best match first. "Go through them" asks about
+   each person with a likely name, one after another. */
+const nameCrew = () => friendList().filter(f => canSee(settingsOf(f), "tagMe", f)).map(f => ({ f, likely: rankNames(f).filter(e => e.score >= NAME_LIKELY), linked: linkedNames(f.uid) }))
+  .sort((a, b) => ((b.likely[0] || {}).score || 0) - ((a.likely[0] || {}).score || 0) || String(a.f.name || a.f.handle).localeCompare(String(b.f.name || b.f.handle)));
+function crewNamesBody(){
+  const free = untaggedNames(), all = nameCrew(), hits = all.filter(x => x.likely.length);
+  const intro = `<div class="ro" style="margin:4px 0 12px">Names you typed under "Went with" before your crew joined Pit Log. Match them to the real person and every show with that name gets tagged. They get one alert to check them.</div>`;
+  if (!all.length) return intro + `<div class="ro">Add someone to your crew first.</div>`;
+  if (!free.length) return intro + `<div class="ro">Every name in your log is already matched. 🤘</div>`;
+  const row = ({ f, likely, linked }) => `<div class="prow">${avatar(f.photo, f.name || f.handle)}<div class="pt"><div class="nm" style="font-size:18px">${esc(f.name || "@" + f.handle)}</div><div class="ro">${likely.length ? `Maybe ${likely.slice(0, 3).map(e => `“${esc(e.name)}”`).join(", ")}` : linked.length ? `Matched: ${linked.slice(0, 3).map(e => esc(e.name)).join(", ")}` : "No close match"}</div></div><button type="button" class="btn sm${likely.length ? " red" : ""}" data-nmone="${esc(f.uid)}">Check</button></div>`;
+  return intro + `${hits.length ? `<button type="button" class="btn red" data-nmall style="margin-bottom:12px">Go through ${hits.length === 1 ? "1 likely match" : `${hits.length} likely matches`}</button>` : `<div class="ro" style="margin-bottom:10px">No obvious matches. Check anyone below if you typed a nickname for them.</div>`}
+    <div class="plist">${all.map(row).join("")}</div><div class="ro" style="margin-top:12px">Not matched yet: ${free.slice(0, 30).map(e => `${esc(e.name)} (${e.n})`).join(", ")}${free.length > 30 ? ` and ${free.length - 30} more` : ""}</div>`;
+}
+function walkNames(uids, likelyOnly){
+  // Checked again each time: a name just matched to one person may have been the next person's only likely one.
+  const left = uids.filter(u => { const top = FR[u] && rankNames(FR[u])[0]; return top && (!likelyOnly || top.score >= NAME_LIKELY); });
+  if (S.tab !== "settings") return;
+  if (!left.length) { renderSettings(); return; }
+  const rest = left.slice(1); nameModal(FR[left[0]], { walk: { left: rest.length, next: () => setTimeout(() => walkNames(rest, likelyOnly), 450) } });
+}
+document.addEventListener("click", e => { const t = e.target.closest && e.target.closest("[data-nmone],[data-nmall]"); if (!t) return;
+  walkNames(t.dataset.nmone ? [t.dataset.nmone] : nameCrew().filter(x => x.likely.length).map(x => x.f.uid), !t.dataset.nmone); });
 
 // Used by the lazy chunks (tools/split.js)
 export { $, ADM, ANNOUNCE, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, dist, distLbl, drawAnnounce, esc, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, parse, personLabel, pid, renderAdmin, renderTab, saveTours, setAnnounce, shortDate, slug, src, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx };
