@@ -295,7 +295,7 @@ function feedItems(){
   return out.sort(cmp);
 }
 function feedVerb(x, plural){
-  const s = x.s, n = items(s, "photos").length, words = { logged: "logged", going: plural ? "are going to" : "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} from`, poster: "added a tour poster for", attended: "just saw", extra: `has ${extraText((s.extra || {}).n || 1)} for`, cancelled: `had a show ${(s.cancelled || {}).status === "postponed" ? "postponed" : "cancelled"}:` };
+  const s = x.s, n = items(s, "photos").length, words = { logged: "logged", going: plural ? "are going to" : "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} from`, poster: "added a tour poster for", attended: "just saw", extra: `has ${extraText((s.extra || {}).n || 1)} for`, cancelled: `had a show ${({ postponed: "postponed", moved: "moved" })[(s.cancelled || {}).status] || "cancelled"}:` };
   const k = x.kinds; if (k.length === 1) return k[0] === "logged" && x.at && Date.now() - x.at < 864e5 ? "just logged" : words[k[0]];
   const parts = k.map(t => ({ logged: "logged", going: "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} to`, poster: "added a poster to", attended: "saw", extra: `has ${extraText((s.extra || {}).n || 1)} for` })[t]).filter(Boolean);
   return parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
@@ -314,7 +314,7 @@ function feedBlock(){
     const verb = feedVerb(item, names.length > 1);
     const thumb = item.kinds.includes("photos") ? (m0 => m0.thumb || m0.url)(items(s, "photos").filter(m => m.type !== "video").slice(-1)[0] || {}) : s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
     const chips = [];
-    if (s.cancelled) chips.push(`<span class="chip off">${s.cancelled.status === "postponed" ? "Postponed" : "Cancelled"}</span>`); else if (item.kinds.includes("extra")) chips.push(`<button type="button" class="chip tixx" data-fopen="${esc(f.uid)}|${esc(s.id)}">See the ticket ›</button>`);
+    if (s.cancelled) chips.push(`<span class="chip off">${offWord(s.cancelled)}${s.cancelled.to ? ` · ${esc(fmtDate(s.cancelled.to))}` : ""}</span>`); else if (item.kinds.includes("extra")) chips.push(`<button type="button" class="chip tixx" data-fopen="${esc(f.uid)}|${esc(s.id)}">See the ticket ›</button>`);
     if (mine) chips.push(`<span class="chip tog">${up ? "You're going too" : "You were there too"}</span>`);
     else if (tagged) chips.push(`<span class="chip up">You're tagged</span>`);
     if (up && !mine && !s.cancelled) chips.push(`<span class="chip up">${s.date === todayISO ? "Tonight" : "Upcoming"}</span>`);

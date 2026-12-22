@@ -5,6 +5,7 @@
   S["users/fr1/shows/diy1"] = { date: d(9), lineup: ["Basement Band"], venue: "The Church Basement", city: "Philadelphia, PA", addedAt: Date.now() - 9e6, ticketUrl: "https://example.org/show" };
   S["users/me/shows/mine1"] = { date: d(25), lineup: ["My Headliner"], venue: "Franklin Music Hall", city: "Philadelphia, PA", wentWith: [], photos: [], merch: [] };
   S["users/me/shows/mine2"] = { date: d(30), lineup: ["Gone Band"], venue: "TLA", city: "Philadelphia, PA", wentWith: [], photos: [], merch: [], cancelled: { status: "cancelled", at: Date.now(), src: "tm" } };
+  S["users/me/shows/mine4"] = { date: d(41), lineup: ["Moved Band"], venue: "TLA", city: "Philadelphia, PA", wentWith: [], photos: [], merch: [], cancelled: { status: "moved", to: d(90), at: Date.now(), src: "tm" } };
   S["users/me/shows/mine3"] = { date: d(40), lineup: ["Hand Marked"], venue: "TLA", city: "Philadelphia, PA", wentWith: [], photos: [], merch: [] };
   S["chats/c1"] = { date: d(12), lineup: ["Spare Ticket Band"], venue: "Union Transfer", city: "Philadelphia, PA", members: ["fr1", "me", "zz"], names: { fr1: "dana", me: "pat", zz: "zed_pit" }, by: "fr1", last: { uid: "zz", h: "zed_pit", text: "Doors at 6", at: Date.now() - 1000 } };
   S["chats/c1/m/a"] = { uid: "", sys: true, text: "@dana added you", at: Date.now() - 5000 }; S["chats/c1/m/b"] = { uid: "zz", handle: "zed_pit", text: "Doors at 6 https://example.org/x?a=1&b=2 <img src=x onerror=alert(1)>", at: Date.now() - 1000 };

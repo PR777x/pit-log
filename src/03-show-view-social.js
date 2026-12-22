@@ -46,7 +46,7 @@ function renderShowView(fresh){
         <div class="psub">${esc(dateRange(d))}</div>
         <div class="psub">${d.venue && d.id !== "__new" ? `<button class="bandlink vlink" data-venuep="${esc(d.venue)}" data-vcity="${esc(d.city || "")}">${esc(d.venue)}</button>${d.city ? ` · ${esc(d.city)}` : ""}` : esc([d.venue, d.city].filter(Boolean).join(" · ") || "Venue unknown")}</div>
         ${d.tour ? `<div class="vtour">${esc(d.tour)}</div>` : ""}
-        <div class="tagrow">${d.cancelled ? `<span class="chip off">${d.cancelled.status === "postponed" ? "Postponed" : "Cancelled"}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
+        <div class="tagrow">${d.cancelled ? `<span class="chip off">${offWord(d.cancelled)}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
       </div>
     </div>
     ${offBox(d, ro)}${ro ? extraBox(d, owner) : ""}

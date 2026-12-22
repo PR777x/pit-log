@@ -622,7 +622,8 @@ async function runCatalog({ apiKey, now = new Date(), fetchImpl, pause, states, 
   } finally { await lock.set({ until: 0 }); }
 }
 // Hourly: each run picks up the states not refreshed yet today (most days they are all done by about 4 AM ET; later runs just catch any that failed).
-exports.refreshCatalog = onSchedule({ schedule: "17 * * * *", timeZone: "America/New_York", secrets: [TICKETMASTER_API_KEY, RESEND_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, async () => { await runCatalog(); try { await N.runCancelled(); } catch (e) { logger.error("cancelled shows", e); } });
+exports.refreshCatalog = onSchedule({ schedule: "17 * * * *", timeZone: "America/New_York", secrets: [TICKETMASTER_API_KEY, RESEND_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, async () => { await runCatalog();
+  const h = L.localParts("America/New_York").hour; if (h >= 10 && h <= 21) try { await N.runCancelled(); } catch (e) { logger.error("cancelled shows", e); } }); // found overnight, announced from 10 AM ET
 // Someone set their area: if that state hasn't been refreshed today, fetch it now (about 10–30 seconds).
 async function areaFetch(stIn){
   const st = String(stIn || "").toUpperCase(); if (!C.ALL_STATES.includes(st)) return { error: "unknown state" };

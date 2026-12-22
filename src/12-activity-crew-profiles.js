@@ -48,7 +48,7 @@ function actLine(a){
     case "chat": return ["💬", `${who} in your show chat${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
     case "chatAdd": return ["💬", `${who} added you to the show chat for${sh}`];
     case "afterShow": return ["🤘", `<b>How was it?</b> ${a.rate && a.photos ? "Rate it and add your photos" : a.rate ? "Rate it" : "Add your photos"}:${sh}`];
-    case "cancelled": return ["🚫", `<b>${a.status === "postponed" ? "Postponed" : "Cancelled"}:</b>${sh}. Check with where you bought tickets`];
+    case "cancelled": return ["🚫", `<b>${offWord(a)}:</b>${sh}${a.to ? `. Now ${esc(fmtDate(a.to))}. Tap to update your log` : ". Check with where you bought tickets"}`];
     case "backOn": return ["✅", `<b>Back on:</b>${sh}`];
     case "cancelSaid": return ["🚫", `${who} says this one's cancelled:${sh}. Check with the venue`];
     case "planAnswer": return ["🙋", `${who} ${a.answer === "going" ? "is in for" : a.answer === "maybe" ? "is a maybe for" : "can't make"}${sh}`];
@@ -496,7 +496,7 @@ function settingsBody(id){
       selectRow("pushLikes", "🤘 on your shows", "Each time someone throws you the horns.", [["on", "On"], ["off", "Off"]], set.pushLikes),
       selectRow("pushReminders", "Show day", "Around noon on the day of a show you're going to.", [["on", "On"], ["off", "Off"]], set.pushReminders),
       selectRow("pushAfter", "Day after a show", "Around 11 AM, to rate it and add photos while it's fresh.", [["on", "On"], ["off", "Off"]], set.pushAfter),
-      selectRow("pushCancelled", "Cancelled shows", "When a show in your log is cancelled or postponed.", [["on", "On"], ["off", "Off"]], set.pushCancelled),
+      selectRow("pushCancelled", "Cancelled shows", "When a show in your log is cancelled, postponed or moved to a new date.", [["on", "On"], ["off", "Off"]], set.pushCancelled),
       selectRow("pushTickets", "Extra tickets", "When someone in your crew has a spare, or wants yours.", [["on", "On"], ["off", "Off"]], set.pushTickets),
       selectRow("pushChat", "Show chats", "New messages, once per burst. You can also mute one chat.", [["on", "On"], ["off", "Off"]], set.pushChat),
       selectRow("pushOnsale", "Tickets on sale", "About an hour before tickets go on sale for tours you marked Interested.", [["on", "On"], ["off", "Off"]], set.pushOnsale),

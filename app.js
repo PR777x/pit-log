@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=155";
-const APP_V = "155"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=156";
+const APP_V = "156"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -325,7 +325,7 @@ function ticket(s, firsts, opts){
       ${s.tour ? `<div class="ttour">${esc(s.tour)}</div>` : ""}
       <div class="venue">${esc([s.venue, s.city].filter(Boolean).join(" — ") || "Venue unknown")}</div>
       <div class="chips">
-        ${s.cancelled ? `<span class="chip off">${s.cancelled.status === "postponed" ? "Postponed" : "Cancelled"}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${(x => x && x.n > 0 ? `<span class="chip tixx">${extraText(x.n)}</span>` : "")(extraOf(s))}${isFest(s) ? `<span class="chip">Festival${s.endDate && s.endDate > s.date ? ` · ${daysBetweenIso(s.date, s.endDate) + 1} days` : ""}</span>${up ? "" : festPending(s) ? `<span class="chip up">Tick who you saw</span>` : `<span class="chip">Saw ${counted(s).length} of ${lineup(s).length}</span>`}` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
+        ${s.cancelled ? `<span class="chip off">${offWord(s.cancelled)}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${(x => x && x.n > 0 ? `<span class="chip tixx">${extraText(x.n)}</span>` : "")(extraOf(s))}${isFest(s) ? `<span class="chip">Festival${s.endDate && s.endDate > s.date ? ` · ${daysBetweenIso(s.date, s.endDate) + 1} days` : ""}</span>${up ? "" : festPending(s) ? `<span class="chip up">Tick who you saw</span>` : `<span class="chip">Saw ${counted(s).length} of ${lineup(s).length}</span>`}` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
         ${s.unsure ? `<span class="chip unsure">Unconfirmed</span>` : ""}
         ${!up && rating ? `<span class="skulls" aria-label="${fmtRating(rating)} of 5">${[1,2,3,4,5].map(i=>SKULLV(rating, i)).join("")}</span>` : ""}
         ${crew(s).map(c=>{ const tg = tagFor(s, c); const h = tg && FR[tg.uid] ? FR[tg.uid].handle : ""; return `<span class="chip crew${tg?" tg":""}"${h?` title="@${esc(h)}"`:""}>${esc(c)}</span>`; }).join("")}
@@ -901,7 +901,7 @@ function renderShowView(fresh){
         <div class="psub">${esc(dateRange(d))}</div>
         <div class="psub">${d.venue && d.id !== "__new" ? `<button class="bandlink vlink" data-venuep="${esc(d.venue)}" data-vcity="${esc(d.city || "")}">${esc(d.venue)}</button>${d.city ? ` · ${esc(d.city)}` : ""}` : esc([d.venue, d.city].filter(Boolean).join(" · ") || "Venue unknown")}</div>
         ${d.tour ? `<div class="vtour">${esc(d.tour)}</div>` : ""}
-        <div class="tagrow">${d.cancelled ? `<span class="chip off">${d.cancelled.status === "postponed" ? "Postponed" : "Cancelled"}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
+        <div class="tagrow">${d.cancelled ? `<span class="chip off">${offWord(d.cancelled)}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
       </div>
     </div>
     ${offBox(d, ro)}${ro ? extraBox(d, owner) : ""}
@@ -3237,7 +3237,7 @@ function feedItems(){
   return out.sort(cmp);
 }
 function feedVerb(x, plural){
-  const s = x.s, n = items(s, "photos").length, words = { logged: "logged", going: plural ? "are going to" : "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} from`, poster: "added a tour poster for", attended: "just saw", extra: `has ${extraText((s.extra || {}).n || 1)} for`, cancelled: `had a show ${(s.cancelled || {}).status === "postponed" ? "postponed" : "cancelled"}:` };
+  const s = x.s, n = items(s, "photos").length, words = { logged: "logged", going: plural ? "are going to" : "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} from`, poster: "added a tour poster for", attended: "just saw", extra: `has ${extraText((s.extra || {}).n || 1)} for`, cancelled: `had a show ${({ postponed: "postponed", moved: "moved" })[(s.cancelled || {}).status] || "cancelled"}:` };
   const k = x.kinds; if (k.length === 1) return k[0] === "logged" && x.at && Date.now() - x.at < 864e5 ? "just logged" : words[k[0]];
   const parts = k.map(t => ({ logged: "logged", going: "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} to`, poster: "added a poster to", attended: "saw", extra: `has ${extraText((s.extra || {}).n || 1)} for` })[t]).filter(Boolean);
   return parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
@@ -3256,7 +3256,7 @@ function feedBlock(){
     const verb = feedVerb(item, names.length > 1);
     const thumb = item.kinds.includes("photos") ? (m0 => m0.thumb || m0.url)(items(s, "photos").filter(m => m.type !== "video").slice(-1)[0] || {}) : s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
     const chips = [];
-    if (s.cancelled) chips.push(`<span class="chip off">${s.cancelled.status === "postponed" ? "Postponed" : "Cancelled"}</span>`); else if (item.kinds.includes("extra")) chips.push(`<button type="button" class="chip tixx" data-fopen="${esc(f.uid)}|${esc(s.id)}">See the ticket ›</button>`);
+    if (s.cancelled) chips.push(`<span class="chip off">${offWord(s.cancelled)}${s.cancelled.to ? ` · ${esc(fmtDate(s.cancelled.to))}` : ""}</span>`); else if (item.kinds.includes("extra")) chips.push(`<button type="button" class="chip tixx" data-fopen="${esc(f.uid)}|${esc(s.id)}">See the ticket ›</button>`);
     if (mine) chips.push(`<span class="chip tog">${up ? "You're going too" : "You were there too"}</span>`);
     else if (tagged) chips.push(`<span class="chip up">You're tagged</span>`);
     if (up && !mine && !s.cancelled) chips.push(`<span class="chip up">${s.date === todayISO ? "Tonight" : "Upcoming"}</span>`);
@@ -4528,7 +4528,7 @@ function actLine(a){
     case "chat": return ["💬", `${who} in your show chat${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
     case "chatAdd": return ["💬", `${who} added you to the show chat for${sh}`];
     case "afterShow": return ["🤘", `<b>How was it?</b> ${a.rate && a.photos ? "Rate it and add your photos" : a.rate ? "Rate it" : "Add your photos"}:${sh}`];
-    case "cancelled": return ["🚫", `<b>${a.status === "postponed" ? "Postponed" : "Cancelled"}:</b>${sh}. Check with where you bought tickets`];
+    case "cancelled": return ["🚫", `<b>${offWord(a)}:</b>${sh}${a.to ? `. Now ${esc(fmtDate(a.to))}. Tap to update your log` : ". Check with where you bought tickets"}`];
     case "backOn": return ["✅", `<b>Back on:</b>${sh}`];
     case "cancelSaid": return ["🚫", `${who} says this one's cancelled:${sh}. Check with the venue`];
     case "planAnswer": return ["🙋", `${who} ${a.answer === "going" ? "is in for" : a.answer === "maybe" ? "is a maybe for" : "can't make"}${sh}`];
@@ -4976,7 +4976,7 @@ function settingsBody(id){
       selectRow("pushLikes", "🤘 on your shows", "Each time someone throws you the horns.", [["on", "On"], ["off", "Off"]], set.pushLikes),
       selectRow("pushReminders", "Show day", "Around noon on the day of a show you're going to.", [["on", "On"], ["off", "Off"]], set.pushReminders),
       selectRow("pushAfter", "Day after a show", "Around 11 AM, to rate it and add photos while it's fresh.", [["on", "On"], ["off", "Off"]], set.pushAfter),
-      selectRow("pushCancelled", "Cancelled shows", "When a show in your log is cancelled or postponed.", [["on", "On"], ["off", "Off"]], set.pushCancelled),
+      selectRow("pushCancelled", "Cancelled shows", "When a show in your log is cancelled, postponed or moved to a new date.", [["on", "On"], ["off", "Off"]], set.pushCancelled),
       selectRow("pushTickets", "Extra tickets", "When someone in your crew has a spare, or wants yours.", [["on", "On"], ["off", "Off"]], set.pushTickets),
       selectRow("pushChat", "Show chats", "New messages, once per burst. You can also mute one chat.", [["on", "On"], ["off", "Off"]], set.pushChat),
       selectRow("pushOnsale", "Tickets on sale", "About an hour before tickets go on sale for tours you marked Interested.", [["on", "On"], ["off", "Off"]], set.pushOnsale),
@@ -6033,7 +6033,7 @@ function pushClick(t){
 const WHATS_NEW = [
   { b: 155, date: "2026-12-22", icon: "💬", t: "Show chat", d: "One thread per night for everyone going. Open it from any upcoming show: sort out rides and doors, pin the plan at the top, and mute or leave whenever. Chats clear 30 days after the show." },
   { b: 155, date: "2026-12-22", icon: "🎟️", t: "Got an extra ticket?", d: "Open an upcoming show and tap \"I have an extra ticket\". Your crew gets an alert, anyone can say they want it, and you pick who it goes to." },
-  { b: 155, date: "2026-12-22", icon: "🚫", t: "Know when a show's cancelled", d: "If Ticketmaster cancels or postpones a show in your log, you'll hear right away. It's marked on your calendar and won't count in your stats. You can mark one cancelled yourself too, and crew with the same show are told." },
+  { b: 155, date: "2026-12-22", icon: "🚫", t: "Know when a show's cancelled or moved", d: "If a show in your log is cancelled, postponed or moved on Ticketmaster, you'll get an alert that day. Cancelled nights don't count in your stats, and a new date is one tap to update. You can mark one cancelled yourself too, and crew with the same show are told." },
   { b: 155, date: "2026-12-22", icon: "🏚️", t: "Shows that aren't on Ticketmaster", d: "Add a basement show or small-room gig with its ticket link and it shows up in your crew's Discover too, marked with who added it." },
   { b: 155, date: "2026-12-22", icon: "🤘", t: "The morning after, and replies", d: "The day after a show you'll get a nudge to rate it and add photos while it's fresh. And when someone replies in a comment thread you're part of, you'll know. Pick which alerts you want in Settings → Phone notifications." },
   { b: 154, date: "2026-12-22", icon: "🔒", t: "Upcoming shows are Crew only", d: "People outside your crew no longer see where you'll be unless you choose Public in Settings → Privacy." },
@@ -6932,7 +6932,7 @@ async function saveExtra(d, extra){
   const key = ME.uid + "__" + d.id; if (extra) loadAsks(key, true); redrawExtra(draft || d);
 }
 document.addEventListener("click", async e => {
-  const t = e.target.closest && e.target.closest("[data-exnew],[data-exoff],[data-exgive],[data-exask],[data-exunask],[data-offgone],[data-offkeep],[data-offmark]"); if (!t || t.closest("#modalRoot") || !draft) return;
+  const t = e.target.closest && e.target.closest("[data-exnew],[data-exoff],[data-exgive],[data-exask],[data-exunask],[data-offgone],[data-offkeep],[data-offmark],[data-offmove]"); if (!t || t.closest("#modalRoot") || !draft) return;
   const d = draft, owner = S.openFriend || ME.uid, key = owner + "__" + d.id;
   try {
     if (t.hasAttribute("data-exnew")) return extraModal();
@@ -6942,7 +6942,8 @@ document.addEventListener("click", async e => {
     if (t.hasAttribute("data-exunask")) { await deleteDoc(doc(fdb, "ticketAsks", key, "u", ME.uid)); ASKS.set(key, []); redrawExtra(d); return; }
     // Cancelled shows
     if (t.hasAttribute("data-offgone")) { await del(); return; }
-    if (t.hasAttribute("data-offkeep")) { const st = d.cancelled && d.cancelled.status; await updateDoc(myShow(d.id), { cancelled: null, stillOn: st || "cancelled" }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) { o.cancelled = null; o.stillOn = st; } renderSheet(); toast("Got it. It's back on your calendar."); return; }
+    if (t.dataset.offmove) { const patch = { date: t.dataset.offmove, cancelled: null, stillOn: null, ...(d.endDate ? { endDate: "" } : {}) }; t.disabled = true; await updateDoc(myShow(d.id), patch); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) Object.assign(o, patch); renderSheet(); pushShared({ ...d, ...patch }); toast(`Moved to ${fmtDate(patch.date)}`); return; }
+    if (t.hasAttribute("data-offkeep")) { const st = d.cancelled && (d.cancelled.status === "moved" ? "moved " + d.cancelled.to : d.cancelled.status); await updateDoc(myShow(d.id), { cancelled: null, stillOn: st || "cancelled" }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) { o.cancelled = null; o.stillOn = st; } renderSheet(); toast("Got it. It's back on your calendar."); return; }
     if (t.hasAttribute("data-offmark")) {
       if (!t.classList.contains("arm")) { t.classList.add("arm"); t.textContent = "Tap again: it's cancelled"; setTimeout(() => { if (t.isConnected) { t.classList.remove("arm"); t.textContent = "Show cancelled?"; } }, 4000); return; }
       const cancelled = { status: "cancelled", at: Date.now(), src: "me" }; await updateDoc(myShow(d.id), { cancelled }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) o.cancelled = cancelled; renderSheet(); toast("Marked cancelled. Crew with this show will be told.", 3500);
@@ -6957,10 +6958,14 @@ function extraHome(){
 
 /* ---------- Cancelled and postponed shows ----------
    show.cancelled = { status, at, src: "tm" (Ticketmaster, set by the server) or "me", url }. A cancelled night never counts in stats. */
+const offWord = c => ({ postponed: "Postponed", moved: "New date" })[c && c.status] || "Cancelled";
 function offBox(d, ro){
-  const c = d && d.cancelled; if (!c) return ""; const post = c.status === "postponed";
-  return `<div class="sect offbox"><div><b>${post ? "Postponed" : "Cancelled"}</b><div class="ro">${c.src === "me" ? (ro ? "They marked this show as cancelled." : "You marked this show as cancelled. It won't count in your stats.") : `Ticketmaster lists this show as ${post ? "postponed. Edit the date once there's a new one" : "cancelled. It won't count in your stats"}.`}${!ro ? " Check with wherever you bought tickets about a refund." : ""}</div></div>
-    ${ro ? "" : `<div class="tagrow"><button type="button" class="btn sm" data-offkeep>${c.src === "me" ? "It's back on" : "It's still on"}</button><button type="button" class="btn ghost sm" data-offgone>Remove from my shows</button></div>`}</div>`;
+  const c = d && d.cancelled; if (!c) return ""; const st = c.status, day = c.to ? fmtDate(c.to) : "";
+  const text = c.src === "me" ? (ro ? "They marked this show as cancelled." : "You marked this show as cancelled. It won't count in your stats.")
+    : st === "moved" ? `Ticketmaster now lists this show on <b class="bone">${esc(day)}</b>.${ro ? "" : " Tickets usually carry over, but check with wherever you bought yours."}`
+    : st === "postponed" ? `Ticketmaster lists this show as postponed.${ro ? "" : " Edit the date once there's a new one."}` : `Ticketmaster lists this show as cancelled.${ro ? "" : " It won't count in your stats. Check with wherever you bought tickets about a refund."}`;
+  return `<div class="sect offbox"><div><b>${offWord(c)}</b><div class="ro">${text}</div></div>
+    ${ro ? "" : `<div class="tagrow">${st === "moved" && c.to ? `<button type="button" class="btn red sm" data-offmove="${esc(c.to)}">Move it to ${esc(day)}</button>` : ""}<button type="button" class="btn sm" data-offkeep>${c.src === "me" ? "It's back on" : st === "moved" ? "Keep my date" : "It's still on"}</button><button type="button" class="btn ghost sm" data-offgone>Remove from my shows</button></div>`}</div>`;
 }
 
 /* ---------- Show chat ----------

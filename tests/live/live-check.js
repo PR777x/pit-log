@@ -41,5 +41,6 @@ let bad = 0; const until = async (label, fn, secs = 40) => { for (let i = 0; i <
   const st = new Map(); for (const d of (await db.collection("catalog").select("status").get()).docs) st.set(d.data().status, (st.get(d.data().status) || 0) + 1); console.log("RESULT catalog statuses: " + JSON.stringify([...st]));
   const mk = await get("catalogMeta/cancelled"); console.log(`RESULT cancelled job last ran: ${mk ? new Date(mk.at).toISOString() + ", " + Object.keys(mk.ids).length + " listings tracked" : "not yet"}`);
   let marked = 0; for (const u of (await db.collection("users").get()).docs) for (const d of (await u.ref.collection("shows").where("date", ">=", today).get()).docs) if (d.data().cancelled) marked++; console.log("RESULT real shows marked off: " + marked);
+  console.log("RESULT cancelled dry run: " + JSON.stringify(await F.N.runCancelled(undefined, { dry: true })));
   if (bad) process.exit(1);
 })();

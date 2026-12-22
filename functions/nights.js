@@ -163,38 +163,55 @@ module.exports = d => {
      no other live listing for the same night and place exists (VIP add-ons and second listings get cancelled on their own). */
   const OFF = { cancelled: "cancelled", canceled: "cancelled", postponed: "postponed" };
   const match = (row, s) => s && s.date === row.date && (row.lineup || []).some(b => (s.lineup || []).some(y => nb(y) === nb(b))) && (!s.venue || sameVenue(row.venue, s.venue));
-  async function runCancelled(today = L.todayET()){
+  // Ticketmaster's "rescheduled": the listing moved to a new date, so it's matched on headliner and place, not date.
+  const movedMatch = (row, s) => s && s.date && s.date !== row.date && !!s.venue && sameVenue(row.venue, s.venue) && nb((row.lineup || [])[0]) === nb((s.lineup || [])[0]) && Math.abs(L.daysBetween(s.date, row.date)) <= 400;
+  // dry: counts what would be marked, changes nothing.
+  async function runCancelled(today = L.todayET(), { dry = false } = {}){
     const mref = db.doc("catalogMeta/cancelled"), md = await mref.get(), done = (md.exists && md.data().ids) || {}, rows = [];
     for (const st of Object.keys(OFF)) rows.push(...(await db.collection("catalog").where("status", "==", st).get()).docs.map(x => ({ id: x.id, ...x.data() })).filter(r => r.date >= today));
+    const moved = (await db.collection("catalog").where("status", "==", "rescheduled").get()).docs.map(x => ({ id: x.id, ...x.data() })).filter(r => r.date >= today && !done["m_" + r.id]);
     const fresh = rows.filter(r => !done[r.id] || done[r.id].s !== OFF[r.status]), back = [];
-    for (const [id, e] of Object.entries(done)) { if (e.d < today) { delete done[id]; continue; } if (rows.some(r => r.id === id)) continue; const c = await db.doc(`catalog/${id}`).get(); if (c.exists && !OFF[c.data().status]) back.push({ id, ...c.data() }); }
-    if (!fresh.length && !back.length) return { marked: 0, back: 0 };
-    const users = await db.collection("users").get(), idx = []; let marked = 0, cleared = 0;
+    for (const [id, e] of Object.entries(done)) { if (id.startsWith("m_")) { if (e.d < today) delete done[id]; continue; } if (e.d < today) { delete done[id]; continue; } if (rows.some(r => r.id === id)) continue; const c = await db.doc(`catalog/${id}`).get(); if (c.exists && !OFF[c.data().status]) back.push({ id, ...c.data() }); }
+    if (!fresh.length && !back.length && !moved.length) return { marked: 0, back: 0 };
+    const users = await db.collection("users").get(), idx = []; let marked = 0, cleared = 0, newDates = 0;
     for (const u of users.docs) { const i = await db.doc(`users/${u.id}/meta/showIndex`).get(); if (i.exists) idx.push([u.id, u.data(), Object.entries(i.data().s || {}).filter(([, s]) => s && s.date >= today)]); }
     for (const r of fresh) {
       const what = OFF[r.status]; done[r.id] = { s: what, d: r.date };
       const hits = idx.flatMap(([uid, user, list]) => list.filter(([, s]) => match(r, s)).map(([sid]) => [uid, user, sid])); if (!hits.length) continue;
       const others = (await db.collection("catalog").where("date", "==", r.date).get()).docs.filter(x => x.id !== r.id).map(x => x.data()).filter(x => !OFF[x.status] && match(r, x)); if (others.length) continue;
+      if (dry) { marked += hits.length; continue; }
       for (const [uid, user, sid] of hits) { if (await setOff(uid, user, sid, { status: what, at: Date.now(), src: "tm", ...(r.url ? { url: r.url } : {}) })) marked++; }
       await chatNote(r, `Ticketmaster lists this show as ${what}.`);
     }
+    for (const r of moved) {
+      done["m_" + r.id] = { s: "moved", d: r.date };
+      for (const [uid, user, list] of idx) for (const [sid, s] of list) {
+        if (!movedMatch(r, s) || list.some(([, o]) => o.date === r.date && sameVenue(o.venue, r.venue))) continue; // already has the new date
+        const still = (await db.collection("catalog").where("date", "==", s.date).get()).docs.map(x => x.data()).some(x => !OFF[x.status] && match(x, s)); if (still) continue; // their date is still on (two nights, or a different run)
+        if (dry) { newDates++; continue; }
+        if (await setOff(uid, user, sid, { status: "moved", to: r.date, at: Date.now(), src: "tm", ...(r.url ? { url: r.url } : {}) })) newDates++;
+      }
+    }
+    if (dry) return { dry: true, marked, newDates, listings: fresh.length, moved: moved.length, back: back.length };
     for (const r of back) { delete done[r.id];
       for (const [uid, user, list] of idx) for (const [sid, s] of list) { if (!match(r, s)) continue; const ref = db.doc(`users/${uid}/shows/${sid}`), x = await ref.get(); if (!x.exists || !x.data().cancelled || x.data().cancelled.src !== "tm") continue;
         await ref.update({ cancelled: FieldValue.delete() }); const show = L.showSummary(x.data(), sid); cleared++;
         await activity(uid, `cancel_${sid}`, { type: "backOn", owner: uid, show }); await pushTo(uid, "cancelled", { title: "Back on 🤘", body: `${line(show)} is listed again.`, url: `./?go=show&o=${encodeURIComponent(uid)}&s=${encodeURIComponent(sid)}`, tag: "cancel-" + sid }, user); }
     }
     await mref.set({ ids: done, at: Date.now() });
-    logger.info(`cancelled shows: ${fresh.length} new listing(s), ${marked} marked, ${cleared} back on`);
-    return { marked, back: cleared, listings: fresh.length };
+    logger.info(`cancelled shows: ${fresh.length} new listing(s), ${marked} marked, ${newDates} moved, ${cleared} back on`);
+    return { marked, newDates, back: cleared, listings: fresh.length };
   }
   async function setOff(uid, user, sid, off){
-    const ref = db.doc(`users/${uid}/shows/${sid}`), d = await ref.get(); if (!d.exists) return false; const s = d.data();
-    if ((s.cancelled && s.cancelled.status === off.status) || s.stillOn === off.status) return false;
-    await ref.update({ cancelled: off }); const show = L.showSummary(s, sid), url = `./?go=show&o=${encodeURIComponent(uid)}&s=${encodeURIComponent(sid)}`;
-    await activity(uid, `cancel_${sid}`, { type: "cancelled", owner: uid, show, status: off.status });
-    await pushTo(uid, "cancelled", { title: `${off.status === "postponed" ? "Postponed" : "Cancelled"}: ${L.lineup(show)[0] || "your show"}`, body: `${L.placeLine(show)}. Check with where you bought tickets about ${off.status === "postponed" ? "the new date" : "a refund"}.`, url, tag: "cancel-" + sid }, user);
-    try { await send(uid, "cancelled", { subject: `${off.status === "postponed" ? "Postponed" : "Cancelled"}: ${L.showLine(show)}`, title: off.status === "postponed" ? "A show you're going to was postponed" : "A show you're going to was cancelled",
-      intro: `Ticketmaster now lists this one as ${off.status}. Check with wherever you bought your tickets about ${off.status === "postponed" ? "the new date or a refund" : "a refund"}.`, body: L.showCard(show), button: { label: "Open the show", url: `${L.SITE}/${url.replace(/^\.\//, "")}` } }); } catch (e) { logger.warn("cancel mail", e.message); }
+    const ref = db.doc(`users/${uid}/shows/${sid}`), d = await ref.get(); if (!d.exists) return false; const s = d.data(), key = off.status === "moved" ? "moved " + off.to : off.status;
+    if ((s.cancelled && s.cancelled.status === off.status && s.cancelled.to === off.to) || s.stillOn === key) return false;
+    await ref.update({ cancelled: off }); const show = L.showSummary(s, sid), url = `./?go=show&o=${encodeURIComponent(uid)}&s=${encodeURIComponent(sid)}`, day = off.to ? L.prettyDate(off.to) : "";
+    const W = { cancelled: { word: "Cancelled", title: "A show you're going to was cancelled", ask: "Check with where you bought tickets about a refund.", intro: "Ticketmaster now lists this one as cancelled. Check with wherever you bought your tickets about a refund." },
+      postponed: { word: "Postponed", title: "A show you're going to was postponed", ask: "Check with where you bought tickets about the new date.", intro: "Ticketmaster now lists this one as postponed. Check with wherever you bought your tickets about the new date or a refund." },
+      moved: { word: "New date", title: "A show you're going to has a new date", ask: `Now ${day}.`, intro: `Ticketmaster now lists this one on <b style="color:#ece4d4">${day}</b>. Tickets usually carry over, but check with wherever you bought yours. Open the show to update your log.` } }[off.status];
+    await activity(uid, `cancel_${sid}`, { type: "cancelled", owner: uid, show, status: off.status, ...(off.to ? { to: off.to } : {}) });
+    await pushTo(uid, "cancelled", { title: `${W.word}: ${L.lineup(show)[0] || "your show"}`, body: `${L.placeLine(show)}. ${W.ask}`, url, tag: "cancel-" + sid }, user);
+    try { await send(uid, "cancelled", { subject: `${W.word}: ${L.showLine(show)}`, title: W.title, intro: W.intro, body: L.showCard(show), button: { label: "Open the show", url: `${L.SITE}/${url.replace(/^\.\//, "")}` } }); } catch (e) { logger.warn("cancel mail", e.message); }
     return true;
   }
   async function chatNote(row, text){ for (const c of (await db.collection("chats").where("date", "==", row.date).get()).docs) if (match(row, c.data())) await sys(c.id, text); }

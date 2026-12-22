@@ -1067,6 +1067,11 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.ok(emails.some(e => e.to[0] === "kA@example.com" && /^Cancelled: Currents/.test(e.subject))); assert.ok(!store.get("users/kB/shows/vip").cancelled, "a second live listing means it's on");
     PUSHES.length = 0; r = await N.runCancelled(); assert.ok(!r.marked && !PUSHES.length, "told once");
     put("catalog/k1", { ...store.get("catalog/k1"), status: "onsale" }); r = await N.runCancelled(); assert.ok(r.back === 1 && !store.get("users/kA/shows/s").cancelled && /Back on/.test(PUSHES[0].data.title), "back on");
+    // Rescheduled: same headliner and place, new date; not when their own date is still listed.
+    put("users/kA/shows/mv", { date: up, lineup: ["Bad Omens"], venue: "Liacouras Center" }); put("users/kB/shows/two", { date: up, lineup: ["Wage War"], venue: "Mann Center" }); await F.rebuildShowIndex("kA"); await F.rebuildShowIndex("kB");
+    const later = L.addDays(up, 60); put("catalog/k5", { date: later, lineup: ["Bad Omens"], venue: "The Liacouras Center", status: "rescheduled" }); put("catalog/k6", { date: L.addDays(up, 1), lineup: ["Wage War"], venue: "Mann Center", status: "rescheduled" }); put("catalog/k7", { date: up, lineup: ["Wage War"], venue: "Mann Center", status: "onsale" });
+    assert.strictEqual((await N.runCancelled(undefined, { dry: true })).newDates, 1); assert.ok(!store.get("users/kA/shows/mv").cancelled, "dry run changes nothing"); PUSHES.length = 0;
+    r = await N.runCancelled(); assert.strictEqual(r.newDates, 1); assert.ok(store.get("users/kA/shows/mv").cancelled.to === later && /^New date: Bad Omens/.test(PUSHES[0].data.title) && !store.get("users/kB/shows/two").cancelled); PUSHES.length = 0; await N.runCancelled(); assert.ok(!PUSHES.length);
     // Marked by hand: crew with the same night are told.
     put("users/kB/shows/same", { date: up, lineup: ["Currents"], venue: "Fillmore" }); await F.rebuildShowIndex("kB"); PUSHES.length = 0; const b = store.get("users/kA/shows/s");
     await write("users/kA/shows/s", b, { ...b, cancelled: { status: "cancelled", src: "me", at: 1 } }); assert.deepStrictEqual(PUSHES.map(m => m.token), ["t-kB"]); assert.ok(!store.get("users/kB/shows/same").cancelled, "their own log isn't touched"); }

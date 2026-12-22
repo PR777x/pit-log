@@ -60,7 +60,7 @@ async function saveExtra(d, extra){
   const key = ME.uid + "__" + d.id; if (extra) loadAsks(key, true); redrawExtra(draft || d);
 }
 document.addEventListener("click", async e => {
-  const t = e.target.closest && e.target.closest("[data-exnew],[data-exoff],[data-exgive],[data-exask],[data-exunask],[data-offgone],[data-offkeep],[data-offmark]"); if (!t || t.closest("#modalRoot") || !draft) return;
+  const t = e.target.closest && e.target.closest("[data-exnew],[data-exoff],[data-exgive],[data-exask],[data-exunask],[data-offgone],[data-offkeep],[data-offmark],[data-offmove]"); if (!t || t.closest("#modalRoot") || !draft) return;
   const d = draft, owner = S.openFriend || ME.uid, key = owner + "__" + d.id;
   try {
     if (t.hasAttribute("data-exnew")) return extraModal();
@@ -70,7 +70,8 @@ document.addEventListener("click", async e => {
     if (t.hasAttribute("data-exunask")) { await deleteDoc(doc(fdb, "ticketAsks", key, "u", ME.uid)); ASKS.set(key, []); redrawExtra(d); return; }
     // Cancelled shows
     if (t.hasAttribute("data-offgone")) { await del(); return; }
-    if (t.hasAttribute("data-offkeep")) { const st = d.cancelled && d.cancelled.status; await updateDoc(myShow(d.id), { cancelled: null, stillOn: st || "cancelled" }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) { o.cancelled = null; o.stillOn = st; } renderSheet(); toast("Got it. It's back on your calendar."); return; }
+    if (t.dataset.offmove) { const patch = { date: t.dataset.offmove, cancelled: null, stillOn: null, ...(d.endDate ? { endDate: "" } : {}) }; t.disabled = true; await updateDoc(myShow(d.id), patch); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) Object.assign(o, patch); renderSheet(); pushShared({ ...d, ...patch }); toast(`Moved to ${fmtDate(patch.date)}`); return; }
+    if (t.hasAttribute("data-offkeep")) { const st = d.cancelled && (d.cancelled.status === "moved" ? "moved " + d.cancelled.to : d.cancelled.status); await updateDoc(myShow(d.id), { cancelled: null, stillOn: st || "cancelled" }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) { o.cancelled = null; o.stillOn = st; } renderSheet(); toast("Got it. It's back on your calendar."); return; }
     if (t.hasAttribute("data-offmark")) {
       if (!t.classList.contains("arm")) { t.classList.add("arm"); t.textContent = "Tap again: it's cancelled"; setTimeout(() => { if (t.isConnected) { t.classList.remove("arm"); t.textContent = "Show cancelled?"; } }, 4000); return; }
       const cancelled = { status: "cancelled", at: Date.now(), src: "me" }; await updateDoc(myShow(d.id), { cancelled }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) o.cancelled = cancelled; renderSheet(); toast("Marked cancelled. Crew with this show will be told.", 3500);
@@ -85,10 +86,14 @@ function extraHome(){
 
 /* ---------- Cancelled and postponed shows ----------
    show.cancelled = { status, at, src: "tm" (Ticketmaster, set by the server) or "me", url }. A cancelled night never counts in stats. */
+const offWord = c => ({ postponed: "Postponed", moved: "New date" })[c && c.status] || "Cancelled";
 function offBox(d, ro){
-  const c = d && d.cancelled; if (!c) return ""; const post = c.status === "postponed";
-  return `<div class="sect offbox"><div><b>${post ? "Postponed" : "Cancelled"}</b><div class="ro">${c.src === "me" ? (ro ? "They marked this show as cancelled." : "You marked this show as cancelled. It won't count in your stats.") : `Ticketmaster lists this show as ${post ? "postponed. Edit the date once there's a new one" : "cancelled. It won't count in your stats"}.`}${!ro ? " Check with wherever you bought tickets about a refund." : ""}</div></div>
-    ${ro ? "" : `<div class="tagrow"><button type="button" class="btn sm" data-offkeep>${c.src === "me" ? "It's back on" : "It's still on"}</button><button type="button" class="btn ghost sm" data-offgone>Remove from my shows</button></div>`}</div>`;
+  const c = d && d.cancelled; if (!c) return ""; const st = c.status, day = c.to ? fmtDate(c.to) : "";
+  const text = c.src === "me" ? (ro ? "They marked this show as cancelled." : "You marked this show as cancelled. It won't count in your stats.")
+    : st === "moved" ? `Ticketmaster now lists this show on <b class="bone">${esc(day)}</b>.${ro ? "" : " Tickets usually carry over, but check with wherever you bought yours."}`
+    : st === "postponed" ? `Ticketmaster lists this show as postponed.${ro ? "" : " Edit the date once there's a new one."}` : `Ticketmaster lists this show as cancelled.${ro ? "" : " It won't count in your stats. Check with wherever you bought tickets about a refund."}`;
+  return `<div class="sect offbox"><div><b>${offWord(c)}</b><div class="ro">${text}</div></div>
+    ${ro ? "" : `<div class="tagrow">${st === "moved" && c.to ? `<button type="button" class="btn red sm" data-offmove="${esc(c.to)}">Move it to ${esc(day)}</button>` : ""}<button type="button" class="btn sm" data-offkeep>${c.src === "me" ? "It's back on" : st === "moved" ? "Keep my date" : "It's still on"}</button><button type="button" class="btn ghost sm" data-offgone>Remove from my shows</button></div>`}</div>`;
 }
 
 /* ---------- Show chat ----------
