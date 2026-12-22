@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "live-check", "venue-search-check", "fetch-fonts", "landing-data"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "name-dupes", "live-check", "venue-search-check", "fetch-fonts", "landing-data"]
         default: "sync-crew-copies"
 
 permissions:
@@ -35,6 +35,25 @@ jobs:
             fs.writeFileSync(process.argv[1], JSON.stringify(JSON.parse(raw)), { mode: 0o600 });
           ' "$RUNNER_TEMP/sa.json"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+      # Reads only. Shows where someone is tagged and also still typed as text under a similar name. Prints totals only.
+      - name: Typed names next to a tag for the same person
+        if: ${{ inputs.task == 'name-dupes' }}
+        working-directory: functions
+        run: |
+          node -e '
+            const { initializeApp } = require("firebase-admin/app"); const { getFirestore } = require("firebase-admin/firestore");
+            initializeApp(); const db = getFirestore("pit-log"); const k = x => String(x || "").toLowerCase().replace(/[^a-z]/g, "");
+            (async () => {
+              const users = (await db.collection("users").get()).docs, by = new Map(users.map(d => [d.id, d.data()])); let shows = 0, free = 0, dupes = 0, logs = 0, bulk = 0, ghost = 0;
+              for (const u of users) { let mine = 0; for (const d of (await u.ref.collection("shows").get()).docs) { const s = d.data(); shows++; if (s.tagBulk) bulk++;
+                const tags = (s.tagged || []).filter(t => t && t.uid && t.name), ww = (s.wentWith || []).filter(Boolean);
+                if (tags.some(t => !ww.some(n => k(n) === k(t.name)))) ghost++;
+                const loose = ww.filter(n => !tags.some(t => String(t.name).toLowerCase() === String(n).toLowerCase())); if (loose.length) free++;
+                if (loose.some(n => tags.some(t => { const p = by.get(t.uid) || {}, a = k(n); return a.length >= 3 && (k(p.handle).includes(a) || k(p.name).includes(a)); }))) { dupes++; mine++; } }
+                if (mine) logs++; }
+              console.log("RESULT", JSON.stringify({ shows, withLooseNames: free, typedBesideOwnTag: dupes, logs, tagNameNotListed: ghost, bulkTagged: bulk }));
+            })().catch(e => { console.log("ERROR", e.message); process.exit(1); });
+          '
       # Copies each person's current name, username and photo onto every crew link they're part of
       # (the copies the app falls back to). Changes only those copy fields; prints counts only.
       - name: Sync crew link copies
