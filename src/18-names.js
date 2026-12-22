@@ -31,13 +31,28 @@ function rankNames(f){
     .sort((a, b) => b.score - a.score || b.n - a.n || a.name.localeCompare(b.name));
 }
 // Tags one person on every show where any of these names is typed. They get one alert for the lot, not one per show.
+// Where they're already tagged under another name, the two entries become one: the typed name stays and carries the tag.
 async function linkNames(names, uid){
   const f = FR[uid]; if (!f || !names.length) return;
-  const rows = []; for (const s of S.shows) { if (tagsOf(s).some(t => t.uid === uid)) continue; const n = crew(s).find(c => !tagFor(s, c) && names.some(x => ieq(x, c))); if (n) rows.push([s, tagsOf(s).concat({ name: n, uid })]); }
-  if (!rows.length) return; rows.sort((a, b) => (b[0].date || "").localeCompare(a[0].date || ""));
-  const past = rows.find(([s]) => s.date <= todayISO) || rows[0], at = Date.now(), old = rows.map(([s]) => [s.id, tagsOf(s)]);
-  const save = async (list, bulk) => { for (let i = 0; i < list.length; i += 400) { const b = writeBatch(fdb); for (const [id, tagged] of list.slice(i, i + 400)) b.update(myShow(id), { tagged, taggedUids: [...new Set(tagged.map(t => t.uid))], ...(bulk && rows.length > 1 ? { tagBulk: { at, uid, n: rows.length, lead: id === past[0].id } } : {}) }); await b.commit(); } };
-  try { await save(rows.map(([s, t]) => [s.id, t]), true); toastUndo(`Tagged @${f.handle} on ${rows.length} show${rows.length === 1 ? "" : "s"}`, async () => { await save(old, false); toast("Tags taken off"); }); } catch (e) { handleWriteErr(e); }
+  const rows = [];
+  for (const s of S.shows) {
+    const hit = crew(s).filter(c => !tagFor(s, c) && names.some(x => ieq(x, c))); if (!hit.length) continue;
+    const n = hit[0], was = tagsOf(s).filter(t => t.uid === uid), drop = [...was.map(t => t.name), ...hit.slice(1)];
+    rows.push({ s, fresh: !was.length, now: { tagged: tagsOf(s).filter(t => t.uid !== uid).concat({ name: n, uid }), ...(drop.length ? { wentWith: crew(s).filter(c => c === n || !drop.some(d => ieq(d, c))) } : {}) },
+      old: { tagged: tagsOf(s), ...(drop.length ? { wentWith: crew(s) } : {}) } });
+  }
+  if (!rows.length) { toast("Those names are already matched"); return; }
+  const fresh = rows.filter(r => r.fresh).sort((a, b) => (b.s.date || "").localeCompare(a.s.date || "")), lead = fresh.find(r => r.s.date <= todayISO) || fresh[0], at = Date.now();
+  const save = async (k, bulk) => { for (let i = 0; i < rows.length; i += 400) { const b = writeBatch(fdb); for (const r of rows.slice(i, i + 400)) b.update(myShow(r.s.id), { ...r[k], taggedUids: [...new Set(r[k].tagged.map(t => t.uid))], ...(bulk && r.fresh && fresh.length > 1 ? { tagBulk: { at, uid, n: fresh.length, lead: r === lead } } : {}) }); await b.commit(); } };
+  const redraw = () => { if (S.tab === "settings" && S.setSec === "crewnames") renderSettings(); };
+  try { await save("now", true); redraw();
+    toastUndo(`Matched ${names.map(n => `"${n}"`).join(", ")} to @${f.handle} on ${rows.length} show${rows.length === 1 ? "" : "s"}`, async () => { await save("old", false); redraw(); toast("Match undone"); }); } catch (e) { handleWriteErr(e); }
+}
+// The name already typed on a show that's clearly this person, so tagging them uses it instead of listing them twice.
+function typedNameFor(f, names, tags){
+  const free = names.filter(n => !tags.some(t => ieq(t.name, n))), others = friendList().filter(o => o.uid !== f.uid);
+  const best = free.map(n => ({ n, v: nameScore(f, n) })).filter(x => x.v >= .7 && (x.v === 1 || !others.some(o => nameScore(o, x.n) >= x.v))).sort((a, b) => b.v - a.v)[0];
+  return best ? best.n : "";
 }
 let NAMEQ = { asked: null, t: 0 };
 const NAMES_FROM = Date.UTC(2026, 11, 22, 12); // crew added before this existed aren't asked about; Settings → Crew names in your log looks back
@@ -64,13 +79,13 @@ function nameModal(f, opts){
   const list = rankNames(f), likely = list.filter(e => e.score >= NAME_LIKELY), rest = list.filter(e => e.score < NAME_LIKELY), root = $("#modalRoot");
   const row = (e, on) => `<label class="wcheck"><input type="checkbox" value="${esc(e.name)}" ${on ? "checked" : ""}><span>${esc(e.name)} <span class="ro">· ${e.n} show${e.n === 1 ? "" : "s"}</span></span></label>`;
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Is this someone in your log?"><div class="mbox namebox">
-    <div class="nmhead">${avatar(f.photo, f.name || f.handle)}<div><h3>Is ${esc(firstName(f))} already in your log?</h3><div class="ro">@${esc(f.handle)}${walk ? "" : " just joined your crew"}. Tick any names you've typed that are really them, and those shows get tagged.</div></div></div>
+    <div class="nmhead">${avatar(f.photo, f.name || f.handle)}<div><h3>Is ${esc(firstName(f))} already in your log?</h3><div class="ro">${walk ? "" : `@${esc(f.handle)} just joined your crew. `}Tick any names you've typed that are really them, and those shows get tagged.</div></div></div>
     <div class="nmlist">${likely.length ? `<div class="lbl">Most likely</div>${likely.map((e, i) => row(e, i === 0 && e.score >= .85)).join("")}` : ""}
     ${rest.length ? `<div class="lbl">${likely.length ? "Other names" : "Names in your log"}</div>${rest.map(e => row(e, false)).join("")}` : ""}</div>
     ${walk && walk.left ? `<div class="ro">${walk.left} more after this. <button type="button" class="linkbtn" data-nmstop>Stop here</button></div>` : ""}<div class="mbtns"><button type="button" class="btn ghost" data-nmno>None of these</button><button type="button" class="btn red" data-nmgo></button></div></div></div>`;
   const go = root.querySelector("[data-nmgo]"), picked = () => [...root.querySelectorAll(".nmlist input:checked")].map(i => i.value);
   const paint = () => { const n = picked(); go.disabled = !n.length; go.textContent = n.length ? "That's them" : "Tick a name"; }; paint(); root.onchange = paint;
-  const done = () => { root.innerHTML = ""; root.onclick = root.onchange = null; nameAsked(f.uid); askNamesSoon(5000); if (walk) { if (S.tab === "settings") renderSettings(); } };
+  const done = () => { root.innerHTML = ""; root.onclick = root.onchange = null; nameAsked(f.uid); askNamesSoon(5000); };
   root.onclick = async e => { const b = e.target.closest("button"); if (!b) return;
     if (b.hasAttribute("data-nmstop")) { root.innerHTML = ""; root.onclick = root.onchange = null; return; }
     if (b.hasAttribute("data-nmno")) { done(); if (walk) walk.next(); else toast("Got it. You can link names later from their profile.", 3000); }

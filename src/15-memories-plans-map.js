@@ -114,7 +114,7 @@ function dupInbox(){
 async function dupTag(id){
   const s = S.shows.find(x => x.id === id); if (!s) return; const fl = sameNightCrew(s); if (!fl.length) return;
   const tagged = tagsOf(s).slice(), ww = crew(s).slice();
-  for (const f of fl) { const nm = firstName(f); if (!tagged.some(t => t.uid === f.uid)) tagged.push({ name: nm, uid: f.uid }); if (!ww.some(x => ieq(x, nm))) ww.push(nm); }
+  for (const f of fl) { if (tagged.some(t => t.uid === f.uid)) continue; const nm = typedNameFor(f, ww, tagged) || firstName(f); tagged.push({ name: nm, uid: f.uid }); if (!ww.some(x => ieq(x, nm))) ww.push(nm); }
   const patch = { tagged, taggedUids: [...new Set(tagged.map(t => t.uid))], wentWith: ww };
   try { await updateDoc(myShow(id), patch); Object.assign(s, patch); if (draft && draft.id === id) { Object.assign(draft, patch); renderSheet(); }
     toast(`Tagged ${dupNames(fl)}`); if (S.tab === "inbox" && !S.open) renderInbox(); }
@@ -320,8 +320,8 @@ function togetherTagRow(theirs, f){
 }
 async function tagOne(id, uid, quiet){
   const s = S.shows.find(x => x.id === id), f = friendList().find(x => x.uid === uid); if (!s || !f) return;
-  const tagged = tagsOf(s).slice(), ww = crew(s).slice(), nm = firstName(f);
-  if (!tagged.some(t => t.uid === uid)) tagged.push({ name: nm, uid }); if (!ww.some(x => ieq(x, nm))) ww.push(nm);
+  const tagged = tagsOf(s).slice(), ww = crew(s).slice();
+  if (!tagged.some(t => t.uid === uid)) { const nm = typedNameFor(f, ww, tagged) || firstName(f); tagged.push({ name: nm, uid }); if (!ww.some(x => ieq(x, nm))) ww.push(nm); }
   const patch = { tagged, taggedUids: [...new Set(tagged.map(t => t.uid))], wentWith: ww };
   try { await updateDoc(myShow(id), patch); Object.assign(s, patch); if (!quiet) toast(`Tagged @${f.handle}`); if (S.tab === "crew") renderCrew(); }
   catch (e) { handleWriteErr(e); }

@@ -239,7 +239,7 @@ function toggleTag(uid){
     draft.wentWith = names.filter(n => !gone.includes(n.toLowerCase()));
     draft.tagged = tags.filter(t => t.uid !== uid);
   } else {
-    let name = names.find(n => nameMatches(f, n) && !tagFor(draft, n));
+    let name = names.find(n => nameMatches(f, n) && !tagFor(draft, n)) || typedNameFor(f, names, tags);
     if (!name) { name = firstName(f); if (names.some(n => ieq(n, name))) name = f.name || f.handle; draft.wentWith = names.concat(name); }
     draft.tagged = tags.concat({ name, uid });
   }
