@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "fetch-fonts", "landing-data"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "fetch-fonts", "landing-data"]
         default: "sync-crew-copies"
 
 permissions:
@@ -247,6 +247,36 @@ jobs:
               for (const d of us.docs) { const u = d.data(); if ((u.bucket || []).length) bucket++; if (u.home && (u.home.zip || u.home.state)) area++; }
               const pl = await db.collection("plans").get().catch(() => ({ size: 0 })); const ints = await db.collection("interests").get().catch(() => ({ size: 0 }));
               console.log(`users docs ${us.size} | bucket list ${bucket} | area set ${area} | whos-in plans ${pl.size} | interested docs ${ints.size}`); })().catch(e => { console.error(e.stack || e.message); process.exit(1); });'
+      # How much the social features are used. Totals only: no names, usernames, message text or ids.
+      - name: Social features check
+        if: ${{ inputs.task == 'social-check' }}
+        working-directory: functions
+        run: |
+          node -e '
+            const F = require("./index.js"); const db = require("firebase-admin/firestore").getFirestore("pit-log");
+            (async () => {
+              const today = new Date().toISOString().slice(0, 10), d30 = Date.now() - 30 * 864e5, ms = x => x && x.toMillis ? x.toMillis() : Number(x) || 0;
+              const us = (await db.collection("users").get()).docs, req = (await db.collection("friendRequests").get()).docs.map(d => d.data());
+              const acc = req.filter(r => r.status === "accepted"), deg = {}; for (const r of acc) for (const u of [r.from, r.to]) deg[u] = (deg[u] || 0) + 1;
+              const adj = {}; for (const r of acc) { (adj[r.from] = adj[r.from] || new Set()).add(r.to); (adj[r.to] = adj[r.to] || new Set()).add(r.from); }
+              const seen = new Set(), comps = []; for (const u of Object.keys(adj)) { if (seen.has(u)) continue; const q = [u]; let n = 0; seen.add(u); while (q.length) { const x = q.pop(); n++; for (const y of adj[x]) if (!seen.has(y)) { seen.add(y); q.push(y); } } comps.push(n); }
+              console.log(`RESULT crew links ${acc.length} | pending ${req.filter(r => r.status === "pending").length} | family links ${acc.filter(r => r.family === "active").length} | crew sizes ${Object.values(deg).sort((a, b) => b - a).join(",")} | connected groups ${comps.sort((a, b) => b - a).join(",")} | links with family set while not accepted ${req.filter(r => r.family && r.status !== "accepted").length}`);
+              const cm = await db.collectionGroup("c").get().catch(e => ({ docs: [], e: e.message })), lk = await db.collectionGroup("u").get().catch(e => ({ docs: [], e: e.message }));
+              const c = cm.docs.filter(d => d.ref.path.startsWith("showComments/")).map(d => ({ ...d.data(), k: d.ref.parent.parent.id })), l = lk.docs.filter(d => d.ref.path.startsWith("showLikes/")).map(d => d.data());
+              const th = {}; for (const x of c) (th[x.k] = th[x.k] || []).push(x);
+              console.log(`RESULT comments ${c.length} (30d ${c.filter(x => ms(x.at) > d30).length}) by ${new Set(c.map(x => x.uid)).size} people on ${Object.keys(th).length} shows | threads with 2+ people ${Object.values(th).filter(t => new Set(t.map(x => x.uid)).size > 1).length} | longest thread ${Math.max(0, ...Object.values(th).map(t => t.length))} | likes ${l.length} (30d ${l.filter(x => ms(x.at) > d30).length}) by ${new Set(l.map(x => x.uid)).size}${cm.e ? " ERR " + cm.e : ""}`);
+              let up = 0, upPeople = 0, qty = 0, tix = 0, tixP = 0, tagged = 0, top5 = 0, interested = 0, intP = 0, foll = 0, hideUp = 0, custom = 0; const upBy = {}, act = {}, dates = {};
+              for (const d of us) { const u = d.data(); if ((u.interested || []).length) { interested += u.interested.length; intP++; } if ((u.follows || u.follow || []).length) foll++;
+                const st = u.settings || {}; if (st.upcoming && st.upcoming !== "public" && st.upcoming !== "crew") hideUp++; if (Object.keys(st).length) custom++;
+                const sh = (await d.ref.collection("shows").get()).docs.map(x => x.data()); let n = 0; for (const s of sh) { if ((s.taggedUids || []).length) tagged++; if (s.date >= today) { n++; if (Number(s.ticketQty) > 0) qty++; (dates[s.date + "|" + String((s.lineup || [])[0]).toLowerCase()] = dates[s.date + "|" + String((s.lineup || [])[0]).toLowerCase()] || new Set()).add(d.id); } } up += n; if (n) upPeople++;
+                const pv = (await d.ref.collection("private").get()).docs.filter(x => x.id.startsWith("tix_") && ((x.data().files || x.data().items || x.data().tickets || []).length || x.data().from)).length; tix += pv; if (pv) tixP++;
+                if ((await d.ref.collection("lists").doc("top5").get()).exists) top5++;
+                for (const a of (await d.ref.collection("activity").get()).docs) act[a.data().type] = (act[a.data().type] || 0) + 1; }
+              console.log(`RESULT upcoming shows ${up} by ${upPeople} people | with ticket count entered ${qty} | saved ticket info ${tix} by ${tixP} | upcoming nights in 2+ logs ${Object.values(dates).filter(s => s.size > 1).length} | shows with tags ${tagged} | top 5 saved ${top5} | interested marks ${interested} by ${intP} | following bands ${foll} | upcoming hidden from crew ${hideUp} | changed any setting ${custom}`);
+              console.log("RESULT activity items: " + Object.entries(act).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + " " + v).join(" | "));
+              const keys = {}; for (const d of us) for (const k of Object.keys(d.data())) keys[k] = (keys[k] || 0) + 1; console.log("RESULT user doc fields: " + Object.entries(keys).map(([k, v]) => k + " " + v).join(", "));
+              console.log(`RESULT plans ${(await db.collection("plans").get()).size} | reports ${(await db.collection("reports").get()).size} | open error docs ${(await db.collection("errors").get()).size} | pushes registered ${(await db.collectionGroup("push").get()).size}`);
+            })().catch(e => { console.log("RESULT ERROR", e.message); process.exit(1); });'
       # Downloads the app's fonts (Open Font License) from npm so the site can serve them itself.
       - name: Fetch fonts
         if: ${{ inputs.task == 'fetch-fonts' }}
