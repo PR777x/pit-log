@@ -81,7 +81,10 @@ const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { 
   await yes("member sets the plan line", updateDoc(doc(as("bob"), "chats/c1"), { pin: { text: "Doors 6", by: "bob", at: serverTimestamp() } })); await no("member adds people directly", updateDoc(doc(as("bob"), "chats/c1"), { members: ["ann", "bob", "sam"] }));
   await no("non-member sets the plan line", updateDoc(doc(as("fay"), "chats/c1"), { pin: { text: "x", by: "fay", at: serverTimestamp() } })); await no("creating a chat directly", setDoc(doc(as("sam"), "chats/c2"), { members: ["sam", "ann"] }));
   await yes("reporting a message", addDoc(collection(as("bob"), "reports"), { by: "bob", target: "ann", reason: "Spam", note: "", at: 1, path: "chats/c1/m/m2" })); await no("reading reports", getDocs(collection(as("bob"), "reports")));
-  /* MORE */
+  // Only the owner reads full shows, the full index and the whole profile doc; crew read the profile doc and trimmed copies.
+  for (const who of ["bob", "fay", "sam"]) { await no(`${who} reads a full show`, getDoc(doc(as(who), S))); await no(`${who} lists full shows`, getDocs(collection(as(who), "users/ann/shows"))); await no(`${who} reads the full index`, getDoc(doc(as(who), "users/ann/meta/showIndex"))); }
+  await yes("crew reads the profile doc", getDoc(doc(as("bob"), "users/ann"))); await no("stranger reads the profile doc", getDoc(doc(as("sam"), "users/ann"))); await no("pending request reads the profile doc", getDoc(doc(as("pip"), "users/ann"))); await no("listing all profiles", getDocs(collection(as("bob"), "users")));
+  await yes("family can still link a show they can't read", updateDoc(doc(as("fay"), S), { linkId: "L9" }));
   await env.cleanup();
   if (bad.length) { console.log(bad.join("\n")); console.log(`${bad.length} of ${n} rules checks failed`); process.exit(1); }
   console.log(`All ${n} rules checks passed.`);

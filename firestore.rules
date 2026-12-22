@@ -26,7 +26,8 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if signedIn();
+      // Your crew only. Everyone else sees the small card at profiles/{uid}.
+      allow read: if signedIn() && (me() == uid || friends(me(), uid));
       // Suspension is set only by the server (moderation); a suspended account can't edit its profile.
       allow create: if signedIn() && me() == uid && !('suspended' in request.resource.data) && !('suspendedAt' in request.resource.data);
       allow update: if signedIn() && me() == uid && resource.data.get('suspended', false) != true
@@ -81,12 +82,13 @@ service cloud.firestore {
         allow update: if signedIn() && me() == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       }
 
-      // Short index of every show (written by the server); readable by the same people who can read the shows.
+      // Short indexes of every show (written by the server): the full one for the owner, crewIndex (trimmed) for their crew.
       match /meta/{docId} {
-        allow read: if signedIn() && (me() == uid || friends(me(), uid));
+        allow read: if signedIn() && (me() == uid || (docId == 'crewIndex' && friends(me(), uid)));
       }
+      // The full shows, with everything on them: only their owner. Crew read crewShows, Crew Family famShows (above).
       match /shows/{showId} {
-        allow read: if signedIn() && (me() == uid || friends(me(), uid));
+        allow read: if signedIn() && me() == uid;
         allow delete: if signedIn() && me() == uid;
         allow create, update: if signedIn() && me() == uid && verifiedOk();
         // Crew Family: add shows to each other's log, and sync the shared fields
