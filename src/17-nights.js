@@ -209,15 +209,15 @@ function chatPeople(fresh){
 }
 
 /* ---------- Your first shows ----------
-   New here: name up to three bands you've seen, tick the nights you were there (near you first), done. Runs once after
+   New here: name a band or two you've seen (up to three, with the venue if you remember it), tick the nights you were there (near you first), done. Runs once after
    sign-up, and from Get started. Nights come from setlist.fm through the same search as Discover → Past shows. */
-const FIRST = { step: 0, names: ["", "", ""], bands: [], sel: new Map(), all: new Set(), added: 0 };
-function openFirst(){ $("#modalRoot").innerHTML = ""; Object.assign(FIRST, { step: 0, names: ["", "", ""], bands: [], sel: new Map(), all: new Set(), added: 0 }); S.tab = "first"; renderTab(); window.scrollTo(0, 0); trackScreen("first"); }
+const FIRST = { step: 0, names: ["", "", ""], venues: ["", "", ""], bands: [], sel: new Map(), all: new Set(), added: 0 };
+function openFirst(){ $("#modalRoot").innerHTML = ""; Object.assign(FIRST, { step: 0, names: ["", "", ""], venues: ["", "", ""], bands: [], sel: new Map(), all: new Set(), added: 0 }); S.tab = "first"; renderTab(); window.scrollTo(0, 0); trackScreen("first"); }
 const firstNear = x => { const st = homeState(); return !!st && nearStates(st, (S.home || {}).radius || 100).includes((String(x.city || "").match(/, ([A-Z]{2})$/) || [])[1]); };
 function renderFirst(){
   const F = FIRST, view = $("#view");
-  if (F.step === 0) { view.innerHTML = `<div class="first"><span class="lbl">Step 1 of 2</span><h2 class="hh2">Name three bands you've seen live</h2><div class="ro">We'll find their shows${homeState() ? " near you" : ""} and you tick the nights you were there. One is fine too.</div>
-      <form id="firstForm" autocomplete="off">${F.names.map((n, i) => `<input class="search" data-fband="${i}" value="${esc(n)}" maxlength="80" placeholder="${["The last band you saw", "One you've seen more than once", "Your first show ever"][i]}" aria-label="Band ${i + 1}">`).join("")}
+  if (F.step === 0) { view.innerHTML = `<div class="first"><span class="lbl">Step 1 of 2</span><h2 class="hh2">Name a band or two you've seen live</h2><div class="ro">We'll find their shows${homeState() ? " near you" : ""} and you tick the nights you were there. Remember the venue? Add it and we'll go straight to that show.</div>
+      <form id="firstForm" autocomplete="off">${F.names.map((n, i) => `<div class="fpair"><input class="search" data-fband="${i}" value="${esc(n)}" maxlength="80" placeholder="${["A band you've seen", "Another one (optional)", "One more (optional)"][i]}" aria-label="Band ${i + 1}"><input class="search" data-fvenue="${i}" value="${esc(F.venues[i])}" maxlength="80" placeholder="Venue, if you remember" aria-label="Venue for band ${i + 1}, if you remember"></div>`).join("")}
       <button class="btn red" type="submit">Find my shows</button></form><div class="tagrow"><button type="button" class="linkbtn" data-fmanual>Add one by hand</button><button type="button" class="linkbtn" data-fskip>Skip for now</button></div></div>`; return; }
   if (F.step === 1) {
     const row = (x, bi) => { const k = pselKey(x), on = F.sel.has(k), p = parse(x.date), have = S.shows.some(o => sameShow(o, { date: x.date, venue: x.venue, lineup: [x.artist] }));
@@ -225,32 +225,39 @@ function renderFirst(){
     view.innerHTML = `<div class="first"><span class="lbl">Step 2 of 2</span><h2 class="hh2">Which nights were you there?</h2>${F.bands.map((b, bi) => {
       if (b.loading && !b.shows.length) return `<section class="sect"><h3>${esc(b.name)}</h3><div class="ro">Looking up their shows…</div></section>`;
       if (b.err) return `<section class="sect"><h3>${esc(b.name)}</h3><div class="ro">${esc(b.err)}</div><button type="button" class="btn sm" data-fretry="${bi}">Try again</button></section>`;
-      const near = b.shows.filter(firstNear), far = b.shows.filter(x => !firstNear(x)), open = F.all.has(bi) || !near.length, old = b.shows.length ? parse(b.shows[b.shows.length - 1].date) : null;
+      const near = b.shows.filter(firstNear), far = b.shows.filter(x => !firstNear(x)), open = F.all.has(bi) || !near.length || !!b.at, old = b.shows.length ? parse(b.shows[b.shows.length - 1].date) : null;
       return `<section class="sect"><h3>${esc(b.name)}</h3>${!b.shows.length ? `<div class="ro">setlist.fm doesn't have shows for this name. Check the spelling, or add it by hand later.</div>` : ""}
+        ${b.at ? `<div class="ro">Shows at “${esc(b.at)}”</div>` : b.missed ? `<div class="ro">No shows listed at “${esc(b.missed)}”. Here are their recent ones.</div>` : ""}
         ${near.length ? `<div class="lbl">Near you</div>${near.map(x => row(x, bi)).join("")}` : b.shows.length && homeState() ? `<div class="ro">None near you in their recent shows.</div>` : ""}
         ${far.length ? (open ? `${near.length ? `<div class="lbl">Everywhere else</div>` : ""}${far.map(x => row(x, bi)).join("")}` : `<button type="button" class="linkbtn" data-fall="${bi}">Show ${far.length} more from other places</button>`) : ""}
+        ${b.at ? `<button type="button" class="btn sm ghost" data-fwide="${bi}" ${b.loading ? "disabled" : ""}>${b.loading ? "Looking…" : "Not these? See all their shows"}</button>` : ""}
         ${b.more ? `<button type="button" class="btn sm ghost" data-fmore="${bi}" ${b.loading ? "disabled" : ""}>${b.loading ? "Digging…" : `Older shows${old ? ` (before ${MONTHS[old.m - 1]} ${old.y})` : ""}`}</button>` : ""}</section>`; }).join("")}
       <div class="firstbar"><button type="button" class="btn ghost" data-fback>Back</button><button type="button" class="btn red" data-fadd ${F.sel.size && !F.adding ? "" : "disabled"}>${F.adding ? "Adding…" : F.sel.size ? `Add ${F.sel.size} show${F.sel.size > 1 ? "s" : ""}` : "Tick a night"}</button></div><button type="button" class="linkbtn" data-fskip>None of these</button></div>`; return; }
   const past = S.shows.filter(countsAsShow), bands = counts(past.flatMap(counted)).length, ven = counts(past.map(s => s.venue || "")).filter(v => v.name).length;
   view.innerHTML = `<div class="first done"><h2 class="hh2">That's a start 🤘</h2><div class="kpis"><span class="kpi"><b class="num">${past.length}</b><span>shows</span></span><span class="kpi"><b class="num">${bands}</b><span>bands seen</span></span><span class="kpi"><b class="num">${ven}</b><span>venues</span></span></div>
-    <button type="button" class="fscopt" data-fagain><b>Add three more bands</b><span class="ro">Same thing again. It adds up fast.</span></button><button type="button" class="fscopt" data-fcrew><b>Find your crew</b><span class="ro">See who was at the same shows, and who's going next.</span></button><button type="button" class="fscopt" data-frate><b>Rate your latest one</b><span class="ro">Skulls for the show, bars for the pit.</span></button>
+    <button type="button" class="fscopt" data-fagain><b>Add more bands</b><span class="ro">Same thing again. It adds up fast.</span></button><button type="button" class="fscopt" data-fcrew><b>Find your crew</b><span class="ro">See who was at the same shows, and who's going next.</span></button><button type="button" class="fscopt" data-frate><b>Rate your latest one</b><span class="ro">Skulls for the show, bars for the pit.</span></button>
     <button type="button" class="btn ghost" data-fskip>Go to Home</button></div>`;
 }
 async function firstLoad(bi){
   const b = FIRST.bands[bi]; if (!b || b.loading) return; b.loading = true; b.err = ""; if (S.tab === "first") renderFirst();
-  try { const r = await callAccount("pastShows", { ...(b.mbid ? { mbid: b.mbid } : {}), artist: b.name, year: "", page: (b.page || 0) + 1 }); b.page = (b.page || 0) + 1; b.mbid = r.mbid || b.mbid; if (r.artist) b.name = r.artist; b.shows.push(...(r.shows || []).filter(x => x.date <= todayISO)); b.more = !!r.more; }
+  try {
+    if (b.venue) { const r = await callAccount("pastShows", { artist: b.name, venue: b.venue }), hits = (r.shows || []).filter(x => x.date <= todayISO); b.mbid = r.mbid || ""; if (r.artist) b.name = r.artist; b[hits.length ? "at" : "missed"] = b.venue; b.venue = ""; b.shows = hits; }
+    if (!b.at) { const r = await callAccount("pastShows", { ...(b.mbid ? { mbid: b.mbid } : {}), artist: b.name, year: "", page: (b.page || 0) + 1 }); b.page = (b.page || 0) + 1; b.mbid = r.mbid || b.mbid; if (r.artist) b.name = r.artist; b.shows.push(...(r.shows || []).filter(x => x.date <= todayISO)); b.more = !!r.more; } }
   catch (e) { b.err = /busy/.test(e.message) ? "setlist.fm is busy right now. Give it a minute." : "Couldn't look this one up."; }
   b.loading = false; if (S.tab === "first" && FIRST.step === 1) renderFirst();
 }
 document.addEventListener("submit", e => { if (e.target.id !== "firstForm") return; e.preventDefault(); const F = FIRST;
-  F.names = [...document.querySelectorAll("[data-fband]")].map(i => i.value.trim()); const names = F.names.filter((n, i, a) => n && a.findIndex(x => normBand(x) === normBand(n)) === i); if (!names.length) { toast("Name at least one band"); return; }
-  F.bands = names.map(n => ({ name: n, shows: [], page: 0, more: false })); F.sel = new Map(); F.all = new Set(); F.step = 1; renderFirst(); window.scrollTo(0, 0); (async () => { for (let i = 0; i < F.bands.length; i++) await firstLoad(i); })(); });
+  F.names = [...document.querySelectorAll("[data-fband]")].map(i => i.value.trim()); F.venues = [...document.querySelectorAll("[data-fvenue]")].map(i => i.value.trim());
+  const picks = F.names.map((name, i) => ({ name, venue: F.venues[i] })).filter((x, i, a) => x.name && a.findIndex(y => normBand(y.name) === normBand(x.name) && y.venue.toLowerCase() === x.venue.toLowerCase()) === i);
+  if (!picks.length) { toast("Name at least one band"); return; }
+  F.bands = picks.map(x => ({ ...x, shows: [], page: 0, more: false })); F.sel = new Map(); F.all = new Set(); F.step = 1; renderFirst(); window.scrollTo(0, 0); (async () => { for (let i = 0; i < F.bands.length; i++) await firstLoad(i); })(); });
 document.addEventListener("click", async e => {
-  const t = e.target.closest && e.target.closest("[data-fnight],[data-fall],[data-fmore],[data-fretry],[data-fback],[data-fadd],[data-fskip],[data-fmanual],[data-fagain],[data-fcrew],[data-frate],[data-first]"); if (!t) return; const F = FIRST, keep = window.scrollY;
+  const t = e.target.closest && e.target.closest("[data-fnight],[data-fall],[data-fmore],[data-fwide],[data-fretry],[data-fback],[data-fadd],[data-fskip],[data-fmanual],[data-fagain],[data-fcrew],[data-frate],[data-first]"); if (!t) return; const F = FIRST, keep = window.scrollY;
   if (t.hasAttribute("data-first")) return openFirst();
   if (t.closest("#modalRoot") || S.tab !== "first") return;
   if (t.dataset.fnight) { const i = t.dataset.fnight.indexOf("|"), b = F.bands[Number(t.dataset.fnight.slice(0, i))], k = t.dataset.fnight.slice(i + 1), x = b && b.shows.find(y => pselKey(y) === k); if (!x) return; F.sel.has(k) ? F.sel.delete(k) : F.sel.set(k, x); renderFirst(); window.scrollTo(0, keep); }
   else if (t.dataset.fall) { F.all.add(Number(t.dataset.fall)); renderFirst(); window.scrollTo(0, keep); }
+  else if (t.dataset.fwide) { const b = F.bands[Number(t.dataset.fwide)]; if (!b || b.loading) return; b.at = ""; b.shows = []; F.all.add(Number(t.dataset.fwide)); firstLoad(Number(t.dataset.fwide)); }
   else if (t.dataset.fmore || t.dataset.fretry) { firstLoad(Number(t.dataset.fmore || t.dataset.fretry)); window.scrollTo(0, keep); }
   else if (t.hasAttribute("data-fback")) { F.step = 0; renderFirst(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-fagain")) { openFirst(); }

@@ -81,6 +81,18 @@ function mapPast(x){
     city: [c.name, c.stateCode || (c.country || {}).code].filter(Boolean).join(", "), country: (c.country || {}).code || "",
     tour: (x.tour || {}).name || "", songs, url: x.url || "" };
 }
+// A band's shows at a place someone remembers: the venue by name first, then the same words as a city.
+async function pastAt(key, { artist, mbid, venue }, fetchImpl, pause = ms => new Promise(r => setTimeout(r, ms))){
+  for (const field of ["venueName", "cityName"]) {
+    const shows = []; let total = 0;
+    for (let p = 1; p <= 2; p++) {
+      const j = await get(key, `/search/setlists?artistMbid=${mbid}&${field}=${encodeURIComponent(venue)}&p=${p}`, fetchImpl); if (!j) break;
+      total = j.total || 0; shows.push(...(j.setlist || []).map(mapPast).filter(s => s.date)); if (p * (j.itemsPerPage || 20) >= total) break; await pause(550);
+    }
+    if (shows.length) return { artist, mbid, venue, shows: shows.sort((a, b) => b.date.localeCompare(a.date)), total, more: false };
+  }
+  return { artist, mbid, venue, shows: [], total: 0, more: false };
+}
 // One "page" here = up to 3 setlist.fm pages (60 shows), newest first.
 async function pastShows(key, { artist, mbid, year, page = 1 }, fetchImpl, pause = ms => new Promise(r => setTimeout(r, ms))){
   if (!mbid) {
@@ -305,4 +317,4 @@ async function findVenue(key, name, city, fetchImpl){
   const list = ((j && j.venue) || []).filter(v => vk(v.name) === vk(name));
   return list.find(v => cityName && String((v.city || {}).name || "").toLowerCase() === cityName) || (cityName ? null : list[0]) || null;
 }
-module.exports = { findVenue, onCall, DAILY, cleanTours, mergeTours, tourKey, deepStart, deepPages, deepTours, deepResult, bandTours, nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };
+module.exports = { pastAt, findVenue, onCall, DAILY, cleanTours, mergeTours, tourKey, deepStart, deepPages, deepTours, deepResult, bandTours, nightMatch, nearbySetlists, recentSetlists, cachedSetlist, normKey, findSetlist, attended, mapSetlist, pastShows, pastNight, findArtist, mapPast };

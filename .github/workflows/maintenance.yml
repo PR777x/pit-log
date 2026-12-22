@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "live-check", "fetch-fonts", "landing-data"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "live-check", "venue-search-check", "fetch-fonts", "landing-data"]
         default: "sync-crew-copies"
 
 permissions:
@@ -303,6 +303,18 @@ jobs:
       - name: Live check
         if: ${{ inputs.task == 'live-check' }}
         run: node tests/live/live-check.js
+      # How setlist.fm answers a band + venue search (full name, part of it, no "the", a city, a typo). Counts only.
+      - name: Venue search check
+        if: ${{ inputs.task == 'venue-search-check' }}
+        working-directory: functions
+        env:
+          SL_KEY: ${{ secrets.SETLISTFM_API_KEY }}
+        run: |
+          node -e '
+            const S = require("./setlists");
+            (async () => { const a = await S.findArtist(process.env.SL_KEY, "Metallica");
+              for (const v of ["The Fillmore", "fillmore", "Lincoln Financial Field", "lincoln financial", "wells fargo", "Philadelphia", "Lincon Finacial"]) { const r = await S.pastAt(process.env.SL_KEY, { artist: a.name, mbid: a.mbid, venue: v }); console.log(`RESULT ${v}: ${r.total} shows, ` + [...new Set(r.shows.map(x => x.venue + " / " + x.city))].slice(0, 4).join("; ")); }
+            })().catch(e => { console.log("RESULT ERROR", e.message); process.exit(1); });'
       # Downloads the app's fonts (Open Font License) from npm so the site can serve them itself.
       - name: Fetch fonts
         if: ${{ inputs.task == 'fetch-fonts' }}

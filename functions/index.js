@@ -739,9 +739,10 @@ async function cachedPast(key, body){
     if (c && c.exists && Date.now() - c.data().at < 30 * 864e5) { mbid = c.data().mbid; artist = c.data().name || artist; }
     else if (k.length > 2) { const a = await S.findArtist(key, artist); if (!a) return { artist, mbid: "", shows: [], more: false, total: 0 }; mbid = a.mbid; artist = a.name; await db.doc(`pastCache/${k}`).set({ mbid, name: a.name, at: Date.now() }); }
   }
-  const ref = db.doc(`pastCache/${mbid}_${year}_${page}`), c = await ref.get();
+  const venue = String(body.venue || "").trim().slice(0, 80), vkey = venue.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").slice(0, 60);
+  const ref = db.doc(vkey ? `pastCache/${mbid}_at_${vkey}` : `pastCache/${mbid}_${year}_${page}`), c = await ref.get();
   if (c.exists && Date.now() - c.data().at < 3 * 864e5) return JSON.parse(c.data().data);
-  const out = await S.pastShows(key, { artist, mbid, year, page });
+  const out = vkey ? await S.pastAt(key, { artist, mbid, venue }) : await S.pastShows(key, { artist, mbid, year, page });
   await ref.set({ at: Date.now(), rule: TOUR_RULE, data: JSON.stringify(out) });
   return out;
 }

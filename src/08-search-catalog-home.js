@@ -405,7 +405,7 @@ function wrappedCard(){
 function firstShowChoice(){
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Log your shows"><div class="mbox fsc">
     <h3>Log your shows</h3>
-    ${FEAT.setlist !== false ? `<button class="fscopt" data-first><b>Name three bands you've seen</b><span class="ro">We find their shows near you, you tick the nights you were there. Takes a minute.</span></button>` : ""}
+    ${FEAT.setlist !== false ? `<button class="fscopt" data-first><b>Name a band or two you've seen</b><span class="ro">We find their shows near you, you tick the nights you were there. Takes a minute.</span></button>` : ""}
     <button class="fscopt" data-backfill><b>Search past shows</b><span class="ro">Look up any band by year or tour and add lots of nights at once. Full bill and setlist included.</span></button>
     <button class="fscopt" data-newshow><b>Add one show</b><span class="ro">Past or upcoming, filled in by hand or from a tour listing.</span></button>
     ${FEAT.setlist !== false ? `<button class="fscopt" data-bfimport><b>Import from setlist.fm</b><span class="ro">If you already mark shows you attended on setlist.fm.</span></button>` : ""}

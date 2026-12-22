@@ -1656,3 +1656,6 @@ body[data-tab="chat"] .wrap{padding-bottom:0}body[data-tab="chat"] #view{padding
 .chdots{background:none;border:0;color:var(--ash);font-size:18px;line-height:1;padding:8px;min-width:34px;cursor:pointer}
 .sect h3.crewhd{justify-content:flex-start}.sect h3.crewhd .iwrap{margin-left:auto}
 @media (max-width:759px){body[data-tab="chat"] .toast{bottom:calc(158px + env(safe-area-inset-bottom,0px))}}
+.fpair{display:grid;gap:6px;padding-bottom:10px;border-bottom:1px solid var(--iron)}.fpair:last-of-type{border-bottom:0}
+#firstForm .fpair [data-fvenue]{font-size:16px;padding:10px 14px}
+@media (min-width:600px){.fpair{grid-template-columns:1fr 1fr}}

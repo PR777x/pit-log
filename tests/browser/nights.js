@@ -43,7 +43,9 @@ require('./run.js')(async (p, shot) => {
   assert.ok(await p.evaluate(() => Object.entries(window.__STORE).some(([k, v]) => k.startsWith('users/me/shows/') && (v.lineup || [])[0] === 'Basement Band' && v.ticketUrl === '')), 'only web links are kept'); await back();
   // First shows.
   await p.click('#navHome'); await w(300); await p.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-first', ''); document.body.appendChild(b); b.click(); b.remove(); }); await p.waitForSelector('#firstForm'); await shot('nights-first1');
-  await p.fill('[data-fband="0"]', 'Varials'); await p.fill('[data-fband="1"]', 'Polaris'); await p.click('#firstForm [type=submit]'); await p.waitForFunction(() => document.querySelectorAll('[data-fnight]').length >= 3, null, { timeout: 8000 });
+  await p.fill('[data-fband="0"]', 'Varials'); await p.fill('[data-fvenue="0"]', 'union'); await p.click('#firstForm [type=submit]'); await p.waitForSelector('[data-fwide]'); assert.strictEqual(await p.locator('[data-fnight]').count(), 1, 'only the night at that venue'); await shot('nights-first-venue');
+  await p.click('[data-fwide]'); await p.waitForFunction(() => document.querySelectorAll('[data-fnight]').length === 2); await p.click('[data-fback]'); assert.strictEqual(await p.inputValue('[data-fvenue="0"]'), 'union'); await p.fill('[data-fvenue="0"]', 'nowhere'); await p.fill('[data-fband="1"]', 'Polaris'); await p.click('#firstForm [type=submit]'); await p.waitForFunction(() => document.querySelectorAll('[data-fnight]').length >= 3, null, { timeout: 8000 });
+  assert.ok(/No shows listed at “nowhere”/.test(await p.textContent('.first')), 'falls back to recent shows');
   await p.click('[data-fnight] >> nth=0'); await p.click('[data-fnight] >> nth=1'); assert.ok(/Add 2 shows/.test(await p.textContent('[data-fadd]'))); await shot('nights-first2'); await fits('first shows'); await p.click('[data-fadd]'); await p.waitForSelector('.first.done', { timeout: 8000 }); await shot('nights-first3');
   assert.ok(await p.evaluate(() => Object.values(window.__STORE).filter(v => v && v.source === 'setlist.fm').length >= 2), 'nights added');
   // Settings rows.

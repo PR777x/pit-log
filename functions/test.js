@@ -448,6 +448,10 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
   assert.strictEqual(past.shows[1].tour, "Pain Tour"); assert.strictEqual(past.shows[0].venueId, "3bd6bc5c"); assert.strictEqual(past.shows[0].city, "Philadelphia, PA");
   const yr20 = await SL.pastShows("k", { mbid: "aaaaaaaa-1111-2222-3333-444444444444", artist: "Varials", year: "2019" }, fake20, async () => {});
   assert.ok(urls20.some(u => u.includes("artistMbid=aaaaaaaa-1111-2222-3333-444444444444&year=2019")), "year search uses the setlist search");
+  { const urls = [], one = { id: "v", eventDate: "12-03-2019", artist: { name: "Varials" }, venue: { name: "The Foundry", city: { name: "Philadelphia", stateCode: "PA" } } };
+    const f = async u => { urls.push(u); return { ok: true, status: u.includes("cityName=Philly") || u.includes("venueName=The%20Foundry") ? 200 : 404, json: async () => ({ itemsPerPage: 20, total: 1, setlist: [one] }) }; };
+    assert.strictEqual((await SL.pastAt("k", { mbid: "m", venue: "The Foundry" }, f, async () => {})).shows[0].venue, "The Foundry"); assert.strictEqual(urls.length, 1, "a venue match needs one call");
+    assert.strictEqual((await SL.pastAt("k", { mbid: "m", venue: "Philly" }, f, async () => {})).shows.length, 1, "falls back to a city"); assert.strictEqual((await SL.pastAt("k", { mbid: "m", venue: "Nope" }, f, async () => {})).shows.length, 0); }
   const night = await SL.pastNight("k", { venueId: "3bd6bc5c", date: "2019-03-12" }, fake20);
   assert.deepStrictEqual(night.bands, ["Knocked Loose", "Varials"], "longest set first"); assert.strictEqual(night.tour, "Spring Tour"); assert.deepStrictEqual(night.songs.Varials, ["A", "B"]);
   await assert.rejects(SL.pastNight("k", { venueId: "x/../", date: "2019-03-12" }, fake20));
