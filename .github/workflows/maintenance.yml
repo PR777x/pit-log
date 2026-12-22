@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "fetch-fonts", "landing-data"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "live-check", "fetch-fonts", "landing-data"]
         default: "sync-crew-copies"
 
 permissions:
@@ -299,6 +299,10 @@ jobs:
           node -e '
             const F = require("./index.js");
             (async () => { const r = await F.crewCopiesBackfill({ force: true, limit: 5000 }); console.log("RESULT " + JSON.stringify(r)); console.log("RESULT check " + JSON.stringify(await F.crewCopiesCheck())); })().catch(e => { console.log("RESULT ERROR", e.message); process.exit(1); });'
+      # Uses throwaway accounts to check that the deployed functions really do their part, then deletes them.
+      - name: Live check
+        if: ${{ inputs.task == 'live-check' }}
+        run: node tests/live/live-check.js
       # Downloads the app's fonts (Open Font License) from npm so the site can serve them itself.
       - name: Fetch fonts
         if: ${{ inputs.task == 'fetch-fonts' }}
