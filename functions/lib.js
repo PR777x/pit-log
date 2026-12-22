@@ -77,7 +77,15 @@ const showCard = (s, note) => `<div style="border:1px solid #3a2f30;background:#
 <div style="font-size:13px;color:#a2958d;margin-top:2px">${esc(placeLine(s))}</div>${note ? `<div style="font-size:13px;color:#7f9a5a;margin-top:4px">${esc(note)}</div>` : ""}</div>`;
 
 // Digest: group queued items by friend so a big import reads as one line, not 30.
-function buildDigest({ items, reminders, today, onsale = [] }){
+const H2 = (t, c = "#e0313a") => `<h2 style="font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:${c};margin:18px 0 8px">${t}</h2>`;
+// Spare tickets and show chats (daily digest and Sunday recap).
+function nightNews(items){
+  const out = [], ex = items.filter(i => ["extra", "extraAsk", "extraYours"].includes(i.type)), chats = items.filter(i => i.type === "chat");
+  if (ex.length) out.push(H2("Extra tickets", "#c9762f") + ex.slice(0, 6).map(i => showCard(i.show, i.type === "extra" ? `@${i.fromHandle} has ${i.n || 1} extra ticket${i.n > 1 ? "s" : ""}${i.text ? `: “${i.text}”` : ""}` : i.type === "extraAsk" ? `@${i.fromHandle} wants your extra ticket` : `@${i.fromHandle} is giving you their extra ticket`)).join(""));
+  if (chats.length) out.push(H2("Show chats", "#7f9a5a") + chats.slice(0, 6).map(i => showCard(i.show, `${i.n > 1 ? `${i.n} new messages. ` : ""}@${i.fromHandle}: “${String(i.text || "").slice(0, 120)}”`)).join(""));
+  return { html: out, ex, chats };
+}
+function buildDigest({ items, reminders, today, onsale = [], after = [] }){
   const sections = [];
   // Crew requests and Crew Family news lead the email.
   const reqs = items.filter(i => i.type === "request"), fam = items.filter(i => i.type === "familyInvite");
@@ -95,6 +103,8 @@ function buildDigest({ items, reminders, today, onsale = [] }){
     sections.push(`<h2 style="font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#e0313a;margin:${sections.length ? "18px" : "0"} 0 8px">${reminders.length > 1 ? `Your week ahead: ${reminders.length} shows` : "Coming up for you"}</h2>` +
       reminders.map(r => showCard(r.show, r.days === 1 ? "Tomorrow" : `In ${r.days} days`)).join(""));
   }
+  const news = nightNews(items); sections.push(...news.html);
+  if (after.length) sections.push(H2("How was last night?") + after.slice(0, 3).map(x => showCard(x.show, x.photos ? "Rate it and add your photos while it's fresh" : "Rate it while it's fresh")).join(""));
   if (onsale.length) {
     sections.push(`<h2 style="font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#c9762f;margin:${sections.length ? "18px" : "0"} 0 8px">Tickets on sale</h2>` +
       onsale.map(o => `<div style="border:1px solid #3a2f30;background:#0e0b0c;padding:10px 12px;margin:0 0 8px"><div style="font-size:16px;font-weight:bold;color:#ece4d4">${esc(o.name)}</div>` +
@@ -110,7 +120,7 @@ function buildDigest({ items, reminders, today, onsale = [] }){
   const comments = items.filter(i => i.type === "comment");
   if (comments.length) {
     sections.push(`<h2 style="font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#7f9a5a;margin:${sections.length ? "18px" : "0"} 0 8px">New comments</h2>` +
-      comments.slice(0, 8).map(i => showCard(i.show, `@${i.fromHandle}: “${String(i.text || "").slice(0, 140)}”`)).join("") + (comments.length > 8 ? `<p style="margin:0 0 8px;font-size:13px;color:#a2958d">and ${comments.length - 8} more</p>` : ""));
+      comments.slice(0, 8).map(i => showCard(i.show, `@${i.fromHandle}${i.reply ? " replied" : ""}: “${String(i.text || "").slice(0, 140)}”`)).join("") + (comments.length > 8 ? `<p style="margin:0 0 8px;font-size:13px;color:#a2958d">and ${comments.length - 8} more</p>` : ""));
   }
   const together = items.filter(i => i.type === "together");
   if (together.length) {
@@ -143,6 +153,9 @@ function buildDigest({ items, reminders, today, onsale = [] }){
   if (acc.length) bits.push(`${acc.length} accepted`);
   if (famOk.length) bits.push("Crew Family linked");
   if (reminders.length) bits.push(`${reminders.length} show${reminders.length > 1 ? "s" : ""} coming up`);
+  if (after.length) bits.push("last night's show to rate");
+  if (news.ex.length) bits.push(`${news.ex.length} about extra tickets`);
+  if (news.chats.length) bits.push(`${news.chats.length} show chat${news.chats.length > 1 ? "s" : ""}`);
   if (onsale.length) bits.push(`${onsale.length} going on sale`);
   if (comments.length) bits.push(`${comments.length} comment${comments.length > 1 ? "s" : ""}`);
   if (likes.length) bits.push(`${likes.length} 🤘`);
@@ -150,8 +163,11 @@ function buildDigest({ items, reminders, today, onsale = [] }){
   if (tagged.length) bits.push(`${tagged.length} tag${tagged.length > 1 ? "s" : ""}`);
   if (added.length) bits.push(`${added.length} new from your crew`);
   const crewNews = reqs.length + fam.length + acc.length + famOk.length;
-  const subject = onsale.length && !reqs.length && !fam.length ? `Tickets on sale ${onsale[0].when}: ${onsale[0].name}`
-    : comments.length && !reqs.length && !fam.length && !tagged.length && !added.length && !together.length ? `@${comments[0].fromHandle} commented on ${showLine(comments[0].show)}`
+  const first = news.ex[0], onlyNight = !reqs.length && !fam.length && !tagged.length && !added.length && !together.length && !comments.length && !reminders.length && !onsale.length;
+  const subject = first && !reqs.length && !fam.length ? (first.type === "extra" ? `@${first.fromHandle} has an extra ticket: ${showLine(first.show)}` : first.type === "extraAsk" ? `@${first.fromHandle} wants your extra ticket` : `@${first.fromHandle}'s extra ticket is yours: ${showLine(first.show)}`)
+    : onlyNight && after.length ? `How was ${showLine(after[0].show)}?` : onlyNight && news.chats.length ? `New in your ${showLine(news.chats[0].show)} chat`
+    : onsale.length && !reqs.length && !fam.length ? `Tickets on sale ${onsale[0].when}: ${onsale[0].name}`
+    : comments.length && !reqs.length && !fam.length && !tagged.length && !added.length && !together.length ? `@${comments[0].fromHandle} ${comments[0].reply ? "replied" : "commented"} on ${showLine(comments[0].show)}`
     : reqs.length ? `@${reqs[0].fromHandle}${reqs.length > 1 ? ` and ${reqs.length - 1} more` : ""} want${reqs.length > 1 ? "" : "s"} you in their crew`
     : fam.length ? `@${fam[0].fromHandle} invited you to Crew Family`
     : acc.length && !tagged.length && !added.length && !together.length ? `@${acc[0].fromHandle} accepted your crew request`
@@ -172,6 +188,7 @@ function buildRecap({ requests, upcoming, crewUpcoming, items, announced = [], b
   const H = (t, c) => `<h2 style="font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:${c};margin:18px 0 8px">${t}</h2>`;
   const parts = [];
   if (requests > 0) parts.push(`<div style="border:1px solid #c8141e;background:#1d1012;padding:12px 14px;margin:0 0 8px;font-size:15px;color:#ece4d4"><b>${requests} open crew request${requests > 1 ? "s" : ""}</b> waiting for you on the Crew tab.</div>`);
+  parts.push(...nightNews(items).html);
   if (upcoming.length) parts.push(H(`Your upcoming shows (${upcoming.length})`, "#e0313a") +
     upcoming.slice(0, 12).map(u => showCard(u.show, u.crew.length ? `Crew going too: ${u.crew.map(h => "@" + h).join(", ")}` : "")).join("") +
     (upcoming.length > 12 ? `<p style="margin:0 0 8px;font-size:13px;color:#a2958d">and ${upcoming.length - 12} more</p>` : ""));

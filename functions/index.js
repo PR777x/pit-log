@@ -22,11 +22,14 @@ const S = require("./setlists");
 const A = require("./artists");
 const MB = require("./merchbabes");
 const PV = require("./privacy");
+const Nights = require("./nights");
 
 initializeApp();
 const DB_ID = "pit-log";
 const db = getFirestore(DB_ID);
 const CC = PV(db, FieldValue, s => showIndexEntry(s)); // trimmed copies of shows for crew, profile cards, block lists
+const N = Nights({ db, FieldValue, CC, logger, userDoc: u => userDoc(u), friendsOf: u => friendsOf(u), relation: (a, b) => relation(a, b), activity: (...a) => activity(...a), pushTo: (...a) => pushTo(...a), queue: (...a) => queue(...a),
+  cooldownOk: (...a) => cooldownOk(...a), handleOf: u => handleOf(u), nameOf: u => nameOf(u), underCap: (...a) => underCap(...a), send: (...a) => send(...a) });
 /* setlist.fm allowance: one counter per UTC day (setlist.fm's own day), fed by every call any feature makes. */
 const utcDay = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
 const SL_DEEP_CAP = 1100; // deep pulls stop here, leaving the rest of the 1,440 for everyone's setlists and band pages
@@ -177,7 +180,7 @@ async function suggestPeople(uid, { now = Date.now(), fresh = false } = {}){
 module.exports.suggestPeople = suggestPeople;
 
 /* ---------- sending ---------- */
-const KIND_PREF = { requests: "emailRequests", tags: "emailTags", digest: "emailDigest", weekly: "emailWeekly", news: "emailNews" };
+const KIND_PREF = { requests: "emailRequests", tags: "emailTags", digest: "emailDigest", weekly: "emailWeekly", news: "emailNews", cancelled: "emailReminders" };
 async function send(uid, kind, { subject, title, intro, body, button }){
   const user = await userDoc(uid); if (!user) return false;
   const p = L.prefs(user);
@@ -200,7 +203,7 @@ const handleOf = u => (u && u.handle) || "someone";
 /* ---------- Phone notifications (web push through Firebase Cloud Messaging) ----------
    Each phone that turned notifications on has a token at users/{uid}/push/{id}. Every kind can be switched off
    in Settings; 🤘 likes start off. Tokens the phone has dropped are cleaned up when a send fails. */
-const PUSH_PREF = { news: "pushNews", posters: "pushPosters", requests: "pushRequests", tags: "pushTags", comments: "pushComments", likes: "pushLikes", reminders: "pushReminders", onsale: "pushOnsale", announce: "pushAnnounce", plans: "pushPlans", memories: "pushMemories" };
+const PUSH_PREF = { news: "pushNews", posters: "pushPosters", requests: "pushRequests", tags: "pushTags", comments: "pushComments", likes: "pushLikes", reminders: "pushReminders", onsale: "pushOnsale", announce: "pushAnnounce", plans: "pushPlans", memories: "pushMemories", after: "pushAfter", tickets: "pushTickets", chat: "pushChat", cancelled: "pushCancelled" };
 const PUSH_OFF_BY_DEFAULT = new Set(["pushLikes"]);
 let messaging = null;
 const pushPrefOn = (u, kind) => { const k = PUSH_PREF[kind], v = ((u && u.settings) || {})[k]; return v ? v === "on" : !PUSH_OFF_BY_DEFAULT.has(k); };
@@ -359,6 +362,10 @@ exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}"
   }
 
 
+  // Spare tickets offered to the crew, and shows someone marked cancelled themselves.
+  try { await N.onExtra(uid, showId, before, after, owner); } catch (e) { logger.error("extra tickets", e); }
+  try { await N.onMarkedOff(uid, showId, before, after, owner); } catch (e) { logger.error("marked cancelled", e); }
+
   // Tour poster added or replaced: offer it to crew members who logged the same tour without one.
   const purl = x => (x && x.poster && (x.poster.url || x.poster)) || "";
   if (purl(after) && purl(after) !== purl(before)) { try { await posterOffers(uid, showId, after, owner); } catch (e) { logger.error("poster offers", e); } }
@@ -408,18 +415,22 @@ async function runDigest(now = new Date(), { hourly = false } = {}){
     // Skip shows that were deleted since, and anything listed twice.
     const items = [], seen = new Set();
     for (const d of inbox.docs) {
-      const it = d.data(), key = `${it.type}|${it.from}|${it.show && it.show.id}`;
+      const it = d.data(), key = `${it.type}|${it.from}|${(it.show && it.show.id) || it.chat || ""}`;
       if (seen.has(key)) continue; seen.add(key);
-      if (it.show && it.show.id && !(await db.doc(`users/${it.owner || it.from}/shows/${it.show.id}`).get()).exists) continue;
+      if (it.show && it.show.id) { const sd = await db.doc(`users/${it.owner || it.from}/shows/${it.show.id}`).get(); if (!sd.exists) continue;
+        if (it.type === "extra" && !(Number((sd.data().extra || {}).n) > 0)) continue; } // already taken
       items.push(it);
     }
+    items.splice(0, items.length, ...await N.unreadChats(u.id, items));
+    // The morning after: last night's shows still waiting on a rating.
+    const after = p.emailReminders !== "off" ? (await N.lastNight(u.id, L.addDays(today, -1))).filter(x => x.rate) : [];
     const reminders = [];
     const md = await db.doc(`mail/${u.id}`).get(), recapToday = md.exists && (md.data() || {}).recapDay === today;
     // Reminders go out when a show is 7 days or 1 day away; that email then lists EVERY show
     // logged for the next 7 days, so nothing in the week is missed (and no daily repeats).
     if (p.emailReminders !== "off" && !recapToday) {
       const s = await db.collection(`users/${u.id}/shows`).where("date", ">=", L.addDays(today, 1)).where("date", "<=", L.addDays(today, 7)).get();
-      const week = s.docs.map(d => ({ days: L.daysBetween(today, d.data().date), show: L.showSummary(d.data(), d.id) })).sort((a, b) => a.days - b.days || a.show.date.localeCompare(b.show.date));
+      const week = s.docs.filter(d => !d.data().cancelled).map(d => ({ days: L.daysBetween(today, d.data().date), show: L.showSummary(d.data(), d.id) })).sort((a, b) => a.days - b.days || a.show.date.localeCompare(b.show.date));
       if (week.some(r => r.days === 1 || r.days === 7)) reminders.push(...week);
     }
     // "Interested" tours going on sale today or tomorrow (once each).
@@ -432,17 +443,17 @@ async function runDigest(now = new Date(), { hourly = false } = {}){
       onsale.push({ k: it.k, name: it.n, url: it.u || "", when, time: `${(od.hour % 12) || 12}${od.hour < 12 ? " AM" : " PM"}` });
     }
     // 🤘s ride along with a digest that's going out anyway; on their own they wait (up to a week).
-    if (items.length && items.every(x => x.type === "like") && !reminders.length && !onsale.length) {
+    if (items.length && items.every(x => x.type === "like") && !reminders.length && !onsale.length && !after.length) {
       const old = inbox.docs.filter(d => { const t = d.data().at; return t && t.toMillis && now.getTime() - t.toMillis() > 7 * 864e5; });
       if (old.length) { const b = db.batch(); old.forEach(d => b.delete(d.ref)); await b.commit(); }
       continue;
     }
-    if (!items.length && !reminders.length && !onsale.length) { // nothing new: no email, just tidy the queue
+    if (!items.length && !reminders.length && !onsale.length && !after.length) { // nothing new: no email, just tidy the queue
       if (inbox.docs.length) { const b = db.batch(); inbox.docs.forEach(d => b.delete(d.ref)); await b.commit(); }
       continue;
     }
-    const dg = L.buildDigest({ items, reminders, today, onsale });
-    const ok = await send(u.id, "digest", { subject: dg.subject, title: items.length ? (p.emailDigest === "weekly" ? "Your crew this week" : "Your crew today") : "Show reminder",
+    const dg = L.buildDigest({ items, reminders, today, onsale, after });
+    const ok = await send(u.id, "digest", { subject: dg.subject, title: items.length ? (p.emailDigest === "weekly" ? "Your crew this week" : "Your crew today") : after.length && !reminders.length ? "How was last night?" : "Show reminder",
       intro: L.esc(dg.summary), body: dg.body, button: { label: "Open Pit Log", url: L.SITE } });
     if (ok && inbox.docs.length) { const b = db.batch(); inbox.docs.forEach(d => b.delete(d.ref)); await b.commit(); }
     if (ok && onsale.length) await db.doc(`mail/${u.id}`).set({ saleSent: Object.fromEntries(onsale.map(o => [o.k, today])) }, { merge: true });
@@ -469,7 +480,7 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
       db.collection("friendRequests").where("to", "==", uid).where("family", "==", "pending").get()]);
     const requests = reqs.docs.length + [...famA.docs, ...famB.docs].filter(d => d.data().familyBy && d.data().familyBy !== uid).length;
     const allMine = (await db.collection(`users/${uid}/shows`).get()).docs.map(d => ({ id: d.id, ...d.data() }));
-    const mine = allMine.filter(s => s.date && s.date >= today && s.date <= horizon).sort((a, b) => a.date.localeCompare(b.date));
+    const mine = allMine.filter(s => s.date && !s.cancelled && s.date >= today && s.date <= horizon).sort((a, b) => a.date.localeCompare(b.date));
     // Just announced (this week) for bands this person has logged, minus shows they already have.
     // ...and for bands on their bucket list (bands they want to see), which come first.
     const myBands = new Set(allMine.flatMap(s => s.date >= today ? L.lineup(s) : L.counted(s)).map(C.normBand).filter(Boolean));
@@ -511,7 +522,7 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
     for (const f of await friendsOf(uid)) {
       const fu = await userDoc(f.uid); if (!fu) continue;
       if (!L.canSee(fu.settings || {}, "upcoming", f.family)) continue; // they keep upcoming shows private from you
-      const theirs = (await db.collection(`users/${f.uid}/shows`).get()).docs.map(d => d.data()).filter(s => s.date && s.date >= today && s.date <= crewHorizon);
+      const theirs = (await db.collection(`users/${f.uid}/shows`).get()).docs.map(d => d.data()).filter(s => s.date && !s.cancelled && s.date >= today && s.date <= crewHorizon);
       const other = [];
       for (const s of theirs) {
         const m = upcoming.find(x => L.sameShow(x.raw, s));
@@ -522,6 +533,7 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
     const inbox = p.emailDigest === "off" ? { docs: [] } : await db.collection(`users/${uid}/inbox`).where("sent", "==", false).limit(200).get();
     const items = [];
     for (const d of inbox.docs) { const it = d.data(); if (it.show && it.show.id && !(await db.doc(`users/${it.owner || it.from}/shows/${it.show.id}`).get()).exists) continue; items.push(it); }
+    items.splice(0, items.length, ...await N.unreadChats(uid, items));
     const rc = L.buildRecap({ requests, upcoming, crewUpcoming, items, announced, bucketOnSale, today });
     if (rc.empty) continue; // nothing at all to say: no email
     const ok = await send(uid, "weekly", { subject: rc.subject, title: "Your week on Pit Log", intro: L.esc(rc.summary), body: rc.body, button: { label: "Open Pit Log", url: L.SITE } });
@@ -610,7 +622,7 @@ async function runCatalog({ apiKey, now = new Date(), fetchImpl, pause, states, 
   } finally { await lock.set({ until: 0 }); }
 }
 // Hourly: each run picks up the states not refreshed yet today (most days they are all done by about 4 AM ET; later runs just catch any that failed).
-exports.refreshCatalog = onSchedule({ schedule: "17 * * * *", timeZone: "America/New_York", secrets: [TICKETMASTER_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, () => runCatalog());
+exports.refreshCatalog = onSchedule({ schedule: "17 * * * *", timeZone: "America/New_York", secrets: [TICKETMASTER_API_KEY, RESEND_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, async () => { await runCatalog(); try { await N.runCancelled(); } catch (e) { logger.error("cancelled shows", e); } });
 // Someone set their area: if that state hasn't been refreshed today, fetch it now (about 10–30 seconds).
 async function areaFetch(stIn){
   const st = String(stIn || "").toUpperCase(); if (!C.ALL_STATES.includes(st)) return { error: "unknown state" };
@@ -698,8 +710,9 @@ async function deleteAccount(uid){
   await wipe(db.collection(`users/${uid}/lists`));
   for (const c of ["crewShows", "famShows", "crewTags", "blocks", "meta"]) await wipe(db.collection(`users/${uid}/${c}`));
   await db.doc(`profiles/${uid}`).delete().catch(() => {});
+  await N.dropPerson(uid).catch(e => logger.warn("chats", e.message));
   // Comments and 🤘s: theirs on other people's shows, and everyone's on theirs.
-  for (const [group, root] of [["c", "showComments/"], ["u", "showLikes/"]]) {
+  for (const [group, root] of [["c", "showComments/"], ["u", "showLikes/"], ["u", "ticketAsks/"]]) {
     const all = (await db.collectionGroup(group).get()).docs.filter(d => d.ref.path.startsWith(root) && (d.ref.path.startsWith(`${root}${uid}__`) || (d.data() || {}).uid === uid));
     for (let i = 0; i < all.length; i += 400) { const b = db.batch(); all.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
   }
@@ -794,6 +807,9 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
       await db.doc("admin/handled").set({ items: { [k]: b.undo ? FieldValue.delete() : Date.now() } }, { merge: true }); return res.json({ ok: true }); } }
   if (action === "adminReports") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminReports()); }
   if (action === "adminAct") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminAct(req.body || {}, uid)); }
+  if (action === "chatOpen") return res.json(await N.chatOpen(uid, req.body || {}));
+  if (action === "chatAdd") return res.json(await N.chatAdd(uid, req.body || {}));
+  if (action === "chatLeave") return res.json(await N.chatLeave(uid, req.body || {}));
   if (action === "tagAnswer") return res.json(await tagAnswer(uid, req.body || {}));
   if (action === "tourRequest") return res.json(await tourRequest(uid, req.body || {}));
   if (action === "areaFetch") return res.json(await areaFetch((req.body || {}).state));
@@ -889,12 +905,15 @@ async function mailSupport(subject, html){
   if (!res.ok) logger.error("support mail failed", res.status, await res.text());
   return res.ok;
 }
+const REPORT_PATH = /^(showComments\/[^/]+\/c|chats\/[^/]+\/m)\/[^/]+$/;
 exports.onReport = onDocumentCreated({ document: "reports/{id}", database: DB_ID, secrets: [RESEND_API_KEY] }, async event => {
   const r = event.data && event.data.data(); if (!r) return;
   if (!(await underCap(r.by, "reports"))) return event.data.ref.delete();
   const by = await userDoc(r.by), target = await userDoc(r.target);
+  // A reported comment or chat message: keep what it said (read from the message itself, not from the report).
+  let quote = ""; if (REPORT_PATH.test(String(r.path || ""))) { const m = await db.doc(r.path).get(); if (m.exists && m.data().uid === r.target) { quote = String(m.data().text || "").slice(0, 500); await event.data.ref.set({ quote }, { merge: true }); } }
   await mailSupport(`Report: @${handleOf(target)} (${r.reason || "no reason"})`,
-    `<p><b>@${L.esc(handleOf(by))}</b> (${L.esc(r.by)}) reported <b>@${L.esc(handleOf(target))}</b> (${L.esc(r.target)}).</p><p>Reason: ${L.esc(r.reason || "")}</p><p>${L.esc(r.note || "")}</p>`);
+    `${quote ? `<p>What they wrote: <b>“${L.esc(quote)}”</b></p>` : ""}<p><b>@${L.esc(handleOf(by))}</b> (${L.esc(r.by)}) reported <b>@${L.esc(handleOf(target))}</b> (${L.esc(r.target)}).</p><p>Reason: ${L.esc(r.reason || "")}</p><p>${L.esc(r.note || "")}</p>`);
 });
 /* 🤘 and comments on someone's top 5 of the year (key owner__top5-2026): an Activity item and a phone alert, no email.
    Only when the owner's list for that year exists. */
@@ -917,15 +936,30 @@ exports.onComment = onDocumentCreated({ document: "showComments/{key}/c/{id}", d
   const c = event.data && event.data.data(); if (!c) return;
   if (c.uid && !(await underCap(c.uid, "comments"))) return event.data.ref.delete();
   const [owner, showId] = String(event.params.key).split("__");
-  if (!owner || !showId || c.uid === owner) return;
-  if (TOP5_KEY.test(showId)) return top5Social(owner, showId, c.uid, "comment", event.params.id, c.text);
+  if (!owner || !showId) return;
+  const key = event.params.key;
+  if (TOP5_KEY.test(showId)) { const y = showId.slice(5), ou = await userDoc(owner); if (!ou) return;
+    if (c.uid !== owner) await top5Social(owner, showId, c.uid, "comment", event.params.id, c.text);
+    return N.threadReplies({ key, owner, from: c.uid, text: c.text, show: { id: showId, date: "", lineup: [`Top 5 of ${y}`], venue: "", city: "", coHead: false }, url: `./?go=top5&y=${y}&o=${encodeURIComponent(owner)}`, visible: fam => PV.ok(ou.settings, "ratings", fam) }); }
   const show = await db.doc(`users/${owner}/shows/${showId}`).get(); if (!show.exists) return;
   const ou = await userDoc(owner); if (!ou) return;
+  await N.threadReplies({ key, owner, from: c.uid, text: c.text, show: L.showSummary(show.data(), showId), url: `./?go=show&o=${owner}&s=${showId}`, visible: fam => !!PV.crewCopy(show.data(), ou.settings, fam, L.todayET()) });
+  if (c.uid === owner) return;
   const by = await userDoc(c.uid);
   await activity(owner, `cmt_${event.params.id}`, { type: "comment", from: c.uid, owner, fromHandle: handleOf(by), fromName: nameOf(by), show: L.showSummary(show.data(), showId), text: String(c.text || "").slice(0, 300) });
   await pushTo(owner, "comments", { title: `@${handleOf(by)} commented`, body: `${String(c.text || "").slice(0, 140)} · ${L.showLine(L.showSummary(show.data(), showId))}`, url: `./?go=show&o=${owner}&s=${showId}`, tag: "cmt-" + showId }, ou);
   if (L.prefs(ou).emailDigest === "off") return;
   await db.collection(`users/${owner}/inbox`).add({ type: "comment", from: c.uid, owner, fromHandle: handleOf(by), show: L.showSummary(show.data(), showId), text: String(c.text || "").slice(0, 300), sent: false, at: FieldValue.serverTimestamp() });
+});
+// Someone in your crew wants the spare ticket you offered.
+exports.onTicketAsk = onDocumentCreated({ document: "ticketAsks/{key}/u/{uid}", database: DB_ID }, async event => {
+  if (!(await underCap(event.params.uid, "asks"))) return event.data.ref.delete();
+  await N.onAsk(event.params.key, event.params.uid);
+});
+exports.onChatMessage = onDocumentCreated({ document: "chats/{id}/m/{mid}", database: DB_ID }, async event => {
+  const m = event.data && event.data.data(); if (!m || m.sys) return;
+  if (!(await underCap(m.uid, "msgs"))) return event.data.ref.delete();
+  await N.onChatMsg(event.params.id, m);
 });
 // 🤘 on someone's show: queued for their digest (never sends an email on its own).
 exports.onLike = onDocumentCreated({ document: "showLikes/{key}/u/{uid}", database: DB_ID }, async event => {
@@ -958,7 +992,7 @@ async function runPushHourly(now = new Date()){
     const d = u.data(), lp = L.localParts((d.settings || {}).tz, now), mref = db.doc(`mail/${u.id}`);
     const ms0 = await mref.get(), m = (ms0.exists && ms0.data()) || {}, patch = {};
     if (lp.hour === 12 && m.pushTonight !== lp.date && pushPrefOn(d, "reminders")) {
-      const s = await db.collection(`users/${u.id}/shows`).where("date", "==", lp.date).get();
+      const s0 = await db.collection(`users/${u.id}/shows`).where("date", "==", lp.date).get(), s = { docs: s0.docs.filter(x => !x.data().cancelled) };
       if (s.docs.length) { const sh = L.showSummary(s.docs[0].data(), s.docs[0].id);
         sent += await pushTo(u.id, "reminders", { title: "Tonight 🤘", body: `${L.showLine(sh)} at ${sh.venue || "the venue"}${s.docs.length > 1 ? ` (+${s.docs.length - 1} more)` : ""}`, url: `./?go=show&o=${u.id}&s=${sh.id}`, tag: "tonight" }, d); }
       patch.pushTonight = lp.date;
@@ -976,7 +1010,7 @@ async function runPushHourly(now = new Date()){
     // On this day: 9 AM, a past show from this date in an earlier year.
     if (lp.hour === 9 && m.pushMemo !== lp.date && pushPrefOn(d, "memories")) {
       const md = lp.date.slice(5), yr = Number(lp.date.slice(0, 4)), s = await db.collection(`users/${u.id}/shows`).get();
-      const hits = s.docs.map(x => ({ ...x.data(), id: x.id })).filter(x => typeof x.date === "string" && x.date.slice(5) === md && Number(x.date.slice(0, 4)) < yr)
+      const hits = s.docs.map(x => ({ ...x.data(), id: x.id })).filter(x => typeof x.date === "string" && !x.cancelled && x.date.slice(5) === md && Number(x.date.slice(0, 4)) < yr)
         .sort((a, b) => a.date.localeCompare(b.date));
       if (hits.length) { const h = hits[0], n = yr - Number(h.date.slice(0, 4));
         sent += await pushTo(u.id, "memories", { title: "On this day 📼", body: `${n} year${n > 1 ? "s" : ""} ago: ${L.showLine(L.showSummary(h, h.id))}${h.venue ? " at " + h.venue : ""}${hits.length > 1 ? ` (+${hits.length - 1} more)` : ""}`, url: `./?go=show&o=${u.id}&s=${h.id}`, tag: "otd" }, d); }
@@ -985,7 +1019,7 @@ async function runPushHourly(now = new Date()){
     // Year in review: once a year, the evening of December 15 or the first evening after, for anyone with a show that year.
     const yr = lp.date.slice(0, 4);
     if (lp.hour === 18 && lp.date.slice(5) >= "12-15" && m.pushWrap !== yr && pushPrefOn(d, "memories")) {
-      const s = await db.collection(`users/${u.id}/shows`).get(), n = s.docs.filter(x => { const v = x.data(); return typeof v.date === "string" && v.date.startsWith(yr) && v.date <= lp.date; }).length;
+      const s = await db.collection(`users/${u.id}/shows`).get(), n = s.docs.filter(x => { const v = x.data(); return typeof v.date === "string" && !v.cancelled && v.date.startsWith(yr) && v.date <= lp.date; }).length;
       if (n) sent += await pushTo(u.id, "memories", { title: `Your ${yr} in the pit 🤘`, body: `${n} show${n > 1 ? "s" : ""}. Your Year in review is ready to look back on and share.`, url: "./?go=wrapped", tag: "wrapped" }, d);
       patch.pushWrap = yr;
     }
@@ -1005,7 +1039,7 @@ async function runPushHourly(now = new Date()){
   logger.info(`push hourly: ${sent} sent`);
   return sent;
 }
-exports.pushHourly = onSchedule({ schedule: "11 * * * *", timeZone: "UTC", timeoutSeconds: 300 }, () => runPushHourly());
+exports.pushHourly = onSchedule({ schedule: "11 * * * *", timeZone: "UTC", timeoutSeconds: 300 }, async () => { await runPushHourly(); await N.runDayAfter(); });
 module.exports.runPushHourly = runPushHourly;
 module.exports.pushTo = pushTo;
 // Every morning: email support if the app logged errors, or if the Discover catalog didn't refresh.
@@ -1044,6 +1078,7 @@ async function runRequestReminders(now = new Date()){
   // Who's in? asks for shows more than two weeks gone are cleaned up.
   const old = await db.collection("plans").where("date", "<", L.todayET(new Date(now.getTime() - 14 * 864e5))).limit(300).get();
   if (old.docs.length) { const b = db.batch(); old.docs.forEach(x => b.delete(x.ref)); await b.commit(); }
+  await N.clearOldChats(now); // show chats clear 30 days after the night
   const lim = await db.collection("limits").where("day", "<", L.todayET(new Date(now.getTime() - 3 * 864e5))).limit(400).get();
   if (lim.docs.length) { const b = db.batch(); lim.docs.forEach(x => b.delete(x.ref)); await b.commit(); }
   return { sent, plansCleared: old.docs.length };
@@ -1303,7 +1338,7 @@ exports.merchbabes = onRequest({ cors: false, secrets: [MERCHBABES_SYNC_SECRET],
 /* ---------- Daily caps (anti-spam) ----------
    Generous for real use, low enough that one bad account can't flood everyone. Anything over the cap is deleted
    on arrival and nobody is notified. Counters live in limits/{uid}_{day} (server-only) and are cleared after 3 days. */
-const CAPS = { requests: 30, plans: 10, comments: 100, likes: 300, reports: 10, tourAsks: 10 };
+const CAPS = { requests: 30, plans: 10, comments: 100, likes: 300, reports: 10, tourAsks: 10, extras: 10, asks: 30, chats: 10, msgs: 400, cancels: 10 };
 async function underCap(uid, kind, cap = CAPS[kind]){
   if (!uid || !cap) return true;
   const day = L.todayET(), ref = db.doc(`limits/${uid}_${day}`);
@@ -1355,7 +1390,7 @@ async function runIndexBackfill(limit = 300){
   return built;
 }
 exports.showIndexBackfill = onSchedule({ schedule: "47 3 * * *", timeZone: "America/New_York", timeoutSeconds: 540 }, async () => { const n = await runIndexBackfill(); logger.info(`show index backfill: ${n}`); logger.info("crew copies", await CC.backfill()); });
-module.exports.crewCopiesBackfill = CC.backfill; module.exports.crewCopiesCheck = CC.check; module.exports.CC = CC;
+module.exports.crewCopiesBackfill = CC.backfill; module.exports.crewCopiesCheck = CC.check; module.exports.CC = CC; module.exports.N = N;
 module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowIndex = rebuildShowIndex; module.exports.showIndexEntry = showIndexEntry; module.exports.runIndexBackfill = runIndexBackfill; module.exports.IDX_V = IDX_V;
 
 // Band page "Toured with": about 20 setlist.fm calls per band, against setlist.fm's daily allowance, so each
@@ -1528,7 +1563,7 @@ async function adminReports(){
   await Promise.all(uids.map(async u => { const x = await userDoc(u); users[u] = x ? { handle: handleOf(x), name: nameOf(x), photo: x.photoURL || "", suspended: !!x.suspended } : { handle: "deleted", name: "Deleted account" }; }));
   const susp = await db.collection("users").where("suspended", "==", true).limit(100).get();
   return {
-    reports: rows.map(r => ({ id: r.id, reason: r.reason || "", note: r.note || "", at: r.at && r.at.toMillis ? r.at.toMillis() : null, by: { uid: r.by, ...users[r.by] }, target: { uid: r.target, ...users[r.target] },
+    reports: rows.map(r => ({ id: r.id, reason: r.reason || "", note: r.note || "", quote: r.quote || "", canDelete: !!(r.quote && REPORT_PATH.test(String(r.path || ""))), at: r.at && r.at.toMillis ? r.at.toMillis() : null, by: { uid: r.by, ...users[r.by] }, target: { uid: r.target, ...users[r.target] },
       count: rows.filter(x => x.target === r.target).length })),
     suspended: susp.docs.map(d => ({ uid: d.id, handle: handleOf(d.data()), name: nameOf(d.data()), photo: d.data().photoURL || "", since: d.data().suspendedAt || null }))
   };
@@ -1537,6 +1572,8 @@ async function adminAct(b, adminUid){
   const act = String(b.act || ""), target = String(b.target || ""), id = String(b.id || "");
   const closeReports = async how => { const q = await db.collection("reports").where("target", "==", target).get(); const bt = db.batch(); q.docs.filter(d => !d.data().status).forEach(d => bt.set(d.ref, { status: how, doneAt: Date.now() }, { merge: true })); await bt.commit(); };
   if (act === "dismiss") { if (!id) return { error: "no report" }; await db.doc(`reports/${id}`).set({ status: "dismissed", doneAt: Date.now() }, { merge: true }); return { ok: true }; }
+  if (act === "deleteItem") { const r = id ? await db.doc(`reports/${id}`).get() : null; if (!r || !r.exists || !REPORT_PATH.test(String(r.data().path || ""))) return { error: "nothing to delete" };
+    await db.doc(r.data().path).delete(); await r.ref.set({ status: "deleted", doneAt: Date.now() }, { merge: true }); return { ok: true }; }
   if (!target || target === adminUid) return { error: "can't do that to this account" };
   if (act === "suspend") {
     await getAuth().updateUser(target, { disabled: true }); await getAuth().revokeRefreshTokens(target);

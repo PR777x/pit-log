@@ -1,6 +1,6 @@
 // Who can read and write what, checked against firestore.rules in the Firestore emulator. Runs before every rules deploy.
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, addDoc } = require("firebase/firestore");
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, addDoc, serverTimestamp } = require("firebase/firestore");
 const fs = require("fs"), path = require("path");
 const rules = fs.readFileSync(path.join(__dirname, "../../firestore.rules"), "utf8");
 let n = 0; const bad = [];
@@ -65,6 +65,22 @@ const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { 
   await yes("crew comments", addDoc(collection(as("bob"), "showComments/ann__s1/c"), { uid: "bob", name: "b", handle: "b", text: "x", at: 1 })); await no("stranger comments", addDoc(collection(as("pip"), "showComments/ann__s1/c"), { uid: "pip", name: "b", handle: "b", text: "x", at: 1 }));
   await no("commenting as someone else", addDoc(collection(as("bob"), "showComments/ann__s1/c"), { uid: "ann", name: "b", handle: "b", text: "x", at: 1 }));
   await no("deleting someone else's comment", deleteDoc(doc(as("fay"), "showComments/ann__s1/c/c1")));
+  // Spare tickets
+  const ask = u => ({ uid: u, name: u, handle: u, at: 1 });
+  await yes("crew asks for a spare ticket", setDoc(doc(as("bob"), "ticketAsks/ann__s1/u/bob"), ask("bob"))); await no("stranger asks", setDoc(doc(as("pip"), "ticketAsks/ann__s1/u/pip"), ask("pip")));
+  await no("asking for someone else", setDoc(doc(as("bob"), "ticketAsks/ann__s1/u/fay"), ask("fay"))); await yes("owner sees who asked", getDocs(collection(as("ann"), "ticketAsks/ann__s1/u")));
+  await no("other crew see who asked", getDoc(doc(as("fay"), "ticketAsks/ann__s1/u/bob"))); await yes("taking it back", deleteDoc(doc(as("bob"), "ticketAsks/ann__s1/u/bob")));
+  // Show chat
+  await seed(async put => { await put("chats/c1", { date: "2027-01-01", members: ["ann", "bob"], by: "ann", names: {} }); await put("chats/c1/m/m1", { uid: "bob", text: "hi" }); });
+  const M = "chats/c1/m", say = (u, more) => ({ uid: u, name: u, handle: u, text: "x", at: serverTimestamp(), ...more });
+  await yes("member finds their chats", getDocs(query(collection(as("bob"), "chats"), where("members", "array-contains", "bob")))); await no("listing someone else's chats", getDocs(query(collection(as("sam"), "chats"), where("members", "array-contains", "bob"))));
+  await yes("member reads messages", getDocs(collection(as("ann"), M))); await no("crew who isn't in it reads messages", getDocs(collection(as("fay"), M)));
+  await yes("member writes", addDoc(collection(as("bob"), M), say("bob"))); await no("non-member writes", addDoc(collection(as("fay"), M), say("fay"))); await no("writing as someone else", addDoc(collection(as("bob"), M), say("ann")));
+  await no("faking a system line", addDoc(collection(as("bob"), M), say("bob", { sys: true }))); await no("backdating a message", addDoc(collection(as("bob"), M), say("bob", { at: 1 }))); await no("over 500 characters", addDoc(collection(as("bob"), M), say("bob", { text: "x".repeat(501) })));
+  await no("deleting someone else's message", deleteDoc(doc(as("ann"), M + "/m1"))); await yes("deleting your own", deleteDoc(doc(as("bob"), M + "/m1")));
+  await yes("member sets the plan line", updateDoc(doc(as("bob"), "chats/c1"), { pin: { text: "Doors 6", by: "bob", at: serverTimestamp() } })); await no("member adds people directly", updateDoc(doc(as("bob"), "chats/c1"), { members: ["ann", "bob", "sam"] }));
+  await no("non-member sets the plan line", updateDoc(doc(as("fay"), "chats/c1"), { pin: { text: "x", by: "fay", at: serverTimestamp() } })); await no("creating a chat directly", setDoc(doc(as("sam"), "chats/c2"), { members: ["sam", "ann"] }));
+  await yes("reporting a message", addDoc(collection(as("bob"), "reports"), { by: "bob", target: "ann", reason: "Spam", note: "", at: 1, path: "chats/c1/m/m2" })); await no("reading reports", getDocs(collection(as("bob"), "reports")));
   /* MORE */
   await env.cleanup();
   if (bad.length) { console.log(bad.join("\n")); console.log(`${bad.length} of ${n} rules checks failed`); process.exit(1); }

@@ -1004,5 +1004,72 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     store.set("users/cv/shows/mine", { date: next, lineup: ["Thornhill"], venue: "TLA" }); await write("users/cv/shows/Lz", null, { date: next, lineup: ["Thornhill"], venue: "TLA", linkId: "Lz", addedBy: "cvF" });
     assert.ok(!store.get("users/cv/shows/Lz") && store.get("users/cv/shows/mine").linkId === "Lz", "no duplicate from family sync"); }
 
+  // 60. Replies: everyone in the thread hears about it once; the commenter, people outside the crew and blocked people don't.
+  { const put = (k, v) => store.set(k, v), today = L.todayET();
+    for (const u of ["tA", "tB", "tC", "tD", "tE"]) { put("users/" + u, { name: u, handle: u.toLowerCase(), settings: {} }); put(`users/${u}/push/p`, { token: "t-" + u }); }
+    for (const u of ["tB", "tC", "tE"]) put(`friendRequests/tA_${u}`, { from: "tA", to: u, status: "accepted" });
+    put("users/tE/blocks/tB", { at: 1 }); put("users/tA/shows/s", { date: L.addDays(today, -3), lineup: ["Knocked Loose"], venue: "Fillmore" });
+    const say = async (id, uid, text) => { put(`showComments/tA__s/c/${id}`, { uid, text }); await F.onComment({ params: { key: "tA__s", id }, data: { data: () => ({ uid, text }), ref: { delete: async () => {} } } }); };
+    for (const [i, u] of [["1", "tC"], ["1e", "tE"], ["1d", "tD"]]) put(`showComments/tA__s/c/${i}`, { uid: u, text: "x" }); PUSHES.length = 0;
+    await say("2", "tB", "that breakdown"); const to = () => PUSHES.map(m => m.token).sort();
+    assert.deepStrictEqual(to(), ["t-tA", "t-tC"], "owner and the other commenter: " + to());
+    const r = store.get("users/tC/activity/rep_tA__s"); assert.ok(r.type === "reply" && r.owner === "tA" && r.text === "that breakdown");
+    PUSHES.length = 0; await say("3", "tB", "again"); assert.deepStrictEqual(to(), ["t-tA"], "one alert per burst for the thread"); assert.strictEqual(store.get("users/tC/activity/rep_tA__s").text, "again");
+    PUSHES.length = 0; await say("4", "tA", "thanks"); assert.ok(store.get("users/tB/activity/rep_tA__s").from === "tA" && to().includes("t-tB"), "the owner's reply reaches commenters"); }
+
+  // 61. Spare tickets: announced once to crew who can see upcoming shows; asks go to the owner; giving it tells that person.
+  { const put = (k, v) => store.set(k, v), today = L.todayET(), up = L.addDays(today, 9);
+    for (const u of ["xA", "xB", "xC"]) { put("users/" + u, { name: u, handle: u.toLowerCase(), settings: {} }); put(`users/${u}/push/p`, { token: "t-" + u }); }
+    for (const u of ["xB", "xC"]) put(`friendRequests/xA_${u}`, { from: "xA", to: u, status: "accepted" });
+    const s0 = { date: up, lineup: ["Spiritbox"], venue: "Met", addedBy: "xA" }, s1 = { ...s0, extra: { n: 1, note: "GA floor", at: 5, to: [] } }; PUSHES.length = 0;
+    await write("users/xA/shows/s", s0, s1); assert.deepStrictEqual(PUSHES.map(m => m.token).sort(), ["t-xB", "t-xC"]); assert.ok(/xa has 1 extra ticket/.test(PUSHES[0].data.title));
+    PUSHES.length = 0; await write("users/xA/shows/s", s1, { ...s1, rating: 0, tour: "T" }); assert.strictEqual(PUSHES.length, 0, "editing the show doesn't announce again");
+    put("ticketAsks/xA__s/u/xB", { uid: "xB" }); await F.onTicketAsk({ params: { key: "xA__s", uid: "xB" }, data: { ref: { delete: async () => {} } } }); assert.ok(store.get("users/xA/activity/extraask_s_xB") && PUSHES[0].token === "t-xA");
+    PUSHES.length = 0; const s2 = { ...s1, extra: { ...s1.extra, n: 0, to: ["xB", "xC"] } }; await write("users/xA/shows/s", s1, s2);
+    assert.deepStrictEqual(PUSHES.map(m => m.token), ["t-xB"], "only someone who asked can be given it"); assert.ok(store.get("users/xB/activity/extrayes_xA_s"));
+    assert.strictEqual(store.get("users/xB/crewShows/s"), undefined); assert.strictEqual(store.get("users/xA/crewShows/s").extra.n, 0);
+    put("users/xA", { name: "xA", handle: "xa", settings: { upcoming: "private" } }); PUSHES.length = 0; await write("users/xA/shows/s", s0, { ...s1, extra: { ...s1.extra, at: 9 } }); assert.strictEqual(PUSHES.length, 0, "hidden upcoming shows are never announced"); }
+
+  // 62. Show chat: one per night, crew only, blocks respected, one alert per burst, leaving sticks.
+  { const put = (k, v) => store.set(k, v), up = L.addDays(L.todayET(), 5), sh = { date: up, lineup: ["Thornhill"], venue: "TLA", city: "Philadelphia, PA" }, N = F.N;
+    for (const u of ["cA", "cB", "cC", "cZ"]) { put("users/" + u, { name: u, handle: u.toLowerCase(), settings: {} }); put(`users/${u}/push/p`, { token: "t-" + u }); put(`users/${u}/shows/s`, sh); }
+    put("friendRequests/cA_cB", { from: "cA", to: "cB", status: "accepted" }); put("friendRequests/cB_cC", { from: "cB", to: "cC", status: "accepted" });
+    const a = await N.chatOpen("cA", { show: "s" }); assert.ok(a.created); assert.strictEqual((await N.chatOpen("cA", { show: "s" })).id, a.id, "opening again is the same chat");
+    const z = await N.chatOpen("cZ", { show: "s" }); assert.ok(z.created && z.id !== a.id, "strangers get their own");
+    assert.strictEqual((await N.chatAdd("cA", { id: a.id, uids: ["cZ", "cC"] })).added, 0, "you can only add your own crew");
+    const b = await N.chatOpen("cB", { show: "s" }); assert.ok(b.joined && b.id === a.id, "crew land in the chat that's already going");
+    put("users/cA/blocks/cC", { at: 1 }); assert.strictEqual((await N.chatAdd("cB", { id: a.id, uids: ["cC"] })).added, 0, "can't add someone a member blocked"); store.delete("users/cA/blocks/cC");
+    PUSHES.length = 0; assert.strictEqual((await N.chatAdd("cB", { id: a.id, uids: ["cC"] })).added, 1); assert.deepStrictEqual(PUSHES.map(m => m.token), ["t-cC"]);
+    const t0 = Date.now(), msg = (uid, text, at) => N.onChatMsg(a.id, { uid, handle: uid, text }, at); PUSHES.length = 0;
+    await msg("cA", "doors at 6", t0); await msg("cA", "meet at the bar", t0 + 1000); assert.deepStrictEqual(PUSHES.map(m => m.token).sort(), ["t-cB", "t-cC"], "one alert each per burst"); assert.strictEqual(store.get("users/cB/inbox/chat_" + a.id).n, 2);
+    put("users/cB/prefs/chat", { seen: { [a.id]: t0 + 2000 }, mute: {} }); put("users/cC/prefs/chat", { mute: { [a.id]: true } }); PUSHES.length = 0; await msg("cA", "see you there", t0 + 5000); assert.deepStrictEqual(PUSHES.map(m => m.token), ["t-cB"], "again after reading; muted people aren't buzzed");
+    assert.strictEqual((await N.unreadChats("cB", [{ type: "chat", chat: a.id, ms: t0 + 1000 }, { type: "tagged" }])).length, 1, "read chats leave the digest");
+    await N.chatLeave("cC", { id: a.id }); assert.ok(!store.get("chats/" + a.id).members.includes("cC")); assert.strictEqual((await N.chatAdd("cB", { id: a.id, uids: ["cC"] })).added, 0, "nobody can pull you back in"); assert.ok((await N.chatOpen("cC", { show: "s" })).joined, "but you can rejoin");
+    assert.ok((await N.chatOpen("cA", { show: "nope" })).error); await N.clearOldChats(new Date(Date.now() + 60 * 864e5)); assert.ok(!store.get("chats/" + a.id) && ![...store.keys()].some(k => k.startsWith(`chats/${a.id}/`)), "cleared 30 days after"); }
+
+  // 63. The morning after: 11 AM their time, once; not for maybes, cancelled or finished nights.
+  { const now = new Date("2026-09-15T15:11:00Z"), put = (k, v) => store.set(k, v); // 11:11 in New York
+    put("users/dA", { name: "dA", handle: "da", settings: { tz: "America/New_York" } }); put("users/dA/push/p", { token: "t-dA" }); put("users/dA/shows/x", { date: "2026-09-14", lineup: ["Lamb of God"], venue: "Mann" });
+    put("users/dA/shows/maybe", { date: "2026-09-14", lineup: ["M"], unsure: true }); put("users/dA/shows/off", { date: "2026-09-14", lineup: ["C"], cancelled: { status: "cancelled" } }); put("users/dA/shows/f", { date: "2026-09-14", endDate: "2026-09-16", lineup: ["Fest"], fest: true });
+    put("users/dB", { name: "dB", handle: "db", settings: { tz: "America/New_York" } }); put("users/dB/push/p", { token: "t-dB" }); put("users/dB/shows/x", { date: "2026-09-14", lineup: ["Lamb of God"], rating: 5, photos: [{ url: "u" }] });
+    PUSHES.length = 0; await F.N.runDayAfter(now); assert.deepStrictEqual(PUSHES.map(m => m.token), ["t-dA"]); assert.ok(/How was Lamb of God/.test(PUSHES[0].data.title) && /add your photos/.test(PUSHES[0].data.body) && !/more/.test(PUSHES[0].data.body));
+    await F.N.runDayAfter(now); assert.strictEqual(PUSHES.length, 1, "once"); const act = store.get("users/dA/activity/after_x"); assert.ok(act.rate && act.photos);
+    emails.length = 0; await F.runDigest(new Date("2026-09-15T22:05:00Z"), { hourly: true }); const m = emails.find(e => e.to[0] === "dA@example.com"); assert.ok(m && /How was Lamb of God/.test(m.subject), "and in that evening's email: " + (m && m.subject)); assert.ok(!emails.some(e => e.to[0] === "dB@example.com")); }
+
+  // 64. Cancelled shows: marked and announced once; not when another live listing exists; the mark comes off when it's back on.
+  { const put = (k, v) => store.set(k, v), up = L.addDays(L.todayET(), 30), N = F.N;
+    for (const u of ["kA", "kB"]) { put("users/" + u, { name: u, handle: u.toLowerCase(), settings: {} }); put(`users/${u}/push/p`, { token: "t-" + u }); }
+    put("friendRequests/kA_kB", { from: "kA", to: "kB", status: "accepted" });
+    put("users/kA/shows/s", { date: up, lineup: ["Currents", "Erra"], venue: "The Fillmore Philadelphia" }); put("users/kB/shows/other", { date: up, lineup: ["Someone Else"], venue: "TLA" }); put("users/kB/shows/vip", { date: up, lineup: ["Gojira"], venue: "Mann Center" });
+    await F.CC.rebuild("kA", store.get("users/kA")); await F.rebuildShowIndex("kA"); await F.rebuildShowIndex("kB");
+    put("catalog/k1", { date: up, lineup: ["Currents"], venue: "Fillmore Philadelphia", status: "cancelled", url: "u" }); put("catalog/k2", { date: up, lineup: ["Gojira"], venue: "Mann Center", status: "cancelled" }); put("catalog/k3", { date: up, lineup: ["Gojira"], venue: "Mann Center", status: "onsale" });
+    PUSHES.length = 0; emails.length = 0; let r = await N.runCancelled(); assert.strictEqual(r.marked, 1, JSON.stringify(r)); assert.deepStrictEqual(PUSHES.map(m => m.token), ["t-kA"]); assert.strictEqual(store.get("users/kA/shows/s").cancelled.status, "cancelled");
+    assert.ok(emails.some(e => e.to[0] === "kA@example.com" && /^Cancelled: Currents/.test(e.subject))); assert.ok(!store.get("users/kB/shows/vip").cancelled, "a second live listing means it's on");
+    PUSHES.length = 0; r = await N.runCancelled(); assert.ok(!r.marked && !PUSHES.length, "told once");
+    put("catalog/k1", { ...store.get("catalog/k1"), status: "onsale" }); r = await N.runCancelled(); assert.ok(r.back === 1 && !store.get("users/kA/shows/s").cancelled && /Back on/.test(PUSHES[0].data.title), "back on");
+    // Marked by hand: crew with the same night are told.
+    put("users/kB/shows/same", { date: up, lineup: ["Currents"], venue: "Fillmore" }); await F.rebuildShowIndex("kB"); PUSHES.length = 0; const b = store.get("users/kA/shows/s");
+    await write("users/kA/shows/s", b, { ...b, cancelled: { status: "cancelled", src: "me", at: 1 } }); assert.deepStrictEqual(PUSHES.map(m => m.token), ["t-kB"]); assert.ok(!store.get("users/kB/shows/same").cancelled, "their own log isn't touched"); }
+
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

@@ -153,10 +153,40 @@ service cloud.firestore {
       allow delete: if signedIn() && uid == me();
     }
 
-    // Reports go to support (a function emails them); nobody can read them back.
+    // "I want it" on a crew member's spare ticket. key = ownerUid + "__" + showId. Only the two of you can see it.
+    match /ticketAsks/{key}/u/{uid} {
+      function owner() { return key.split('__')[0]; }
+      allow read: if signedIn() && (me() == owner() || me() == uid);
+      allow create: if signedIn() && verifiedOk() && uid == me() && me() != owner() && friends(me(), owner())
+        && request.resource.data.uid == me()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'handle', 'at']);
+      allow delete: if signedIn() && (uid == me() || me() == owner());
+    }
+
+    // Show chat: one thread per night. The server decides who's in it; members read, write and keep the plan line.
+    match /chats/{id} {
+      allow read: if signedIn() && me() in resource.data.members;
+      allow update: if signedIn() && verifiedOk() && me() in resource.data.members
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pin'])
+        && request.resource.data.pin.keys().hasOnly(['text', 'by', 'at'])
+        && request.resource.data.pin.by == me() && request.resource.data.pin.at == request.time
+        && request.resource.data.pin.text is string && request.resource.data.pin.text.size() <= 200;
+      match /m/{mid} {
+        function member() { return me() in get(/databases/$(database)/documents/chats/$(id)).data.members; }
+        allow read: if signedIn() && member();
+        allow create: if signedIn() && verifiedOk() && member()
+          && request.resource.data.uid == me() && request.resource.data.at == request.time
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'handle', 'text', 'at'])
+          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500;
+        allow delete: if signedIn() && resource.data.uid == me();
+      }
+    }
+
+    // Reports go to support (a function emails them); nobody can read them back. path: the comment or chat message, if it's about one.
     match /reports/{id} {
       allow create: if signedIn() && request.resource.data.by == me()
-        && request.resource.data.keys().hasOnly(['by', 'target', 'reason', 'note', 'at'])
+        && request.resource.data.keys().hasOnly(['by', 'target', 'reason', 'note', 'at', 'path'])
+        && request.resource.data.get('path', '').size() <= 300
         && request.resource.data.get('note', '').size() <= 1000;
     }
 
