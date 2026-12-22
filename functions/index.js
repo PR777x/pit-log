@@ -21,10 +21,12 @@ const C = require("./catalog");
 const S = require("./setlists");
 const A = require("./artists");
 const MB = require("./merchbabes");
+const PV = require("./privacy");
 
 initializeApp();
 const DB_ID = "pit-log";
 const db = getFirestore(DB_ID);
+const CC = PV(db, FieldValue, s => showIndexEntry(s)); // trimmed copies of shows for crew, profile cards, block lists
 /* setlist.fm allowance: one counter per UTC day (setlist.fm's own day), fed by every call any feature makes. */
 const utcDay = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
 const SL_DEEP_CAP = 1100; // deep pulls stop here, leaving the rest of the 1,440 for everyone's setlists and band pages
@@ -145,7 +147,7 @@ const vKey = v => String(v || "").toLowerCase().replace(/\(.*?\)/g, "").replace(
 async function suggestPeople(uid, { now = Date.now(), fresh = false } = {}){
   const cref = db.doc(`users/${uid}/prefs/suggest`), cached = await cref.get();
   if (!fresh && cached.exists && now - (cached.data().at || 0) < 12 * 36e5) return { list: cached.data().list || [] };
-  const me = await userDoc(uid) || {}, myBlocks = new Set(me.blocked || []);
+  const myBlocks = await CC.blocksOf(uid);
   const [rf, rt] = await Promise.all([db.collection("friendRequests").where("from", "==", uid).get(), db.collection("friendRequests").where("to", "==", uid).get()]);
   const known = new Set([uid]), friends = [];
   for (const d of [...rf.docs, ...rt.docs]) { const r = d.data(), o = r.from === uid ? r.to : r.from; known.add(o); if (r.status === "accepted") friends.push(o); }
@@ -163,7 +165,7 @@ async function suggestPeople(uid, { now = Date.now(), fresh = false } = {}){
   const list = [];
   for (const { o, c } of scored) {
     const u = await userDoc(o); if (!u || !u.handle) continue;
-    if ((u.blocked || []).includes(uid) || ((u.settings || {}).suggestMe === "off")) continue;
+    if (((u.settings || {}).suggestMe === "off") || await CC.blockedEither(uid, o)) continue;
     const mutualNames = [];
     for (const m of [...c.mutual].slice(0, 2)) { const mu = await userDoc(m); if (mu) mutualNames.push("@" + handleOf(mu)); }
     list.push({ uid: o, handle: u.handle, name: u.name || "", photo: u.photoURL || "", mutual: c.mutual.size, mutualNames, shows: c.shows });
@@ -294,6 +296,23 @@ exports.onCrewRequestChange = onDocumentUpdated({ document: "friendRequests/{id}
   }
 });
 
+// A Crew Family member's app added a show this person already logged themselves (it can't always see that one, e.g.
+// upcoming shows kept private): keep their own, link the two, and drop the copy.
+async function familyDuplicate(uid, showId, show){
+  const day = await db.collection(`users/${uid}/shows`).where("date", "==", show.date || "").get();
+  const own = day.docs.find(d => d.id !== showId && L.sameShow(show, d.data()) && (!d.data().linkId || d.data().linkId === show.linkId)); if (!own) return false;
+  if (show.linkId && !own.data().linkId) await own.ref.update({ linkId: show.linkId });
+  await db.doc(`users/${uid}/shows/${showId}`).delete();
+  return true;
+}
+/* ---------- profile saved: the public card, and new privacy settings applied to what crew can read ---------- */
+exports.onUserWrite = onDocumentWritten({ document: "users/{uid}", database: DB_ID, timeoutSeconds: 120 }, async event => {
+  const uid = event.params.uid, b = event.data.before.exists ? event.data.before.data() : null, a = event.data.after.exists ? event.data.after.data() : null;
+  if (!a) { await CC.saveCard(uid, null); return; }
+  if (Array.isArray(a.blocked)) await CC.moveBlocks(uid, a);
+  await CC.saveCard(uid, a);
+  if (b && PV.levels(b.settings) !== PV.levels(a.settings)) await CC.rebuild(uid, a);
+});
 /* ---------- shows: tags and crew activity (both queued for the daily digest) ---------- */
 exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}", database: DB_ID, secrets: [MERCHBABES_SYNC_SECRET] }, async event => {
   const { uid, showId } = event.params;
@@ -302,8 +321,10 @@ exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}"
   // MerchBabes link: upcoming show listings stay in step (only for people who linked their accounts).
   try { await MB.onShow(db, { uid, showId, before, after, secret: MERCHBABES_SYNC_SECRET.value(), today: L.todayET() }); } catch (e) { logger.error("merchbabes sync", e); }
   try { await updateShowIndex(uid, showId, after); } catch (e) { logger.error("show index", e); }
-  if (!after) return;
   const owner = await userDoc(uid); if (!owner) return;
+  try { await CC.onShow(uid, showId, owner); } catch (e) { logger.error("crew copy", e); }
+  if (!after) return;
+  if (!before && after.addedBy && after.addedBy !== uid && await familyDuplicate(uid, showId, after)) return;
   const today = L.todayET();
   const show = L.showSummary(after, showId);
 
@@ -675,6 +696,13 @@ async function deleteAccount(uid){
   await wipe(db.collection(`users/${uid}/private`));
   await wipe(db.collection(`users/${uid}/prefs`));
   await wipe(db.collection(`users/${uid}/lists`));
+  for (const c of ["crewShows", "famShows", "crewTags", "blocks", "meta"]) await wipe(db.collection(`users/${uid}/${c}`));
+  await db.doc(`profiles/${uid}`).delete().catch(() => {});
+  // Comments and 🤘s: theirs on other people's shows, and everyone's on theirs.
+  for (const [group, root] of [["c", "showComments/"], ["u", "showLikes/"]]) {
+    const all = (await db.collectionGroup(group).get()).docs.filter(d => d.ref.path.startsWith(root) && (d.ref.path.startsWith(`${root}${uid}__`) || (d.data() || {}).uid === uid));
+    for (let i = 0; i < all.length; i += 400) { const b = db.batch(); all.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+  }
   await wipe(db.collection("publicShows").where("ownerUid", "==", uid));
   await wipe(db.collection("handles").where("uid", "==", uid));
   await wipe(db.collection("friendRequests").where("from", "==", uid));
@@ -1008,7 +1036,7 @@ async function runRequestReminders(now = new Date()){
     const r = d.data(), made = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().getTime() : r.createdAt && r.createdAt.seconds ? r.createdAt.seconds * 1000 : 0;
     if (!made || made > cutoff || r.reminded) continue;
     const to = await userDoc(r.to), from = await userDoc(r.from); if (!to || !from) { await d.ref.update({ reminded: now.getTime() }); continue; }
-    if ((to.blocked || []).includes(r.from)) { await d.ref.update({ reminded: now.getTime() }); continue; }
+    if (await CC.blockedEither(r.to, r.from)) { await d.ref.update({ reminded: now.getTime() }); continue; }
     await activity(r.to, `reqrem_${r.from}`, { type: "requestReminder", from: r.from, fromHandle: handleOf(from), fromName: nameOf(from) });
     await pushTo(r.to, "requests", { title: "Crew request waiting", body: `@${handleOf(from)} asked to add you to their crew. Tap to answer.`, url: "./?go=inbox", tag: "reqrem-" + r.from }, to);
     await d.ref.update({ reminded: now.getTime() }); sent++;
@@ -1221,7 +1249,7 @@ async function planNotify(id, before, after){
   if (fresh.length) { const bu = await userDoc(by);
     for (const uid of fresh.slice(0, 30)) {
       if (!(await relation(by, uid)).friends) continue;
-      const u = await userDoc(uid); if (!u || (u.blocked || []).includes(by)) continue;
+      const u = await userDoc(uid); if (!u || await CC.blockedEither(uid, by)) continue;
       await activity(uid, `plan_${id}`, { type: "plan", from: by, fromHandle: handleOf(bu), fromName: nameOf(bu), show, plan: id });
       await pushTo(uid, "plans", { title: `Who's in? @${handleOf(bu)} is asking`, body: line, url: "./?go=inbox", tag: "plan-" + id }, u); sent++;
     }
@@ -1326,7 +1354,8 @@ async function runIndexBackfill(limit = 300){
     await rebuildShowIndex(u.id); built++; }
   return built;
 }
-exports.showIndexBackfill = onSchedule({ schedule: "47 3 * * *", timeZone: "America/New_York", timeoutSeconds: 540 }, async () => { const n = await runIndexBackfill(); logger.info(`show index backfill: ${n}`); });
+exports.showIndexBackfill = onSchedule({ schedule: "47 3 * * *", timeZone: "America/New_York", timeoutSeconds: 540 }, async () => { const n = await runIndexBackfill(); logger.info(`show index backfill: ${n}`); logger.info("crew copies", await CC.backfill()); });
+module.exports.crewCopiesBackfill = CC.backfill; module.exports.crewCopiesCheck = CC.check; module.exports.CC = CC;
 module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowIndex = rebuildShowIndex; module.exports.showIndexEntry = showIndexEntry; module.exports.runIndexBackfill = runIndexBackfill; module.exports.IDX_V = IDX_V;
 
 // Band page "Toured with": about 20 setlist.fm calls per band, against setlist.fm's daily allowance, so each
@@ -1469,12 +1498,12 @@ async function backfillPosterOffers(){
   return { posters: shows, offers: n };
 }
 async function posterOffersPublic(uid, showId, show, owner, url){
-  const set = owner.settings || {}, credit = set.posterCredit === "show", crew = new Set((await friendsOf(uid)).map(f => f.uid)), mine = new Set(owner.blocked || []);
+  const set = owner.settings || {}, credit = set.posterCredit === "show", crew = new Set((await friendsOf(uid)).map(f => f.uid)), mine = await CC.blocksOf(uid);
   const idx = await db.collectionGroup("meta").get(); let n = 0;
   for (const d of idx.docs) {
     if (d.id !== "showIndex") continue; const other = d.ref.path.split("/")[1]; if (!other || other === uid || crew.has(other) || mine.has(other)) continue;
     const hits = Object.entries((d.data() || {}).s || {}).filter(([, e]) => e && !e.poster && sameTour(show, e)); if (!hits.length) continue;
-    const ou = await userDoc(other); if (!ou || ou.suspended || (ou.blocked || []).includes(uid) || ((ou.settings || {}).posterOffersFrom === "crew")) continue;
+    const ou = await userDoc(other); if (!ou || ou.suspended || ((ou.settings || {}).posterOffersFrom === "crew") || await CC.blockedEither(uid, other)) continue;
     for (const [sid] of hits.slice(0, 3)) {
       const ref = db.doc(`users/${other}/shows/${sid}`), sd = await ref.get(); if (!sd.exists) continue; const x = sd.data();
       if (x.poster || (x.posterDeclined || []).includes(url) || (x.posterOffers || []).some(o => o.url === url)) continue;

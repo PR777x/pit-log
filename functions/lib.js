@@ -3,7 +3,8 @@ const SITE = "https://thepitlog.com";
 
 const LV = { private: 0, family: 1, crew: 2, public: 3 };
 // Same rule as the app: Crew Family sees "family" and up, the rest of the crew sees "crew" and up.
-const canSee = (settings, key, isFamily) => LV[(settings || {})[key] || "public"] >= (isFamily ? LV.family : LV.crew);
+const START = { ticketCost: "crew", merchCost: "crew", notes: "crew", spot: "crew", upcoming: "crew" }; // settings that don't start at Public
+const canSee = (settings, key, isFamily) => LV[(settings || {})[key] || START[key] || "public"] >= (isFamily ? LV.family : LV.crew);
 
 // Email preferences live on users/{uid}.settings next to the privacy settings.
 const EMAIL_DEFAULTS = { emailRequests: "on", emailTags: "on", emailDigest: "daily", emailReminders: "on", emailWeekly: "on" };

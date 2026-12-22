@@ -23,8 +23,9 @@ async function searchPeople(q){
   const take = snap => snap.docs.forEach(d => out.set(d.id, { uid: d.id, ...d.data() }));
   try {
     await Promise.all([
-      getDocs(query(collection(fdb, "users"), orderBy("handle"), where("handle", ">=", h), where("handle", "<=", h + "\uf8ff"), limit(12))).then(take),
-      getDocs(query(collection(fdb, "users"), orderBy("nameLower"), where("nameLower", ">=", h), where("nameLower", "<=", h + "\uf8ff"), limit(12))).then(take)]);
+      getDocs(query(collection(fdb, "profiles"), orderBy("qHandle"), where("qHandle", ">=", h), where("qHandle", "<=", h + "\uf8ff"), limit(12))).then(take),
+      getDocs(query(collection(fdb, "profiles"), orderBy("qName"), where("qName", ">=", h), where("qName", "<=", h + "\uf8ff"), limit(12))).then(take)]);
+    await Promise.all([...out.keys()].filter(u => u !== ME.uid && !FR[u]).map(blocksMe));
   } catch (e) { console.warn("people search", e); }
   // Friends always show up; anyone else only if they allow search.
   for (const f of friendList()) if ([f.name, f.handle].some(x => String(x || "").toLowerCase().includes(h))) out.set(f.uid, { uid: f.uid, name: f.name, handle: f.handle, photoURL: f.photo, settings: f.settings });
@@ -103,8 +104,9 @@ async function openProfile(uid, asPublic){
   if (FR[uid] && !asPublic) { S.tab = "crew"; S.crewSel = uid; S.crewView = "shows"; renderTab(); window.scrollTo(0, 0); return; }
   S.tab = "search"; S.search.profile = uid; S.search.pub = null; renderTab(); window.scrollTo(0, 0);
   try {
-    const [u, shows] = await Promise.all([getDoc(doc(fdb, "users", uid)), getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", uid)))]);
-    S.search.pub = { uid, user: u.exists() ? u.data() : {}, shows: shows.docs.map(d => ({ ...d.data(), id: d.data().showId || d.id })) };
+    const [u, shows] = await Promise.all([getDoc(doc(fdb, "profiles", uid)), getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", uid)))]);
+    if (uid !== ME.uid) await blocksMe(uid);
+    S.search.pub = { uid, user: { ...(u.exists() ? u.data() : {}), uid }, shows: shows.docs.map(d => ({ ...d.data(), id: d.data().showId || d.id })) };
   } catch (e) { S.search.pub = { uid, user: {}, shows: [], err: true }; }
   if (S.search.profile === uid) renderPublicProfile(uid);
 }

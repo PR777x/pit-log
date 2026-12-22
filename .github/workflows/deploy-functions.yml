@@ -7,7 +7,7 @@ name: Deploy email alerts
 on:
   push:
     branches: [main]
-    paths: ["functions/**", "firebase.json", "firestore.rules", "storage.rules", "storage-cors.json", ".github/workflows/deploy-functions.yml"]
+    paths: ["functions/**", "firebase.json", "firestore.rules", "storage.rules", "storage-cors.json", "tests/rules/**", ".github/workflows/deploy-functions.yml"]
   workflow_dispatch:
 
 jobs:
@@ -35,6 +35,19 @@ jobs:
         if: steps.gate.outputs.ok == 'true'
         working-directory: functions
         run: node test.js
+      # Who can read and write what, checked in the Firestore emulator. If a check fails, nothing is deployed.
+      - uses: actions/setup-java@v4
+        if: steps.gate.outputs.ok == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Security rules tests
+        if: steps.gate.outputs.ok == 'true'
+        working-directory: tests/rules
+        run: |
+          npm install --no-audit --no-fund
+          cp ../../firestore.rules firestore.rules
+          npx -y firebase-tools@latest emulators:exec --only firestore --project demo-pitlog "node rules.test.js"
       - name: Prepare deploy credentials
         if: steps.gate.outputs.ok == 'true'
         env:

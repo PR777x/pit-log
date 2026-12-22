@@ -1,0 +1,72 @@
+// Who can read and write what, checked against firestore.rules in the Firestore emulator. Runs before every rules deploy.
+const { initializeTestEnvironment, assertFails, assertSucceeds } = require("@firebase/rules-unit-testing");
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, addDoc } = require("firebase/firestore");
+const fs = require("fs"), path = require("path");
+const rules = fs.readFileSync(path.join(__dirname, "../../firestore.rules"), "utf8");
+let n = 0; const bad = [];
+const yes = async (label, p) => { n++; try { await assertSucceeds(p); } catch (e) { bad.push("should be allowed: " + label + " (" + (e.code || e.message) + ")"); } };
+const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { bad.push("should be refused: " + label); } };
+
+(async () => {
+  const env = await initializeTestEnvironment({ projectId: "demo-pitlog", firestore: { rules, host: "127.0.0.1", port: 8080 } });
+  const as = uid => env.authenticatedContext(uid, { email_verified: true }).firestore(), guest = env.unauthenticatedContext().firestore();
+  // ann: the owner. bob: her crew. fay: her Crew Family. sam: a stranger. pip: asked to join her crew, not accepted. zed: blocked by ann.
+  const seed = extra => env.withSecurityRulesDisabled(async c => { const d = c.firestore(), put = (p, v) => setDoc(doc(d, p), v);
+    for (const u of ["ann", "bob", "fay", "sam", "pip", "zed"]) await put("users/" + u, { name: u, handle: u, settings: {} });
+    await put("friendRequests/bob_ann", { from: "bob", to: "ann", status: "accepted" });
+    await put("friendRequests/ann_fay", { from: "ann", to: "fay", status: "accepted", family: "active", familyBy: "ann" });
+    await put("friendRequests/pip_ann", { from: "pip", to: "ann", status: "pending", family: "active" }); // the old hole: family on a request nobody accepted
+    await put("users/ann/blocks/zed", { at: 1 }); await put("profiles/ann", { handle: "ann" });
+    await put("users/ann/shows/s1", { date: "2026-01-01", lineup: ["A"], addedBy: "ann" });
+    await put("users/ann/crewShows/s1", { date: "2026-01-01" }); await put("users/ann/famShows/s1", { date: "2026-01-01" });
+    await put("users/ann/meta/crewIndex", { v: 3, s: {} }); await put("users/ann/meta/showIndex", { v: 2, s: {} }); await put("users/ann/crewTags/bob", { ids: { s1: 1 } });
+    await put("users/ann/lists/top5", { y: {} }); await put("users/ann/private/tix_s1", { from: "x" }); await put("showComments/ann__s1/c/c1", { uid: "bob", text: "hi" });
+    if (extra) await extra(put);
+  });
+  await seed();
+  const S = "users/ann/shows/s1", copy = { date: "2026-02-02", lineup: ["B"], addedBy: "pip" };
+
+  // Shows and their copies
+  await yes("owner reads own show", getDoc(doc(as("ann"), S)));
+  await no("stranger reads a show", getDoc(doc(as("sam"), S))); await no("signed-out visitor reads a show", getDoc(doc(guest, S)));
+  await no("pending request reads a show", getDoc(doc(as("pip"), S)));
+  for (const [who, ok] of [["bob", 1], ["fay", 1], ["sam", 0], ["pip", 0], ["zed", 0]]) await (ok ? yes : no)(`${who} reads crew copies`, getDocs(collection(as(who), "users/ann/crewShows")));
+  for (const [who, ok] of [["fay", 1], ["bob", 0], ["pip", 0], ["sam", 0]]) await (ok ? yes : no)(`${who} reads family copies`, getDocs(collection(as(who), "users/ann/famShows")));
+  await yes("crew reads the crew index", getDoc(doc(as("bob"), "users/ann/meta/crewIndex"))); await no("stranger reads the crew index", getDoc(doc(as("sam"), "users/ann/meta/crewIndex")));
+  for (const p of ["crewShows/s1", "famShows/s1", "crewTags/bob", "meta/crewIndex"]) await no("owner writes " + p, setDoc(doc(as("ann"), "users/ann/" + p), { x: 1 }));
+  await yes("tagged person reads their own tag list", getDoc(doc(as("bob"), "users/ann/crewTags/bob"))); await no("someone else reads it", getDoc(doc(as("fay"), "users/ann/crewTags/bob")));
+  // Crew Family writes
+  await yes("family adds a show", setDoc(doc(as("fay"), "users/ann/shows/f1"), { ...copy, addedBy: "fay" }));
+  await no("crew adds a show", setDoc(doc(as("bob"), "users/ann/shows/b1"), { ...copy, addedBy: "bob" }));
+  await no("unaccepted 'family' request adds a show", setDoc(doc(as("pip"), "users/ann/shows/p1"), copy));
+  await no("unaccepted 'family' request edits a show", updateDoc(doc(as("pip"), S), { venue: "X" }));
+  await yes("family edits a shared field", updateDoc(doc(as("fay"), S), { venue: "X" })); await no("family edits a rating", updateDoc(doc(as("fay"), S), { rating: 1 })); await no("family deletes a show", deleteDoc(doc(as("fay"), S)));
+  // Requests
+  const req = (from, to, more) => ({ from, to, status: "pending", createdAt: 1, fromName: "", fromHandle: from, fromPhoto: "", toName: "", toHandle: to, toPhoto: "", ...more });
+  await yes("sending a request", setDoc(doc(as("sam"), "friendRequests/sam_ann"), req("sam", "ann")));
+  await no("request that claims family", setDoc(doc(as("sam"), "friendRequests/sam_bob"), req("sam", "bob", { family: "active" })));
+  await no("request already accepted", setDoc(doc(as("sam"), "friendRequests/sam_fay"), req("sam", "fay", { status: "accepted" })));
+  await no("blocked person sends a request", setDoc(doc(as("zed"), "friendRequests/zed_ann"), req("zed", "ann")));
+  await no("sender accepts their own request", updateDoc(doc(as("sam"), "friendRequests/sam_ann"), { status: "accepted" }));
+  await yes("the other person accepts", updateDoc(doc(as("ann"), "friendRequests/sam_ann"), { status: "accepted", acceptedAt: 1 }));
+  // Blocks
+  await yes("owner lists blocks", getDocs(collection(as("ann"), "users/ann/blocks"))); await no("others list blocks", getDocs(collection(as("bob"), "users/ann/blocks")));
+  await yes("checking if I'm blocked", getDoc(doc(as("zed"), "users/ann/blocks/zed"))); await no("checking if someone else is", getDoc(doc(as("bob"), "users/ann/blocks/zed")));
+  await yes("owner blocks", setDoc(doc(as("ann"), "users/ann/blocks/sam"), { at: 1 })); await no("someone else adds a block", setDoc(doc(as("bob"), "users/ann/blocks/sam"), { at: 1 }));
+  await no("blocked person unblocks themselves", deleteDoc(doc(as("zed"), "users/ann/blocks/zed")));
+  // Profiles, private things
+  await yes("anyone signed in reads a card", getDoc(doc(as("sam"), "profiles/ann"))); await no("signed-out visitor reads a card", getDoc(doc(guest, "profiles/ann"))); await no("owner writes the card", setDoc(doc(as("ann"), "profiles/ann"), { handle: "x" }));
+  await no("crew reads tickets", getDoc(doc(as("fay"), "users/ann/private/tix_s1"))); await no("someone else edits a profile", updateDoc(doc(as("bob"), "users/ann"), { name: "x" }));
+  await no("lifting your own suspension", updateDoc(doc(as("ann"), "users/ann"), { suspended: false }));
+  // Top 5 follows the ratings setting
+  await yes("crew reads the top 5", getDoc(doc(as("bob"), "users/ann/lists/top5"))); await seed(put => put("users/ann", { name: "ann", handle: "ann", settings: { ratings: "family" } }));
+  await no("crew reads it when ratings are Family only", getDoc(doc(as("bob"), "users/ann/lists/top5"))); await yes("family still reads it", getDoc(doc(as("fay"), "users/ann/lists/top5")));
+  // Comments
+  await yes("crew comments", addDoc(collection(as("bob"), "showComments/ann__s1/c"), { uid: "bob", name: "b", handle: "b", text: "x", at: 1 })); await no("stranger comments", addDoc(collection(as("pip"), "showComments/ann__s1/c"), { uid: "pip", name: "b", handle: "b", text: "x", at: 1 }));
+  await no("commenting as someone else", addDoc(collection(as("bob"), "showComments/ann__s1/c"), { uid: "ann", name: "b", handle: "b", text: "x", at: 1 }));
+  await no("deleting someone else's comment", deleteDoc(doc(as("fay"), "showComments/ann__s1/c/c1")));
+  /* MORE */
+  await env.cleanup();
+  if (bad.length) { console.log(bad.join("\n")); console.log(`${bad.length} of ${n} rules checks failed`); process.exit(1); }
+  console.log(`All ${n} rules checks passed.`);
+})().catch(e => { console.error(e); process.exit(1); });

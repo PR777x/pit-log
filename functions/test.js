@@ -12,7 +12,7 @@ function docRef(path){
     get: async () => ({ exists: store.has(path), id: path.split("/").pop(), ref: docRef(path), data: () => clone(store.get(path)) }),
     set: async (v, o) => { const cur = store.get(path) || {}, incs = (base, x) => { for (const [k, y] of Object.entries(x)) { if (y && y.__inc !== undefined) x[k] = ((base || {})[k] || 0) + y.__inc; else if (y && typeof y === "object" && !Array.isArray(y)) incs((base || {})[k], y); } return x; }, nv = clean(incs(cur, { ...v }));
       if (o && o.merge) { for (const [k, x] of Object.entries(nv)) cur[k] = x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries({ ...(cur[k] || {}), ...x }).filter(([, v]) => !(v && v.__del))) : x; store.set(path, cur); } else store.set(path, nv); },
-    update: async v => { const cur = store.get(path) || {}; for (const [k, val] of Object.entries(v)) { if (k.includes(".")) { const [a, b] = k.split("."); cur[a] = { ...(cur[a] || {}), [b]: val }; } else cur[k] = val; } store.set(path, cur); },
+    update: async v => { const cur = store.get(path) || {}; for (const [k, val] of Object.entries(v)) { if (k.includes(".")) { const [a, b] = k.split("."); cur[a] = { ...(cur[a] || {}), [b]: val }; } else if (val && val.__del) delete cur[k]; else cur[k] = val; } store.set(path, cur); },
     delete: async () => { store.delete(path); } };
 }
 const clean = v => JSON.parse(JSON.stringify(v, (k, x) => (x && x.__ts ? "ts" : x)));
@@ -22,7 +22,7 @@ function coll(path, filters = [], lim = 1e9){
     get: async () => ({ docs: [...store.keys()].filter(k => k.startsWith(path + "/") && k.split("/").length === path.split("/").length + 1)
       .filter(k => filters.every(([f, op, v]) => { const x = (store.get(k) || {})[f];
         return op === "array-contains-any" ? Array.isArray(x) && x.some(y => v.includes(y)) : op === "array-contains" ? Array.isArray(x) && x.includes(v)
-          : op === ">=" ? x !== undefined && x >= v : op === "<=" ? x !== undefined && x <= v : op === "<" ? x !== undefined && x < v : x === v; })).slice(0, lim).map(k => ({ id: k.split("/").pop(), ref: docRef(k), data: () => clone(store.get(k)) })) }) };
+          : op === ">" ? x !== undefined && x > v: op === ">=" ? x !== undefined && x >= v : op === "<=" ? x !== undefined && x <= v : op === "<" ? x !== undefined && x < v : x === v; })).slice(0, lim).map(k => ({ id: k.split("/").pop(), ref: docRef(k), data: () => clone(store.get(k)) })) }) };
 }
 const fakeDb = { doc: docRef, collection: p => coll(p),
   collectionGroup: name => ({ get: async () => ({ docs: [...store.keys()].filter(k => k.split("/").slice(-2, -1)[0] === name).map(k => ({ id: k.split("/").pop(), ref: docRef(k), data: () => clone(store.get(k)) })) }) }), batch: () => { const ops = []; return { set: (r, v) => ops.push(() => r.set(v)), delete: r => ops.push(() => r.delete()), commit: async () => { for (const o of ops) await o(); } }; } };
@@ -543,7 +543,7 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
   // 25. People you may know: friend of a friend, and someone public at the same show
   { const put = (id, v) => store.set(id, v);
     put("users/pmA", { name: "A", handle: "pma" }); put("users/pmB", { name: "B", handle: "pmb" }); put("users/pmC", { name: "C", handle: "pmc" }); put("users/pmD", { name: "D", handle: "pmd" });
-    put("users/pmE", { name: "E", handle: "pme", settings: { suggestMe: "off" } }); put("users/pmF", { name: "F", handle: "pmf", blocked: ["pmA"] });
+    put("users/pmE", { name: "E", handle: "pme", settings: { suggestMe: "off" } }); put("users/pmF", { name: "F", handle: "pmf" }); put("users/pmF/blocks/pmA", { at: 1 });
     put("friendRequests/pmA_pmB", { from: "pmA", to: "pmB", status: "accepted" }); put("friendRequests/pmB_pmC", { from: "pmB", to: "pmC", status: "accepted" });
     put("friendRequests/pmB_pmE", { from: "pmB", to: "pmE", status: "accepted" }); put("friendRequests/pmF_pmB", { from: "pmF", to: "pmB", status: "accepted" });
     put("users/pmA/shows/s1", { date: "2026-03-03", venue: "The Fillmore Philadelphia", lineup: ["Knocked Loose"] });
@@ -970,6 +970,39 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     const m3 = F.top5Message({ kind: "empty", shows: 0, picks: [], crew: 0, crewPicked: 0 }, "2026"); assert.ok(/go=backfill/.test(m3.push.url));
     await F.runTop5Reminder(now); assert.strictEqual(store.get("mail/r1").t5Remind, "2026"); assert.strictEqual(store.get("mail/r3").t5Remind, "2026");
     const again = await F.runTop5Reminder(now); assert.ok(again.skipped >= 3 && !again.people, "never sent twice in a year"); }
+
+  // 59. What crew can read: trimmed copies follow the privacy settings, for shows and when the settings change.
+  { const uw = (uid, b, a) => { store.set("users/" + uid, clone(a)); return F.onUserWrite({ params: { uid }, data: { before: snap(!!b, b), after: snap(!!a, a) } }); };
+    const today = L.todayET(), past = L.addDays(today, -10), next = L.addDays(today, 20);
+    const full = { date: past, lineup: ["Polaris"], venue: "Reverb", city: "Reading, PA", rating: 4, pit: 3, bandRatings: { Polaris: 5 }, notes: "secret note", ticketTotal: 88, ticketQty: 2, merchSpend: 40, wentWith: ["Fam", "Sam"], tagged: [{ uid: "cvF", name: "Fam" }], taggedUids: ["cvF"],
+      photos: [{ id: "p1", url: "u", people: [{ uid: "cvF" }] }], merch: [], poster: { url: "pp" }, linkId: "L1", spot: "Rail", miles: 12, posterOffers: [{ url: "x" }], familySynced: ["cvF"], somethingNew: "later field" };
+    let u = { name: "Cover", handle: "cover", settings: {}, interested: ["a"], blocked: ["bad1"] }; await uw("cv", null, u);
+    assert.ok(store.get("users/cv/blocks/bad1") && !store.get("users/cv").blocked, "old block list moved off the profile doc");
+    const pc = store.get("profiles/cv"); assert.ok(pc.handle === "cover" && pc.qHandle === "cover" && !("interested" in pc) && !("blocked" in pc) && !pc.settings.tz, "card has public fields only");
+    await write("users/cv/shows/s1", null, full); await write("users/cv/shows/s2", null, { ...full, date: next, linkId: "L2", poster: null, extra: { n: 1 } });
+    let c = store.get("users/cv/crewShows/s1"); assert.ok(c.notes === "secret note" && c.rating === 4 && c.ticketTotal === 88, "defaults: crew sees it all");
+    assert.ok(!("posterOffers" in c) && !("familySynced" in c) && !("somethingNew" in c), "unlisted fields never copied");
+    assert.ok(store.get("users/cv/crewShows/s2").extra.n === 1 && store.get("users/cv/meta/crewIndex").s.s2, "upcoming visible to crew by default");
+    const u2 = { ...store.get("users/cv"), settings: { notes: "private", ratings: "family", ticketCost: "private", upcoming: "family", wentWith: "family", photos: "family", poster: "private", merchCost: "family", spot: "family", searchable: "crew" } };
+    await uw("cv", store.get("users/cv"), u2);
+    c = store.get("users/cv/crewShows/s1"); const f = store.get("users/cv/famShows/s1");
+    assert.ok(!c.notes && !c.rating && !c.bandRatings && !("ticketTotal" in c) && !("merchSpend" in c) && !c.taggedUids && !c.wentWith.length && !c.photos.length && !c.poster && !c.spot, "crew copy trimmed: " + JSON.stringify(c));
+    assert.ok(!f.notes && f.rating === 4 && !("ticketTotal" in f) && f.merchSpend === 40 && f.taggedUids.length && f.photos.length && f.poster, "family copy trimmed, linked poster kept");
+    const ix = store.get("users/cv/meta/crewIndex").s; assert.ok(!store.get("users/cv/crewShows/s2") && !ix.s2 && store.get("users/cv/famShows/s2"), "hidden upcoming show is gone from the crew's copies");
+    assert.ok(!ix.s1.rating && !ix.s1.taggedUids && !ix.s1.poster && !ix.s1.np && !ix.s1.bandRatings, "short index trimmed too");
+    assert.deepStrictEqual(store.get("users/cv/crewTags/cvF"), { ids: { s1: 1 } }, "a tagged person can still find their own tag");
+    assert.ok(!store.get("profiles/cv").qHandle, "not searchable when search is off");
+    const chk = await F.crewCopiesCheck(); // everyone else in these tests has no copies yet
+    await F.crewCopiesBackfill({ force: true, limit: 5000 }); const chk2 = await F.crewCopiesCheck(); assert.ok(chk2.wrong === 0 && chk2.noIndex === 0 && chk2.legacyBlocks === 0, JSON.stringify([chk, chk2]));
+    // Editing and deleting carry over.
+    await write("users/cv/shows/s1", full, { ...full, venue: "Franklin Music Hall" }); assert.strictEqual(store.get("users/cv/crewShows/s1").venue, "Franklin Music Hall");
+    await write("users/cv/shows/s1", full, null); assert.ok(!store.get("users/cv/crewShows/s1") && !store.get("users/cv/famShows/s1") && !store.get("users/cv/meta/crewIndex").s.s1, "deleted everywhere");
+    // Public copies of upcoming shows come down unless the owner chose Public.
+    store.set("publicShows/cv_s2", { ownerUid: "cv", date: next }); store.set("users/cvP", { name: "P", handle: "cvp", settings: { upcoming: "public" } }); store.set("publicShows/cvP_x", { ownerUid: "cvP", date: next });
+    await F.crewCopiesBackfill(); assert.ok(!store.get("publicShows/cv_s2") && store.get("publicShows/cvP_x"), "public upcoming only by choice");
+    // Family copy of a show they already logged: theirs stays, linked, no duplicate.
+    store.set("users/cv/shows/mine", { date: next, lineup: ["Thornhill"], venue: "TLA" }); await write("users/cv/shows/Lz", null, { date: next, lineup: ["Thornhill"], venue: "TLA", linkId: "Lz", addedBy: "cvF" });
+    assert.ok(!store.get("users/cv/shows/Lz") && store.get("users/cv/shows/mine").linkId === "Lz", "no duplicate from family sync"); }
 
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

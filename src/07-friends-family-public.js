@@ -98,6 +98,7 @@ async function familySync(){
       for (const s of S.shows) {
         if (Array.isArray(s.familySynced) && s.familySynced.includes(f.uid)) continue; // already shared (or they removed their copy)
         if (Array.isArray(s.familySkip) && s.familySkip.includes(f.uid)) continue; // unticked when the show was added: not theirs
+        if (s.addedBy === f.uid && s.linkId) { await updateDoc(myShow(s.id), { familySynced: arrayUnion(f.uid) }); continue; } // it came from their log
         const all = f.raw || f.shows;
         let p = s.linkId && all.find(x => x.linkId === s.linkId);
         if (!p) p = all.find(x => sameShow(s, x));
@@ -142,7 +143,7 @@ async function pushShared(show){
 function openFriendSheet(uid, id){
   const f = FR[uid] || (ME && uid === ME.uid ? crewPreview() : null); const s = f && (f.shows||[]).find(x => x.id === id); if (!s) return;
   if (s.light && f.uid && FR[f.uid]) { // short form only: fetch the full show (photos, notes) first
-    getDoc(doc(fdb, "users", f.uid, "shows", id)).then(d => { if (!d.exists()) return; const full = { id, ...d.data() };
+    getDoc(doc(fdb, "users", f.uid, showsFor(f), id)).then(d => { if (!d.exists()) return; const full = { id, ...d.data() };
       const i = (f.raw || []).findIndex(x => x.id === id); if (i >= 0) f.raw[i] = full; applyPrivacy(f); openFriendSheet(uid, id); }).catch(() => toast("Couldn't load that show. Try again."));
     ensureFriendFull(f.uid); return; }
   closeLightbox();
@@ -158,7 +159,7 @@ function watchFriend(uid, info){
   if (S.crewOn) friendFull(f); else friendLight(f);
   // Their live profile (name, username, photo, settings). If the live connection fails or is slow, fall back to a
   // one-time read, retry, and report the error so it can be looked into.
-  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], tagYes: Array.isArray(d.tagYes) ? d.tagYes : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); applyPrivacy(f); rerenderSoft(); };
+  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], tagYes: Array.isArray(d.tagYes) ? d.tagYes : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); watchMyTags(f); applyPrivacy(f); rerenderSoft(); };
   const oneRead = () => { if (FR[uid] !== f || f.live) return; getDoc(doc(fdb, "users", uid)).then(p => { if (p.exists() && FR[uid] === f && !f.live) applyProfile(p.data()); }).catch(e => logError("friend profile read: " + (e.code || e.message), "watchFriend")); };
   const listen = tries => { f.unsubP = onSnapshot(doc(fdb, "users", uid), p => { if (p.exists()) applyProfile(p.data()); }, e => {
     logError("friend profile listen: " + (e.code || e.message), "watchFriend"); oneRead();
@@ -166,8 +167,10 @@ function watchFriend(uid, info){
   listen(0); setTimeout(oneRead, 6000);
   watchFriendTop5(f);
 }
-// Friends' privacy settings decide what this app shows of their log. f.raw keeps the full
-// docs for Crew Family syncing; everything you see goes through f.shows.
+/* Crew never read someone's own show docs. The server keeps trimmed copies with only what their privacy settings
+   allow: crewShows for the crew, famShows for Crew Family. redactShow applies the same settings here too, so a change
+   they just made shows right away (and Preview as crew works on your own log). */
+const showsFor = f => f && f.family ? "famShows" : "crewShows";
 function redactShow(s, set, f){
   const ok = k => canSee(set, k, f), o = { ...s };
   if (!ok("ticketCost")) { o.ticket = null; o.ticketQty = null; o.ticketTotal = null; }
@@ -175,7 +178,7 @@ function redactShow(s, set, f){
   if (!ok("photos")) { o.photos = []; o.merch = []; }
   if (!ok("poster") && !(f.family && s.linkId)) o.poster = null;
   delete o.posterOffers; delete o.posterDeclined;
-  if (!ok("ratings")) { o.rating = 0; o.pit = 0; o.best = ""; }
+  if (!ok("ratings")) { o.rating = 0; o.pit = 0; o.best = ""; delete o.bandRatings; }
   if (!ok("notes")) { o.notes = ""; o.highlight = ""; o.setlist = ""; }
   if (!ok("wentWith")) { o.tagged = tagsOf(s).filter(t => ME && t.uid === ME.uid); o.wentWith = o.tagged.map(t => t.name); }
   if (!ok("spot")) { o.spot = ""; o.miles = null; }
@@ -184,10 +187,17 @@ function redactShow(s, set, f){
 function applyPrivacy(f){
   if (!f.raw) return;
   const set = settingsOf(f);
-  f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !isUpcoming(s)).map(s => redactShow(s, set, f));
+  f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !isUpcoming(s)).map(s => redactShow(f.myTags && f.myTags[s.id] && !tagsOf(s).length ? { ...s, tagged: [{ uid: ME.uid, name: ((PROFILE && PROFILE.name) || "").split(" ")[0] || "You" }], taggedUids: [ME.uid] } : s, set, f));
   f.statsHidden = !canSee(set, "stats", f);
 }
-function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubP && f.unsubP(); f.unsubT && f.unsubT(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
+// Someone who hides "Who you went with" still lets you see where they tagged you: just those shows' ids.
+function watchMyTags(f){
+  const hidden = !canSee(settingsOf(f), "wentWith", f);
+  if (!hidden) { if (f.unsubG) { f.unsubG(); f.unsubG = null; } f.myTags = null; return; }
+  if (f.unsubG) return;
+  f.unsubG = onSnapshot(doc(fdb, "users", f.uid, "crewTags", ME.uid), d => { f.myTags = (d.exists() && d.data().ids) || null; applyPrivacy(f); rerenderSoft(); }, () => {});
+}
+function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubG && f.unsubG(); f.unsubP && f.unsubP(); f.unsubT && f.unsubT(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
 
 /* Crew data loads light by default: one short index doc with every show (kept by the server), plus the full docs
    for the last 60 days (for the feed and anything recent). The full log loads only when it's needed: opening their
@@ -195,8 +205,8 @@ function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.
 const FULL_LOAD_ERR = err => err.code === "permission-denied" ? "Their log isn't shared with you yet." : "Couldn't load their log.";
 function friendFull(f){
   if (f.full) return; f.full = true; const uid = f.uid;
-  try { f.unsub && f.unsub(); (f.unsubR || []).forEach(u => u()); } catch (_) {} f.unsubR = [];
-  f.unsub = onSnapshot(collection(fdb, "users", uid, "shows"), snap => {
+  try { f.unsub && f.unsub(); (f.unsubR || []).forEach(u => u()); } catch (_) {} f.unsubR = []; f.src = showsFor(f);
+  f.unsub = onSnapshot(collection(fdb, "users", uid, f.src), snap => {
     f.raw = snap.docs.map(d => ({ id: d.id, ...d.data() })); applyPrivacy(f); f.loaded = true; f.err = "";
     if (f.family) { applyPrivacy(f); scheduleFamilySync(); }
     rerenderSoft();
@@ -208,12 +218,12 @@ function friendLight(f){
   const merge = () => { if (f.full || !f.idx) return; const m = new Map(f.idx.map(x => [x.id, x]));
     for (const mp of [f.recent, f.recent2]) for (const [id, x] of mp) m.set(id, x);
     f.raw = [...m.values()]; applyPrivacy(f); f.loaded = true; f.err = ""; rerenderSoft(); };
-  f.unsub = onSnapshot(doc(fdb, "users", uid, "meta", "showIndex"), snap => {
+  f.unsub = onSnapshot(doc(fdb, "users", uid, "meta", "crewIndex"), snap => {
     const d = snap.exists() ? snap.data() : null;
     if (!d || !(d.v >= 1) || !d.s) { friendFull(f); return; } // v1 or v2 (v2 adds festival fields)
     f.idx = Object.entries(d.s).map(([id, x]) => ({ id, photos: [], merch: [], ...x, light: true })); merge();
   }, () => friendFull(f));
-  const recent = (field, val, mp) => onSnapshot(query(collection(fdb, "users", uid, "shows"), where(field, ">=", val)), snap => {
+  const recent = (field, val, mp) => onSnapshot(query(collection(fdb, "users", uid, "crewShows"), where(field, ">=", val)), snap => {
     mp.clear(); for (const d of snap.docs) mp.set(d.id, { id: d.id, ...d.data() }); merge();
   }, () => {});
   f.unsubR = [recent("date", cutDate, f.recent), recent("addedAt", cutMs, f.recent2)];
@@ -229,7 +239,8 @@ function syncFriends(){
     const other = r.from === ME.uid ? { uid: r.to, name: r.toName, handle: r.toHandle, photo: r.toPhoto } : { uid: r.from, name: r.fromName, handle: r.fromHandle, photo: r.fromPhoto };
     keep.add(other.uid); watchFriend(other.uid, other);
     FR[other.uid].family = r.family === "active"; FR[other.uid].famState = r.family || "off"; FR[other.uid].famBy = r.familyBy || "";
-    if (FR[other.uid].family) friendFull(FR[other.uid]);
+    const ff = FR[other.uid]; if (ff.full && ff.src !== showsFor(ff)) ff.full = false; // Crew Family turned on or off: read the other set of copies
+    if (ff.family || (ff.src && !ff.full)) friendFull(ff);
     applyPrivacy(FR[other.uid]); // family vs crew changes what their settings let you see
   }
   for (const uid of Object.keys(FR)) if (!keep.has(uid)) dropFriend(uid);
@@ -256,7 +267,7 @@ async function sendRequest(raw){
     if (REQ.out.some(r => r.to === uid)) { toast(`Request to @${h} is already waiting`); return; }
     const back = REQ.in.find(r => r.from === uid);
     if (back) { await acceptRequest(back); return; }
-    const ps = await getDoc(doc(fdb, "users", uid)); const p = ps.exists() ? ps.data() : {};
+    const ps = await getDoc(doc(fdb, "profiles", uid)); const p = ps.exists() ? ps.data() : {};
     await setDoc(doc(fdb, "friendRequests", ME.uid + "_" + uid), {
       from: ME.uid, to: uid, status: "pending", createdAt: serverTimestamp(),
       fromName: PROFILE.name || "", fromHandle: PROFILE.handle, fromPhoto: PROFILE.photoURL || "",
@@ -272,7 +283,7 @@ async function acceptRequest(r){
 async function removeRequest(id, msg){ try { await deleteDoc(doc(fdb, "friendRequests", id)); if (msg) toast(msg); } catch (e) { handleWriteErr(e); } }
 
 /* ---------- Public layer: what people outside your crew can see ---------- */
-// Your full shows stay readable only by you and your crew. For people outside the crew, the app
+// Your full shows stay readable only by you. For people outside the crew, the app
 // writes a separate copy of each show to publicShows/{uid}_{showId} with ONLY the fields you set
 // to Public. The Firestore rules let any signed-in user read publicShows, so hidden fields never
 // leave your account.
@@ -351,22 +362,26 @@ window.addEventListener("error", e => logError(e.message, (e.filename || "").spl
 window.addEventListener("unhandledrejection", e => { const r = e.reason; logError((r && r.message) || r, "promise", r && r.stack); });
 
 /* ---------- Safety: block and report ---------- */
-const myBlocks = () => (PROFILE && Array.isArray(PROFILE.blocked) ? PROFILE.blocked : []);
-const isBlocked = u => !!u && (myBlocks().includes(u.uid) || (Array.isArray(u.blocked) && ME && u.blocked.includes(ME.uid)));
+/* Each block is its own doc at users/{me}/blocks/{them}, which only you can list. Someone you blocked can only find out
+   that this profile isn't available to them. */
+const BLK = { mine: new Set(), them: new Map() };
+function watchBlocks(){ BLK.mine = new Set(); BLK.them.clear();
+  UNSUBS.push(onSnapshot(collection(fdb, "users", ME.uid, "blocks"), snap => { BLK.mine = new Set(snap.docs.map(d => d.id)); }, () => {})); }
+const myBlocks = () => [...BLK.mine];
+async function blocksMe(uid){ if (!BLK.them.has(uid)) { try { BLK.them.set(uid, (await getDoc(doc(fdb, "users", uid, "blocks", ME.uid))).exists()); } catch (_) { return false; } } return BLK.them.get(uid); }
+const isBlocked = u => !!u && (BLK.mine.has(u.uid) || BLK.them.get(u.uid) === true);
 const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}">${myBlocks().includes(uid) ? "Unblock" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
 async function blockUser(uid){
   if (!S.blockConfirm || S.blockConfirm !== uid) { S.blockConfirm = uid; toast("Tap Block again to confirm. They'll be removed from your crew and can't find or add you.", 4000); return; }
   S.blockConfirm = null;
-  const list = [...new Set([...myBlocks(), uid])].slice(-500);
   try {
-    await updateDoc(doc(fdb, "users", ME.uid), { blocked: list }); PROFILE.blocked = list; cacheProfile();
+    await setDoc(doc(fdb, "users", ME.uid, "blocks", uid), { at: Date.now() }); BLK.mine.add(uid);
     for (const r of REQ.in.concat(REQ.out)) if (r.from === uid || r.to === uid) removeRequest(r.id);
     S.crewSel = null; S.search.profile = null; toast("Blocked"); renderTab();
   } catch (e) { handleWriteErr(e); }
 }
 async function unblockUser(uid){
-  const list = myBlocks().filter(x => x !== uid);
-  try { await updateDoc(doc(fdb, "users", ME.uid), { blocked: list }); PROFILE.blocked = list; cacheProfile(); toast("Unblocked"); renderTab(); } catch (e) { handleWriteErr(e); }
+  try { await deleteDoc(doc(fdb, "users", ME.uid, "blocks", uid)); BLK.mine.delete(uid); toast("Unblocked"); renderTab(); } catch (e) { handleWriteErr(e); }
 }
 function reportUser(uid){
   const reasons = ["Spam or fake account", "Harassment", "Inappropriate photos", "Pretending to be someone", "Something else"];

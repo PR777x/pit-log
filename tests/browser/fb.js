@@ -1,5 +1,7 @@
 // Minimal in-memory stand-in for the Firebase SDK, enough to render the app in tests.
 const S = window.__STORE || (window.__STORE = {}); const L = new Set();
+// The server keeps trimmed copies for the crew (crewShows, famShows) and small profile cards; here they're just the originals.
+const al = p => { if (typeof p !== "string") return p; const m = /^users\/([^/]+)\/(?:crewShows|famShows)(\/.*)?$/.exec(p); if (m) return `users/${m[1]}/shows${m[2] || ""}`; if (/^profiles(\/|$)/.test(p)) return p.replace(/^profiles/, "users"); return p.replace(/\/meta\/crewIndex$/, "/meta/showIndex"); };
 const clone = x => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
 const fire = () => setTimeout(() => L.forEach(f => f()), 0); window.__fireAll = fire;
 export const initializeApp = () => ({});
@@ -10,9 +12,9 @@ export const signInWithPopup = async () => {}, signInWithRedirect = async () => 
 export const initializeFirestore = () => ({}), persistentLocalCache = () => ({}), persistentMultipleTabManager = () => ({}), persistentSingleTabManager = () => ({}), memoryLocalCache = () => ({});
 export const doc = (a, ...p) => { // doc(db, ...path), doc(collectionRef, id), or doc(collectionRef) for a new id
   if (a && a.coll) { const id = p.length ? p.join("/") : "auto" + Math.random().toString(36).slice(2, 10); return { path: a.coll + "/" + id, id: id.split("/").pop() }; }
-  return { path: p.join("/"), id: p[p.length - 1] }; };
-export const collection = (_, ...p) => ({ coll: p.join("/") });
-export const where = (f, op, v) => ({ f, op, v }), orderBy = () => null, limit = () => null;
+  return { path: al(p.join("/")), id: p[p.length - 1] }; };
+export const collection = (_, ...p) => ({ coll: al(p.join("/")) });
+export const where = (f, op, v) => ({ f: { qHandle: "handle", qName: "nameLower" }[f] || f, op, v }), orderBy = () => null, limit = () => null;
 export const query = (c, ...w) => ({ coll: c.coll, w: w.filter(Boolean) });
 const snap = (path) => ({ metadata: { fromCache: false, hasPendingWrites: false }, id: path.split("/").pop(), exists: () => S[path] !== undefined, data: () => clone(S[path]), ref: { path } });
 const getv = (o, f) => f.split(".").reduce((a, k) => a && a[k], o);
