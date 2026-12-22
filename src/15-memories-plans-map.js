@@ -35,7 +35,7 @@ function planCard(p){
     <b class="bone">${esc(headline(p) || "A show")}</b><div class="ro">${esc([fmtDate(p.date), p.venue, p.city].filter(Boolean).join(" · "))}</div>
     ${line("going", "Going")}${line("maybe", "Maybe")}${line("no", "Can't")}${wait.length ? `<div class="pans ro">Waiting on ${wait.map(u => esc(planWho(p, u))).join(", ")}</div>` : ""}
     <div class="seg pseg" role="group" aria-label="Your answer">${[["going", "Going 🤘"], ["maybe", "Maybe"], ["no", "Can't"]].map(([k, l]) => `<button type="button" data-planans="${esc(p.id)}|${k}" aria-pressed="${mine === k}">${l}</button>`).join("")}</div>
-    <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : mine === "going" ? `<button type="button" class="chip catadd" data-planadd="${esc(p.id)}">+ Add to my shows</button>` : ""}${p.url ? ticketLink(p.url) : ""}
+    <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : mine === "going" ? `<button type="button" class="chip catadd" data-planadd="${esc(p.id)}">+ Add to my shows</button>` : ""}${p.url ? ticketLink(webUrl(p.url)) : ""}${p.crew.length > 1 ? `<button type="button" class="chip" data-chatplan="${esc(p.id)}">Show chat</button>` : ""}
       ${p.by === ME.uid ? `<button type="button" class="linkbtn" data-planmore="${esc(p.id)}">Ask more people</button><button type="button" class="linkbtn" data-plandel="${esc(p.id)}">Cancel</button>` : ""}</div></div>`;
 }
 function plansHome(){

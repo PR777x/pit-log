@@ -49,7 +49,7 @@ function togetherChips(s, opts){
 /* ---------- Crew overlay (toggle) ---------- */
 function crewToggle(){
   if (!friendList().length) return "";
-  return `<button class="crewtog sw" data-crewtoggle role="switch" aria-checked="${!!S.crewOn}" aria-pressed="${!!S.crewOn}" title="Include shows your crew logged that you aren't in"><span class="swk" aria-hidden="true"></span><span>Include crew shows</span></button>`;
+  return `<button class="crewtog sw" data-crewtoggle role="switch" aria-checked="${!!S.crewOn}" title="Include shows your crew logged that you aren't in"><span class="swk" aria-hidden="true"></span><span>Include crew shows</span></button>`;
 }
 // Friends' shows that aren't already in your log (tagged with _f = friend uid)
 function crewOverlay(){
@@ -383,10 +383,11 @@ async function blockUser(uid){
 async function unblockUser(uid){
   try { await deleteDoc(doc(fdb, "users", ME.uid, "blocks", uid)); BLK.mine.delete(uid); toast("Unblocked"); renderTab(); } catch (e) { handleWriteErr(e); }
 }
-function reportUser(uid){
-  const reasons = ["Spam or fake account", "Harassment", "Inappropriate photos", "Pretending to be someone", "Something else"];
+// item: { path, what, text } when it's about one comment or chat message; support then sees what it said.
+function reportUser(uid, item){
+  const reasons = item ? ["Harassment", "Hate or threats", "Spam or scam", "Something else"] : ["Spam or fake account", "Harassment", "Inappropriate photos", "Pretending to be someone", "Something else"];
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Report"><div class="mbox">
-    <h3>Report this account</h3><div class="ro">Reports go privately to Pit Log support. They won't know it was you. See the <a href="rules.html" target="_blank" rel="noopener">community rules</a>.</div>
+    <h3>Report this ${item ? item.what : "account"}</h3>${item ? `<blockquote class="vquote repq">${esc(String(item.text || "").slice(0, 200))}</blockquote>` : ""}<div class="ro">Reports go privately to Pit Log support. They won't know it was you. See the <a href="rules.html" target="_blank" rel="noopener">community rules</a>.</div>
     <div class="tagrow">${reasons.map((r, i) => `<button class="tagbtn" data-rr="${i}" aria-pressed="${i === 0}">${r}</button>`).join("")}</div>
     <label class="field"><span class="lbl">Anything else? (optional)</span><textarea id="rnote" maxlength="1000"></textarea></label>
     <div class="mbtns"><button class="btn ghost" data-mclose>Cancel</button><button class="btn red" data-rgo>Send report</button></div></div></div>`;
@@ -396,7 +397,7 @@ function reportUser(uid){
     if (b.dataset.rr) { pick = Number(b.dataset.rr); root.querySelectorAll("[data-rr]").forEach(x => x.setAttribute("aria-pressed", x === b)); }
     if (b.hasAttribute("data-mclose")) { root.innerHTML = ""; root.onclick = null; }
     if (b.hasAttribute("data-rgo")) { b.disabled = true;
-      try { await addDoc(collection(fdb, "reports"), { by: ME.uid, target: uid, reason: reasons[pick], note: ($("#rnote")?.value || "").slice(0, 1000), at: serverTimestamp() }); root.innerHTML = ""; root.onclick = null; toast("Report sent. Thanks for flagging it."); }
+      try { await addDoc(collection(fdb, "reports"), { by: ME.uid, target: uid, reason: reasons[pick], note: ($("#rnote")?.value || "").slice(0, 1000), ...(item ? { path: item.path } : {}), at: serverTimestamp() }); root.innerHTML = ""; root.onclick = null; toast("Report sent. Thanks for flagging it."); }
       catch (err) { b.disabled = false; handleWriteErr(err); } }
   };
 }

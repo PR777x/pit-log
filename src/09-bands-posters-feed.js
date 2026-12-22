@@ -249,7 +249,7 @@ function openPosterOffer(id){
 const relTime = ms => { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return "just now"; if (m < 60) return m + "m ago"; const h = Math.round(m / 60); if (h < 24) return h + "h ago"; const d = Math.round(h / 24); return d < 7 ? d + "d ago" : fmtDate(new Date(ms).toISOString().slice(0, 10)); };
 /* Feed events: logged / going, rated, photos added, tour poster added, and "just saw" for shows from the last few
    days. Several things one person did to one show within two hours read as one line ("logged and rated"). */
-const KIND_ORDER = ["logged", "going", "attended", "rated", "photos", "poster"];
+const KIND_ORDER = ["cancelled", "extra", "logged", "going", "attended", "rated", "photos", "poster"];
 const FEED_SORTS = [["recent", "Most recent"], ["relevant", "Most relevant"], ["dateDesc", "Show date, newest first"], ["dateAsc", "Show date, oldest first"]];
 function feedItems(){
   const raw = [], dayMs = iso => parse(iso).dt.getTime();
@@ -259,6 +259,8 @@ function feedItems(){
     if (!s.date) continue;
     const up = isUpcoming(s) || s.date === todayISO, ago = (dayMs(todayISO) - dayMs(s.date)) / 864e5;
     const ev = (kind, at) => raw.push({ kind, at, s, f });
+    if (s.cancelled) { if (Number(s.cancelled.at) && Date.now() - s.cancelled.at < 30 * 864e5) ev("cancelled", Number(s.cancelled.at)); continue; } // a cancelled night only says so
+    { const x = extraOf(s); if (x && x.n > 0) ev("extra", Number(x.at)); }
     if (Number(s.addedAt)) ev(up ? "going" : "logged", Number(s.addedAt));
     if (Number(s.ratedAt) && Number(s.rating) && !up) ev("rated", Number(s.ratedAt));
     if (Number(s.photosAt) && items(s, "photos").length) ev("photos", Number(s.photosAt));
@@ -276,7 +278,7 @@ function feedItems(){
   // The same night logged by several of your crew reads as one line.
   const out = [];
   for (const e of merged) {
-    const same = out.find(x => x.kinds.join() === e.kinds.join() && ["logged", "going", "attended"].includes(e.kinds[0]) && e.kinds.length === 1 && sameShow(x.s, e.s));
+    const same = out.find(x => x.kinds.join() === e.kinds.join() && ["logged", "going", "attended", "cancelled"].includes(e.kinds[0]) && e.kinds.length === 1 && sameShow(x.s, e.s));
     if (same) { if (!same.who.some(w => w.uid === e.f.uid)) same.who.push(e.f); same.at = Math.max(same.at, e.at); continue; }
     out.push({ ...e, who: [e.f] });
   }
@@ -293,9 +295,9 @@ function feedItems(){
   return out.sort(cmp);
 }
 function feedVerb(x, plural){
-  const s = x.s, n = items(s, "photos").length, words = { logged: "logged", going: plural ? "are going to" : "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} from`, poster: "added a tour poster for", attended: plural ? "just saw" : "just saw" };
+  const s = x.s, n = items(s, "photos").length, words = { logged: "logged", going: plural ? "are going to" : "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} from`, poster: "added a tour poster for", attended: "just saw", extra: `has ${extraText((s.extra || {}).n || 1)} for`, cancelled: `had a show ${(s.cancelled || {}).status === "postponed" ? "postponed" : "cancelled"}:` };
   const k = x.kinds; if (k.length === 1) return k[0] === "logged" && x.at && Date.now() - x.at < 864e5 ? "just logged" : words[k[0]];
-  const parts = k.map(t => ({ logged: "logged", going: "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} to`, poster: "added a poster to", attended: "saw" })[t]);
+  const parts = k.map(t => ({ logged: "logged", going: "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} to`, poster: "added a poster to", attended: "saw", extra: `has ${extraText((s.extra || {}).n || 1)} for` })[t]).filter(Boolean);
   return parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
 }
 const FEED_OPEN = new Set();
@@ -312,9 +314,10 @@ function feedBlock(){
     const verb = feedVerb(item, names.length > 1);
     const thumb = item.kinds.includes("photos") ? (m0 => m0.thumb || m0.url)(items(s, "photos").filter(m => m.type !== "video").slice(-1)[0] || {}) : s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
     const chips = [];
+    if (s.cancelled) chips.push(`<span class="chip off">${s.cancelled.status === "postponed" ? "Postponed" : "Cancelled"}</span>`); else if (item.kinds.includes("extra")) chips.push(`<button type="button" class="chip tixx" data-fopen="${esc(f.uid)}|${esc(s.id)}">See the ticket ›</button>`);
     if (mine) chips.push(`<span class="chip tog">${up ? "You're going too" : "You were there too"}</span>`);
     else if (tagged) chips.push(`<span class="chip up">You're tagged</span>`);
-    if (up && !mine) chips.push(`<span class="chip up">${s.date === todayISO ? "Tonight" : "Upcoming"}</span>`);
+    if (up && !mine && !s.cancelled) chips.push(`<span class="chip up">${s.date === todayISO ? "Tonight" : "Upcoming"}</span>`);
     return `<article class="fitem">${avatar(f.photo, f.name, "sm")}
       <button class="fmain" data-fopen="${esc(f.uid)}|${esc(s.id)}" aria-label="Open ${esc(headline(s))}">
         ${(m => m ? `<div class="fmile">${esc(m)}</div>` : "")(feedMilestone(f, s))}<div class="fwho"><b>${whoTxt}</b> ${verb}${at ? ` <span class="ro">· ${esc(relTime(at))}</span>` : ""}</div>
@@ -323,7 +326,7 @@ function feedBlock(){
         ${!up && Number(s.rating) ? `<div>${skull(Number(s.rating))}</div>` : ""}
       </button>
       ${thumb ? `<img class="fthumb" src="${esc(src(thumb))}" alt="" loading="lazy" onerror="this.remove()">` : ""}
-      ${chips.length || (up && !mine) ? `<div class="tagrow fact">${chips.join("")}${up && !mine ? `<button class="chip catadd" data-feedadd="${esc(f.uid)}|${esc(s.id)}">+ Add to my shows</button>` : ""}</div>` : ""}
+      ${chips.length || (up && !mine) ? `<div class="tagrow fact">${chips.join("")}${up && !mine && !s.cancelled ? `<button class="chip catadd" data-feedadd="${esc(f.uid)}|${esc(s.id)}">+ Add to my shows</button>` : ""}</div>` : ""}
       ${(() => { const key = f.uid + "__" + s.id, c = SOC.get(key), open = FEED_OPEN.has(key);
         return `<div class="fsoc" data-soc="${esc(key)}">${hornsBtn(key, c)}<button class="fcm${open ? " on" : ""}" data-fcmt="${esc(key)}" aria-expanded="${open}"><span>💬</span><b>${c && c.comments.length || ""}</b></button><span class="likers ro">${c && c.likes.length ? "🤘 " + esc(likeNames(c)) : ""}</span></div>
         ${open ? `<div class="fthread" data-thread="${esc(key)}"><div class="cmlist">${c ? commentHTML(key, c) : `<div class="ro">Loading…</div>`}</div><div class="cform"><input class="fin" data-fin="${esc(key)}" maxlength="500" placeholder="Say something…" aria-label="Write a comment"><button class="btn red" data-fpost="${esc(key)}">Post</button></div></div>` : ""}`; })()}
@@ -337,7 +340,7 @@ function feedBlock(){
 async function fillHomeDiscover(){
   await loadDiscover(S.home ? "near" : "");
   const box = $("#hdisc"); if (!box || S.tab !== "home") return;
-  if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="ro">Tour dates load every morning.</div>`; return; }
+  if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="ro">Tour dates load every day.</div>`; return; }
   const keep = S.disc; S.disc = { ...keep, mode: "foryou", q: "", st: S.home ? "near" : "", g: "", minDates: 1, sameTour: false, showHidden: false, sort: "soon" };
   let res; try { res = buildGroups(); } finally { S.disc = keep; }
   const list = res.shown, bk = list.filter(g => g.bk), fl = list.filter(g => g.fol), fresh = list.filter(g => g.isNew), pv = list.filter(g => g.pv.length);

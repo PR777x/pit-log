@@ -11,6 +11,8 @@ async function resolveSpotify(bands){
     if (changed) document.querySelectorAll("a.chip.spot[data-band]").forEach(a => { const u = SPOT.get(normBand(a.dataset.band)); if (u) { a.href = u; a.classList.add("exact"); } });
   } catch (_) {}
 }
+// Only plain web addresses are ever used as links.
+const webUrl = u => { try { const x = new URL(String(u || "").trim()); return /^https?:$/.test(x.protocol) ? x.href : ""; } catch (_) { return ""; } };
 const dateRange = d => { const a = parse(d.date), fmt = x => new Date(x.dt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
   if (!d.endDate || d.endDate <= d.date) return d.date ? fmt(a) : ""; const b = parse(d.endDate);
   return `${new Date(a.dt).toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${fmt(b)}`; };
@@ -44,25 +46,27 @@ function renderShowView(fresh){
         <div class="psub">${esc(dateRange(d))}</div>
         <div class="psub">${d.venue && d.id !== "__new" ? `<button class="bandlink vlink" data-venuep="${esc(d.venue)}" data-vcity="${esc(d.city || "")}">${esc(d.venue)}</button>${d.city ? ` · ${esc(d.city)}` : ""}` : esc([d.venue, d.city].filter(Boolean).join(" · ") || "Venue unknown")}</div>
         ${d.tour ? `<div class="vtour">${esc(d.tour)}</div>` : ""}
-        <div class="tagrow">${up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
+        <div class="tagrow">${d.cancelled ? `<span class="chip off">${d.cancelled.status === "postponed" ? "Postponed" : "Cancelled"}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
       </div>
     </div>
-    ${ro || d.id === "__new" ? "" : showNudges(d) + sameDayNote(d) + (up ? "" : dupOffer(d))}
+    ${offBox(d, ro)}${ro ? extraBox(d, owner) : ""}
+    ${ro || d.id === "__new" || d.cancelled ? "" : showNudges(d) + sameDayNote(d) + (up ? "" : dupOffer(d))}
     ${!up && (r || pv || d.highlight) ? `<div class="sect vnight">
       <div class="vstat">${r ? `<div><span class="lbl">The show</span>${skulls(r)} <b>${fmtRating(r)}</b></div>` : ""}${pv ? `<div><span class="lbl">The pit</span>${bars(pv)} <b>${fmtRating(pv)}</b></div>` : ""}</div>
       ${d.highlight ? `<blockquote class="vquote">${esc(d.highlight)}</blockquote>` : ""}
     </div>` : ""}
     ${vjump}${festBox(d, ro, up)}<div class="sect" id="vj-bill"><h3>${fw ? (up ? "The lineup" : ro ? "Who they saw" : "Who you saw") : "The bill"}${fw && !up ? ` <span class="lbl">${counted(d).length} of ${lu.length}</span>` : ""}</h3>${fw && !up && !ro && d.id !== "__new" ? `<div class="tagrow fwtools"><button type="button" class="linkbtn" data-fwall="1">I saw them all</button>${(d.watched || []).length ? `<button type="button" class="linkbtn" data-fwall="0">Clear</button>` : ""}</div>` : ""}<div class="vbands">${festDays(d, fw && ro && !up ? counted(d) : lu, ro).map(([day, list]) => `${day ? `<div class="fday lbl">${esc(day)}</div>` : ""}${list.map(b => `<div class="vband${fw && !up && !wset.has(normBand(b)) ? " fwoff" : ""}">${fw && !up && !ro && d.id !== "__new" ? `<button type="button" class="psel${wset.has(normBand(b)) ? " on" : ""}" data-fwatch="${esc(b)}" role="checkbox" aria-checked="${wset.has(normBand(b))}" aria-label="I saw ${esc(b)}">${wset.has(normBand(b)) ? "✓" : ""}</button>` : ""}<span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}<span class="bchev" aria-hidden="true">›</span></button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}${fw && !ro && d.endDate && d.endDate > d.date && d.id !== "__new" ? festDaySel(d, b) : ""}${!up && !ro && d.date && (!fw || wset.has(normBand(b))) ? (p => p ? `<span class="seenb">Last saw them ${esc(fmtDate(p))}</span>` : `<span class="seenb first">First time seeing them</span>`)(prevSighting(b, d)) : ""}</span>
       <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify" title="Listen on Spotify"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg></a></span></div>`).join("")}`).join("")}</div>
-      ${up && d.date && d.id !== "__new" ? wxLine(d) : ""}
-      ${up && d.date ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}</div>` : ""}
+      ${up && d.date && d.id !== "__new" && !d.cancelled ? wxLine(d) : ""}
+      ${up && d.date && !d.cancelled ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}${webUrl(d.ticketUrl) ? `<a class="btn" href="${esc(webUrl(d.ticketUrl))}" target="_blank" rel="noopener">Tickets and info ↗</a>` : ""}</div>${!ro && d.id !== "__new" ? `<button type="button" class="linkbtn" data-offmark style="margin-top:8px">Show cancelled?</button>` : ""}` : ""}
     </div>
-    ${allSongs ? `<div class="sect" id="vj-setlist"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} songs from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
+    ${d.cancelled ? "" : chatSection(d, ro)}
+    ${allSongs ? `<div class="sect" id="vj-setlist"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} song${allSongs === 1 ? "" : "s"} from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
       : d.setlist ? `<div class="sect"><h3>Setlist notes</h3><div class="vtext">${esc(d.setlist)}</div></div>` : ""}
     ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
     ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
     ${people.length ? `<div class="sect" id="vj-crew"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div></div>` : ""}
-    ${!ro && d.id !== "__new" && ME ? `<div class="sect" id="vj-tix"><h3>Your tickets</h3>${ticketStrip(d, { edit: true })}<div class="ro">Private: only you can see this, not your crew. Note where you bought them${up ? " and save a copy for reference, so you know where to find them on show day" : ""}.</div></div>` : ""}
+    ${!ro && d.id !== "__new" && ME ? `<div class="sect" id="vj-tix"><h3>Your tickets</h3>${ticketStrip(d, { edit: true })}<div class="ro">Private: only you can see this, not your crew. Note where you bought them${up ? " and save a copy for reference, so you know where to find them on show day" : ""}.</div>${extraBox(d, owner)}</div>` : ""}
     ${!up && d.id !== "__new" ? `<div id="rcmp"></div>` : ""}
     ${money.length ? `<div class="sect"><h3>The damage</h3><div class="ro vmoney">${money.map(esc).join(" · ")}</div></div>` : ""}
     ${!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
@@ -102,7 +106,8 @@ async function toggleLike(key){
 }
 function commentHTML(key, c, mine){
   const owner = key.split("__")[0];
-  return c.comments.length ? c.comments.map(x => `<div class="cmt"><b>${esc(personLabel(x.uid, "@" + (x.handle || x.name || "someone")))}</b> ${esc(x.text)}${x.uid === ME.uid || owner === ME.uid ? ` <button class="linkbtn" data-cdel2="${esc(key)}|${esc(x.id)}" aria-label="Delete comment">×</button>` : ""}</div>`).join("")
+  const list = c.comments.filter(x => !BLK.mine.has(x.uid));
+  return list.length ? list.map(x => `<div class="cmt"><b>${esc(personLabel(x.uid, "@" + (x.handle || x.name || "someone")))}</b> ${esc(x.text)}${x.uid === ME.uid || owner === ME.uid ? ` <button class="linkbtn" data-cdel2="${esc(key)}|${esc(x.id)}" aria-label="Delete comment">×</button>` : ""}${x.uid !== ME.uid ? ` <button class="linkbtn crep" data-crep="${esc(key)}|${esc(x.id)}" aria-label="Report this comment">Report</button>` : ""}</div>`).join("")
     : `<div class="ro">No comments yet. Start the conversation.</div>`;
 }
 // Redraw every like button / comment count / open thread for this show that's on screen.
@@ -123,6 +128,8 @@ async function postComment2(key, inp){
     await loadSocial(key, true); paintSocial(key); }
   catch (e) { handleWriteErr(e); inp.value = text; }
 }
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-crep]"); if (!b) return; const i = b.dataset.crep.lastIndexOf("|"), key = b.dataset.crep.slice(0, i), id = b.dataset.crep.slice(i + 1);
+  const x = ((SOC.get(key) || {}).comments || []).find(y => y.id === id); if (x) reportUser(x.uid, { path: `showComments/${key}/c/${id}`, what: "comment", text: x.text }); });
 async function deleteComment2(key, id){ try { await deleteDoc(doc(fdb, "showComments", key, "c", id)); await loadSocial(key, true); paintSocial(key); } catch (e) { handleWriteErr(e); } }
 // Comments live at showComments/{ownerUid}__{showId}/c. The owner's crew can read and write.
 const cKey = () => `${S.openFriend || ME.uid}__${draft.id}`;

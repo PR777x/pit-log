@@ -107,7 +107,7 @@ async function saveProfile(){
     if (!taken.exists()) b.set(doc(fdb, "handles", h), { uid: ME.uid });
     b.set(doc(fdb, "users", ME.uid), prof);
     await b.commit();
-    PROFILE = prof; cacheProfile(); enterApp();
+    PROFILE = prof; cacheProfile(); S.justJoined = true; enterApp();
     // Area from sign-up: look up the ZIP and save it (100 mile radius; changeable in Settings).
     if (zip) callAccount("geoZip", { zip }).then(g => g && g.state && saveHome({ zip, lat: g.lat, lng: g.lng, state: g.state, place: g.place || "", radius: 100 })).catch(() => {});
     else try { localStorage.setItem("pitlog.areaAsk." + ME.uid, String(Date.now() + 864e5)); } catch (_) {}
@@ -267,8 +267,8 @@ function startApp(){
     REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data() })); syncFriends(); updateCrewBadge();
   }, err => console.error("requests", err));
   UNSUBS.push(reqs("to", "in"), reqs("from", "out"));
-  watchActivity(); watchBlocks(); watchPlans(); watchMyTop5(); HOME_READY.p = loadHome();
-  setTimeout(claimInvite, 3000); setTimeout(loadFeatures, 1200);
+  watchActivity(); watchBlocks(); watchPlans(); watchChats(); watchMyTop5(); HOME_READY.p = loadHome();
+  setTimeout(claimInvite, 3000); if (S.justJoined) setTimeout(maybeFirst, 400); setTimeout(loadFeatures, 1200);
   if (START_GO) setTimeout(() => goTo(START_GO), 1800);
 }
 function updateCrewBadge(){ updateAcctBadge(); const n = REQ.in.filter(r => r.status === "pending").length

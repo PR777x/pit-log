@@ -199,7 +199,7 @@ async function drawJustAnnounced(){
   const hits = recent.filter(r => r.d >= todayISO && inRadius(r) && !have(r)).map(r => ({ r, bk: r.l.some(b => bucket.has(normBand(b))), fol: r.l.some(b => fol.has(normBand(b))), you: r.l.some(b => mine.has(normBand(b))), crew: r.l.some(b => crewB.has(normBand(b))) }))
     .filter(x => x.bk || x.fol || x.you || x.crew).sort((a, b) => (b.bk - a.bk) || (b.fol - a.fol) || (b.you - a.you) || b.r.f.localeCompare(a.r.f) || a.r.d.localeCompare(b.r.d)).slice(0, 15);
   CAT.list = hits.map(x => catShow({ id: x.r.i, date: x.r.d, lineup: x.r.l, coHead: !!x.r.c, venue: x.r.v, city: x.r.y, tour: x.r.t, url: x.r.u }));
-  box.innerHTML = (recent.length ? `<section class="sect"><h3>Just announced</h3><div class="ro" style="margin:-4px 0 8px">New dates for your bucket list, bands you follow, and bands you and your crew have seen. Checked every morning.</div>${hits.length ? hits.map((x, i) => {
+  box.innerHTML = (recent.length ? `<section class="sect"><h3>Just announced</h3><div class="ro" style="margin:-4px 0 8px">New dates for your bucket list, bands you follow, and bands you and your crew have seen. Checked every day.</div>${hits.length ? hits.map((x, i) => {
     const sh = CAT.list[i], p = parse(sh.date), sup = support(sh);
     return `<div class="bandhit"><button class="prow tap prow-show" data-catadd="${i}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[(p.m||1)-1]} ${p.y}</span>
       <div class="pt"><div class="nm" style="font-size:20px">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.join(" · "))}</div>` : ""}<div class="ro">${esc([sh.venue, sh.city].filter(Boolean).join(" — "))}</div></div></button>
@@ -213,7 +213,7 @@ async function drawJustAnnounced(){
 // Open a new show already filled in from an announced (or someone else's) show.
 function openSheetFrom(sh){
   openSheet("__new");
-  Object.assign(draft, { date: sh.date, lineup: lineup(sh).slice(), coHead: !!sh.coHead, venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "" });
+  Object.assign(draft, { date: sh.date, lineup: lineup(sh).slice(), coHead: !!sh.coHead, venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", ...(webUrl(sh.url || sh.ticketUrl) ? { ticketUrl: webUrl(sh.url || sh.ticketUrl) } : {}) });
   // A festival listing (the festival's name among the "bands", or a huge bill) is logged as a festival.
   const fname = lineup(sh).find(b => FEST_RE.test(b)) || (FEST_RE.test(sh.tour || "") ? sh.tour : "");
   if (fname || lineup(sh).length >= 8) Object.assign(draft, { fest: true, festName: fname || "", lineup: lineup(sh).filter(b => b !== fname), coHead: false });
@@ -272,7 +272,7 @@ function renderHome(){
   const all = sorted(), past = all.filter(countsAsShow), up = all.filter(s => isUpcoming(s) || s.date === todayISO);
   const yr = String(parse(todayISO).y), thisYear = past.filter(s => (s.date || "").startsWith(yr));
   const days = s => Math.round((parse(s.date).dt - parse(todayISO).dt) / 864e5);
-  const nx = up[0], last = past[past.length - 1];
+  const nx = up.find(s => !s.cancelled), last = past[past.length - 1];
   const skulls = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
   const card = (tab, title, body, cta) => `<button type="button" class="hcard" data-gotab="${tab}"><div class="hct"><h3>${title}</h3><span class="hgo">${cta} ›</span></div>${body}</button>`;
   const big = (n, l) => `<div class="hnum"><b class="num">${n}</b><span>${l}</span></div>`;
@@ -311,22 +311,18 @@ function renderHome(){
   const kpis = `<div class="kpis">${kpi(up.length, "coming up", "shows")}${kpi(thisYear.length, "seen in " + yr, "shows")}${kpi(counts(thisYear.flatMap(lineup)).length, "bands in " + yr, "stats")}${pending ? kpi(pending, "waiting on you", "inbox") : kpi(crew.length, "in your crew", "crew")}</div>`;
   const open = !!S.recapOpen;
   $("#view").innerHTML = `<div class="home"><p class="kick">${hello}, ${esc((PROFILE.name || PROFILE.handle || "").split(" ")[0])}</p>
-    ${showDayCta()}${festNudge()}${wrappedCard()}${top5Home()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
+    ${showDayCta()}${extraHome()}${chatsBlock(true)}${festNudge()}${wrappedCard()}${top5Home()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
     <div class="rechead"><h2 class="hh2">Your recap</h2><button class="btn ghost sm" data-recap aria-expanded="${open}">${open ? "Hide details ▴" : "Details ▾"}</button></div>
     ${kpis}
     ${open ? `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>` : ""}
-    ${(() => { const late = S.shows.filter(x => !isUpcoming(x) && x.date && x.date <= todayISO && !(Number(x.rating) > 0) && (parse(todayISO).dt - parse(x.date).dt) / 864e5 <= 7).sort((a, b) => b.date.localeCompare(a.date));
+    ${(() => { const late = S.shows.filter(x => !isUpcoming(x) && !x.cancelled && x.date && x.date <= todayISO && !(Number(x.rating) > 0) && (parse(todayISO).dt - parse(x.date).dt) / 864e5 <= 7).sort((a, b) => b.date.localeCompare(a.date));
       return late.length ? `<div class="nudges home">${late.slice(0, 3).map(x => `<div class="nudge"><span><b>Rate ${esc(headline(x))}</b> · ${esc(fmtDate(x.date))}</span><button class="btn red sm" data-rateopen="${esc(x.id)}">Rate it</button></div>`).join("")}</div>` : ""; })()}
     ${feedBlock()}</div>`;
   if (open) fillHomeDiscover();
   document.querySelectorAll(".fsoc[data-soc]").forEach(el => { const k = el.dataset.soc; if (!SOC.get(k)) loadSocial(k).then(() => paintSocial(k)); });
-  return;
-  $("#view").innerHTML = `<div class="home"><h2 class="hh2">Your recap</h2>
-    <div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div></div>`;
-  fillHomeDiscover();
 }
 /* ---------- Show day mode: everything for tonight on one screen ---------- */
-const showsToday = () => S.shows.filter(x => x.date === todayISO || (x.endDate && x.date <= todayISO && x.endDate >= todayISO)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+const showsToday = () => S.shows.filter(x => !x.cancelled).filter(x => x.date === todayISO || (x.endDate && x.date <= todayISO && x.endDate >= todayISO)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
 function showDayCta(){
   const t = showsToday()[0]; if (!t) return "";
   return `<button class="sdcta" data-showday="${esc(t.id)}"><span class="sdk">🤘 It's show day</span><b>${esc(headline(t))}</b><span class="ro">${esc([t.venue, t.city].filter(Boolean).join(" · "))}</span><span class="sdgo">Open show day mode ›</span></button>`;
@@ -340,7 +336,7 @@ function renderShowDay(){
   const list = showsToday(), x = list.find(y => y.id === S.showDayId) || list[0];
   if (!x) { $("#view").innerHTML = `<div class="crew"><button class="backlink" data-gotab="home">‹ Home</button><div class="empty"><h3>No show today</h3><div>Show day mode opens on the day of a show in your log.</div></div></div>`; return; }
   S.showDayId = x.id;
-  const cat = catalogFor(x), time = x.time || (cat && cat.h) || "", url = x.url || (cat && cat.u) || "";
+  const cat = catalogFor(x), time = x.time || (cat && cat.h) || "", url = webUrl(x.ticketUrl) || (cat && cat.u) || "";
   if (!cat && !SD_LOADED.has(x.date)) { SD_LOADED.add(x.date); loadDiscover("").then(() => { if (S.tab === "showday" && catalogFor(x)) renderShowDay(); }); }
   let when = "";
   if (time) { const [h, m] = time.split(":").map(Number), start = new Date(); start.setHours(h, m || 0, 0, 0); const mins = Math.round((start - Date.now()) / 60000);
@@ -409,7 +405,8 @@ function wrappedCard(){
 function firstShowChoice(){
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Log your shows"><div class="mbox fsc">
     <h3>Log your shows</h3>
-    <button class="fscopt" data-backfill><b>Add past shows fast</b><span class="ro">Type a band you've seen, tick the nights you were there, add them all at once. Full bill and setlist included.</span></button>
+    ${FEAT.setlist !== false ? `<button class="fscopt" data-first><b>Name three bands you've seen</b><span class="ro">We find their shows near you, you tick the nights you were there. Takes a minute.</span></button>` : ""}
+    <button class="fscopt" data-backfill><b>Search past shows</b><span class="ro">Look up any band by year or tour and add lots of nights at once. Full bill and setlist included.</span></button>
     <button class="fscopt" data-newshow><b>Add one show</b><span class="ro">Past or upcoming, filled in by hand or from a tour listing.</span></button>
     ${FEAT.setlist !== false ? `<button class="fscopt" data-bfimport><b>Import from setlist.fm</b><span class="ro">If you already mark shows you attended on setlist.fm.</span></button>` : ""}
     <div class="mbtns"><button class="btn ghost" data-fscclose>Not now</button></div></div></div>`;
@@ -417,7 +414,8 @@ function firstShowChoice(){
   root.onclick = e => { const b = e.target.closest("button"); if (!b && e.target !== root.firstElementChild) return;
     const go = f => { root.innerHTML = ""; root.onclick = null; f && f(); };
     if (!b) return go();
-    if (b.hasAttribute("data-backfill")) go(startBackfill);
+    if (b.hasAttribute("data-first")) go(openFirst);
+    else if (b.hasAttribute("data-backfill")) go(startBackfill);
     else if (b.hasAttribute("data-newshow")) go(() => openSheet("__new"));
     else if (b.hasAttribute("data-bfimport")) go(() => { S.tab = "settings"; S.setSec = "data"; renderTab(); window.scrollTo(0, 0); setTimeout(() => { const i = $("#slUser"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 80); });
     else if (b.hasAttribute("data-fscclose")) go(); };

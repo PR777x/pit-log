@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=154";
-const APP_V = "154"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=155";
+const APP_V = "155"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -138,7 +138,7 @@ const isCoHead = s => !!(s && s.coHead) && lineup(s).length > 1;
 const isFest = s => !!(s && (s.fest || (s.endDate && s.endDate > s.date)));
 const festPending = s => isFest(s) && !isUpcoming(s) && !(s.watched || []).length;
 const counted = s => { const lu = lineup(s); if (!isFest(s)) return lu; const w = new Set((s.watched || []).map(normBand)); return lu.filter(b => w.has(normBand(b))); };
-const countsAsShow = s => !isUpcoming(s) && !festPending(s);
+const countsAsShow = s => !isUpcoming(s) && !festPending(s) && !s.cancelled; // a cancelled night never counts
 const headline = s => { if (isFest(s) && s.festName) return s.festName; const lu = lineup(s); return isCoHead(s) ? lu[0] + " & " + lu[1] : (lu[0] || ""); };
 const support = s => isFest(s) && s.festName ? (counted(s).length ? counted(s) : lineup(s)).slice(0, 6) : lineup(s).slice(isCoHead(s) ? 2 : 1);
 const crew = s => Array.isArray(s.wentWith) ? s.wentWith.filter(Boolean) : [];
@@ -286,9 +286,9 @@ document.addEventListener("click", e => { const n = e.target.closest && e.target
 document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.id === "next" && e.target.dataset.nextid) { e.preventDefault(); openNext(e.target.dataset.nextid); } });
 function renderNext(){
   const ys = S.shows.map(s=>parse(s.date).y).filter(Boolean);
-  if (ys.length) $("#yearLabel").textContent = `EST. ${Math.min(...ys)} · ${S.shows.filter(s=>!isUpcoming(s)).length} SHOWS DEEP`;
+  if (ys.length) $("#yearLabel").textContent = `EST. ${Math.min(...ys)} · ${S.shows.filter(s=>!isUpcoming(s) && !s.cancelled).length} SHOWS DEEP`;
   const el = $("#next");
-  const nx = sorted().find(s => isUpcoming(s) || s.date === todayISO);
+  const nx = sorted().find(s => !s.cancelled && (isUpcoming(s) || s.date === todayISO));
   if (!nx) { el.hidden = true; return; }
   const days = Math.round((parse(nx.date).dt - parse(todayISO).dt) / 86400000);
   el.hidden = false; el.dataset.nextid = nx.id; el.setAttribute("role", "button"); el.tabIndex = 0; el.setAttribute("aria-label", "Open your next show");

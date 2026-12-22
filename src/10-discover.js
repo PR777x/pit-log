@@ -78,7 +78,7 @@ async function saveHome(h){
   if (S.tab === "disc") renderDiscover(); else if (S.tab === "settings") renderSettings();
 }
 function askArea(){
-  if (S.home || !ME || $("#modalRoot").innerHTML.trim() || S.open) return;
+  if (S.home || !ME || $("#modalRoot").innerHTML.trim() || S.open || S.tab === "first" || S.justJoined) return;
   let until = 0; try { until = Number(localStorage.getItem("pitlog.areaAsk." + ME.uid) || 0); } catch (_) {}
   if (until > Date.now()) return;
   homeAreaModal(true);
@@ -137,7 +137,7 @@ function discContext(){
   const mine = new Set(past.flatMap(counted).map(normBand));
   const venues = myVenues();
   const crewSeen = new Map(), crewUp = [];
-  for (const f of friendList()) for (const sh of (f.shows || [])) { for (const b of lineup(sh)) if (!crewSeen.has(normBand(b))) crewSeen.set(normBand(b), f.handle); if (isUpcoming(sh)) crewUp.push({ sh, handle: f.handle }); }
+  for (const f of friendList()) for (const sh of (f.shows || [])) { for (const b of lineup(sh)) if (!crewSeen.has(normBand(b))) crewSeen.set(normBand(b), f.handle); if (isUpcoming(sh) && !sh.cancelled) crewUp.push({ sh, handle: f.handle, uid: f.uid }); }
   const myUp = new Set(); for (const s of S.shows) if (isUpcoming(s) && lineup(s).length) myUp.add(tourGroupKey(lineup(s), s.coHead));
   return { bucket, fol, mine, venues, crewSeen, crewUp, myUp, hidden: new Set(hiddenTours().map(h => h.k)) };
 }
@@ -169,9 +169,19 @@ function venueVisits(v, city, list){
   return n;
 }
 const pastVenue = (C, v, city) => venueVisits(v, city, C.venues);
+/* Shows Ticketmaster doesn't list (small rooms, DIY, other sellers): any upcoming show your crew logged that isn't in the
+   listings shows up here for you too, marked with who added it. One row per night. */
+function crewRows0(C, rows){
+  const by = new Map(); for (const r of rows) (by.get(r.d) || by.set(r.d, []).get(r.d)).push(r); const out = [];
+  for (const { sh, handle, uid } of C.crewUp) { const lu = lineup(sh); if (!lu.length || isFest(sh)) continue;
+    const same = r => (sh.venue && venueKey(r.v) === venueKey(sh.venue)) || (r.l || []).some(b => lu.some(x => normBand(x) === normBand(b)));
+    if ((by.get(sh.date) || []).some(same)) continue; const had = out.find(r => r.d === sh.date && same(r)); if (had) { if (!had.crew.includes(handle)) had.crew.push(handle); if (!had.u) had.u = webUrl(sh.ticketUrl); continue; }
+    out.push({ i: "crew_" + uid + "_" + sh.id, d: sh.date, h: "", l: lu, c: sh.coHead ? 1 : 0, v: sh.venue || "", y: sh.city || "", t: sh.tour || "", u: webUrl(sh.ticketUrl), g: "", s: "", f: Number(sh.addedAt) ? new Date(Number(sh.addedAt)).toISOString().slice(0, 10) : "", o: "", crew: [handle] }); }
+  return out;
+}
 function buildGroups(){
-  const C = discContext(), d = S.disc, q = d.q.trim().toLowerCase(), groups = new Map();
-  for (const r of discRows()) {
+  const C = discContext(), d = S.disc, q = d.q.trim().toLowerCase(), groups = new Map(), listed = discRows();
+  for (const r of [...listed, ...crewRows0(C, listed)]) {
     if (r.d < todayISO) continue;
     const key = tourGroupKey(r.l, r.c);
     const g = groups.get(key) || { key, dates: [], all: 0, tours: new Map(), genres: new Map() }; groups.set(key, g);
@@ -180,12 +190,13 @@ function buildGroups(){
     if (!g.rep || r.l.length > g.rep.l.length || (r.l.length === g.rep.l.length && r.t && !g.rep.t)) g.rep = r;
     if (r.t) g.tours.set(r.t, (g.tours.get(r.t) || 0) + 1);
     if (r.g) g.genres.set(r.g, (g.genres.get(r.g) || 0) + 1);
-    if (d.st === "near") { if (!inRadius(r)) continue; }
-    else if (d.st && !(r.y || "").endsWith(", " + d.st)) continue;
+    const noState = r.crew && !/, [A-Z]{2}$/.test(r.y || ""); // a crew-added show without a state still shows
+    if (d.st === "near") { if (!noState && !inRadius(r)) continue; }
+    else if (d.st && !noState && !(r.y || "").endsWith(", " + d.st)) continue;
     if (d.g && r.g !== d.g) continue;
     if (q && ![...r.l, r.v, r.y, r.t].join(" ").toLowerCase().includes(q)) continue;
     const sh = catShow({ id: r.i, date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t, url: r.u, time: r.h, status: r.s });
-    sh.firstSeen = r.f || ""; sh.mi = rowMiles(r); sh.pv = pastVenue(C, r.v, r.y); sh.mine = haveShow(sh); sh.genre = r.g || ""; sh.onsale = r.o || "";
+    sh.firstSeen = r.f || ""; sh.mi = rowMiles(r); sh.pv = pastVenue(C, r.v, r.y); sh.mine = haveShow(sh); sh.genre = r.g || ""; sh.onsale = r.o || ""; sh.crewAdded = r.crew || null;
     g.dates.push(sh);
   }
   const out = { shown: [], hiddenByMe: 0, hiddenGoing: 0, C };
@@ -201,6 +212,8 @@ function buildGroups(){
     g.bk = [...keys].some(k => C.bucket.has(k)); g.fol = !g.bk && [...keys].some(k => C.fol.has(k)); g.seen = [...keys].some(k => C.mine.has(k));
     g.crewSeen = [...keys].map(k => C.crewSeen.get(k)).find(Boolean) || "";
     g.crewGoing = [...new Set(C.crewUp.filter(x => g.dates.some(dt => dt.date === x.sh.date && lineup(x.sh).some(b => keys.has(normBand(b))))).map(x => x.handle))];
+    g.crewAdded = [...new Set(g.dates.flatMap(x => x.crewAdded || []))];
+    g.spare = C.crewUp.filter(x => (extraOf(x.sh) || {}).n > 0 && g.dates.some(dt => dt.date === x.sh.date && lineup(x.sh).some(b => keys.has(normBand(b))))).map(x => ({ handle: x.handle, uid: x.uid, id: x.sh.id, date: x.sh.date, n: x.sh.extra.n }));
     g.crewInt = friendList().filter(f => (f.interested || []).some(it => it && it.k === g.key)).map(f => f.handle);
     g.interested = myInterested().some(it => it.k === g.key);
     const nowIso = new Date().toISOString(); g.onsale = g.dates.map(x => x.onsale).filter(o => o && o > nowIso).sort()[0] || "";
@@ -284,7 +297,7 @@ function dateRow(sh, gi, di){
   const p = parse(sh.date);
   return `<div class="ddate${sh.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}${sh.time ? " " + esc(fmtTime(sh.time)) : ""}</span>
     <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(sh.venue)}" data-vcity="${esc(sh.city || "")}">${esc(sh.venue)}</button></div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
-      <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}</div></div></div>`;
+      <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}${((DISC.groups[gi] || {}).spare || []).filter(x => x.date === sh.date).map(x => `<button type="button" class="chip tixx" data-fopen="${esc(x.uid)}|${esc(x.id)}">@${esc(x.handle)}: ${extraText(x.n)} ›</button>`).join("")}</div>${sh.crewAdded ? `<div class="ro">Not on Ticketmaster. From ${sh.crewAdded.map(h => "@" + esc(h)).join(", ")}'s log.</div>` : ""}</div></div>`;
 }
 /* Keep your place: Discover redraws its whole list on every tap, so before a redraw we note where the tapped
    card (or, for Show more, the last card above the button) sits on screen, and after it we scroll so that card
@@ -306,17 +319,14 @@ for (const ev of ["wheel", "touchmove", "keydown"]) addEventListener(ev, () => {
 function drawDiscover(){ drawDiscover0(); restorePlace(); autoMore("[data-dmore]"); }
 function drawDiscover0(){
   const box = $("#dres"); if (!box || S.tab !== "disc") return;
-  if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="empty"><h3>No tours yet</h3><div>Upcoming shows from Ticketmaster load every morning. Check back after the next update.</div></div>`; return; }
+  if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="empty"><h3>No tours yet</h3><div>Upcoming shows from Ticketmaster load every day. Check back after the next update.</div></div>`; return; }
   const d = S.disc, res = buildGroups(), list = res.shown;
   DISC.groups = list;
-  const notes = [];
-  if (false) notes.push(`<label class="dtour"><input type="checkbox" id="dtour" ${d.sameTour ? "checked" : ""}> Show tours you already have a date for${!d.sameTour ? ` <span class="ro">(${res.hiddenGoing})</span>` : ""}</label>`);
-  if (false) notes.push(`<label class="dtour"><input type="checkbox" id="dshowhid" ${d.showHidden ? "checked" : ""}> Show tours you hid${!d.showHidden ? ` <span class="ro">(${res.hiddenByMe})</span>` : ""}</label>`);
   if (!list.length) {
     const why = { foryou: "For you shows tours by bands on your bucket list, bands you follow, bands you or your crew have seen, and tours stopping at venues you've been to.",
       mine: "My bands shows tours by bands you've seen, follow, or have on your bucket list.", seen: "Seen shows tours by bands you've logged before.",
       bucket: "Bucket list shows tours by bands on your bucket list. Add bands on your profile.", following: "Following shows tours by bands you follow. Follow bands from Discover → Bands or any band page." }[d.mode] || "";
-    box.innerHTML = notes.join("") + `<div class="empty"><h3>Nothing here${d.q || d.st || d.g || d.minDates > 1 ? " with those filters" : ""}</h3><div>${esc(why)} ${res.smallTours ? `${res.smallTours} tour${res.smallTours > 1 ? "s have" : " has"} fewer than ${d.minDates} dates. ` : ""}Try All bands or loosen a filter.</div></div>`;
+    box.innerHTML = `<div class="empty"><h3>Nothing here${d.q || d.st || d.g || d.minDates > 1 ? " with those filters" : ""}</h3><div>${esc(why)} ${res.smallTours ? `${res.smallTours} tour${res.smallTours > 1 ? "s have" : " has"} fewer than ${d.minDates} dates. ` : ""}Try All bands or loosen a filter.</div></div>`;
     return;
   }
   const hid = res.C.hidden;
@@ -326,7 +336,8 @@ function drawDiscover0(){
     const tags = [];
     if (g.bk) tags.push(`<span class="chip bkc">Bucket list</span>`); else if (g.fol) tags.push(`<span class="chip bkc">Following</span>`);
     if (g.pv.length) tags.push(`<span class="chip pvc" title="${esc(g.pv.map(p => p.venue).join(", "))}">${g.pv.length === 1 ? `Been to ${esc(g.pv[0].venue)}` : `${g.pv.length} venues you know`}</span>`);
-    if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => "@" + esc(h)).join(", ")} going</span>`);
+    if (g.spare.length) tags.unshift(`<span class="chip tixx">@${esc(g.spare[0].handle)} has ${extraText(g.spare[0].n)}</span>`);
+    if (g.crewAdded.length) tags.push(`<span class="chip tog">Added by ${g.crewAdded.map(h => "@" + esc(h)).join(", ")}</span>`); else if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => "@" + esc(h)).join(", ")} going</span>`);
     if (g.seen) tags.push(`<span class="chip">Seen them</span>`); else if (g.crewSeen) tags.push(`<span class="chip">@${esc(g.crewSeen)} saw them</span>`);
     if (g.isNew) tags.unshift(`<span class="chip up">New</span>`);
     if (g.mine) tags.push(`<span class="chip tog">In your log</span>`);
@@ -351,7 +362,7 @@ function drawDiscover0(){
   box.innerHTML = `<div class="dsum"><button class="dwhere" data-dfilters><svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.2" fill="currentColor"/></svg> ${esc(discWhereLabel())}</button><span class="ro">${list.length} tour${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} dates${extra.length ? ` · <button class="linkbtn" data-dfilters>${esc(extra.join(", "))} not shown</button>` : ""}</span></div>${cards}
     ${list.length > DISC.limit ? `<button class="btn ghost dmore" data-dmore>Show more tours (${list.length - DISC.limit} left)</button>` : ""}
     ${discLimited() && (DISC.months || []).length > ALLSTATE_MONTHS ? `<div class="ro dallnote">Showing the next ${ALLSTATE_MONTHS} months across every state. ${S.home ? "" : `<button class="linkbtn" data-homearea>Set your area</button> to see everything near you, or `}<button class="linkbtn" data-dallmonths>load later months</button>.</div>` : ""}
-    <div class="ro" style="margin-top:14px">Listings from Ticketmaster, updated every morning. Smaller venues that sell elsewhere won't appear. Missing a show? <a href="mailto:support@thepitlog.com?subject=Suggest%20a%20show&body=Band%3A%0ADate%3A%0AVenue%3A%0ATicket%20link%3A">Suggest it</a>.</div>`;
+    <div class="ro" style="margin-top:14px">Listings from Ticketmaster, updated every day, plus shows your crew added. Going to something that sells tickets somewhere else? <button type="button" class="linkbtn" data-newshow>Add it yourself</button> and your crew sees it here too.</div>`;
 }
 const addDaysIso = (iso, n) => { const p = parse(iso), d = new Date(Date.UTC(p.y, p.m - 1, p.d + n)); return d.toISOString().slice(0, 10); };
 const fmtTime = t => { const [h, m] = t.split(":").map(Number); if (isNaN(h)) return ""; return `${(h % 12) || 12}${m ? ":" + String(m).padStart(2, "0") : ""}${h < 12 ? "a" : "p"}`; };
@@ -393,8 +404,6 @@ document.addEventListener("change", e => {
   if (e.target.id === "dg") { S.disc.g = e.target.value; try { localStorage.setItem("pitlog.discG", S.disc.g); } catch (_) {} drawDiscover(); }
   if (e.target.id === "dmin") { S.disc.minDates = Number(e.target.value) || 1; try { localStorage.setItem("pitlog.discMin", String(S.disc.minDates)); } catch (_) {} DISC.limit = 25; drawDiscover(); }
   if (e.target.id === "dsort") { S.disc.sort = e.target.value; try { localStorage.setItem("pitlog.discSort", S.disc.sort); } catch (_) {} drawDiscover(); }
-  if (e.target.id === "dtour") { S.disc.sameTour = e.target.checked; try { localStorage.setItem("pitlog.discTour", S.disc.sameTour ? "1" : ""); } catch (_) {} drawDiscover(); }
-  if (e.target.id === "dshowhid") { S.disc.showHidden = e.target.checked; drawDiscover(); }
 });
 
 /* ---------- Discover: past shows finder ----------

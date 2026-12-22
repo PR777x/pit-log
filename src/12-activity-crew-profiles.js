@@ -3,13 +3,13 @@
    "Recent" is everything the server logged for you: comments, horns, accepts, tags. */
 let ACT = [];
 const actMs = x => { const a = x && x.at; return !a ? Date.now() : typeof a.toMillis === "function" ? a.toMillis() : a.seconds ? a.seconds * 1000 : Date.parse(a) || Date.now(); };
-const ACTIONABLE = new Set(["request", "familyInvite", "tagged", "photoTag", "plan"]);
+const ACTIONABLE = new Set(["request", "familyInvite", "tagged", "photoTag", "plan", "chat", "chatAdd"]); // counted from the live request, tag, plan or chat instead
 function needsYou(){
   if (!ME) return { inc: [], fam: [], tags: [] };
   return { inc: REQ.in.filter(r => r.status === "pending"), fam: friendList().filter(f => f.famState === "pending" && f.famBy && f.famBy !== ME.uid), tags: S.loaded ? tagInbox() : [] };
 }
 function bellCount(){
-  const n = needsYou(); return n.inc.length + n.fam.length + n.tags.filter(x => x.stage === "ask").length + plansWaiting().length + ACT.filter(a => !a.read && !ACTIONABLE.has(a.type)).length;
+  const n = needsYou(); return n.inc.length + n.fam.length + n.tags.filter(x => x.stage === "ask").length + plansWaiting().length + chatsWaiting().length + ACT.filter(a => !a.read && !ACTIONABLE.has(a.type)).length;
 }
 function updateBell(){
   const b = $("#bellBtn"); if (!b || b.hidden) return; const n = bellCount();
@@ -41,6 +41,16 @@ function actLine(a){
     case "tourReady": return ["🚌", `Full tour history for <b>${esc(a.band || "that band")}</b> is ready${a.partners ? `: ${a.partners} bands they've toured with` : ""}. Tap to see it`];
     case "admin": return ["🛠️", `Admin: ${esc(a.text || "something needs a look")}`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
+    case "reply": return ["💬", `${who} replied on ${a.owner === a.from ? "their show" : a.ownerHandle ? `@${esc(a.ownerHandle)}'s show` : "a show"}${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
+    case "extra": return ["🎟️", `${who} has ${extraText(a.n || 1)} for${sh}${a.text ? `<span class="actq">"${esc(a.text)}"</span>` : ""}`];
+    case "extraAsk": return ["🎟️", `${who} wants your extra ticket for${sh}. Tap to answer`];
+    case "extraYours": return ["🎟️", `${who}'s extra ticket is yours:${sh}`];
+    case "chat": return ["💬", `${who} in your show chat${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
+    case "chatAdd": return ["💬", `${who} added you to the show chat for${sh}`];
+    case "afterShow": return ["🤘", `<b>How was it?</b> ${a.rate && a.photos ? "Rate it and add your photos" : a.rate ? "Rate it" : "Add your photos"}:${sh}`];
+    case "cancelled": return ["🚫", `<b>${a.status === "postponed" ? "Postponed" : "Cancelled"}:</b>${sh}. Check with where you bought tickets`];
+    case "backOn": return ["✅", `<b>Back on:</b>${sh}`];
+    case "cancelSaid": return ["🚫", `${who} says this one's cancelled:${sh}. Check with the venue`];
     case "planAnswer": return ["🙋", `${who} ${a.answer === "going" ? "is in for" : a.answer === "maybe" ? "is a maybe for" : "can't make"}${sh}`];
     default: return ["•", `${who}${sh}`];
   }
@@ -92,7 +102,7 @@ function renderInbox(){
       <div class="prow">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)} wants to link logs</div></div>
       <button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div>`).join("")}</div></section>`;
   if (tags.length) html += tagInboxBlock();
-  html += plansInbox() + dupInbox();
+  html += chatsBlock(false) + plansInbox() + dupInbox();
   const list = ACT.slice(0, 40);
   html += `<section class="sect"><h3>Recent</h3>${list.length ? `<div class="actlist">${list.map(a => { const [ic, txt] = actLine(a); return `<button class="actrow${a.read ? "" : " unread"}" data-actgo="${esc(a.id)}"><span class="actic" aria-hidden="true">${ic}</span><span class="actt">${txt}</span><span class="actago">${agoText(actMs(a))}</span></button>`; }).join("")}</div>`
     : `<div class="empty"><h3>All quiet</h3><div>Comments, 🤘s, tags and crew requests show up here.</div></div>`}</section></div>`;
@@ -114,7 +124,9 @@ function actGo(id){
   if (a.type === "firstShows") { startBackfill(); return; }
   if (a.type === "admin") { if (a.tab) { ADM.tab = a.tab; ADM.data = null; } S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
+  if (a.chat) { if (CHATS.some(c => c.id === a.chat)) goChat(a.chat); else toast("That chat has cleared, or you left it"); return; }
   const sid = a.show && a.show.id; if (!sid) return;
+  if (a.type === "reply" && /^top5-\d{4}$/.test(sid)) { openTop5View(a.owner === ME.uid || !FR[a.owner] ? null : a.owner, sid.slice(5)); return; }
   if (/^top5-\d{4}$/.test(sid)) { openTop5View(null, sid.slice(5)); return; }
   if (a.type === "posterOffer") { openPosterOffer(sid); return; }
   if (a.owner === ME.uid || ["comment", "like"].includes(a.type)) { if (S.shows.some(x => x.id === sid)) openSheet(sid); else toast("That show was deleted"); return; }
@@ -210,7 +222,7 @@ function renderCrew(){
   const tq = ME && S.loaded ? tagInbox().length : 0;
   if (tq) html += `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>`;
   html += pastTagSuggestBlock();
-  html += `<section class="sect"><h3>The crew <span class="lbl">${fl.length}</span>${crewHowTip()}</h3>`;
+  html += `<section class="sect"><h3 class="crewhd">The crew <span class="lbl">${fl.length}</span>${crewHowTip()}</h3>`;
   if (!fl.length) html += `<div class="empty"><h3>No crew yet</h3><div>Tap + Add to send a friend a request or invite them by text. Once they accept, you can see each other's shows and the ones you hit together.</div></div>`;
   else html += (fl.length > CREW_TOOLS_AT ? crewTools() : "") + `<div class="plist" id="crewlist">${crewRows(fl)}</div>`;
   html += `</section>`;
@@ -480,9 +492,13 @@ function settingsBody(id){
   if (id === "push") return pushBlock() + [
       selectRow("pushRequests", "Crew requests", "Crew requests and Crew Family invites.", [["on", "On"], ["off", "Off"]], set.pushRequests),
       selectRow("pushTags", "Tags", "When someone tags you on a show.", [["on", "On"], ["off", "Off"]], set.pushTags),
-      selectRow("pushComments", "Comments", "Comments on your shows.", [["on", "On"], ["off", "Off"]], set.pushComments),
+      selectRow("pushComments", "Comments", "Comments on your shows, and replies where you've commented.", [["on", "On"], ["off", "Off"]], set.pushComments),
       selectRow("pushLikes", "🤘 on your shows", "Each time someone throws you the horns.", [["on", "On"], ["off", "Off"]], set.pushLikes),
       selectRow("pushReminders", "Show day", "Around noon on the day of a show you're going to.", [["on", "On"], ["off", "Off"]], set.pushReminders),
+      selectRow("pushAfter", "Day after a show", "Around 11 AM, to rate it and add photos while it's fresh.", [["on", "On"], ["off", "Off"]], set.pushAfter),
+      selectRow("pushCancelled", "Cancelled shows", "When a show in your log is cancelled or postponed.", [["on", "On"], ["off", "Off"]], set.pushCancelled),
+      selectRow("pushTickets", "Extra tickets", "When someone in your crew has a spare, or wants yours.", [["on", "On"], ["off", "Off"]], set.pushTickets),
+      selectRow("pushChat", "Show chats", "New messages, once per burst. You can also mute one chat.", [["on", "On"], ["off", "Off"]], set.pushChat),
       selectRow("pushOnsale", "Tickets on sale", "About an hour before tickets go on sale for tours you marked Interested.", [["on", "On"], ["off", "Off"]], set.pushOnsale),
       selectRow("pushNews", "News from Pit Log", "Rare: big new features or planned downtime.", [["on", "On"], ["off", "Off"]], set.pushNews),
       selectRow("pushAnnounce", "New tour dates", "Around 10 AM when a bucket-list band announces dates near you.", [["on", "On"], ["off", "Off"]], set.pushAnnounce),
@@ -493,7 +509,7 @@ function settingsBody(id){
       selectRow("emailDigest", "Daily digest", "One email around 6 PM, only on days something happened: crew requests, tags, shows your crew adds, and show reminders. Weekly sends it Sundays instead.", [["daily", "Daily"], ["weekly", "Weekly"], ["off", "Off"]], set.emailDigest),
       selectRow("emailRequests", "Include crew requests", "Crew requests, accepts and Crew Family invites, in the digest.", [["on", "Include"], ["off", "Leave out"]], set.emailRequests),
       selectRow("emailTags", "Include tags", "When someone tags you on a show, in the digest.", [["on", "Include"], ["off", "Leave out"]], set.emailTags),
-      selectRow("emailReminders", "Include show reminders", "Sent 7 days and 1 day before a show, listing every show you have in the next week.", [["on", "Include"], ["off", "Leave out"]], set.emailReminders),
+      selectRow("emailReminders", "Include show reminders", "7 days and 1 day before a show, the evening after to rate it, and right away if a show is cancelled.", [["on", "Include"], ["off", "Leave out"]], set.emailReminders),
       selectRow("emailNews", "News from Pit Log", "The occasional email about big new features. Rare.", [["on", "Email me"], ["off", "Off"]], set.emailNews),
       selectRow("emailWeekly", "Weekly recap", "Sunday mornings: open crew requests, your upcoming shows, crew going too, and new tour announcements for your bucket list, bands you follow and bands you've seen.", [["on", "Email me"], ["off", "Off"]], set.emailWeekly)].join("");
   if (id === "display") return [
@@ -888,7 +904,7 @@ function ratingVs(together, theirs, f){
 function renderFriend(f){
   ensureFriendFull(f.uid);
   const theirs = [...(f.shows||[])].sort((a,b) => (b.date||"").localeCompare(a.date||""));
-  const done = theirs.filter(s => !isUpcoming(s));
+  const done = theirs.filter(s => !isUpcoming(s) && !s.cancelled);
   const together = S.shows.filter(s => sameAny(s, theirs)).sort((a,b) => (b.date||"").localeCompare(a.date||""));
   const mine = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(b => b.toLowerCase()));
   const shared = counts(done.filter(countsAsShow).flatMap(counted)).filter(b => mine.has(b.name.toLowerCase()));
@@ -905,11 +921,12 @@ function renderFriend(f){
     ${f.err ? `<section class="prof">${profileTop({ name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "" }, false, f)}</section>`
       : profileBlock({ uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", shows: f.shows || [] }, false, f, { together: together.length, shared: shared.length })}
     ${f.err ? "" : top5Friend(f)}
-    <div class="seg big" role="group" aria-label="View">
-      <button data-crewview="shows" aria-pressed="${v==="shows"}">Their shows</button>
+    <div class="seg big cvseg" role="group" aria-label="View">
+      <button data-crewview="shows" aria-pressed="${v==="shows"}">Shows</button>
       <button data-crewview="media" aria-pressed="${v==="media"}">Photos</button>
       <button data-crewview="together" aria-pressed="${v==="together"}">Together</button>
-      <button data-crewview="bands" aria-pressed="${v==="bands"}">Shared bands</button></div>
+      <button data-crewview="bands" aria-pressed="${v==="bands"}">Bands</button></div>
+    ${v === "bands" ? `<div class="lbl" style="margin:10px 0 6px">Bands you've both seen</div>` : ""}
     ${body}
     ${f.err ? "" : pastTagsBlock(f)}
     ${familyBlock(f)}
@@ -1011,8 +1028,8 @@ async function renderModeration(){
     <h3 style="margin-top:16px">Open reports <span class="lbl">${reps.length}</span></h3>
     ${reps.length ? reps.map(x => `<div class="mreport">
       ${who(x.target, x.count > 1 ? `${x.count} open reports` : "")}
-      <div class="mrwhy"><b>${esc(x.reason)}</b>${x.note ? `: ${esc(x.note)}` : ""}<div class="ro">From @${esc(x.by.handle)}${x.at ? ` · ${esc(new Date(x.at).toLocaleString())}` : ""}</div></div>
-      <div class="tagrow">${x.target.suspended ? "" : `<button class="btn red sm" data-mod="suspend|${esc(x.target.uid)}|${esc(x.id)}">Suspend</button>`}${x.target.photo ? `<button class="btn sm" data-mod="clearPhoto|${esc(x.target.uid)}|${esc(x.id)}">Remove photo</button>` : ""}<button class="btn ghost sm" data-mod="dismiss|${esc(x.target.uid)}|${esc(x.id)}">Dismiss</button></div></div>`).join("") : `<div class="ro">Nothing open. 🤘</div>`}
+      <div class="mrwhy"><b>${esc(x.reason)}</b>${x.note ? `: ${esc(x.note)}` : ""}${x.quote ? `<blockquote class="vquote repq">${esc(x.quote)}</blockquote>` : ""}<div class="ro">From @${esc(x.by.handle)}${x.at ? ` · ${esc(new Date(x.at).toLocaleString())}` : ""}</div></div>
+      <div class="tagrow">${x.canDelete ? `<button class="btn sm" data-mod="deleteItem|${esc(x.target.uid)}|${esc(x.id)}">Delete what they wrote</button>` : ""}${x.target.suspended ? "" : `<button class="btn red sm" data-mod="suspend|${esc(x.target.uid)}|${esc(x.id)}">Suspend</button>`}${x.target.photo ? `<button class="btn sm" data-mod="clearPhoto|${esc(x.target.uid)}|${esc(x.id)}">Remove photo</button>` : ""}<button class="btn ghost sm" data-mod="dismiss|${esc(x.target.uid)}|${esc(x.id)}">Dismiss</button></div></div>`).join("") : `<div class="ro">Nothing open. 🤘</div>`}
     <h3 style="margin-top:20px">Suspended accounts <span class="lbl">${sus.length}</span></h3>
     ${sus.length ? sus.map(u => `<div class="mreport">${who(u, u.since ? "since " + esc(fmtDate(new Date(u.since).toISOString().slice(0, 10))) : "")}<div class="tagrow"><button class="btn sm" data-mod="unsuspend|${esc(u.uid)}|">Unsuspend</button></div></div>`).join("") : `<div class="ro">None.</div>`}`);
 }
@@ -1023,7 +1040,7 @@ document.addEventListener("click", async e => {
   if (act === "suspend" && !b.classList.contains("arm")) { b.classList.add("arm"); b.textContent = "Tap again to suspend"; setTimeout(() => { if (b.isConnected) { b.classList.remove("arm"); b.textContent = "Suspend"; } }, 4000); return; }
   b.disabled = true;
   try { const r = await callAccount("adminAct", { act, target, id }); if (r.error) throw new Error(r.error);
-    toast({ suspend: "Suspended", unsuspend: "Unsuspended", clearPhoto: "Photo removed", dismiss: "Dismissed" }[act] || "Done"); renderModeration(); }
+    toast({ suspend: "Suspended", unsuspend: "Unsuspended", clearPhoto: "Photo removed", dismiss: "Dismissed", deleteItem: "Deleted" }[act] || "Done"); renderModeration(); }
   catch (err) { b.disabled = false; toast("Couldn't do that: " + (err.message || err)); }
 });
 

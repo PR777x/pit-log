@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=154";
-const APP_V = "154"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=155";
+const APP_V = "155"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -138,7 +138,7 @@ const isCoHead = s => !!(s && s.coHead) && lineup(s).length > 1;
 const isFest = s => !!(s && (s.fest || (s.endDate && s.endDate > s.date)));
 const festPending = s => isFest(s) && !isUpcoming(s) && !(s.watched || []).length;
 const counted = s => { const lu = lineup(s); if (!isFest(s)) return lu; const w = new Set((s.watched || []).map(normBand)); return lu.filter(b => w.has(normBand(b))); };
-const countsAsShow = s => !isUpcoming(s) && !festPending(s);
+const countsAsShow = s => !isUpcoming(s) && !festPending(s) && !s.cancelled; // a cancelled night never counts
 const headline = s => { if (isFest(s) && s.festName) return s.festName; const lu = lineup(s); return isCoHead(s) ? lu[0] + " & " + lu[1] : (lu[0] || ""); };
 const support = s => isFest(s) && s.festName ? (counted(s).length ? counted(s) : lineup(s)).slice(0, 6) : lineup(s).slice(isCoHead(s) ? 2 : 1);
 const crew = s => Array.isArray(s.wentWith) ? s.wentWith.filter(Boolean) : [];
@@ -286,9 +286,9 @@ document.addEventListener("click", e => { const n = e.target.closest && e.target
 document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.id === "next" && e.target.dataset.nextid) { e.preventDefault(); openNext(e.target.dataset.nextid); } });
 function renderNext(){
   const ys = S.shows.map(s=>parse(s.date).y).filter(Boolean);
-  if (ys.length) $("#yearLabel").textContent = `EST. ${Math.min(...ys)} · ${S.shows.filter(s=>!isUpcoming(s)).length} SHOWS DEEP`;
+  if (ys.length) $("#yearLabel").textContent = `EST. ${Math.min(...ys)} · ${S.shows.filter(s=>!isUpcoming(s) && !s.cancelled).length} SHOWS DEEP`;
   const el = $("#next");
-  const nx = sorted().find(s => isUpcoming(s) || s.date === todayISO);
+  const nx = sorted().find(s => !s.cancelled && (isUpcoming(s) || s.date === todayISO));
   if (!nx) { el.hidden = true; return; }
   const days = Math.round((parse(nx.date).dt - parse(todayISO).dt) / 86400000);
   el.hidden = false; el.dataset.nextid = nx.id; el.setAttribute("role", "button"); el.tabIndex = 0; el.setAttribute("aria-label", "Open your next show");
@@ -325,7 +325,7 @@ function ticket(s, firsts, opts){
       ${s.tour ? `<div class="ttour">${esc(s.tour)}</div>` : ""}
       <div class="venue">${esc([s.venue, s.city].filter(Boolean).join(" — ") || "Venue unknown")}</div>
       <div class="chips">
-        ${up ? `<span class="chip up">Upcoming</span>` : ""}${isFest(s) ? `<span class="chip">Festival${s.endDate && s.endDate > s.date ? ` · ${daysBetweenIso(s.date, s.endDate) + 1} days` : ""}</span>${up ? "" : festPending(s) ? `<span class="chip up">Tick who you saw</span>` : `<span class="chip">Saw ${counted(s).length} of ${lineup(s).length}</span>`}` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
+        ${s.cancelled ? `<span class="chip off">${s.cancelled.status === "postponed" ? "Postponed" : "Cancelled"}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${(x => x && x.n > 0 ? `<span class="chip tixx">${extraText(x.n)}</span>` : "")(extraOf(s))}${isFest(s) ? `<span class="chip">Festival${s.endDate && s.endDate > s.date ? ` · ${daysBetweenIso(s.date, s.endDate) + 1} days` : ""}</span>${up ? "" : festPending(s) ? `<span class="chip up">Tick who you saw</span>` : `<span class="chip">Saw ${counted(s).length} of ${lineup(s).length}</span>`}` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
         ${s.unsure ? `<span class="chip unsure">Unconfirmed</span>` : ""}
         ${!up && rating ? `<span class="skulls" aria-label="${fmtRating(rating)} of 5">${[1,2,3,4,5].map(i=>SKULLV(rating, i)).join("")}</span>` : ""}
         ${crew(s).map(c=>{ const tg = tagFor(s, c); const h = tg && FR[tg.uid] ? FR[tg.uid].handle : ""; return `<span class="chip crew${tg?" tg":""}"${h?` title="@${esc(h)}"`:""}>${esc(c)}</span>`; }).join("")}
@@ -553,7 +553,7 @@ const PRIVATE_BY_DEFAULT = { ticketCost: "crew", merchCost: "crew", notes: "crew
 const SETTING_DEFAULTS = { ...Object.fromEntries(PRIVACY.map(([k]) => [k, PRIVATE_BY_DEFAULT[k] || "public"])),
   textSize: "1", yearScroll: "off", defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
   emailRequests: "on", emailTags: "on", emailDigest: "daily", emailReminders: "on", emailWeekly: "on",
-  pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on", pushPlans: "on", pushMemories: "on", pushPosters: "on" };
+  pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on", pushPlans: "on", pushChat: "on", pushTickets: "on", pushAfter: "on", pushCancelled: "on", pushMemories: "on", pushPosters: "on" };
 const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) || {}) });
 const MY = () => settingsOf(PROFILE);
 /* Text size (Settings → Display). Pinch-zoom is off for screens, so this is how to make everything bigger. Kept on this
@@ -793,6 +793,8 @@ function renderTab(){
   if (S.tab === "band") renderBand();
   else if (S.tab === "venue") renderVenue();
   else if (S.tab === "home") renderHome();
+  else if (S.tab === "chat") renderChat();
+  else if (S.tab === "first") renderFirst();
   else if (S.tab === "disc") renderDiscover();
   else if (S.tab === "search") renderSearch(); else if (S.tab === "me") renderMe(); else if (S.tab === "settings") { renderSettings(); if (!FEAT_OK) loadFeatures(); } else if (S.tab === "inbox") renderInbox(); else if (S.tab === "traffic") renderTraffic(); else if (S.tab === "moderation") renderModeration(); else if (S.tab === "admin") renderAdmin(); else if (S.tab === "showday") renderShowDay(); else if (S.tab === "crew") renderCrew(); else if (S.tab === "shows") renderShows(); else if (S.tab === "cal") renderCal(); else if (S.tab === "vault") renderVault(); else renderStats();
 }
@@ -812,7 +814,7 @@ function navSync(){
 }
 function navScreen(){
   navSync();
-  const key = JSON.stringify([S.tab, S.tab === "band" ? S.band || "" : S.tab === "venue" ? (S.venue || {}).name || "" : "", S.tab === "crew" ? S.crewSel || "" : "", S.tab === "settings" ? S.setSec || "" : ""]);
+  const key = JSON.stringify([S.tab, S.tab === "band" ? S.band || "" : S.tab === "chat" ? S.chatId || "" : S.tab === "venue" ? (S.venue || {}).name || "" : "", S.tab === "crew" ? S.crewSel || "" : "", S.tab === "settings" ? S.setSec || "" : ""]);
   if (NAV.cur && key !== NAV.cur && !NAV.popping) { NAV.stack.push(NAV.cur); if (NAV.stack.length > 40) NAV.stack.shift(); navPush("scr"); }
   NAV.cur = key;
 }
@@ -828,7 +830,7 @@ window.addEventListener("popstate", () => {
   NAV.popping = true;
   try {
     if (overlayCount()) { closeTopOverlay(); NAV.ov = overlayCount(); }
-    else if (NAV.stack.length) { const prev = JSON.parse(NAV.stack.pop()); S.tab = prev[0]; if (prev[1]) S.band = prev[1]; S.crewSel = prev[2] || null; S.setSec = prev[3] || ""; NAV.cur = JSON.stringify(prev); renderTab(); window.scrollTo(0, 0); }
+    else if (NAV.stack.length) { const prev = JSON.parse(NAV.stack.pop()); S.tab = prev[0]; if (prev[1]) { if (prev[0] === "chat") S.chatId = prev[1]; else S.band = prev[1]; } S.crewSel = prev[2] || null; S.setSec = prev[3] || ""; NAV.cur = JSON.stringify(prev); renderTab(); window.scrollTo(0, 0); }
   } catch (e) { console.error("back", e); }
   NAV.popping = false;
 });
@@ -864,6 +866,8 @@ async function resolveSpotify(bands){
     if (changed) document.querySelectorAll("a.chip.spot[data-band]").forEach(a => { const u = SPOT.get(normBand(a.dataset.band)); if (u) { a.href = u; a.classList.add("exact"); } });
   } catch (_) {}
 }
+// Only plain web addresses are ever used as links.
+const webUrl = u => { try { const x = new URL(String(u || "").trim()); return /^https?:$/.test(x.protocol) ? x.href : ""; } catch (_) { return ""; } };
 const dateRange = d => { const a = parse(d.date), fmt = x => new Date(x.dt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
   if (!d.endDate || d.endDate <= d.date) return d.date ? fmt(a) : ""; const b = parse(d.endDate);
   return `${new Date(a.dt).toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${fmt(b)}`; };
@@ -897,25 +901,27 @@ function renderShowView(fresh){
         <div class="psub">${esc(dateRange(d))}</div>
         <div class="psub">${d.venue && d.id !== "__new" ? `<button class="bandlink vlink" data-venuep="${esc(d.venue)}" data-vcity="${esc(d.city || "")}">${esc(d.venue)}</button>${d.city ? ` · ${esc(d.city)}` : ""}` : esc([d.venue, d.city].filter(Boolean).join(" · ") || "Venue unknown")}</div>
         ${d.tour ? `<div class="vtour">${esc(d.tour)}</div>` : ""}
-        <div class="tagrow">${up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
+        <div class="tagrow">${d.cancelled ? `<span class="chip off">${d.cancelled.status === "postponed" ? "Postponed" : "Cancelled"}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
       </div>
     </div>
-    ${ro || d.id === "__new" ? "" : showNudges(d) + sameDayNote(d) + (up ? "" : dupOffer(d))}
+    ${offBox(d, ro)}${ro ? extraBox(d, owner) : ""}
+    ${ro || d.id === "__new" || d.cancelled ? "" : showNudges(d) + sameDayNote(d) + (up ? "" : dupOffer(d))}
     ${!up && (r || pv || d.highlight) ? `<div class="sect vnight">
       <div class="vstat">${r ? `<div><span class="lbl">The show</span>${skulls(r)} <b>${fmtRating(r)}</b></div>` : ""}${pv ? `<div><span class="lbl">The pit</span>${bars(pv)} <b>${fmtRating(pv)}</b></div>` : ""}</div>
       ${d.highlight ? `<blockquote class="vquote">${esc(d.highlight)}</blockquote>` : ""}
     </div>` : ""}
     ${vjump}${festBox(d, ro, up)}<div class="sect" id="vj-bill"><h3>${fw ? (up ? "The lineup" : ro ? "Who they saw" : "Who you saw") : "The bill"}${fw && !up ? ` <span class="lbl">${counted(d).length} of ${lu.length}</span>` : ""}</h3>${fw && !up && !ro && d.id !== "__new" ? `<div class="tagrow fwtools"><button type="button" class="linkbtn" data-fwall="1">I saw them all</button>${(d.watched || []).length ? `<button type="button" class="linkbtn" data-fwall="0">Clear</button>` : ""}</div>` : ""}<div class="vbands">${festDays(d, fw && ro && !up ? counted(d) : lu, ro).map(([day, list]) => `${day ? `<div class="fday lbl">${esc(day)}</div>` : ""}${list.map(b => `<div class="vband${fw && !up && !wset.has(normBand(b)) ? " fwoff" : ""}">${fw && !up && !ro && d.id !== "__new" ? `<button type="button" class="psel${wset.has(normBand(b)) ? " on" : ""}" data-fwatch="${esc(b)}" role="checkbox" aria-checked="${wset.has(normBand(b))}" aria-label="I saw ${esc(b)}">${wset.has(normBand(b)) ? "✓" : ""}</button>` : ""}<span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}<span class="bchev" aria-hidden="true">›</span></button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}${fw && !ro && d.endDate && d.endDate > d.date && d.id !== "__new" ? festDaySel(d, b) : ""}${!up && !ro && d.date && (!fw || wset.has(normBand(b))) ? (p => p ? `<span class="seenb">Last saw them ${esc(fmtDate(p))}</span>` : `<span class="seenb first">First time seeing them</span>`)(prevSighting(b, d)) : ""}</span>
       <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify" title="Listen on Spotify"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg></a></span></div>`).join("")}`).join("")}</div>
-      ${up && d.date && d.id !== "__new" ? wxLine(d) : ""}
-      ${up && d.date ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}</div>` : ""}
+      ${up && d.date && d.id !== "__new" && !d.cancelled ? wxLine(d) : ""}
+      ${up && d.date && !d.cancelled ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}${webUrl(d.ticketUrl) ? `<a class="btn" href="${esc(webUrl(d.ticketUrl))}" target="_blank" rel="noopener">Tickets and info ↗</a>` : ""}</div>${!ro && d.id !== "__new" ? `<button type="button" class="linkbtn" data-offmark style="margin-top:8px">Show cancelled?</button>` : ""}` : ""}
     </div>
-    ${allSongs ? `<div class="sect" id="vj-setlist"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} songs from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
+    ${d.cancelled ? "" : chatSection(d, ro)}
+    ${allSongs ? `<div class="sect" id="vj-setlist"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} song${allSongs === 1 ? "" : "s"} from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
       : d.setlist ? `<div class="sect"><h3>Setlist notes</h3><div class="vtext">${esc(d.setlist)}</div></div>` : ""}
     ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
     ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
     ${people.length ? `<div class="sect" id="vj-crew"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div></div>` : ""}
-    ${!ro && d.id !== "__new" && ME ? `<div class="sect" id="vj-tix"><h3>Your tickets</h3>${ticketStrip(d, { edit: true })}<div class="ro">Private: only you can see this, not your crew. Note where you bought them${up ? " and save a copy for reference, so you know where to find them on show day" : ""}.</div></div>` : ""}
+    ${!ro && d.id !== "__new" && ME ? `<div class="sect" id="vj-tix"><h3>Your tickets</h3>${ticketStrip(d, { edit: true })}<div class="ro">Private: only you can see this, not your crew. Note where you bought them${up ? " and save a copy for reference, so you know where to find them on show day" : ""}.</div>${extraBox(d, owner)}</div>` : ""}
     ${!up && d.id !== "__new" ? `<div id="rcmp"></div>` : ""}
     ${money.length ? `<div class="sect"><h3>The damage</h3><div class="ro vmoney">${money.map(esc).join(" · ")}</div></div>` : ""}
     ${!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
@@ -955,7 +961,8 @@ async function toggleLike(key){
 }
 function commentHTML(key, c, mine){
   const owner = key.split("__")[0];
-  return c.comments.length ? c.comments.map(x => `<div class="cmt"><b>${esc(personLabel(x.uid, "@" + (x.handle || x.name || "someone")))}</b> ${esc(x.text)}${x.uid === ME.uid || owner === ME.uid ? ` <button class="linkbtn" data-cdel2="${esc(key)}|${esc(x.id)}" aria-label="Delete comment">×</button>` : ""}</div>`).join("")
+  const list = c.comments.filter(x => !BLK.mine.has(x.uid));
+  return list.length ? list.map(x => `<div class="cmt"><b>${esc(personLabel(x.uid, "@" + (x.handle || x.name || "someone")))}</b> ${esc(x.text)}${x.uid === ME.uid || owner === ME.uid ? ` <button class="linkbtn" data-cdel2="${esc(key)}|${esc(x.id)}" aria-label="Delete comment">×</button>` : ""}${x.uid !== ME.uid ? ` <button class="linkbtn crep" data-crep="${esc(key)}|${esc(x.id)}" aria-label="Report this comment">Report</button>` : ""}</div>`).join("")
     : `<div class="ro">No comments yet. Start the conversation.</div>`;
 }
 // Redraw every like button / comment count / open thread for this show that's on screen.
@@ -976,6 +983,8 @@ async function postComment2(key, inp){
     await loadSocial(key, true); paintSocial(key); }
   catch (e) { handleWriteErr(e); inp.value = text; }
 }
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-crep]"); if (!b) return; const i = b.dataset.crep.lastIndexOf("|"), key = b.dataset.crep.slice(0, i), id = b.dataset.crep.slice(i + 1);
+  const x = ((SOC.get(key) || {}).comments || []).find(y => y.id === id); if (x) reportUser(x.uid, { path: `showComments/${key}/c/${id}`, what: "comment", text: x.text }); });
 async function deleteComment2(key, id){ try { await deleteDoc(doc(fdb, "showComments", key, "c", id)); await loadSocial(key, true); paintSocial(key); } catch (e) { handleWriteErr(e); } }
 // Comments live at showComments/{ownerUid}__{showId}/c. The owner's crew can read and write.
 const cKey = () => `${S.openFriend || ME.uid}__${draft.id}`;
@@ -1272,6 +1281,8 @@ function renderSheet(fresh){
         <label class="field"><span class="lbl">Merch ${esc(CUR())}</span><input id="f-merchSpend" type="number" min="0" step="1" inputmode="decimal" value="${esc(d.merchSpend??"")}" ${ro?"disabled":""}></label>
         <label class="field"><span class="lbl">Round-trip ${distLbl()} (est.)</span><input id="f-miles" type="number" min="0" step="1" value="${esc(d.miles!=null&&d.miles!==""?Math.round(dist(Number(d.miles))):"")}" ${ro?"disabled":""}></label>
       </div>
+      <label class="field"><span class="lbl">Ticket or event link (optional)</span><input id="f-ticketUrl" type="url" inputmode="url" maxlength="400" value="${esc(d.ticketUrl||"")}" placeholder="https://…" ${ro?"disabled":""}></label>
+      ${friendList().length && !ro ? `<div class="ro" style="margin-top:-4px">Your crew sees this show${isNew ? "" : " and the link"} in their Discover too, even if it isn't on Ticketmaster.</div>` : ""}
       <label class="field"><span class="lbl">Notes</span><textarea id="f-notes" ${ro?"disabled":""}>${esc(d.notes||"")}</textarea></label>
     </div>
     ${fsec("night", "After the show", "Rating, pit, where you stood, setlist. Fill these in once you've been.", has("rating", "pit", "spot", "best", "highlight", "setlist", "bandRatings"), `
@@ -1341,6 +1352,7 @@ function readForm(){
     highlight: v("f-highlight").trim(), setlist: v("f-setlist"), notes: v("f-notes"),
     ticketQty: n(v("f-ticketQty")), ticketTotal: n(v("f-ticketTotal")), merchSpend: n(v("f-merchSpend")), miles: (x => x == null ? null : KM() ? Math.round(x / 1.609344) : x)(n(v("f-miles"))),
   });
+  if ($("#f-ticketUrl")) { const t = v("f-ticketUrl").trim(); draft.ticketUrl = webUrl(t) || (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t) ? webUrl("https://" + t) : ""); }
   draft.ticket = perTicket({ ticketQty: draft.ticketQty, ticketTotal: draft.ticketTotal });
   draft.tagged = tagsOf(draft).filter(t => draft.wentWith.some(n => ieq(n, t.name)));
   draft.taggedUids = [...new Set(draft.tagged.map(t => t.uid))];
@@ -1361,7 +1373,8 @@ async function save(){
   busy = true; renderSheet();
   const body = {...draft}; delete body.id; const posterFrom = body.posterFrom; delete body.posterFrom;
   // When the rating changes, note it for your crew's feed ("rated").
-  { const prev = S.shows.find(x => x.id === draft.id); if (Number(body.rating) > 0 && (!prev || Number(prev.rating) !== Number(body.rating))) body.ratedAt = Date.now(); }
+  { const prev = S.shows.find(x => x.id === draft.id); if (Number(body.rating) > 0 && (!prev || Number(prev.rating) !== Number(body.rating))) body.ratedAt = Date.now();
+    if (prev && prev.date !== body.date) { body.cancelled = null; body.stillOn = null; } } // moved to a new date: it's on again
   try {
     if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); draft.id = ref.id; S.open = ref.id; delete draft.posterFrom; toast("Show added"); if (posterFrom) finishCopiedPoster(ref.id, posterFrom); }
     else { await setDoc(myShow(draft.id), body); toast("Saved"); pushShared(body); }
@@ -2053,7 +2066,7 @@ function togetherChips(s, opts){
 /* ---------- Crew overlay (toggle) ---------- */
 function crewToggle(){
   if (!friendList().length) return "";
-  return `<button class="crewtog sw" data-crewtoggle role="switch" aria-checked="${!!S.crewOn}" aria-pressed="${!!S.crewOn}" title="Include shows your crew logged that you aren't in"><span class="swk" aria-hidden="true"></span><span>Include crew shows</span></button>`;
+  return `<button class="crewtog sw" data-crewtoggle role="switch" aria-checked="${!!S.crewOn}" title="Include shows your crew logged that you aren't in"><span class="swk" aria-hidden="true"></span><span>Include crew shows</span></button>`;
 }
 // Friends' shows that aren't already in your log (tagged with _f = friend uid)
 function crewOverlay(){
@@ -2387,10 +2400,11 @@ async function blockUser(uid){
 async function unblockUser(uid){
   try { await deleteDoc(doc(fdb, "users", ME.uid, "blocks", uid)); BLK.mine.delete(uid); toast("Unblocked"); renderTab(); } catch (e) { handleWriteErr(e); }
 }
-function reportUser(uid){
-  const reasons = ["Spam or fake account", "Harassment", "Inappropriate photos", "Pretending to be someone", "Something else"];
+// item: { path, what, text } when it's about one comment or chat message; support then sees what it said.
+function reportUser(uid, item){
+  const reasons = item ? ["Harassment", "Hate or threats", "Spam or scam", "Something else"] : ["Spam or fake account", "Harassment", "Inappropriate photos", "Pretending to be someone", "Something else"];
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Report"><div class="mbox">
-    <h3>Report this account</h3><div class="ro">Reports go privately to Pit Log support. They won't know it was you. See the <a href="rules.html" target="_blank" rel="noopener">community rules</a>.</div>
+    <h3>Report this ${item ? item.what : "account"}</h3>${item ? `<blockquote class="vquote repq">${esc(String(item.text || "").slice(0, 200))}</blockquote>` : ""}<div class="ro">Reports go privately to Pit Log support. They won't know it was you. See the <a href="rules.html" target="_blank" rel="noopener">community rules</a>.</div>
     <div class="tagrow">${reasons.map((r, i) => `<button class="tagbtn" data-rr="${i}" aria-pressed="${i === 0}">${r}</button>`).join("")}</div>
     <label class="field"><span class="lbl">Anything else? (optional)</span><textarea id="rnote" maxlength="1000"></textarea></label>
     <div class="mbtns"><button class="btn ghost" data-mclose>Cancel</button><button class="btn red" data-rgo>Send report</button></div></div></div>`;
@@ -2400,7 +2414,7 @@ function reportUser(uid){
     if (b.dataset.rr) { pick = Number(b.dataset.rr); root.querySelectorAll("[data-rr]").forEach(x => x.setAttribute("aria-pressed", x === b)); }
     if (b.hasAttribute("data-mclose")) { root.innerHTML = ""; root.onclick = null; }
     if (b.hasAttribute("data-rgo")) { b.disabled = true;
-      try { await addDoc(collection(fdb, "reports"), { by: ME.uid, target: uid, reason: reasons[pick], note: ($("#rnote")?.value || "").slice(0, 1000), at: serverTimestamp() }); root.innerHTML = ""; root.onclick = null; toast("Report sent. Thanks for flagging it."); }
+      try { await addDoc(collection(fdb, "reports"), { by: ME.uid, target: uid, reason: reasons[pick], note: ($("#rnote")?.value || "").slice(0, 1000), ...(item ? { path: item.path } : {}), at: serverTimestamp() }); root.innerHTML = ""; root.onclick = null; toast("Report sent. Thanks for flagging it."); }
       catch (err) { b.disabled = false; handleWriteErr(err); } }
   };
 }
@@ -2606,7 +2620,7 @@ async function drawJustAnnounced(){
   const hits = recent.filter(r => r.d >= todayISO && inRadius(r) && !have(r)).map(r => ({ r, bk: r.l.some(b => bucket.has(normBand(b))), fol: r.l.some(b => fol.has(normBand(b))), you: r.l.some(b => mine.has(normBand(b))), crew: r.l.some(b => crewB.has(normBand(b))) }))
     .filter(x => x.bk || x.fol || x.you || x.crew).sort((a, b) => (b.bk - a.bk) || (b.fol - a.fol) || (b.you - a.you) || b.r.f.localeCompare(a.r.f) || a.r.d.localeCompare(b.r.d)).slice(0, 15);
   CAT.list = hits.map(x => catShow({ id: x.r.i, date: x.r.d, lineup: x.r.l, coHead: !!x.r.c, venue: x.r.v, city: x.r.y, tour: x.r.t, url: x.r.u }));
-  box.innerHTML = (recent.length ? `<section class="sect"><h3>Just announced</h3><div class="ro" style="margin:-4px 0 8px">New dates for your bucket list, bands you follow, and bands you and your crew have seen. Checked every morning.</div>${hits.length ? hits.map((x, i) => {
+  box.innerHTML = (recent.length ? `<section class="sect"><h3>Just announced</h3><div class="ro" style="margin:-4px 0 8px">New dates for your bucket list, bands you follow, and bands you and your crew have seen. Checked every day.</div>${hits.length ? hits.map((x, i) => {
     const sh = CAT.list[i], p = parse(sh.date), sup = support(sh);
     return `<div class="bandhit"><button class="prow tap prow-show" data-catadd="${i}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[(p.m||1)-1]} ${p.y}</span>
       <div class="pt"><div class="nm" style="font-size:20px">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.join(" · "))}</div>` : ""}<div class="ro">${esc([sh.venue, sh.city].filter(Boolean).join(" — "))}</div></div></button>
@@ -2620,7 +2634,7 @@ async function drawJustAnnounced(){
 // Open a new show already filled in from an announced (or someone else's) show.
 function openSheetFrom(sh){
   openSheet("__new");
-  Object.assign(draft, { date: sh.date, lineup: lineup(sh).slice(), coHead: !!sh.coHead, venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "" });
+  Object.assign(draft, { date: sh.date, lineup: lineup(sh).slice(), coHead: !!sh.coHead, venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", ...(webUrl(sh.url || sh.ticketUrl) ? { ticketUrl: webUrl(sh.url || sh.ticketUrl) } : {}) });
   // A festival listing (the festival's name among the "bands", or a huge bill) is logged as a festival.
   const fname = lineup(sh).find(b => FEST_RE.test(b)) || (FEST_RE.test(sh.tour || "") ? sh.tour : "");
   if (fname || lineup(sh).length >= 8) Object.assign(draft, { fest: true, festName: fname || "", lineup: lineup(sh).filter(b => b !== fname), coHead: false });
@@ -2679,7 +2693,7 @@ function renderHome(){
   const all = sorted(), past = all.filter(countsAsShow), up = all.filter(s => isUpcoming(s) || s.date === todayISO);
   const yr = String(parse(todayISO).y), thisYear = past.filter(s => (s.date || "").startsWith(yr));
   const days = s => Math.round((parse(s.date).dt - parse(todayISO).dt) / 864e5);
-  const nx = up[0], last = past[past.length - 1];
+  const nx = up.find(s => !s.cancelled), last = past[past.length - 1];
   const skulls = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
   const card = (tab, title, body, cta) => `<button type="button" class="hcard" data-gotab="${tab}"><div class="hct"><h3>${title}</h3><span class="hgo">${cta} ›</span></div>${body}</button>`;
   const big = (n, l) => `<div class="hnum"><b class="num">${n}</b><span>${l}</span></div>`;
@@ -2718,22 +2732,18 @@ function renderHome(){
   const kpis = `<div class="kpis">${kpi(up.length, "coming up", "shows")}${kpi(thisYear.length, "seen in " + yr, "shows")}${kpi(counts(thisYear.flatMap(lineup)).length, "bands in " + yr, "stats")}${pending ? kpi(pending, "waiting on you", "inbox") : kpi(crew.length, "in your crew", "crew")}</div>`;
   const open = !!S.recapOpen;
   $("#view").innerHTML = `<div class="home"><p class="kick">${hello}, ${esc((PROFILE.name || PROFILE.handle || "").split(" ")[0])}</p>
-    ${showDayCta()}${festNudge()}${wrappedCard()}${top5Home()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
+    ${showDayCta()}${extraHome()}${chatsBlock(true)}${festNudge()}${wrappedCard()}${top5Home()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
     <div class="rechead"><h2 class="hh2">Your recap</h2><button class="btn ghost sm" data-recap aria-expanded="${open}">${open ? "Hide details ▴" : "Details ▾"}</button></div>
     ${kpis}
     ${open ? `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>` : ""}
-    ${(() => { const late = S.shows.filter(x => !isUpcoming(x) && x.date && x.date <= todayISO && !(Number(x.rating) > 0) && (parse(todayISO).dt - parse(x.date).dt) / 864e5 <= 7).sort((a, b) => b.date.localeCompare(a.date));
+    ${(() => { const late = S.shows.filter(x => !isUpcoming(x) && !x.cancelled && x.date && x.date <= todayISO && !(Number(x.rating) > 0) && (parse(todayISO).dt - parse(x.date).dt) / 864e5 <= 7).sort((a, b) => b.date.localeCompare(a.date));
       return late.length ? `<div class="nudges home">${late.slice(0, 3).map(x => `<div class="nudge"><span><b>Rate ${esc(headline(x))}</b> · ${esc(fmtDate(x.date))}</span><button class="btn red sm" data-rateopen="${esc(x.id)}">Rate it</button></div>`).join("")}</div>` : ""; })()}
     ${feedBlock()}</div>`;
   if (open) fillHomeDiscover();
   document.querySelectorAll(".fsoc[data-soc]").forEach(el => { const k = el.dataset.soc; if (!SOC.get(k)) loadSocial(k).then(() => paintSocial(k)); });
-  return;
-  $("#view").innerHTML = `<div class="home"><h2 class="hh2">Your recap</h2>
-    <div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div></div>`;
-  fillHomeDiscover();
 }
 /* ---------- Show day mode: everything for tonight on one screen ---------- */
-const showsToday = () => S.shows.filter(x => x.date === todayISO || (x.endDate && x.date <= todayISO && x.endDate >= todayISO)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+const showsToday = () => S.shows.filter(x => !x.cancelled).filter(x => x.date === todayISO || (x.endDate && x.date <= todayISO && x.endDate >= todayISO)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
 function showDayCta(){
   const t = showsToday()[0]; if (!t) return "";
   return `<button class="sdcta" data-showday="${esc(t.id)}"><span class="sdk">🤘 It's show day</span><b>${esc(headline(t))}</b><span class="ro">${esc([t.venue, t.city].filter(Boolean).join(" · "))}</span><span class="sdgo">Open show day mode ›</span></button>`;
@@ -2747,7 +2757,7 @@ function renderShowDay(){
   const list = showsToday(), x = list.find(y => y.id === S.showDayId) || list[0];
   if (!x) { $("#view").innerHTML = `<div class="crew"><button class="backlink" data-gotab="home">‹ Home</button><div class="empty"><h3>No show today</h3><div>Show day mode opens on the day of a show in your log.</div></div></div>`; return; }
   S.showDayId = x.id;
-  const cat = catalogFor(x), time = x.time || (cat && cat.h) || "", url = x.url || (cat && cat.u) || "";
+  const cat = catalogFor(x), time = x.time || (cat && cat.h) || "", url = webUrl(x.ticketUrl) || (cat && cat.u) || "";
   if (!cat && !SD_LOADED.has(x.date)) { SD_LOADED.add(x.date); loadDiscover("").then(() => { if (S.tab === "showday" && catalogFor(x)) renderShowDay(); }); }
   let when = "";
   if (time) { const [h, m] = time.split(":").map(Number), start = new Date(); start.setHours(h, m || 0, 0, 0); const mins = Math.round((start - Date.now()) / 60000);
@@ -2816,7 +2826,8 @@ function wrappedCard(){
 function firstShowChoice(){
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Log your shows"><div class="mbox fsc">
     <h3>Log your shows</h3>
-    <button class="fscopt" data-backfill><b>Add past shows fast</b><span class="ro">Type a band you've seen, tick the nights you were there, add them all at once. Full bill and setlist included.</span></button>
+    ${FEAT.setlist !== false ? `<button class="fscopt" data-first><b>Name three bands you've seen</b><span class="ro">We find their shows near you, you tick the nights you were there. Takes a minute.</span></button>` : ""}
+    <button class="fscopt" data-backfill><b>Search past shows</b><span class="ro">Look up any band by year or tour and add lots of nights at once. Full bill and setlist included.</span></button>
     <button class="fscopt" data-newshow><b>Add one show</b><span class="ro">Past or upcoming, filled in by hand or from a tour listing.</span></button>
     ${FEAT.setlist !== false ? `<button class="fscopt" data-bfimport><b>Import from setlist.fm</b><span class="ro">If you already mark shows you attended on setlist.fm.</span></button>` : ""}
     <div class="mbtns"><button class="btn ghost" data-fscclose>Not now</button></div></div></div>`;
@@ -2824,7 +2835,8 @@ function firstShowChoice(){
   root.onclick = e => { const b = e.target.closest("button"); if (!b && e.target !== root.firstElementChild) return;
     const go = f => { root.innerHTML = ""; root.onclick = null; f && f(); };
     if (!b) return go();
-    if (b.hasAttribute("data-backfill")) go(startBackfill);
+    if (b.hasAttribute("data-first")) go(openFirst);
+    else if (b.hasAttribute("data-backfill")) go(startBackfill);
     else if (b.hasAttribute("data-newshow")) go(() => openSheet("__new"));
     else if (b.hasAttribute("data-bfimport")) go(() => { S.tab = "settings"; S.setSec = "data"; renderTab(); window.scrollTo(0, 0); setTimeout(() => { const i = $("#slUser"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 80); });
     else if (b.hasAttribute("data-fscclose")) go(); };
@@ -3179,7 +3191,7 @@ function openPosterOffer(id){
 const relTime = ms => { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return "just now"; if (m < 60) return m + "m ago"; const h = Math.round(m / 60); if (h < 24) return h + "h ago"; const d = Math.round(h / 24); return d < 7 ? d + "d ago" : fmtDate(new Date(ms).toISOString().slice(0, 10)); };
 /* Feed events: logged / going, rated, photos added, tour poster added, and "just saw" for shows from the last few
    days. Several things one person did to one show within two hours read as one line ("logged and rated"). */
-const KIND_ORDER = ["logged", "going", "attended", "rated", "photos", "poster"];
+const KIND_ORDER = ["cancelled", "extra", "logged", "going", "attended", "rated", "photos", "poster"];
 const FEED_SORTS = [["recent", "Most recent"], ["relevant", "Most relevant"], ["dateDesc", "Show date, newest first"], ["dateAsc", "Show date, oldest first"]];
 function feedItems(){
   const raw = [], dayMs = iso => parse(iso).dt.getTime();
@@ -3189,6 +3201,8 @@ function feedItems(){
     if (!s.date) continue;
     const up = isUpcoming(s) || s.date === todayISO, ago = (dayMs(todayISO) - dayMs(s.date)) / 864e5;
     const ev = (kind, at) => raw.push({ kind, at, s, f });
+    if (s.cancelled) { if (Number(s.cancelled.at) && Date.now() - s.cancelled.at < 30 * 864e5) ev("cancelled", Number(s.cancelled.at)); continue; } // a cancelled night only says so
+    { const x = extraOf(s); if (x && x.n > 0) ev("extra", Number(x.at)); }
     if (Number(s.addedAt)) ev(up ? "going" : "logged", Number(s.addedAt));
     if (Number(s.ratedAt) && Number(s.rating) && !up) ev("rated", Number(s.ratedAt));
     if (Number(s.photosAt) && items(s, "photos").length) ev("photos", Number(s.photosAt));
@@ -3206,7 +3220,7 @@ function feedItems(){
   // The same night logged by several of your crew reads as one line.
   const out = [];
   for (const e of merged) {
-    const same = out.find(x => x.kinds.join() === e.kinds.join() && ["logged", "going", "attended"].includes(e.kinds[0]) && e.kinds.length === 1 && sameShow(x.s, e.s));
+    const same = out.find(x => x.kinds.join() === e.kinds.join() && ["logged", "going", "attended", "cancelled"].includes(e.kinds[0]) && e.kinds.length === 1 && sameShow(x.s, e.s));
     if (same) { if (!same.who.some(w => w.uid === e.f.uid)) same.who.push(e.f); same.at = Math.max(same.at, e.at); continue; }
     out.push({ ...e, who: [e.f] });
   }
@@ -3223,9 +3237,9 @@ function feedItems(){
   return out.sort(cmp);
 }
 function feedVerb(x, plural){
-  const s = x.s, n = items(s, "photos").length, words = { logged: "logged", going: plural ? "are going to" : "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} from`, poster: "added a tour poster for", attended: plural ? "just saw" : "just saw" };
+  const s = x.s, n = items(s, "photos").length, words = { logged: "logged", going: plural ? "are going to" : "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} from`, poster: "added a tour poster for", attended: "just saw", extra: `has ${extraText((s.extra || {}).n || 1)} for`, cancelled: `had a show ${(s.cancelled || {}).status === "postponed" ? "postponed" : "cancelled"}:` };
   const k = x.kinds; if (k.length === 1) return k[0] === "logged" && x.at && Date.now() - x.at < 864e5 ? "just logged" : words[k[0]];
-  const parts = k.map(t => ({ logged: "logged", going: "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} to`, poster: "added a poster to", attended: "saw" })[t]);
+  const parts = k.map(t => ({ logged: "logged", going: "is going to", rated: "rated", photos: `added ${n} photo${n === 1 ? "" : "s"} to`, poster: "added a poster to", attended: "saw", extra: `has ${extraText((s.extra || {}).n || 1)} for` })[t]).filter(Boolean);
   return parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
 }
 const FEED_OPEN = new Set();
@@ -3242,9 +3256,10 @@ function feedBlock(){
     const verb = feedVerb(item, names.length > 1);
     const thumb = item.kinds.includes("photos") ? (m0 => m0.thumb || m0.url)(items(s, "photos").filter(m => m.type !== "video").slice(-1)[0] || {}) : s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
     const chips = [];
+    if (s.cancelled) chips.push(`<span class="chip off">${s.cancelled.status === "postponed" ? "Postponed" : "Cancelled"}</span>`); else if (item.kinds.includes("extra")) chips.push(`<button type="button" class="chip tixx" data-fopen="${esc(f.uid)}|${esc(s.id)}">See the ticket ›</button>`);
     if (mine) chips.push(`<span class="chip tog">${up ? "You're going too" : "You were there too"}</span>`);
     else if (tagged) chips.push(`<span class="chip up">You're tagged</span>`);
-    if (up && !mine) chips.push(`<span class="chip up">${s.date === todayISO ? "Tonight" : "Upcoming"}</span>`);
+    if (up && !mine && !s.cancelled) chips.push(`<span class="chip up">${s.date === todayISO ? "Tonight" : "Upcoming"}</span>`);
     return `<article class="fitem">${avatar(f.photo, f.name, "sm")}
       <button class="fmain" data-fopen="${esc(f.uid)}|${esc(s.id)}" aria-label="Open ${esc(headline(s))}">
         ${(m => m ? `<div class="fmile">${esc(m)}</div>` : "")(feedMilestone(f, s))}<div class="fwho"><b>${whoTxt}</b> ${verb}${at ? ` <span class="ro">· ${esc(relTime(at))}</span>` : ""}</div>
@@ -3253,7 +3268,7 @@ function feedBlock(){
         ${!up && Number(s.rating) ? `<div>${skull(Number(s.rating))}</div>` : ""}
       </button>
       ${thumb ? `<img class="fthumb" src="${esc(src(thumb))}" alt="" loading="lazy" onerror="this.remove()">` : ""}
-      ${chips.length || (up && !mine) ? `<div class="tagrow fact">${chips.join("")}${up && !mine ? `<button class="chip catadd" data-feedadd="${esc(f.uid)}|${esc(s.id)}">+ Add to my shows</button>` : ""}</div>` : ""}
+      ${chips.length || (up && !mine) ? `<div class="tagrow fact">${chips.join("")}${up && !mine && !s.cancelled ? `<button class="chip catadd" data-feedadd="${esc(f.uid)}|${esc(s.id)}">+ Add to my shows</button>` : ""}</div>` : ""}
       ${(() => { const key = f.uid + "__" + s.id, c = SOC.get(key), open = FEED_OPEN.has(key);
         return `<div class="fsoc" data-soc="${esc(key)}">${hornsBtn(key, c)}<button class="fcm${open ? " on" : ""}" data-fcmt="${esc(key)}" aria-expanded="${open}"><span>💬</span><b>${c && c.comments.length || ""}</b></button><span class="likers ro">${c && c.likes.length ? "🤘 " + esc(likeNames(c)) : ""}</span></div>
         ${open ? `<div class="fthread" data-thread="${esc(key)}"><div class="cmlist">${c ? commentHTML(key, c) : `<div class="ro">Loading…</div>`}</div><div class="cform"><input class="fin" data-fin="${esc(key)}" maxlength="500" placeholder="Say something…" aria-label="Write a comment"><button class="btn red" data-fpost="${esc(key)}">Post</button></div></div>` : ""}`; })()}
@@ -3267,7 +3282,7 @@ function feedBlock(){
 async function fillHomeDiscover(){
   await loadDiscover(S.home ? "near" : "");
   const box = $("#hdisc"); if (!box || S.tab !== "home") return;
-  if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="ro">Tour dates load every morning.</div>`; return; }
+  if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="ro">Tour dates load every day.</div>`; return; }
   const keep = S.disc; S.disc = { ...keep, mode: "foryou", q: "", st: S.home ? "near" : "", g: "", minDates: 1, sameTour: false, showHidden: false, sort: "soon" };
   let res; try { res = buildGroups(); } finally { S.disc = keep; }
   const list = res.shown, bk = list.filter(g => g.bk), fl = list.filter(g => g.fol), fresh = list.filter(g => g.isNew), pv = list.filter(g => g.pv.length);
@@ -3503,7 +3518,7 @@ async function saveHome(h){
   if (S.tab === "disc") renderDiscover(); else if (S.tab === "settings") renderSettings();
 }
 function askArea(){
-  if (S.home || !ME || $("#modalRoot").innerHTML.trim() || S.open) return;
+  if (S.home || !ME || $("#modalRoot").innerHTML.trim() || S.open || S.tab === "first" || S.justJoined) return;
   let until = 0; try { until = Number(localStorage.getItem("pitlog.areaAsk." + ME.uid) || 0); } catch (_) {}
   if (until > Date.now()) return;
   homeAreaModal(true);
@@ -3562,7 +3577,7 @@ function discContext(){
   const mine = new Set(past.flatMap(counted).map(normBand));
   const venues = myVenues();
   const crewSeen = new Map(), crewUp = [];
-  for (const f of friendList()) for (const sh of (f.shows || [])) { for (const b of lineup(sh)) if (!crewSeen.has(normBand(b))) crewSeen.set(normBand(b), f.handle); if (isUpcoming(sh)) crewUp.push({ sh, handle: f.handle }); }
+  for (const f of friendList()) for (const sh of (f.shows || [])) { for (const b of lineup(sh)) if (!crewSeen.has(normBand(b))) crewSeen.set(normBand(b), f.handle); if (isUpcoming(sh) && !sh.cancelled) crewUp.push({ sh, handle: f.handle, uid: f.uid }); }
   const myUp = new Set(); for (const s of S.shows) if (isUpcoming(s) && lineup(s).length) myUp.add(tourGroupKey(lineup(s), s.coHead));
   return { bucket, fol, mine, venues, crewSeen, crewUp, myUp, hidden: new Set(hiddenTours().map(h => h.k)) };
 }
@@ -3594,9 +3609,19 @@ function venueVisits(v, city, list){
   return n;
 }
 const pastVenue = (C, v, city) => venueVisits(v, city, C.venues);
+/* Shows Ticketmaster doesn't list (small rooms, DIY, other sellers): any upcoming show your crew logged that isn't in the
+   listings shows up here for you too, marked with who added it. One row per night. */
+function crewRows0(C, rows){
+  const by = new Map(); for (const r of rows) (by.get(r.d) || by.set(r.d, []).get(r.d)).push(r); const out = [];
+  for (const { sh, handle, uid } of C.crewUp) { const lu = lineup(sh); if (!lu.length || isFest(sh)) continue;
+    const same = r => (sh.venue && venueKey(r.v) === venueKey(sh.venue)) || (r.l || []).some(b => lu.some(x => normBand(x) === normBand(b)));
+    if ((by.get(sh.date) || []).some(same)) continue; const had = out.find(r => r.d === sh.date && same(r)); if (had) { if (!had.crew.includes(handle)) had.crew.push(handle); if (!had.u) had.u = webUrl(sh.ticketUrl); continue; }
+    out.push({ i: "crew_" + uid + "_" + sh.id, d: sh.date, h: "", l: lu, c: sh.coHead ? 1 : 0, v: sh.venue || "", y: sh.city || "", t: sh.tour || "", u: webUrl(sh.ticketUrl), g: "", s: "", f: Number(sh.addedAt) ? new Date(Number(sh.addedAt)).toISOString().slice(0, 10) : "", o: "", crew: [handle] }); }
+  return out;
+}
 function buildGroups(){
-  const C = discContext(), d = S.disc, q = d.q.trim().toLowerCase(), groups = new Map();
-  for (const r of discRows()) {
+  const C = discContext(), d = S.disc, q = d.q.trim().toLowerCase(), groups = new Map(), listed = discRows();
+  for (const r of [...listed, ...crewRows0(C, listed)]) {
     if (r.d < todayISO) continue;
     const key = tourGroupKey(r.l, r.c);
     const g = groups.get(key) || { key, dates: [], all: 0, tours: new Map(), genres: new Map() }; groups.set(key, g);
@@ -3605,12 +3630,13 @@ function buildGroups(){
     if (!g.rep || r.l.length > g.rep.l.length || (r.l.length === g.rep.l.length && r.t && !g.rep.t)) g.rep = r;
     if (r.t) g.tours.set(r.t, (g.tours.get(r.t) || 0) + 1);
     if (r.g) g.genres.set(r.g, (g.genres.get(r.g) || 0) + 1);
-    if (d.st === "near") { if (!inRadius(r)) continue; }
-    else if (d.st && !(r.y || "").endsWith(", " + d.st)) continue;
+    const noState = r.crew && !/, [A-Z]{2}$/.test(r.y || ""); // a crew-added show without a state still shows
+    if (d.st === "near") { if (!noState && !inRadius(r)) continue; }
+    else if (d.st && !noState && !(r.y || "").endsWith(", " + d.st)) continue;
     if (d.g && r.g !== d.g) continue;
     if (q && ![...r.l, r.v, r.y, r.t].join(" ").toLowerCase().includes(q)) continue;
     const sh = catShow({ id: r.i, date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t, url: r.u, time: r.h, status: r.s });
-    sh.firstSeen = r.f || ""; sh.mi = rowMiles(r); sh.pv = pastVenue(C, r.v, r.y); sh.mine = haveShow(sh); sh.genre = r.g || ""; sh.onsale = r.o || "";
+    sh.firstSeen = r.f || ""; sh.mi = rowMiles(r); sh.pv = pastVenue(C, r.v, r.y); sh.mine = haveShow(sh); sh.genre = r.g || ""; sh.onsale = r.o || ""; sh.crewAdded = r.crew || null;
     g.dates.push(sh);
   }
   const out = { shown: [], hiddenByMe: 0, hiddenGoing: 0, C };
@@ -3626,6 +3652,8 @@ function buildGroups(){
     g.bk = [...keys].some(k => C.bucket.has(k)); g.fol = !g.bk && [...keys].some(k => C.fol.has(k)); g.seen = [...keys].some(k => C.mine.has(k));
     g.crewSeen = [...keys].map(k => C.crewSeen.get(k)).find(Boolean) || "";
     g.crewGoing = [...new Set(C.crewUp.filter(x => g.dates.some(dt => dt.date === x.sh.date && lineup(x.sh).some(b => keys.has(normBand(b))))).map(x => x.handle))];
+    g.crewAdded = [...new Set(g.dates.flatMap(x => x.crewAdded || []))];
+    g.spare = C.crewUp.filter(x => (extraOf(x.sh) || {}).n > 0 && g.dates.some(dt => dt.date === x.sh.date && lineup(x.sh).some(b => keys.has(normBand(b))))).map(x => ({ handle: x.handle, uid: x.uid, id: x.sh.id, date: x.sh.date, n: x.sh.extra.n }));
     g.crewInt = friendList().filter(f => (f.interested || []).some(it => it && it.k === g.key)).map(f => f.handle);
     g.interested = myInterested().some(it => it.k === g.key);
     const nowIso = new Date().toISOString(); g.onsale = g.dates.map(x => x.onsale).filter(o => o && o > nowIso).sort()[0] || "";
@@ -3709,7 +3737,7 @@ function dateRow(sh, gi, di){
   const p = parse(sh.date);
   return `<div class="ddate${sh.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}${sh.time ? " " + esc(fmtTime(sh.time)) : ""}</span>
     <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(sh.venue)}" data-vcity="${esc(sh.city || "")}">${esc(sh.venue)}</button></div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
-      <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}</div></div></div>`;
+      <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}${((DISC.groups[gi] || {}).spare || []).filter(x => x.date === sh.date).map(x => `<button type="button" class="chip tixx" data-fopen="${esc(x.uid)}|${esc(x.id)}">@${esc(x.handle)}: ${extraText(x.n)} ›</button>`).join("")}</div>${sh.crewAdded ? `<div class="ro">Not on Ticketmaster. From ${sh.crewAdded.map(h => "@" + esc(h)).join(", ")}'s log.</div>` : ""}</div></div>`;
 }
 /* Keep your place: Discover redraws its whole list on every tap, so before a redraw we note where the tapped
    card (or, for Show more, the last card above the button) sits on screen, and after it we scroll so that card
@@ -3731,17 +3759,14 @@ for (const ev of ["wheel", "touchmove", "keydown"]) addEventListener(ev, () => {
 function drawDiscover(){ drawDiscover0(); restorePlace(); autoMore("[data-dmore]"); }
 function drawDiscover0(){
   const box = $("#dres"); if (!box || S.tab !== "disc") return;
-  if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="empty"><h3>No tours yet</h3><div>Upcoming shows from Ticketmaster load every morning. Check back after the next update.</div></div>`; return; }
+  if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="empty"><h3>No tours yet</h3><div>Upcoming shows from Ticketmaster load every day. Check back after the next update.</div></div>`; return; }
   const d = S.disc, res = buildGroups(), list = res.shown;
   DISC.groups = list;
-  const notes = [];
-  if (false) notes.push(`<label class="dtour"><input type="checkbox" id="dtour" ${d.sameTour ? "checked" : ""}> Show tours you already have a date for${!d.sameTour ? ` <span class="ro">(${res.hiddenGoing})</span>` : ""}</label>`);
-  if (false) notes.push(`<label class="dtour"><input type="checkbox" id="dshowhid" ${d.showHidden ? "checked" : ""}> Show tours you hid${!d.showHidden ? ` <span class="ro">(${res.hiddenByMe})</span>` : ""}</label>`);
   if (!list.length) {
     const why = { foryou: "For you shows tours by bands on your bucket list, bands you follow, bands you or your crew have seen, and tours stopping at venues you've been to.",
       mine: "My bands shows tours by bands you've seen, follow, or have on your bucket list.", seen: "Seen shows tours by bands you've logged before.",
       bucket: "Bucket list shows tours by bands on your bucket list. Add bands on your profile.", following: "Following shows tours by bands you follow. Follow bands from Discover → Bands or any band page." }[d.mode] || "";
-    box.innerHTML = notes.join("") + `<div class="empty"><h3>Nothing here${d.q || d.st || d.g || d.minDates > 1 ? " with those filters" : ""}</h3><div>${esc(why)} ${res.smallTours ? `${res.smallTours} tour${res.smallTours > 1 ? "s have" : " has"} fewer than ${d.minDates} dates. ` : ""}Try All bands or loosen a filter.</div></div>`;
+    box.innerHTML = `<div class="empty"><h3>Nothing here${d.q || d.st || d.g || d.minDates > 1 ? " with those filters" : ""}</h3><div>${esc(why)} ${res.smallTours ? `${res.smallTours} tour${res.smallTours > 1 ? "s have" : " has"} fewer than ${d.minDates} dates. ` : ""}Try All bands or loosen a filter.</div></div>`;
     return;
   }
   const hid = res.C.hidden;
@@ -3751,7 +3776,8 @@ function drawDiscover0(){
     const tags = [];
     if (g.bk) tags.push(`<span class="chip bkc">Bucket list</span>`); else if (g.fol) tags.push(`<span class="chip bkc">Following</span>`);
     if (g.pv.length) tags.push(`<span class="chip pvc" title="${esc(g.pv.map(p => p.venue).join(", "))}">${g.pv.length === 1 ? `Been to ${esc(g.pv[0].venue)}` : `${g.pv.length} venues you know`}</span>`);
-    if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => "@" + esc(h)).join(", ")} going</span>`);
+    if (g.spare.length) tags.unshift(`<span class="chip tixx">@${esc(g.spare[0].handle)} has ${extraText(g.spare[0].n)}</span>`);
+    if (g.crewAdded.length) tags.push(`<span class="chip tog">Added by ${g.crewAdded.map(h => "@" + esc(h)).join(", ")}</span>`); else if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => "@" + esc(h)).join(", ")} going</span>`);
     if (g.seen) tags.push(`<span class="chip">Seen them</span>`); else if (g.crewSeen) tags.push(`<span class="chip">@${esc(g.crewSeen)} saw them</span>`);
     if (g.isNew) tags.unshift(`<span class="chip up">New</span>`);
     if (g.mine) tags.push(`<span class="chip tog">In your log</span>`);
@@ -3776,7 +3802,7 @@ function drawDiscover0(){
   box.innerHTML = `<div class="dsum"><button class="dwhere" data-dfilters><svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.2" fill="currentColor"/></svg> ${esc(discWhereLabel())}</button><span class="ro">${list.length} tour${list.length === 1 ? "" : "s"} · ${list.reduce((n, g) => n + g.dates.length, 0)} dates${extra.length ? ` · <button class="linkbtn" data-dfilters>${esc(extra.join(", "))} not shown</button>` : ""}</span></div>${cards}
     ${list.length > DISC.limit ? `<button class="btn ghost dmore" data-dmore>Show more tours (${list.length - DISC.limit} left)</button>` : ""}
     ${discLimited() && (DISC.months || []).length > ALLSTATE_MONTHS ? `<div class="ro dallnote">Showing the next ${ALLSTATE_MONTHS} months across every state. ${S.home ? "" : `<button class="linkbtn" data-homearea>Set your area</button> to see everything near you, or `}<button class="linkbtn" data-dallmonths>load later months</button>.</div>` : ""}
-    <div class="ro" style="margin-top:14px">Listings from Ticketmaster, updated every morning. Smaller venues that sell elsewhere won't appear. Missing a show? <a href="mailto:support@thepitlog.com?subject=Suggest%20a%20show&body=Band%3A%0ADate%3A%0AVenue%3A%0ATicket%20link%3A">Suggest it</a>.</div>`;
+    <div class="ro" style="margin-top:14px">Listings from Ticketmaster, updated every day, plus shows your crew added. Going to something that sells tickets somewhere else? <button type="button" class="linkbtn" data-newshow>Add it yourself</button> and your crew sees it here too.</div>`;
 }
 const addDaysIso = (iso, n) => { const p = parse(iso), d = new Date(Date.UTC(p.y, p.m - 1, p.d + n)); return d.toISOString().slice(0, 10); };
 const fmtTime = t => { const [h, m] = t.split(":").map(Number); if (isNaN(h)) return ""; return `${(h % 12) || 12}${m ? ":" + String(m).padStart(2, "0") : ""}${h < 12 ? "a" : "p"}`; };
@@ -3818,8 +3844,6 @@ document.addEventListener("change", e => {
   if (e.target.id === "dg") { S.disc.g = e.target.value; try { localStorage.setItem("pitlog.discG", S.disc.g); } catch (_) {} drawDiscover(); }
   if (e.target.id === "dmin") { S.disc.minDates = Number(e.target.value) || 1; try { localStorage.setItem("pitlog.discMin", String(S.disc.minDates)); } catch (_) {} DISC.limit = 25; drawDiscover(); }
   if (e.target.id === "dsort") { S.disc.sort = e.target.value; try { localStorage.setItem("pitlog.discSort", S.disc.sort); } catch (_) {} drawDiscover(); }
-  if (e.target.id === "dtour") { S.disc.sameTour = e.target.checked; try { localStorage.setItem("pitlog.discTour", S.disc.sameTour ? "1" : ""); } catch (_) {} drawDiscover(); }
-  if (e.target.id === "dshowhid") { S.disc.showHidden = e.target.checked; drawDiscover(); }
 });
 
 /* ---------- Discover: past shows finder ----------
@@ -4459,13 +4483,13 @@ function tagInboxBlock(){
    "Recent" is everything the server logged for you: comments, horns, accepts, tags. */
 let ACT = [];
 const actMs = x => { const a = x && x.at; return !a ? Date.now() : typeof a.toMillis === "function" ? a.toMillis() : a.seconds ? a.seconds * 1000 : Date.parse(a) || Date.now(); };
-const ACTIONABLE = new Set(["request", "familyInvite", "tagged", "photoTag", "plan"]);
+const ACTIONABLE = new Set(["request", "familyInvite", "tagged", "photoTag", "plan", "chat", "chatAdd"]); // counted from the live request, tag, plan or chat instead
 function needsYou(){
   if (!ME) return { inc: [], fam: [], tags: [] };
   return { inc: REQ.in.filter(r => r.status === "pending"), fam: friendList().filter(f => f.famState === "pending" && f.famBy && f.famBy !== ME.uid), tags: S.loaded ? tagInbox() : [] };
 }
 function bellCount(){
-  const n = needsYou(); return n.inc.length + n.fam.length + n.tags.filter(x => x.stage === "ask").length + plansWaiting().length + ACT.filter(a => !a.read && !ACTIONABLE.has(a.type)).length;
+  const n = needsYou(); return n.inc.length + n.fam.length + n.tags.filter(x => x.stage === "ask").length + plansWaiting().length + chatsWaiting().length + ACT.filter(a => !a.read && !ACTIONABLE.has(a.type)).length;
 }
 function updateBell(){
   const b = $("#bellBtn"); if (!b || b.hidden) return; const n = bellCount();
@@ -4497,6 +4521,16 @@ function actLine(a){
     case "tourReady": return ["🚌", `Full tour history for <b>${esc(a.band || "that band")}</b> is ready${a.partners ? `: ${a.partners} bands they've toured with` : ""}. Tap to see it`];
     case "admin": return ["🛠️", `Admin: ${esc(a.text || "something needs a look")}`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
+    case "reply": return ["💬", `${who} replied on ${a.owner === a.from ? "their show" : a.ownerHandle ? `@${esc(a.ownerHandle)}'s show` : "a show"}${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
+    case "extra": return ["🎟️", `${who} has ${extraText(a.n || 1)} for${sh}${a.text ? `<span class="actq">"${esc(a.text)}"</span>` : ""}`];
+    case "extraAsk": return ["🎟️", `${who} wants your extra ticket for${sh}. Tap to answer`];
+    case "extraYours": return ["🎟️", `${who}'s extra ticket is yours:${sh}`];
+    case "chat": return ["💬", `${who} in your show chat${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
+    case "chatAdd": return ["💬", `${who} added you to the show chat for${sh}`];
+    case "afterShow": return ["🤘", `<b>How was it?</b> ${a.rate && a.photos ? "Rate it and add your photos" : a.rate ? "Rate it" : "Add your photos"}:${sh}`];
+    case "cancelled": return ["🚫", `<b>${a.status === "postponed" ? "Postponed" : "Cancelled"}:</b>${sh}. Check with where you bought tickets`];
+    case "backOn": return ["✅", `<b>Back on:</b>${sh}`];
+    case "cancelSaid": return ["🚫", `${who} says this one's cancelled:${sh}. Check with the venue`];
     case "planAnswer": return ["🙋", `${who} ${a.answer === "going" ? "is in for" : a.answer === "maybe" ? "is a maybe for" : "can't make"}${sh}`];
     default: return ["•", `${who}${sh}`];
   }
@@ -4548,7 +4582,7 @@ function renderInbox(){
       <div class="prow">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)} wants to link logs</div></div>
       <button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div>`).join("")}</div></section>`;
   if (tags.length) html += tagInboxBlock();
-  html += plansInbox() + dupInbox();
+  html += chatsBlock(false) + plansInbox() + dupInbox();
   const list = ACT.slice(0, 40);
   html += `<section class="sect"><h3>Recent</h3>${list.length ? `<div class="actlist">${list.map(a => { const [ic, txt] = actLine(a); return `<button class="actrow${a.read ? "" : " unread"}" data-actgo="${esc(a.id)}"><span class="actic" aria-hidden="true">${ic}</span><span class="actt">${txt}</span><span class="actago">${agoText(actMs(a))}</span></button>`; }).join("")}</div>`
     : `<div class="empty"><h3>All quiet</h3><div>Comments, 🤘s, tags and crew requests show up here.</div></div>`}</section></div>`;
@@ -4570,7 +4604,9 @@ function actGo(id){
   if (a.type === "firstShows") { startBackfill(); return; }
   if (a.type === "admin") { if (a.tab) { ADM.tab = a.tab; ADM.data = null; } S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }
   if (["accepted", "familyApproved"].includes(a.type)) { S.tab = "crew"; S.crewSel = FR[a.from] ? a.from : null; renderTab(); window.scrollTo(0, 0); return; }
+  if (a.chat) { if (CHATS.some(c => c.id === a.chat)) goChat(a.chat); else toast("That chat has cleared, or you left it"); return; }
   const sid = a.show && a.show.id; if (!sid) return;
+  if (a.type === "reply" && /^top5-\d{4}$/.test(sid)) { openTop5View(a.owner === ME.uid || !FR[a.owner] ? null : a.owner, sid.slice(5)); return; }
   if (/^top5-\d{4}$/.test(sid)) { openTop5View(null, sid.slice(5)); return; }
   if (a.type === "posterOffer") { openPosterOffer(sid); return; }
   if (a.owner === ME.uid || ["comment", "like"].includes(a.type)) { if (S.shows.some(x => x.id === sid)) openSheet(sid); else toast("That show was deleted"); return; }
@@ -4666,7 +4702,7 @@ function renderCrew(){
   const tq = ME && S.loaded ? tagInbox().length : 0;
   if (tq) html += `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>`;
   html += pastTagSuggestBlock();
-  html += `<section class="sect"><h3>The crew <span class="lbl">${fl.length}</span>${crewHowTip()}</h3>`;
+  html += `<section class="sect"><h3 class="crewhd">The crew <span class="lbl">${fl.length}</span>${crewHowTip()}</h3>`;
   if (!fl.length) html += `<div class="empty"><h3>No crew yet</h3><div>Tap + Add to send a friend a request or invite them by text. Once they accept, you can see each other's shows and the ones you hit together.</div></div>`;
   else html += (fl.length > CREW_TOOLS_AT ? crewTools() : "") + `<div class="plist" id="crewlist">${crewRows(fl)}</div>`;
   html += `</section>`;
@@ -4936,9 +4972,13 @@ function settingsBody(id){
   if (id === "push") return pushBlock() + [
       selectRow("pushRequests", "Crew requests", "Crew requests and Crew Family invites.", [["on", "On"], ["off", "Off"]], set.pushRequests),
       selectRow("pushTags", "Tags", "When someone tags you on a show.", [["on", "On"], ["off", "Off"]], set.pushTags),
-      selectRow("pushComments", "Comments", "Comments on your shows.", [["on", "On"], ["off", "Off"]], set.pushComments),
+      selectRow("pushComments", "Comments", "Comments on your shows, and replies where you've commented.", [["on", "On"], ["off", "Off"]], set.pushComments),
       selectRow("pushLikes", "🤘 on your shows", "Each time someone throws you the horns.", [["on", "On"], ["off", "Off"]], set.pushLikes),
       selectRow("pushReminders", "Show day", "Around noon on the day of a show you're going to.", [["on", "On"], ["off", "Off"]], set.pushReminders),
+      selectRow("pushAfter", "Day after a show", "Around 11 AM, to rate it and add photos while it's fresh.", [["on", "On"], ["off", "Off"]], set.pushAfter),
+      selectRow("pushCancelled", "Cancelled shows", "When a show in your log is cancelled or postponed.", [["on", "On"], ["off", "Off"]], set.pushCancelled),
+      selectRow("pushTickets", "Extra tickets", "When someone in your crew has a spare, or wants yours.", [["on", "On"], ["off", "Off"]], set.pushTickets),
+      selectRow("pushChat", "Show chats", "New messages, once per burst. You can also mute one chat.", [["on", "On"], ["off", "Off"]], set.pushChat),
       selectRow("pushOnsale", "Tickets on sale", "About an hour before tickets go on sale for tours you marked Interested.", [["on", "On"], ["off", "Off"]], set.pushOnsale),
       selectRow("pushNews", "News from Pit Log", "Rare: big new features or planned downtime.", [["on", "On"], ["off", "Off"]], set.pushNews),
       selectRow("pushAnnounce", "New tour dates", "Around 10 AM when a bucket-list band announces dates near you.", [["on", "On"], ["off", "Off"]], set.pushAnnounce),
@@ -4949,7 +4989,7 @@ function settingsBody(id){
       selectRow("emailDigest", "Daily digest", "One email around 6 PM, only on days something happened: crew requests, tags, shows your crew adds, and show reminders. Weekly sends it Sundays instead.", [["daily", "Daily"], ["weekly", "Weekly"], ["off", "Off"]], set.emailDigest),
       selectRow("emailRequests", "Include crew requests", "Crew requests, accepts and Crew Family invites, in the digest.", [["on", "Include"], ["off", "Leave out"]], set.emailRequests),
       selectRow("emailTags", "Include tags", "When someone tags you on a show, in the digest.", [["on", "Include"], ["off", "Leave out"]], set.emailTags),
-      selectRow("emailReminders", "Include show reminders", "Sent 7 days and 1 day before a show, listing every show you have in the next week.", [["on", "Include"], ["off", "Leave out"]], set.emailReminders),
+      selectRow("emailReminders", "Include show reminders", "7 days and 1 day before a show, the evening after to rate it, and right away if a show is cancelled.", [["on", "Include"], ["off", "Leave out"]], set.emailReminders),
       selectRow("emailNews", "News from Pit Log", "The occasional email about big new features. Rare.", [["on", "Email me"], ["off", "Off"]], set.emailNews),
       selectRow("emailWeekly", "Weekly recap", "Sunday mornings: open crew requests, your upcoming shows, crew going too, and new tour announcements for your bucket list, bands you follow and bands you've seen.", [["on", "Email me"], ["off", "Off"]], set.emailWeekly)].join("");
   if (id === "display") return [
@@ -5344,7 +5384,7 @@ function ratingVs(together, theirs, f){
 function renderFriend(f){
   ensureFriendFull(f.uid);
   const theirs = [...(f.shows||[])].sort((a,b) => (b.date||"").localeCompare(a.date||""));
-  const done = theirs.filter(s => !isUpcoming(s));
+  const done = theirs.filter(s => !isUpcoming(s) && !s.cancelled);
   const together = S.shows.filter(s => sameAny(s, theirs)).sort((a,b) => (b.date||"").localeCompare(a.date||""));
   const mine = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(b => b.toLowerCase()));
   const shared = counts(done.filter(countsAsShow).flatMap(counted)).filter(b => mine.has(b.name.toLowerCase()));
@@ -5361,11 +5401,12 @@ function renderFriend(f){
     ${f.err ? `<section class="prof">${profileTop({ name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "" }, false, f)}</section>`
       : profileBlock({ uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", shows: f.shows || [] }, false, f, { together: together.length, shared: shared.length })}
     ${f.err ? "" : top5Friend(f)}
-    <div class="seg big" role="group" aria-label="View">
-      <button data-crewview="shows" aria-pressed="${v==="shows"}">Their shows</button>
+    <div class="seg big cvseg" role="group" aria-label="View">
+      <button data-crewview="shows" aria-pressed="${v==="shows"}">Shows</button>
       <button data-crewview="media" aria-pressed="${v==="media"}">Photos</button>
       <button data-crewview="together" aria-pressed="${v==="together"}">Together</button>
-      <button data-crewview="bands" aria-pressed="${v==="bands"}">Shared bands</button></div>
+      <button data-crewview="bands" aria-pressed="${v==="bands"}">Bands</button></div>
+    ${v === "bands" ? `<div class="lbl" style="margin:10px 0 6px">Bands you've both seen</div>` : ""}
     ${body}
     ${f.err ? "" : pastTagsBlock(f)}
     ${familyBlock(f)}
@@ -5467,8 +5508,8 @@ async function renderModeration(){
     <h3 style="margin-top:16px">Open reports <span class="lbl">${reps.length}</span></h3>
     ${reps.length ? reps.map(x => `<div class="mreport">
       ${who(x.target, x.count > 1 ? `${x.count} open reports` : "")}
-      <div class="mrwhy"><b>${esc(x.reason)}</b>${x.note ? `: ${esc(x.note)}` : ""}<div class="ro">From @${esc(x.by.handle)}${x.at ? ` · ${esc(new Date(x.at).toLocaleString())}` : ""}</div></div>
-      <div class="tagrow">${x.target.suspended ? "" : `<button class="btn red sm" data-mod="suspend|${esc(x.target.uid)}|${esc(x.id)}">Suspend</button>`}${x.target.photo ? `<button class="btn sm" data-mod="clearPhoto|${esc(x.target.uid)}|${esc(x.id)}">Remove photo</button>` : ""}<button class="btn ghost sm" data-mod="dismiss|${esc(x.target.uid)}|${esc(x.id)}">Dismiss</button></div></div>`).join("") : `<div class="ro">Nothing open. 🤘</div>`}
+      <div class="mrwhy"><b>${esc(x.reason)}</b>${x.note ? `: ${esc(x.note)}` : ""}${x.quote ? `<blockquote class="vquote repq">${esc(x.quote)}</blockquote>` : ""}<div class="ro">From @${esc(x.by.handle)}${x.at ? ` · ${esc(new Date(x.at).toLocaleString())}` : ""}</div></div>
+      <div class="tagrow">${x.canDelete ? `<button class="btn sm" data-mod="deleteItem|${esc(x.target.uid)}|${esc(x.id)}">Delete what they wrote</button>` : ""}${x.target.suspended ? "" : `<button class="btn red sm" data-mod="suspend|${esc(x.target.uid)}|${esc(x.id)}">Suspend</button>`}${x.target.photo ? `<button class="btn sm" data-mod="clearPhoto|${esc(x.target.uid)}|${esc(x.id)}">Remove photo</button>` : ""}<button class="btn ghost sm" data-mod="dismiss|${esc(x.target.uid)}|${esc(x.id)}">Dismiss</button></div></div>`).join("") : `<div class="ro">Nothing open. 🤘</div>`}
     <h3 style="margin-top:20px">Suspended accounts <span class="lbl">${sus.length}</span></h3>
     ${sus.length ? sus.map(u => `<div class="mreport">${who(u, u.since ? "since " + esc(fmtDate(new Date(u.since).toISOString().slice(0, 10))) : "")}<div class="tagrow"><button class="btn sm" data-mod="unsuspend|${esc(u.uid)}|">Unsuspend</button></div></div>`).join("") : `<div class="ro">None.</div>`}`);
 }
@@ -5479,7 +5520,7 @@ document.addEventListener("click", async e => {
   if (act === "suspend" && !b.classList.contains("arm")) { b.classList.add("arm"); b.textContent = "Tap again to suspend"; setTimeout(() => { if (b.isConnected) { b.classList.remove("arm"); b.textContent = "Suspend"; } }, 4000); return; }
   b.disabled = true;
   try { const r = await callAccount("adminAct", { act, target, id }); if (r.error) throw new Error(r.error);
-    toast({ suspend: "Suspended", unsuspend: "Unsuspended", clearPhoto: "Photo removed", dismiss: "Dismissed" }[act] || "Done"); renderModeration(); }
+    toast({ suspend: "Suspended", unsuspend: "Unsuspended", clearPhoto: "Photo removed", dismiss: "Dismissed", deleteItem: "Deleted" }[act] || "Done"); renderModeration(); }
   catch (err) { b.disabled = false; toast("Couldn't do that: " + (err.message || err)); }
 });
 
@@ -5616,7 +5657,7 @@ async function saveProfile(){
     if (!taken.exists()) b.set(doc(fdb, "handles", h), { uid: ME.uid });
     b.set(doc(fdb, "users", ME.uid), prof);
     await b.commit();
-    PROFILE = prof; cacheProfile(); enterApp();
+    PROFILE = prof; cacheProfile(); S.justJoined = true; enterApp();
     // Area from sign-up: look up the ZIP and save it (100 mile radius; changeable in Settings).
     if (zip) callAccount("geoZip", { zip }).then(g => g && g.state && saveHome({ zip, lat: g.lat, lng: g.lng, state: g.state, place: g.place || "", radius: 100 })).catch(() => {});
     else try { localStorage.setItem("pitlog.areaAsk." + ME.uid, String(Date.now() + 864e5)); } catch (_) {}
@@ -5776,8 +5817,8 @@ function startApp(){
     REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data() })); syncFriends(); updateCrewBadge();
   }, err => console.error("requests", err));
   UNSUBS.push(reqs("to", "in"), reqs("from", "out"));
-  watchActivity(); watchBlocks(); watchPlans(); watchMyTop5(); HOME_READY.p = loadHome();
-  setTimeout(claimInvite, 3000); setTimeout(loadFeatures, 1200);
+  watchActivity(); watchBlocks(); watchPlans(); watchChats(); watchMyTop5(); HOME_READY.p = loadHome();
+  setTimeout(claimInvite, 3000); if (S.justJoined) setTimeout(maybeFirst, 400); setTimeout(loadFeatures, 1200);
   if (START_GO) setTimeout(() => goTo(START_GO), 1800);
 }
 function updateCrewBadge(){ updateAcctBadge(); const n = REQ.in.filter(r => r.status === "pending").length
@@ -5967,16 +6008,17 @@ function goTo(url){
   const go = q.get("go"); if (!go || !ME || !PROFILE) return;
   if (go === "tags" || go === "inbox") { S.tab = "inbox"; renderTab(); window.scrollTo(0, 0); }
   else if (go === "crew" || go === "disc") { S.tab = go; renderTab(); }
+  else if (go === "chat") { const id = q.get("c"); let n = 0; const open = () => { if (!CHATS.some(c => c.id === id) && n++ < 16) { setTimeout(open, 400); return; } if (CHATS.some(c => c.id === id)) goChat(id); else { S.tab = "inbox"; renderTab(); toast("That chat has cleared, or you left it"); } }; open(); }
   else if (go === "poster") openPosterOffer(q.get("s"));
   else if (go === "backfill") startBackfill();
   else if (go === "top5") { const y = q.get("y") || String(top5Year() || parse(todayISO).y - 1); let n = 0; // from the Dec 26 alert: wait for shows and picks to load
-    const open = () => { if ((!S.loaded || !TOP5.loaded) && n++ < 20) { setTimeout(open, 500); return; } S.tab = "home"; renderTab(); if (q.get("pick") && !top5Of(ME.uid, y).length) openTop5Pick(y); else openTop5View(null, y); }; open(); }
+    const open = () => { if ((!S.loaded || !TOP5.loaded) && n++ < 20) { setTimeout(open, 500); return; } S.tab = "home"; renderTab(); if (q.get("pick") && !top5Of(ME.uid, y).length) openTop5Pick(y); else openTop5View(q.get("o") && q.get("o") !== ME.uid && FR[q.get("o")] ? q.get("o") : null, y); }; open(); }
   else if (go === "wrapped") { S.tab = "home"; renderTab(); openWrapped(wrapYear() || parse(todayISO).y); }
   else if (go === "showday") { S.tab = "showday"; renderTab(); window.scrollTo(0, 0); }
-  else if (go === "show") { const o = q.get("o"), id = q.get("s"); if (o === ME.uid && showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); return; } if (o === ME.uid) { if (S.shows.some(x => x.id === id)) { S.tab = "shows"; renderTab(); openSheet(id); } } else if (FR[o]) openFriendSheet(o, id); }
+  else if (go === "show") { const o = q.get("o"), id = q.get("s"); if (o === ME.uid && showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); return; } if (o === ME.uid) { if (S.shows.some(x => x.id === id)) { S.tab = "shows"; renderTab(); openSheet(id); } } else { let n = 0; const open = () => { const f = FR[o]; if (f && (f.shows || []).some(x => x.id === id)) openFriendSheet(o, id); else if (n++ < 16) setTimeout(open, 400); else toast("That show isn't available anymore"); }; open(); } }
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.go) goTo(e.data.go); });
-const START_GO = (() => { try { const q = new URLSearchParams(location.search); if (!q.get("go")) return ""; const u = location.href; q.delete("go"); q.delete("o"); q.delete("s"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash); return u; } catch (_) { return ""; } })();
+const START_GO = (() => { try { const q = new URLSearchParams(location.search); if (!q.get("go")) return ""; const u = location.href; q.delete("go"); q.delete("o"); q.delete("s"); q.delete("c"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash); return u; } catch (_) { return ""; } })();
 function pushClick(t){
   if (t.hasAttribute("data-pushon")) { enablePush(); return true; }
   if (t.hasAttribute("data-pushoff")) { disablePush(); return true; }
@@ -5989,6 +6031,12 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 155, date: "2026-12-22", icon: "💬", t: "Show chat", d: "One thread per night for everyone going. Open it from any upcoming show: sort out rides and doors, pin the plan at the top, and mute or leave whenever. Chats clear 30 days after the show." },
+  { b: 155, date: "2026-12-22", icon: "🎟️", t: "Got an extra ticket?", d: "Open an upcoming show and tap \"I have an extra ticket\". Your crew gets an alert, anyone can say they want it, and you pick who it goes to." },
+  { b: 155, date: "2026-12-22", icon: "🚫", t: "Know when a show's cancelled", d: "If Ticketmaster cancels or postpones a show in your log, you'll hear right away. It's marked on your calendar and won't count in your stats. You can mark one cancelled yourself too, and crew with the same show are told." },
+  { b: 155, date: "2026-12-22", icon: "🏚️", t: "Shows that aren't on Ticketmaster", d: "Add a basement show or small-room gig with its ticket link and it shows up in your crew's Discover too, marked with who added it." },
+  { b: 155, date: "2026-12-22", icon: "🤘", t: "The morning after, and replies", d: "The day after a show you'll get a nudge to rate it and add photos while it's fresh. And when someone replies in a comment thread you're part of, you'll know. Pick which alerts you want in Settings → Phone notifications." },
+  { b: 154, date: "2026-12-22", icon: "🔒", t: "Upcoming shows are Crew only", d: "People outside your crew no longer see where you'll be unless you choose Public in Settings → Privacy." },
   { b: 149, date: "2026-12-18", icon: "📅", t: "Easier years on your Shows list", d: "Logged 5 or more years? Step through them with the arrows or tap the year to jump straight to one. Only years you have shows in are listed. Prefer one long list? Filter → One list, all years, with a break at each year." },
   { b: 146, date: "2026-12-17", icon: "🏆", t: "Your top 5 of the year", d: "Rank the five best nights of your year from Home or Stats. Your crew sees your picks in their feed, and you can compare lists: nights you both picked, bands in both, and a match score. Older years can be ranked too." },
   { b: 141, date: "2026-12-13", icon: "★", t: "Follow or bucket list any band", d: "Every band now has Follow and Bucket list buttons, in Discover → Bands, on band pages and in You might like. Follow gets you their new tour dates near you. Bucket list does the same and keeps them at the top of every list. Your Following list is on your profile." },
@@ -6192,7 +6240,7 @@ function planCard(p){
     <b class="bone">${esc(headline(p) || "A show")}</b><div class="ro">${esc([fmtDate(p.date), p.venue, p.city].filter(Boolean).join(" · "))}</div>
     ${line("going", "Going")}${line("maybe", "Maybe")}${line("no", "Can't")}${wait.length ? `<div class="pans ro">Waiting on ${wait.map(u => esc(planWho(p, u))).join(", ")}</div>` : ""}
     <div class="seg pseg" role="group" aria-label="Your answer">${[["going", "Going 🤘"], ["maybe", "Maybe"], ["no", "Can't"]].map(([k, l]) => `<button type="button" data-planans="${esc(p.id)}|${k}" aria-pressed="${mine === k}">${l}</button>`).join("")}</div>
-    <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : mine === "going" ? `<button type="button" class="chip catadd" data-planadd="${esc(p.id)}">+ Add to my shows</button>` : ""}${p.url ? ticketLink(p.url) : ""}
+    <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : mine === "going" ? `<button type="button" class="chip catadd" data-planadd="${esc(p.id)}">+ Add to my shows</button>` : ""}${p.url ? ticketLink(webUrl(p.url)) : ""}${p.crew.length > 1 ? `<button type="button" class="chip" data-chatplan="${esc(p.id)}">Show chat</button>` : ""}
       ${p.by === ME.uid ? `<button type="button" class="linkbtn" data-planmore="${esc(p.id)}">Ask more people</button><button type="button" class="linkbtn" data-plandel="${esc(p.id)}">Cancel</button>` : ""}</div></div>`;
 }
 function plansHome(){
@@ -6822,6 +6870,269 @@ document.addEventListener("click", e => {
   else if ("t5close" in d) $("#modalRoot").innerHTML = "";
 }, true);
 document.addEventListener("input", e => { if (e.target.id === "t5q") { T5P.q = e.target.value; t5Filter(); } });
+/* ---------- A night with your crew: extra tickets, show chat, cancelled shows ---------- */
+const dayAfter = (iso, n) => L_addDaysISO(iso, n);
+const lastDayOf = s => (s && s.endDate && s.endDate > s.date ? s.endDate : (s && s.date) || "");
+const upOrToday = s => !!(s && s.date && lastDayOf(s) >= todayISO);
+// Your upcoming shows are hidden from your crew by your own setting: extra tickets couldn't reach anyone.
+const crewSeesUpcoming = () => ["public", "crew"].includes(MY().upcoming);
+
+/* ---------- Extra tickets ----------
+   show.extra = { n, note, at, to } on your own upcoming show. Your crew sees it on the show, in the feed and on Home, and
+   can tap "I want it" (ticketAsks/{owner__show}/u/{them}). You pick who gets it. No prices, seats or files. */
+const extraOf = s => (s && s.extra && Number(s.extra.at) && upOrToday(s) && !s.cancelled ? s.extra : null);
+const extraText = n => `${n} extra ticket${Number(n) === 1 ? "" : "s"}`;
+const ASKS = new Map(); // "owner__show" -> [{uid, handle, name}] (your show) or [{you}] (theirs)
+async function loadAsks(key, mine){
+  try { if (mine) ASKS.set(key, (await getDocs(collection(fdb, "ticketAsks", key, "u"))).docs.map(d => d.data()));
+    else { const d = await getDoc(doc(fdb, "ticketAsks", key, "u", ME.uid)); ASKS.set(key, d.exists() ? [d.data()] : []); } } catch (_) { ASKS.set(key, ASKS.get(key) || []); }
+  const box = $("#extrabox"); if (box && draft && box.dataset.key === key) box.innerHTML = extraBody(draft, S.openFriend || ME.uid);
+}
+function extraBody(d, owner){
+  const x = extraOf(d), key = owner + "__" + d.id, mine = owner === ME.uid, asks = ASKS.get(key) || [];
+  if (mine) {
+    if (!x) return `<button type="button" class="btn" data-exnew>I have an extra ticket</button><div class="ro">Tell your crew you've got a spare for this one.</div>`;
+    const waiting = asks.filter(a => !(x.to || []).includes(a.uid) && !BLK.mine.has(a.uid)), gave = (x.to || []).map(u => FR[u] ? "@" + FR[u].handle : "someone");
+    return `<div class="exhead"><b>${x.n > 0 ? `You're offering ${extraText(x.n)}` : "Your extra ticket is taken"}</b>${x.note ? `<div class="ro">“${esc(x.note)}”</div>` : ""}${gave.length ? `<div class="ro">Went to ${esc(gave.join(", "))}</div>` : ""}</div>
+      ${x.n > 0 ? (waiting.length ? waiting.map(a => `<div class="exask"><span>${avatar((FR[a.uid] || {}).photo, a.name || a.handle, "sm")} <b>@${esc((FR[a.uid] || {}).handle || a.handle)}</b> wants it</span><button type="button" class="btn red sm" data-exgive="${esc(a.uid)}">Give it to them</button></div>`).join("") : `<div class="ro">Nobody's asked yet. You'll get an alert when someone does.</div>`) : ""}
+      <div class="tagrow">${x.n > 0 ? `<button type="button" class="btn sm" data-exnew>Change</button>` : ""}<button type="button" class="btn ghost sm" data-exoff>${x.n > 0 ? "Take it down" : "Clear this"}</button></div>`;
+  }
+  if (!x) return "";
+  const f = FR[owner] || {}, yours = (x.to || []).includes(ME.uid), asked = asks.some(a => a.uid === ME.uid);
+  return `<div class="exhead"><b>${yours ? `@${esc(f.handle)}'s extra ticket is yours 🤘` : x.n > 0 ? `@${esc(f.handle)} has ${extraText(x.n)}` : `@${esc(f.handle)}'s extra ticket is taken`}</b>${x.note ? `<div class="ro">“${esc(x.note)}”</div>` : ""}</div>
+    ${yours ? `<div class="ro">Sort out the handoff between the two of you.</div>` : x.n > 0 ? (asked ? `<div class="tagrow"><span class="chip tog">You asked for it</span><button type="button" class="linkbtn" data-exunask>Never mind</button></div>` : `<div class="tagrow"><button type="button" class="btn red" data-exask>I want it</button></div>`) : ""}`;
+}
+function extraBox(d, owner){
+  if (!d || d.id === "__new" || !upOrToday(d) || d.cancelled) return ""; const mine = owner === ME.uid; if (!mine && !extraOf(d)) return ""; if (mine && !friendList().length) return "";
+  const key = owner + "__" + d.id; if (extraOf(d) && !ASKS.has(key)) { ASKS.set(key, []); loadAsks(key, mine); }
+  return `<div class="extrabox${extraOf(d) ? " on" : ""}" id="extrabox" data-key="${esc(key)}">${extraBody(d, owner)}</div>`;
+}
+const redrawExtra = d => { const box = $("#extrabox"); if (box) { box.classList.toggle("on", !!extraOf(d)); box.innerHTML = extraBody(d, S.openFriend || ME.uid); } };
+function extraModal(){
+  const d = draft, root = $("#modalRoot"), x = extraOf(d) || { n: 1, note: "" }; let n = Math.max(1, Number(x.n) || 1);
+  if (!crewSeesUpcoming()) { toast("Your crew can't see your upcoming shows right now. Set Upcoming shows to Crew only in Settings → Privacy first.", 5000); return; }
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Extra ticket"><div class="mbox">
+    <h3>Extra ticket</h3><div class="ro"><b class="bone">${esc(headline(d) || "A show")}</b> · ${esc([fmtDate(d.date), d.venue].filter(Boolean).join(" · "))}</div>
+    <div class="field"><span class="lbl">How many extra?</span><div class="stepper"><button type="button" class="btn" data-exn="-1" aria-label="One fewer">−</button><b class="num" id="exN" aria-live="polite">${n}</b><button type="button" class="btn" data-exn="1" aria-label="One more">+</button></div></div>
+    <label class="field"><span class="lbl">Note (optional)</span><input id="exNote" maxlength="140" value="${esc(x.note || "")}" placeholder="Ex: GA floor, face value"></label>
+    <div class="ro">Everyone in your crew gets an alert. Don't post barcodes, order numbers or account details.</div>
+    <div class="mbtns"><button type="button" class="btn ghost" data-exx>Cancel</button><button type="button" class="btn red" data-exgo>Tell my crew</button></div></div></div>`;
+  root.onclick = async e => {
+    const b = e.target.closest("button"); if (!b) return; const close = () => { root.innerHTML = ""; root.onclick = null; };
+    if (b.dataset.exn) { n = Math.min(8, Math.max(1, n + Number(b.dataset.exn))); $("#exN").textContent = n; return; }
+    if (b.hasAttribute("data-exx")) return close();
+    if (!b.hasAttribute("data-exgo")) return; b.disabled = true;
+    const old = extraOf(d), note = ($("#exNote").value || "").trim().slice(0, 140), more = !old || n > Number(old.n || 0);
+    const extra = { n, note, at: more ? Date.now() : old.at, to: old ? old.to || [] : [] }; // only a new or bigger offer alerts the crew again
+    try { await saveExtra(d, extra); close(); toast(more ? "Your crew has been told" : "Updated"); } catch (err) { b.disabled = false; handleWriteErr(err); }
+  };
+}
+async function saveExtra(d, extra){
+  await updateDoc(myShow(d.id), { extra }); const s = S.shows.find(x => x.id === d.id); if (s) s.extra = extra; if (draft && draft.id === d.id) draft.extra = extra;
+  const key = ME.uid + "__" + d.id; if (extra) loadAsks(key, true); redrawExtra(draft || d);
+}
+document.addEventListener("click", async e => {
+  const t = e.target.closest && e.target.closest("[data-exnew],[data-exoff],[data-exgive],[data-exask],[data-exunask],[data-offgone],[data-offkeep],[data-offmark]"); if (!t || t.closest("#modalRoot") || !draft) return;
+  const d = draft, owner = S.openFriend || ME.uid, key = owner + "__" + d.id;
+  try {
+    if (t.hasAttribute("data-exnew")) return extraModal();
+    if (t.hasAttribute("data-exoff")) { t.disabled = true; await saveExtra(d, null); toast("Taken down"); return; }
+    if (t.dataset.exgive) { t.disabled = true; const x = extraOf(d); if (!x) return; await saveExtra(d, { ...x, n: Math.max(0, x.n - 1), to: [...new Set([...(x.to || []), t.dataset.exgive])].slice(-8) }); toast(`Told @${(FR[t.dataset.exgive] || {}).handle || "them"} it's theirs`); return; }
+    if (t.hasAttribute("data-exask")) { t.disabled = true; const me = { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "" }; await setDoc(doc(fdb, "ticketAsks", key, "u", ME.uid), { ...me, at: serverTimestamp() }); ASKS.set(key, [me]); redrawExtra(d); toast(`@${(FR[owner] || {}).handle || "They"} will get an alert`); return; }
+    if (t.hasAttribute("data-exunask")) { await deleteDoc(doc(fdb, "ticketAsks", key, "u", ME.uid)); ASKS.set(key, []); redrawExtra(d); return; }
+    // Cancelled shows
+    if (t.hasAttribute("data-offgone")) { await del(); return; }
+    if (t.hasAttribute("data-offkeep")) { const st = d.cancelled && d.cancelled.status; await updateDoc(myShow(d.id), { cancelled: null, stillOn: st || "cancelled" }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) { o.cancelled = null; o.stillOn = st; } renderSheet(); toast("Got it. It's back on your calendar."); return; }
+    if (t.hasAttribute("data-offmark")) {
+      if (!t.classList.contains("arm")) { t.classList.add("arm"); t.textContent = "Tap again: it's cancelled"; setTimeout(() => { if (t.isConnected) { t.classList.remove("arm"); t.textContent = "Show cancelled?"; } }, 4000); return; }
+      const cancelled = { status: "cancelled", at: Date.now(), src: "me" }; await updateDoc(myShow(d.id), { cancelled }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) o.cancelled = cancelled; renderSheet(); toast("Marked cancelled. Crew with this show will be told.", 3500);
+    }
+  } catch (err) { t.disabled = false; handleWriteErr(err); }
+});
+// Home: your crew's extra tickets for shows still to come.
+function extraHome(){
+  const list = friendList().flatMap(f => (f.shows || []).filter(s => { const x = extraOf(s); return x && (x.n > 0 || (x.to || []).includes(ME.uid)); }).map(s => ({ f, s, x: extraOf(s) }))).sort((a, b) => a.s.date.localeCompare(b.s.date)); if (!list.length) return "";
+  return `<section class="exhome"><h2 class="hh2">Extra tickets</h2>${list.slice(0, 4).map(({ f, s, x }) => `<button type="button" class="excard" data-fopen="${esc(f.uid)}|${esc(s.id)}">${avatar(f.photo, f.name, "sm")}<span class="ext"><b>${(x.to || []).includes(ME.uid) ? `@${esc(f.handle)}'s extra ticket is yours` : `@${esc(f.handle)} has ${extraText(x.n)}`}</b><span class="bone">${esc(headline(s) || "A show")}</span><span class="ro">${esc([fmtDate(s.date), s.venue].filter(Boolean).join(" · "))}${x.note ? ` · “${esc(x.note)}”` : ""}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("")}</section>`;
+}
+
+/* ---------- Cancelled and postponed shows ----------
+   show.cancelled = { status, at, src: "tm" (Ticketmaster, set by the server) or "me", url }. A cancelled night never counts in stats. */
+function offBox(d, ro){
+  const c = d && d.cancelled; if (!c) return ""; const post = c.status === "postponed";
+  return `<div class="sect offbox"><div><b>${post ? "Postponed" : "Cancelled"}</b><div class="ro">${c.src === "me" ? (ro ? "They marked this show as cancelled." : "You marked this show as cancelled. It won't count in your stats.") : `Ticketmaster lists this show as ${post ? "postponed. Edit the date once there's a new one" : "cancelled. It won't count in your stats"}.`}${!ro ? " Check with wherever you bought tickets about a refund." : ""}</div></div>
+    ${ro ? "" : `<div class="tagrow"><button type="button" class="btn sm" data-offkeep>${c.src === "me" ? "It's back on" : "It's still on"}</button><button type="button" class="btn ghost sm" data-offgone>Remove from my shows</button></div>`}</div>`;
+}
+
+/* ---------- Show chat ----------
+   One thread per night at chats/{id} (messages in /m) for the people going. The server decides who's in it (chatOpen,
+   chatAdd, chatLeave); members write messages and keep the plan line. Read markers and mutes are private to you. */
+let CHATS = [], CHATP = { seen: {}, mute: {} }, CHAT = { id: "", msgs: [], unsub: null, act: "", loaded: false };
+function watchChats(){
+  CHATS = []; CHATP = { seen: {}, mute: {} };
+  UNSUBS.push(onSnapshot(query(collection(fdb, "chats"), where("members", "array-contains", ME.uid)), snap => {
+    CHATS = snap.docs.map(d => ({ id: d.id, ...d.data() })); CHATS.loaded = true; updateBell();
+    if (S.tab === "chat") { if (CHAT.id && !CHATS.some(c => c.id === CHAT.id) && CHAT.loaded && Date.now() - CHAT.since > 6000) { S.tab = "inbox"; renderTab(); return; } drawChatTop(); }
+    if (S.open || LB || $("#modalRoot").innerHTML) return; if (S.tab === "inbox") renderInbox(); else if (S.tab === "home") rerenderSoft();
+  }, err => console.warn("chats", err)));
+  UNSUBS.push(onSnapshot(doc(fdb, "users", ME.uid, "prefs", "chat"), d => { const x = d.exists() ? d.data() : {}; CHATP = { seen: x.seen || {}, mute: x.mute || {} }; updateBell(); }, () => {}));
+  UNSUBS.push(() => { if (CHAT.unsub) CHAT.unsub(); CHAT = { id: "", msgs: [], unsub: null, act: "", loaded: false }; });
+}
+const chatUnread = c => !!(c && c.last && c.last.uid !== ME.uid && Number(c.last.at) > (Number(CHATP.seen[c.id]) || 0) && !BLK.mine.has(c.last.uid));
+const liveChats = () => CHATS.filter(c => lastDayOf(c) >= dayAfter(todayISO, -2)).sort((a, b) => a.date.localeCompare(b.date));
+const chatsWaiting = () => (ME ? CHATS.filter(c => chatUnread(c) && !CHATP.mute[c.id]) : []);
+const chatFor = d => CHATS.find(c => sameShow(c, d));
+const chatName = (c, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (c.names || {})[uid] || "someone");
+function chatSection(d, ro){
+  if (ro || !d || d.id === "__new" || !friendList().length || lastDayOf(d) < dayAfter(todayISO, -2)) return ""; const c = chatFor(d);
+  return `<div class="sect" id="vj-chat"><h3>Show chat</h3>${c ? chatRow(c) : `<button type="button" class="btn red" data-chatopen="${esc(d.id)}">Open the show chat</button><div class="ro">One thread for everyone going: rides, doors, where to meet. If your crew already started one for this night, you'll land in it.</div>`}</div>`;
+}
+function chatRow(c){
+  const un = chatUnread(c), l = c.last && !BLK.mine.has(c.last.uid) ? c.last : null, n = (c.members || []).length;
+  return `<button type="button" class="chatrow${un ? " unread" : ""}" data-chatgo="${esc(c.id)}"><span class="ct1"><b>${esc(headline(c) || "Show chat")}</b><span class="ro">${esc(fmtDate(c.date))} · ${n} ${n === 1 ? "person" : "people"}</span></span>
+    <span class="ro ct2">${l ? `${esc(chatName(c, l.uid))}: ${esc(l.text)}` : "No messages yet"}</span>${un ? `<span class="ctdot" aria-label="New messages"></span>` : ""}</button>`;
+}
+const chatsBlock = home => { const l = home ? liveChats().filter(c => chatUnread(c) || c.date <= dayAfter(todayISO, 7)) : liveChats(); return l.length ? `<section class="${home ? "chathome" : "sect"}">${home ? `<h2 class="hh2">Show chats</h2>` : `<h3>Show chats <span class="lbl">${l.length}</span></h3>`}${l.slice(0, home ? 3 : 20).map(chatRow).join("")}</section>` : ""; };
+async function openChatFor(arg, btn){
+  if (btn) { btn.disabled = true; btn.textContent = "Opening…"; }
+  let r; try { r = await callAccount("chatOpen", arg); } catch (e) { r = { error: e.message }; }
+  if (r.error || !r.id) { if (btn) { btn.disabled = false; btn.textContent = "Open the show chat"; } toast(r.error || "Couldn't open the chat. Try again.", 4000); return; }
+  goChat(r.id, r.created);
+}
+function goChat(id, fresh){ if (S.open) closeSheet(); CHAT.fresh = !!fresh; S.chatId = id; S.tab = "chat"; renderTab(); window.scrollTo(0, 0); }
+function markChatSeen(id){
+  const c = CHATS.find(x => x.id === id), at = Math.max(Date.now(), Number(c && c.last && c.last.at) || 0); if (!c || !(Number(CHATP.seen[id]) < at) && CHATP.seen[id]) return; if (c && !chatUnread(c) && CHATP.seen[id]) return;
+  CHATP.seen[id] = at; updateBell(); setDoc(doc(fdb, "users", ME.uid, "prefs", "chat"), { seen: { [id]: at } }, { merge: true }).catch(() => {});
+}
+const linkify = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer nofollow">${u}</a>`);
+function renderChat(){
+  const id = S.chatId, view = $("#view");
+  if (CHAT.id !== id) { if (CHAT.unsub) CHAT.unsub(); const fresh = CHAT.fresh; CHAT = { id, msgs: [], unsub: null, act: "", loaded: false, fresh, since: Date.now() };
+    CHAT.unsub = onSnapshot(query(collection(fdb, "chats", id, "m"), orderBy("at", "desc"), limit(200)), snap => { if (CHAT.id !== id) return; CHAT.msgs = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => actMs(a) - actMs(b)); CHAT.loaded = true; drawChatMsgs(); }, () => { if (CHAT.id === id) { CHAT.err = true; drawChatMsgs(); } }); }
+  view.innerHTML = `<div class="chat"><div id="chtop"></div><div id="chmsgs" class="chmsgs" role="log" aria-live="polite" aria-label="Messages"></div>
+    <form id="chform" class="cform chform" autocomplete="off"><input id="chin" maxlength="500" placeholder="Message…" aria-label="Message"><button class="btn red" type="submit">Send</button></form></div>`;
+  drawChatTop(); drawChatMsgs(true);
+  if (CHAT.fresh) { CHAT.fresh = false; setTimeout(() => chatPeople(true), 250); }
+}
+function drawChatTop(){
+  const box = $("#chtop"); if (!box) return; const c = CHATS.find(x => x.id === CHAT.id);
+  if (!c) { box.innerHTML = `<button class="backlink" data-gotab="inbox">‹ Activity</button>${Date.now() - CHAT.since < 6000 ? `<div class="ro" role="status">Opening the chat…</div>` : CHATS.loaded ? `<div class="empty"><h3>Not available</h3><div>This chat has cleared, or you left it.</div></div>` : ""}`; if (Date.now() - CHAT.since < 6000) setTimeout(() => { if (S.tab === "chat") drawChatTop(); }, 6100); return; }
+  const mine = S.shows.find(s => sameShow(s, c)), who = (c.members || []).map(u => chatName(c, u)), pin = c.pin && c.pin.text;
+  box.innerHTML = `<div class="chhead"><button class="backlink" data-gotab="inbox">‹ Activity</button><span class="tagrow"><button type="button" class="btn sm" data-chpeople>People</button><button type="button" class="btn sm ghost" data-chmute aria-pressed="${!!CHATP.mute[c.id]}">${CHATP.mute[c.id] ? "Unmute" : "Mute"}</button></span></div>
+    <h2 class="chtitle">${mine ? `<button class="bandlink" data-open="${esc(mine.id)}">${esc(headline(c) || "Show chat")}</button>` : esc(headline(c) || "Show chat")}</h2>
+    <div class="ro">${esc([fmtDate(c.date), c.venue, c.city].filter(Boolean).join(" · "))}</div><div class="ro chwho">${esc(who.slice(0, 6).join(", "))}${who.length > 6 ? ` +${who.length - 6}` : ""}</div>
+    <button type="button" class="chpin${pin ? " on" : ""}" data-chpin><span class="lbl">The plan</span>${pin ? `<span>${esc(c.pin.text)}</span>` : `<span class="ro">Pin where and when you're meeting</span>`}<span class="linkbtn">${pin ? "Edit" : "Add"}</span></button>`;
+}
+function drawChatMsgs(first){
+  const box = $("#chmsgs"), c = CHATS.find(x => x.id === CHAT.id) || {}; if (!box) return;
+  if (CHAT.err) { box.innerHTML = `<div class="ro">Couldn't load this chat.</div>`; return; } if (!CHAT.loaded) { box.innerHTML = `<div class="ro">Loading…</div>`; return; }
+  const list = CHAT.msgs.filter(m => m.sys || !BLK.mine.has(m.uid)); let last = "", day = "";
+  box.innerHTML = list.length ? list.map(m => { const ms = actMs(m), dt = new Date(ms), dk = dt.toDateString(), sep = dk !== day ? `<div class="chday lbl">${esc(dt.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))}</div>` : ""; day = dk;
+    if (m.sys) { last = ""; return `${sep}<div class="chsys ro">${esc(m.text)}</div>`; }
+    const me = m.uid === ME.uid, head = m.uid !== last || sep; last = m.uid;
+    return `${sep}<div class="chm${me ? " me" : ""}">${head && !me ? `<span class="chn">${esc(chatName(c, m.uid))}</span>` : ""}<span class="chline"><span class="chb" data-chact="${esc(m.id)}">${linkify(m.text)}</span><button type="button" class="chdots" data-chact="${esc(m.id)}" aria-expanded="${CHAT.act === m.id}" aria-label="Message options">⋯</button></span>
+      ${CHAT.act === m.id ? `<span class="chacts"><span class="ro">${esc(dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</span>${me ? `<button type="button" class="linkbtn" data-chdel="${esc(m.id)}">Delete</button>` : `<button type="button" class="linkbtn" data-chrep="${esc(m.id)}">Report</button>`}</span>` : ""}</div>`; }).join("")
+    : `<div class="ro chempty">Nothing here yet. Say when you're getting there.</div>`;
+  markChatSeen(CHAT.id);
+  const near = document.documentElement.scrollHeight - window.innerHeight - window.scrollY < 260; if (first || near || CHAT.sent) { CHAT.sent = false; requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight)); }
+}
+document.addEventListener("submit", async e => {
+  if (e.target.id !== "chform") return; e.preventDefault(); const i = $("#chin"), text = (i.value || "").trim().slice(0, 500); if (!text) return; i.value = ""; CHAT.sent = true;
+  try { await addDoc(collection(fdb, "chats", CHAT.id, "m"), { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "", text, at: serverTimestamp() }); } catch (err) { i.value = text; handleWriteErr(err); }
+});
+document.addEventListener("click", async e => {
+  const t = e.target.closest && e.target.closest("[data-chatgo],[data-chatopen],[data-chatplan],[data-chact],[data-chdel],[data-chrep],[data-chpin],[data-chmute],[data-chpeople]"); if (!t || t.closest("#modalRoot") || e.target.closest(".chb a")) return;
+  if (t.dataset.chatgo) return goChat(t.dataset.chatgo);
+  if (t.dataset.chatopen) return openChatFor({ show: t.dataset.chatopen }, t);
+  if (t.dataset.chatplan) return openChatFor({ plan: t.dataset.chatplan }, t);
+  if (t.dataset.chact) { CHAT.act = CHAT.act === t.dataset.chact ? "" : t.dataset.chact; drawChatMsgs(); return; }
+  if (t.dataset.chdel) { try { await deleteDoc(doc(fdb, "chats", CHAT.id, "m", t.dataset.chdel)); } catch (err) { handleWriteErr(err); } return; }
+  if (t.dataset.chrep) { const m = CHAT.msgs.find(x => x.id === t.dataset.chrep); if (m) reportUser(m.uid, { path: `chats/${CHAT.id}/m/${m.id}`, what: "message", text: m.text }); return; }
+  if (t.hasAttribute("data-chmute")) { const on = !CHATP.mute[CHAT.id]; CHATP.mute[CHAT.id] = on; drawChatTop(); toast(on ? "Muted. No alerts from this chat." : "Alerts are back on for this chat"); setDoc(doc(fdb, "users", ME.uid, "prefs", "chat"), { mute: { [CHAT.id]: on } }, { merge: true }).catch(handleWriteErr); return; }
+  if (t.hasAttribute("data-chpeople")) return chatPeople(false);
+  if (t.hasAttribute("data-chpin")) return chatPin();
+});
+function chatPin(){
+  const c = CHATS.find(x => x.id === CHAT.id), root = $("#modalRoot"), id = CHAT.id; if (!c) return;
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="The plan"><div class="mbox"><h3>The plan</h3><div class="ro">Stays at the top of the chat. Anyone here can edit it.</div>
+    <label class="field"><span class="lbl">Where and when</span><textarea id="chpinT" maxlength="200" rows="3" placeholder="Ex: Doors 6. Meet at the bar across the street at 5.">${esc((c.pin && c.pin.text) || "")}</textarea></label>
+    <div class="mbtns"><button type="button" class="btn ghost" data-pinx>Cancel</button><button type="button" class="btn red" data-pingo>Save</button></div></div></div>`;
+  root.onclick = async e => { const b = e.target.closest("button"); if (!b) return; if (b.hasAttribute("data-pinx")) { root.innerHTML = ""; root.onclick = null; return; } if (!b.hasAttribute("data-pingo")) return; b.disabled = true;
+    try { await updateDoc(doc(fdb, "chats", id), { pin: { text: $("#chpinT").value.trim().slice(0, 200), by: ME.uid, at: serverTimestamp() } }); root.innerHTML = ""; root.onclick = null; } catch (err) { b.disabled = false; handleWriteErr(err); } };
+}
+// Who's in the chat, and adding your own crew (people already going are ticked when a chat is new).
+function chatPeople(fresh){
+  const c = CHATS.find(x => x.id === CHAT.id), root = $("#modalRoot"), id = CHAT.id; if (!c) { if (fresh && !CHATS.some(x => x.id === id)) setTimeout(() => { if (S.tab === "chat" && CHAT.id === id && CHATS.some(x => x.id === id)) chatPeople(true); }, 900); return; }
+  const inn = new Set(c.members || []), going = f => sameAny(c, f.shows || []) || PLANS.some(p => sameShow(p, c) && (p.answers || {})[f.uid] === "going"), rest = friendList().filter(f => !inn.has(f.uid)).sort((a, b) => going(b) - going(a));
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="People in this chat"><div class="mbox"><h3>${fresh ? "Who's coming?" : "People"}</h3>
+    ${fresh ? `<div class="ro">Add the crew you want in this chat. They get an alert.</div>` : `<div class="ro">In the chat: ${esc((c.members || []).map(u => chatName(c, u)).join(", "))}. People can be your crew's crew too.</div>`}
+    ${rest.length ? `<div class="lbl" style="margin-top:10px">Add from your crew</div><div class="wlist">${rest.map(f => `<label class="wcheck"><input type="checkbox" value="${esc(f.uid)}" ${fresh && going(f) ? "checked" : ""}>${avatar(f.photo, f.name, "sm")}<span>${esc(f.name || f.handle)} <span class="ro">@${esc(f.handle)}${going(f) ? " · going" : ""}</span></span></label>`).join("")}</div>` : `<div class="ro" style="margin-top:8px">Everyone in your crew is already here.</div>`}
+    <div class="ro">Chats clear 30 days after the show.</div>
+    <div class="mbtns">${fresh ? "" : `<button type="button" class="btn warn" data-chleave>Leave chat</button>`}<button type="button" class="btn ghost" data-cpx>${fresh ? "Skip" : "Close"}</button>${rest.length ? `<button type="button" class="btn red" data-cpgo>Add</button>` : ""}</div></div></div>`;
+  root.onclick = async e => { const b = e.target.closest("button"); if (!b) return; const close = () => { root.innerHTML = ""; root.onclick = null; };
+    if (b.hasAttribute("data-cpx")) return close();
+    if (b.hasAttribute("data-chleave")) { if (!b.classList.contains("arm")) { b.classList.add("arm"); b.textContent = "Tap again to leave"; return; } b.disabled = true; try { await callAccount("chatLeave", { id }); close(); S.tab = "inbox"; renderTab(); toast("You left the chat"); } catch (err) { b.disabled = false; toast(err.message || "Couldn't leave. Try again."); } return; }
+    if (!b.hasAttribute("data-cpgo")) return; const uids = [...root.querySelectorAll(".wlist input:checked")].map(i => i.value); if (!uids.length) { close(); return; } b.disabled = true;
+    try { const r = await callAccount("chatAdd", { id, uids }); if (r.error) throw new Error(r.error); close(); toast(r.added ? `Added ${r.added} ${r.added === 1 ? "person" : "people"}${r.skipped ? `. ${r.skipped} couldn't be added` : ""}` : "They can't be added to this chat", 3500); } catch (err) { b.disabled = false; toast(err.message || "Couldn't add them. Try again."); } };
+}
+
+/* ---------- Your first shows ----------
+   New here: name up to three bands you've seen, tick the nights you were there (near you first), done. Runs once after
+   sign-up, and from Get started. Nights come from setlist.fm through the same search as Discover → Past shows. */
+const FIRST = { step: 0, names: ["", "", ""], bands: [], sel: new Map(), all: new Set(), added: 0 };
+function openFirst(){ $("#modalRoot").innerHTML = ""; Object.assign(FIRST, { step: 0, names: ["", "", ""], bands: [], sel: new Map(), all: new Set(), added: 0 }); S.tab = "first"; renderTab(); window.scrollTo(0, 0); trackScreen("first"); }
+const firstNear = x => { const st = homeState(); return !!st && nearStates(st, (S.home || {}).radius || 100).includes((String(x.city || "").match(/, ([A-Z]{2})$/) || [])[1]); };
+function renderFirst(){
+  const F = FIRST, view = $("#view");
+  if (F.step === 0) { view.innerHTML = `<div class="first"><span class="lbl">Step 1 of 2</span><h2 class="hh2">Name three bands you've seen live</h2><div class="ro">We'll find their shows${homeState() ? " near you" : ""} and you tick the nights you were there. One is fine too.</div>
+      <form id="firstForm" autocomplete="off">${F.names.map((n, i) => `<input class="search" data-fband="${i}" value="${esc(n)}" maxlength="80" placeholder="${["The last band you saw", "One you've seen more than once", "Your first show ever"][i]}" aria-label="Band ${i + 1}">`).join("")}
+      <button class="btn red" type="submit">Find my shows</button></form><div class="tagrow"><button type="button" class="linkbtn" data-fmanual>Add one by hand</button><button type="button" class="linkbtn" data-fskip>Skip for now</button></div></div>`; return; }
+  if (F.step === 1) {
+    const row = (x, bi) => { const k = pselKey(x), on = F.sel.has(k), p = parse(x.date), have = S.shows.some(o => sameShow(o, { date: x.date, venue: x.venue, lineup: [x.artist] }));
+      return `<button type="button" class="fnight${on ? " on" : ""}" ${have ? "disabled" : `data-fnight="${bi}|${esc(k)}"`} role="checkbox" aria-checked="${on || have}"><span class="psel${on || have ? " on" : ""}" aria-hidden="true">${on || have ? "✓" : ""}</span><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} ${p.y}</span><span><b>${esc(x.venue || "Venue unknown")}</b><span class="ro">${esc(x.city || "")}${x.tour ? " · " + esc(x.tour) : ""}${have ? " · in your log" : ""}</span></span></button>`; };
+    view.innerHTML = `<div class="first"><span class="lbl">Step 2 of 2</span><h2 class="hh2">Which nights were you there?</h2>${F.bands.map((b, bi) => {
+      if (b.loading && !b.shows.length) return `<section class="sect"><h3>${esc(b.name)}</h3><div class="ro">Looking up their shows…</div></section>`;
+      if (b.err) return `<section class="sect"><h3>${esc(b.name)}</h3><div class="ro">${esc(b.err)}</div><button type="button" class="btn sm" data-fretry="${bi}">Try again</button></section>`;
+      const near = b.shows.filter(firstNear), far = b.shows.filter(x => !firstNear(x)), open = F.all.has(bi) || !near.length, old = b.shows.length ? parse(b.shows[b.shows.length - 1].date) : null;
+      return `<section class="sect"><h3>${esc(b.name)}</h3>${!b.shows.length ? `<div class="ro">setlist.fm doesn't have shows for this name. Check the spelling, or add it by hand later.</div>` : ""}
+        ${near.length ? `<div class="lbl">Near you</div>${near.map(x => row(x, bi)).join("")}` : b.shows.length && homeState() ? `<div class="ro">None near you in their recent shows.</div>` : ""}
+        ${far.length ? (open ? `${near.length ? `<div class="lbl">Everywhere else</div>` : ""}${far.map(x => row(x, bi)).join("")}` : `<button type="button" class="linkbtn" data-fall="${bi}">Show ${far.length} more from other places</button>`) : ""}
+        ${b.more ? `<button type="button" class="btn sm ghost" data-fmore="${bi}" ${b.loading ? "disabled" : ""}>${b.loading ? "Digging…" : `Older shows${old ? ` (before ${MONTHS[old.m - 1]} ${old.y})` : ""}`}</button>` : ""}</section>`; }).join("")}
+      <div class="firstbar"><button type="button" class="btn ghost" data-fback>Back</button><button type="button" class="btn red" data-fadd ${F.sel.size && !F.adding ? "" : "disabled"}>${F.adding ? "Adding…" : F.sel.size ? `Add ${F.sel.size} show${F.sel.size > 1 ? "s" : ""}` : "Tick a night"}</button></div><button type="button" class="linkbtn" data-fskip>None of these</button></div>`; return; }
+  const past = S.shows.filter(countsAsShow), bands = counts(past.flatMap(counted)).length, ven = counts(past.map(s => s.venue || "")).filter(v => v.name).length;
+  view.innerHTML = `<div class="first done"><h2 class="hh2">That's a start 🤘</h2><div class="kpis"><span class="kpi"><b class="num">${past.length}</b><span>shows</span></span><span class="kpi"><b class="num">${bands}</b><span>bands seen</span></span><span class="kpi"><b class="num">${ven}</b><span>venues</span></span></div>
+    <button type="button" class="fscopt" data-fagain><b>Add three more bands</b><span class="ro">Same thing again. It adds up fast.</span></button><button type="button" class="fscopt" data-fcrew><b>Find your crew</b><span class="ro">See who was at the same shows, and who's going next.</span></button><button type="button" class="fscopt" data-frate><b>Rate your latest one</b><span class="ro">Skulls for the show, bars for the pit.</span></button>
+    <button type="button" class="btn ghost" data-fskip>Go to Home</button></div>`;
+}
+async function firstLoad(bi){
+  const b = FIRST.bands[bi]; if (!b || b.loading) return; b.loading = true; b.err = ""; if (S.tab === "first") renderFirst();
+  try { const r = await callAccount("pastShows", { ...(b.mbid ? { mbid: b.mbid } : {}), artist: b.name, year: "", page: (b.page || 0) + 1 }); b.page = (b.page || 0) + 1; b.mbid = r.mbid || b.mbid; if (r.artist) b.name = r.artist; b.shows.push(...(r.shows || []).filter(x => x.date <= todayISO)); b.more = !!r.more; }
+  catch (e) { b.err = /busy/.test(e.message) ? "setlist.fm is busy right now. Give it a minute." : "Couldn't look this one up."; }
+  b.loading = false; if (S.tab === "first" && FIRST.step === 1) renderFirst();
+}
+document.addEventListener("submit", e => { if (e.target.id !== "firstForm") return; e.preventDefault(); const F = FIRST;
+  F.names = [...document.querySelectorAll("[data-fband]")].map(i => i.value.trim()); const names = F.names.filter((n, i, a) => n && a.findIndex(x => normBand(x) === normBand(n)) === i); if (!names.length) { toast("Name at least one band"); return; }
+  F.bands = names.map(n => ({ name: n, shows: [], page: 0, more: false })); F.sel = new Map(); F.all = new Set(); F.step = 1; renderFirst(); window.scrollTo(0, 0); (async () => { for (let i = 0; i < F.bands.length; i++) await firstLoad(i); })(); });
+document.addEventListener("click", async e => {
+  const t = e.target.closest && e.target.closest("[data-fnight],[data-fall],[data-fmore],[data-fretry],[data-fback],[data-fadd],[data-fskip],[data-fmanual],[data-fagain],[data-fcrew],[data-frate],[data-first]"); if (!t) return; const F = FIRST, keep = window.scrollY;
+  if (t.hasAttribute("data-first")) return openFirst();
+  if (t.closest("#modalRoot") || S.tab !== "first") return;
+  if (t.dataset.fnight) { const i = t.dataset.fnight.indexOf("|"), b = F.bands[Number(t.dataset.fnight.slice(0, i))], k = t.dataset.fnight.slice(i + 1), x = b && b.shows.find(y => pselKey(y) === k); if (!x) return; F.sel.has(k) ? F.sel.delete(k) : F.sel.set(k, x); renderFirst(); window.scrollTo(0, keep); }
+  else if (t.dataset.fall) { F.all.add(Number(t.dataset.fall)); renderFirst(); window.scrollTo(0, keep); }
+  else if (t.dataset.fmore || t.dataset.fretry) { firstLoad(Number(t.dataset.fmore || t.dataset.fretry)); window.scrollTo(0, keep); }
+  else if (t.hasAttribute("data-fback")) { F.step = 0; renderFirst(); window.scrollTo(0, 0); }
+  else if (t.hasAttribute("data-fagain")) { openFirst(); }
+  else if (t.hasAttribute("data-fadd")) { F.adding = true; renderFirst(); window.scrollTo(0, keep); const had = S.shows.length; PAST.sel = new Map(F.sel); await addSelectedPast(); F.adding = false; const failed = PAST.sel.size > 0; PAST.sel = new Map(); if (failed) { renderFirst(); return; }
+    F.sel = new Map(); F.step = 2; for (let i = 0; i < 20 && S.shows.length === had; i++) await new Promise(r => setTimeout(r, 100)); renderFirst(); window.scrollTo(0, 0); }
+  else if (t.hasAttribute("data-fcrew")) { S.tab = "crew"; S.crewSel = null; renderTab(); window.scrollTo(0, 0); }
+  else if (t.hasAttribute("data-frate")) { const p = sorted().filter(countsAsShow).pop(); S.tab = "home"; renderTab(); if (p) { openSheet(p.id); S.editing = true; renderSheet(true); } }
+  else if (t.hasAttribute("data-fmanual")) { S.tab = "home"; renderTab(); openSheet("__new"); }
+  else if (t.hasAttribute("data-fskip")) { S.tab = "home"; renderTab(); window.scrollTo(0, 0); }
+});
+// Straight after sign-up, once the (empty) log has loaded and setlist.fm look-ups are on.
+function maybeFirst(tries = 0){
+  if (!S.justJoined || !ME) return; if ((!S.loaded || !FEAT_OK) && tries < 12) { setTimeout(() => maybeFirst(tries + 1), 500); return; }
+  S.justJoined = false; WN_DONE = true; if (S.shows.length || FEAT.setlist === false || S.open || $("#modalRoot").innerHTML || S.tab !== "home") return; openFirst();
+}
 
 // Used by the lazy chunks (tools/split.js)
 export { $, ADM, ANNOUNCE, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, dist, distLbl, drawAnnounce, esc, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, parse, personLabel, pid, renderAdmin, renderTab, saveTours, setAnnounce, shortDate, slug, src, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx };

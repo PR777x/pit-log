@@ -1,5 +1,5 @@
 // Minimal in-memory stand-in for the Firebase SDK, enough to render the app in tests.
-const S = window.__STORE || (window.__STORE = {}); const L = new Set();
+const S = window.__STORE || (window.__STORE = {}); const L = window.__L || (window.__L = new Set());
 // The server keeps trimmed copies for the crew (crewShows, famShows) and small profile cards; here they're just the originals.
 const al = p => { if (typeof p !== "string") return p; const m = /^users\/([^/]+)\/(?:crewShows|famShows)(\/.*)?$/.exec(p); if (m) return `users/${m[1]}/shows${m[2] || ""}`; if (/^profiles(\/|$)/.test(p)) return p.replace(/^profiles/, "users"); return p.replace(/\/meta\/crewIndex$/, "/meta/showIndex"); };
 const clone = x => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
@@ -22,7 +22,8 @@ const qdocs = q => Object.keys(S).filter(k => k.startsWith(q.coll + "/") && k.sp
   .filter(k => (q.w || []).every(w => { const v = getv(S[k], w.f); return w.op === "==" ? v === w.v : w.op === "array-contains" ? (v || []).includes(w.v) : w.op === "in" ? w.v.includes(v) : w.op === ">=" ? v >= w.v : w.op === "<=" ? v <= w.v : true; })).map(snap);
 export const getDoc = async r => snap(r.path);
 export const getDocs = async q => { const docs = qdocs(q.coll ? q : { coll: q.coll }); return { docs, empty: !docs.length, size: docs.length, forEach: f => docs.forEach(f) }; };
-export const onSnapshot = (r, a1, a2) => { const cb = typeof a1 === "function" ? a1 : a2; const run = () => { try { if (r.path) cb({ ...snap(r.path), metadata: { fromCache: false, hasPendingWrites: false } }); else { const docs = qdocs(r); cb({ docs, empty: !docs.length, size: docs.length, forEach: f => docs.forEach(f), docChanges: () => [], metadata: { fromCache: false, hasPendingWrites: false } }); } } catch (e) { console.error(e); } }; L.add(run); setTimeout(run, 0); return () => L.delete(run); };
+// Like the real one: only calls back when what it watches changed.
+export const onSnapshot = (r, a1, a2) => { const cb = typeof a1 === "function" ? a1 : a2; let last; const run = () => { try { if (r.path) { const s = snap(r.path), k = JSON.stringify(s.data() ?? null); if (k === last) return; last = k; cb({ ...s, metadata: { fromCache: false, hasPendingWrites: false } }); } else { const docs = qdocs(r), k = JSON.stringify(docs.map(d => [d.id, d.data()])); if (k === last) return; last = k; cb({ docs, empty: !docs.length, size: docs.length, forEach: f => docs.forEach(f), metadata: { fromCache: false, hasPendingWrites: false }, docChanges: () => [] }); } } catch (e) { console.error(e); } }; L.add(run); setTimeout(run, 0); return () => L.delete(run); };
 const SENT = "__s"; export const serverTimestamp = () => ({ [SENT]: "ts" }), arrayUnion = (...a) => ({ [SENT]: "au", a });
 const apply = (cur, v, dots) => { const o = cur ? clone(cur) : {}; for (const [k, x] of Object.entries(v)) { if (dots && k.includes(".")) { const [a, ...b] = k.split("."); o[a] = apply(o[a] || {}, { [b.join(".")]: x }, true); continue; } if (x && x[SENT] === "ts") o[k] = { seconds: Date.now() / 1000 }; else if (x && x[SENT] === "au") o[k] = [...new Set([...(o[k] || []), ...x.a])]; else o[k] = clone(x); } return o; };
 export const setDoc = async (r, v, o) => { S[r.path] = apply(o && o.merge ? S[r.path] : null, v); fire(); };

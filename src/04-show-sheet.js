@@ -122,6 +122,8 @@ function renderSheet(fresh){
         <label class="field"><span class="lbl">Merch ${esc(CUR())}</span><input id="f-merchSpend" type="number" min="0" step="1" inputmode="decimal" value="${esc(d.merchSpend??"")}" ${ro?"disabled":""}></label>
         <label class="field"><span class="lbl">Round-trip ${distLbl()} (est.)</span><input id="f-miles" type="number" min="0" step="1" value="${esc(d.miles!=null&&d.miles!==""?Math.round(dist(Number(d.miles))):"")}" ${ro?"disabled":""}></label>
       </div>
+      <label class="field"><span class="lbl">Ticket or event link (optional)</span><input id="f-ticketUrl" type="url" inputmode="url" maxlength="400" value="${esc(d.ticketUrl||"")}" placeholder="https://…" ${ro?"disabled":""}></label>
+      ${friendList().length && !ro ? `<div class="ro" style="margin-top:-4px">Your crew sees this show${isNew ? "" : " and the link"} in their Discover too, even if it isn't on Ticketmaster.</div>` : ""}
       <label class="field"><span class="lbl">Notes</span><textarea id="f-notes" ${ro?"disabled":""}>${esc(d.notes||"")}</textarea></label>
     </div>
     ${fsec("night", "After the show", "Rating, pit, where you stood, setlist. Fill these in once you've been.", has("rating", "pit", "spot", "best", "highlight", "setlist", "bandRatings"), `
@@ -191,6 +193,7 @@ function readForm(){
     highlight: v("f-highlight").trim(), setlist: v("f-setlist"), notes: v("f-notes"),
     ticketQty: n(v("f-ticketQty")), ticketTotal: n(v("f-ticketTotal")), merchSpend: n(v("f-merchSpend")), miles: (x => x == null ? null : KM() ? Math.round(x / 1.609344) : x)(n(v("f-miles"))),
   });
+  if ($("#f-ticketUrl")) { const t = v("f-ticketUrl").trim(); draft.ticketUrl = webUrl(t) || (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t) ? webUrl("https://" + t) : ""); }
   draft.ticket = perTicket({ ticketQty: draft.ticketQty, ticketTotal: draft.ticketTotal });
   draft.tagged = tagsOf(draft).filter(t => draft.wentWith.some(n => ieq(n, t.name)));
   draft.taggedUids = [...new Set(draft.tagged.map(t => t.uid))];
@@ -211,7 +214,8 @@ async function save(){
   busy = true; renderSheet();
   const body = {...draft}; delete body.id; const posterFrom = body.posterFrom; delete body.posterFrom;
   // When the rating changes, note it for your crew's feed ("rated").
-  { const prev = S.shows.find(x => x.id === draft.id); if (Number(body.rating) > 0 && (!prev || Number(prev.rating) !== Number(body.rating))) body.ratedAt = Date.now(); }
+  { const prev = S.shows.find(x => x.id === draft.id); if (Number(body.rating) > 0 && (!prev || Number(prev.rating) !== Number(body.rating))) body.ratedAt = Date.now();
+    if (prev && prev.date !== body.date) { body.cancelled = null; body.stillOn = null; } } // moved to a new date: it's on again
   try {
     if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); draft.id = ref.id; S.open = ref.id; delete draft.posterFrom; toast("Show added"); if (posterFrom) finishCopiedPoster(ref.id, posterFrom); }
     else { await setDoc(myShow(draft.id), body); toast("Saved"); pushShared(body); }
