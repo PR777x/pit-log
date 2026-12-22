@@ -267,7 +267,7 @@ function startApp(){
     REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data() })); syncFriends(); updateCrewBadge();
   }, err => console.error("requests", err));
   UNSUBS.push(reqs("to", "in"), reqs("from", "out"));
-  watchActivity(); watchBlocks(); watchPlans(); watchChats(); watchMyTop5(); HOME_READY.p = loadHome();
+  watchActivity(); watchBlocks(); watchPlans(); watchChats(); watchNameAsk(); watchMyTop5(); HOME_READY.p = loadHome();
   setTimeout(claimInvite, 3000); if (S.justJoined) setTimeout(maybeFirst, 400); setTimeout(loadFeatures, 1200);
   if (START_GO) setTimeout(() => goTo(START_GO), 1800);
 }

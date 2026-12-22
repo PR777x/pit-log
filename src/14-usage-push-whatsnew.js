@@ -133,6 +133,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 158, date: "2026-12-22", icon: "🏷️", t: "Is that Bob in your log?", d: "When someone new joins your crew, you'll be asked if they're one of the names you've already typed, with the most likely at the top (Bob, Bobby and Rob can all be Robert). Tick them and every one of those shows gets tagged." },
   { b: 155, date: "2026-12-22", icon: "💬", t: "Show chat", d: "One thread per night for everyone going. Open it from any upcoming show: sort out rides and doors, pin the plan at the top, and mute or leave whenever. Chats clear 30 days after the show." },
   { b: 155, date: "2026-12-22", icon: "🎟️", t: "Got an extra ticket?", d: "Open an upcoming show and tap \"I have an extra ticket\". Your crew gets an alert, anyone can say they want it, and you pick who it goes to." },
   { b: 155, date: "2026-12-22", icon: "🚫", t: "Know when a show's cancelled or moved", d: "If a show in your log is cancelled, postponed or moved on Ticketmaster, you'll get an alert that day. Cancelled nights don't count in your stats, and a new date is one tap to update. You can mark one cancelled yourself too, and crew with the same show are told." },

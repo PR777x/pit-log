@@ -30,6 +30,7 @@ function actLine(a){
     case "familyInvite": return ["🔗", `${who} wants to link logs with you (Crew Family)`];
     case "familyApproved": return ["🔗", `${who} linked logs with you`];
     case "tagged": return ["🏷️", `${who} tagged you on${sh}`];
+    case "taggedMany": return ["🏷️", `${who} tagged you on ${a.n} shows from their log. Tap to check them`];
     case "photoTag": return ["📸", `${who} tagged you in a photo from${sh}`];
     case "comment": return ["💬", `${who} commented on${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
     case "like": return ["🤘", `${who} threw the horns on${sh}`];
@@ -120,6 +121,7 @@ function actGo(id){
   if (["request", "familyInvite", "requestReminder"].includes(a.type)) { S.tab = "crew"; S.crewSel = null; renderTab(); return; }
   if (a.type === "news") { if (a.link) { if (a.link.startsWith("./")) location.href = a.link; else window.open(a.link, "_blank", "noopener"); } return; }
   if (a.type === "dupShows") { const s = S.shows.find(x => x.date === a.date); if (s) openSheet(s.id); else toast("Already sorted. Thanks!"); return; }
+  if (a.type === "taggedMany") { goTo("./?go=tags"); return; }
   if (a.type === "tourReady") { openBand(a.band); return; }
   if (a.type === "firstShows") { startBackfill(); return; }
   if (a.type === "admin") { if (a.tab) { ADM.tab = a.tab; ADM.data = null; } S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }

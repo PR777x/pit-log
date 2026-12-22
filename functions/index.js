@@ -346,6 +346,12 @@ exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}"
     if (cf && (t === cf.uid || (srcTagged && srcTagged.has(t)))) continue;
     const rel = await relation(uid, t); if (!rel.friends) continue;
     const tagged = await userDoc(t); if (!L.canSee(L.prefs(tagged), "tagMe", rel.family)) continue;
+    // A typed name linked across many shows at once: one alert for all of them, sent by the "lead" show.
+    const bulk = after.tagBulk && after.tagBulk.uid === t && Number(after.tagBulk.n) > 1 && (!before || !before.tagBulk || before.tagBulk.at !== after.tagBulk.at) ? after.tagBulk : null;
+    if (bulk) { if (!bulk.lead) continue; const n = Math.min(5000, Math.round(Number(bulk.n)));
+      await activity(t, `tagmany_${uid}`, { type: "taggedMany", from: uid, owner: uid, fromHandle: handleOf(owner), fromName: nameOf(owner), show, n });
+      await queue(t, "tags", { type: "tagged", from: uid, fromHandle: handleOf(owner), show, n });
+      await pushTo(t, "tags", { title: `@${handleOf(owner)} tagged you on ${n} shows`, body: "They linked your name in their log. Check the ones you were at.", url: "./?go=tags", tag: "tagmany-" + uid }, tagged); continue; }
     await activity(t, `tag_${uid}_${showId}`, { type: "tagged", from: uid, owner: uid, fromHandle: handleOf(owner), fromName: nameOf(owner), show });
     await queue(t, "tags", { type: "tagged", from: uid, fromHandle: handleOf(owner), show });
     await pushTo(t, "tags", { title: `@${handleOf(owner)} tagged you`, body: `${L.showLine(show)} · ${L.placeLine(show)}. ${(show.date || "") > L.todayET(new Date()) ? "Are you going?" : "Were you there?"}`, url: "./?go=tags", tag: "tag-" + showId }, tagged);

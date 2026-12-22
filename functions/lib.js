@@ -130,7 +130,7 @@ function buildDigest({ items, reminders, today, onsale = [], after = [] }){
   const tagged = items.filter(i => i.type === "tagged");
   if (tagged.length) {
     sections.push(`<h2 style="font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#7f9a5a;margin:18px 0 8px">You were tagged</h2>` +
-      tagged.slice(0, 6).map(i => showCard(i.show, "Tagged by @" + i.fromHandle)).join("") + (tagged.length > 6 ? `<p style="margin:0 0 8px;font-size:13px;color:#a2958d">and ${tagged.length - 6} more</p>` : "") +
+      tagged.slice(0, 6).map(i => showCard(i.show, "Tagged by @" + i.fromHandle + (i.n > 1 ? `, with ${i.n - 1} more show${i.n > 2 ? "s" : ""}` : ""))).join("") + (tagged.length > 6 ? `<p style="margin:0 0 8px;font-size:13px;color:#a2958d">and ${tagged.length - 6} more</p>` : "") +
       `<p style="margin:0 0 8px;font-size:13px;color:#a2958d">Add them to your log from the Crew tab, as just the show or with their details.</p>`);
   }
   const added = items.filter(i => i.type === "added");

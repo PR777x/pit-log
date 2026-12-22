@@ -1021,6 +1021,11 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     PUSHES.length = 0; await say("3", "tB", "again"); assert.deepStrictEqual(to(), ["t-tA"], "one alert per burst for the thread"); assert.strictEqual(store.get("users/tC/activity/rep_tA__s").text, "again");
     PUSHES.length = 0; await say("4", "tA", "thanks"); assert.ok(store.get("users/tB/activity/rep_tA__s").from === "tA" && to().includes("t-tB"), "the owner's reply reaches commenters"); }
 
+  // 60b. Linking a typed name across many shows: one alert, whatever the number.
+  { const put = (k, v) => store.set(k, v); for (const u of ["nA", "nB"]) { put("users/" + u, { name: u, handle: u.toLowerCase(), settings: {} }); put(`users/${u}/push/p`, { token: "t-" + u }); } put("friendRequests/nA_nB", { from: "nA", to: "nB", status: "accepted" }); PUSHES.length = 0;
+    for (const i of [1, 2, 3]) { const b = { date: `2024-0${i}-01`, lineup: ["Band " + i], venue: "TLA", wentWith: ["Bob"] }; await write(`users/nA/shows/s${i}`, b, { ...b, tagged: [{ name: "Bob", uid: "nB" }], taggedUids: ["nB"], tagBulk: { at: 5, uid: "nB", n: 3, lead: i === 3 } }); }
+    assert.deepStrictEqual(PUSHES.map(m => m.data.title), ["@na tagged you on 3 shows"]); assert.strictEqual(store.get("users/nB/activity/tagmany_nA").n, 3); assert.ok(!store.get("users/nB/activity/tag_nA_s1") && !("tagBulk" in store.get("users/nA/crewShows/s1"))); }
+
   // 61. Spare tickets: announced once to crew who can see upcoming shows; asks go to the owner; giving it tells that person.
   { const put = (k, v) => store.set(k, v), today = L.todayET(), up = L.addDays(today, 9);
     for (const u of ["xA", "xB", "xC"]) { put("users/" + u, { name: u, handle: u.toLowerCase(), settings: {} }); put(`users/${u}/push/p`, { token: "t-" + u }); }

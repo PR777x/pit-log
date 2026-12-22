@@ -36,6 +36,8 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/family.js
+      - name: Name matching
+        run: node tests/names.js
       - name: Extra tickets, chat, cancelled shows, first shows
         env:
           OUT: ${{ runner.temp }}/shots

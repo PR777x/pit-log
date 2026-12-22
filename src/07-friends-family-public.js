@@ -244,7 +244,7 @@ function syncFriends(){
     applyPrivacy(FR[other.uid]); // family vs crew changes what their settings let you see
   }
   for (const uid of Object.keys(FR)) if (!keep.has(uid)) dropFriend(uid);
-  rerenderSoft(); scheduleFamilySync();
+  rerenderSoft(); scheduleFamilySync(); askNamesSoon();
 }
 /* Crew data arrives in bursts (each crew member's profile and shows land separately, and any change by anyone in
    your crew lands too). Redraw once per burst instead of once per update: every redraw rebuilds the whole screen. */

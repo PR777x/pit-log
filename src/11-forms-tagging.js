@@ -272,20 +272,15 @@ async function writeTags(changes, msg){
     toast(msg, 3000);
   } catch (e) { handleWriteErr(e); }
 }
-function linkName(name, uid){
-  const f = FR[uid]; if (!f) return;
-  const ch = S.shows.filter(s => crew(s).some(n => ieq(n, name)) && !tagFor(s, name))
-    .map(s => [s.id, tagsOf(s).concat({ name: crew(s).find(n => ieq(n, name)), uid })]);
-  writeTags(ch, `Tagged @${f.handle} on ${ch.length} show${ch.length === 1 ? "" : "s"}`);
-}
+const linkName = (name, uid) => linkNames([name], uid);
 function unlinkName(name, uid){
   const ch = S.shows.filter(s => tagsOf(s).some(t => t.uid === uid && ieq(t.name, name)))
     .map(s => [s.id, tagsOf(s).filter(t => !(t.uid === uid && ieq(t.name, name)))]);
   writeTags(ch, `Unlinked "${name}" from ${ch.length} show${ch.length === 1 ? "" : "s"}`);
 }
 function pastTagsBlock(f){
-  const linked = linkedNames(f.uid), free = untaggedNames();
-  const sugg = free.filter(e => nameMatches(f, e.name)), rest = free.filter(e => !nameMatches(f, e.name));
+  const linked = linkedNames(f.uid), free = rankNames(f);
+  const sugg = free.filter(e => e.score >= NAME_LIKELY), rest = free.filter(e => e.score < NAME_LIKELY);
   const row = (e, btn) => `<div class="prow"><div class="pt"><div class="nm" style="font-size:18px">${esc(e.name)}</div><div class="ro">${e.n} show${e.n === 1 ? "" : "s"} in your log</div></div>${btn}</div>`;
   const key = e => esc(f.uid + "|" + e.name);
   let h = `<section class="sect"><h3>Tags</h3><div class="ro" style="margin-bottom:8px">Link names from your "Went with" lists to @${esc(f.handle)}. Every show with that name gets tagged.</div>`;

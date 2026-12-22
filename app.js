@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=157";
-const APP_V = "157"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=158";
+const APP_V = "158"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -2261,7 +2261,7 @@ function syncFriends(){
     applyPrivacy(FR[other.uid]); // family vs crew changes what their settings let you see
   }
   for (const uid of Object.keys(FR)) if (!keep.has(uid)) dropFriend(uid);
-  rerenderSoft(); scheduleFamilySync();
+  rerenderSoft(); scheduleFamilySync(); askNamesSoon();
 }
 /* Crew data arrives in bursts (each crew member's profile and shows land separately, and any change by anyone in
    your crew lands too). Redraw once per burst instead of once per update: every redraw rebuilds the whole screen. */
@@ -4364,20 +4364,15 @@ async function writeTags(changes, msg){
     toast(msg, 3000);
   } catch (e) { handleWriteErr(e); }
 }
-function linkName(name, uid){
-  const f = FR[uid]; if (!f) return;
-  const ch = S.shows.filter(s => crew(s).some(n => ieq(n, name)) && !tagFor(s, name))
-    .map(s => [s.id, tagsOf(s).concat({ name: crew(s).find(n => ieq(n, name)), uid })]);
-  writeTags(ch, `Tagged @${f.handle} on ${ch.length} show${ch.length === 1 ? "" : "s"}`);
-}
+const linkName = (name, uid) => linkNames([name], uid);
 function unlinkName(name, uid){
   const ch = S.shows.filter(s => tagsOf(s).some(t => t.uid === uid && ieq(t.name, name)))
     .map(s => [s.id, tagsOf(s).filter(t => !(t.uid === uid && ieq(t.name, name)))]);
   writeTags(ch, `Unlinked "${name}" from ${ch.length} show${ch.length === 1 ? "" : "s"}`);
 }
 function pastTagsBlock(f){
-  const linked = linkedNames(f.uid), free = untaggedNames();
-  const sugg = free.filter(e => nameMatches(f, e.name)), rest = free.filter(e => !nameMatches(f, e.name));
+  const linked = linkedNames(f.uid), free = rankNames(f);
+  const sugg = free.filter(e => e.score >= NAME_LIKELY), rest = free.filter(e => e.score < NAME_LIKELY);
   const row = (e, btn) => `<div class="prow"><div class="pt"><div class="nm" style="font-size:18px">${esc(e.name)}</div><div class="ro">${e.n} show${e.n === 1 ? "" : "s"} in your log</div></div>${btn}</div>`;
   const key = e => esc(f.uid + "|" + e.name);
   let h = `<section class="sect"><h3>Tags</h3><div class="ro" style="margin-bottom:8px">Link names from your "Went with" lists to @${esc(f.handle)}. Every show with that name gets tagged.</div>`;
@@ -4510,6 +4505,7 @@ function actLine(a){
     case "familyInvite": return ["🔗", `${who} wants to link logs with you (Crew Family)`];
     case "familyApproved": return ["🔗", `${who} linked logs with you`];
     case "tagged": return ["🏷️", `${who} tagged you on${sh}`];
+    case "taggedMany": return ["🏷️", `${who} tagged you on ${a.n} shows from their log. Tap to check them`];
     case "photoTag": return ["📸", `${who} tagged you in a photo from${sh}`];
     case "comment": return ["💬", `${who} commented on${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
     case "like": return ["🤘", `${who} threw the horns on${sh}`];
@@ -4600,6 +4596,7 @@ function actGo(id){
   if (["request", "familyInvite", "requestReminder"].includes(a.type)) { S.tab = "crew"; S.crewSel = null; renderTab(); return; }
   if (a.type === "news") { if (a.link) { if (a.link.startsWith("./")) location.href = a.link; else window.open(a.link, "_blank", "noopener"); } return; }
   if (a.type === "dupShows") { const s = S.shows.find(x => x.date === a.date); if (s) openSheet(s.id); else toast("Already sorted. Thanks!"); return; }
+  if (a.type === "taggedMany") { goTo("./?go=tags"); return; }
   if (a.type === "tourReady") { openBand(a.band); return; }
   if (a.type === "firstShows") { startBackfill(); return; }
   if (a.type === "admin") { if (a.tab) { ADM.tab = a.tab; ADM.data = null; } S.tab = "admin"; renderTab(); window.scrollTo(0, 0); return; }
@@ -5817,7 +5814,7 @@ function startApp(){
     REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data() })); syncFriends(); updateCrewBadge();
   }, err => console.error("requests", err));
   UNSUBS.push(reqs("to", "in"), reqs("from", "out"));
-  watchActivity(); watchBlocks(); watchPlans(); watchChats(); watchMyTop5(); HOME_READY.p = loadHome();
+  watchActivity(); watchBlocks(); watchPlans(); watchChats(); watchNameAsk(); watchMyTop5(); HOME_READY.p = loadHome();
   setTimeout(claimInvite, 3000); if (S.justJoined) setTimeout(maybeFirst, 400); setTimeout(loadFeatures, 1200);
   if (START_GO) setTimeout(() => goTo(START_GO), 1800);
 }
@@ -6031,6 +6028,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 158, date: "2026-12-22", icon: "🏷️", t: "Is that Bob in your log?", d: "When someone new joins your crew, you'll be asked if they're one of the names you've already typed, with the most likely at the top (Bob, Bobby and Rob can all be Robert). Tick them and every one of those shows gets tagged." },
   { b: 155, date: "2026-12-22", icon: "💬", t: "Show chat", d: "One thread per night for everyone going. Open it from any upcoming show: sort out rides and doors, pin the plan at the top, and mute or leave whenever. Chats clear 30 days after the show." },
   { b: 155, date: "2026-12-22", icon: "🎟️", t: "Got an extra ticket?", d: "Open an upcoming show and tap \"I have an extra ticket\". Your crew gets an alert, anyone can say they want it, and you pick who it goes to." },
   { b: 155, date: "2026-12-22", icon: "🚫", t: "Know when a show's cancelled or moved", d: "If a show in your log is cancelled, postponed or moved on Ticketmaster, you'll get an alert that day. Cancelled nights don't count in your stats, and a new date is one tap to update. You can mark one cancelled yourself too, and crew with the same show are told." },
@@ -7144,6 +7142,81 @@ document.addEventListener("click", async e => {
 function maybeFirst(tries = 0){
   if (!S.justJoined || !ME) return; if ((!S.loaded || !FEAT_OK) && tries < 12) { setTimeout(() => maybeFirst(tries + 1), 500); return; }
   S.justJoined = false; WN_DONE = true; if (S.shows.length || FEAT.setlist === false || S.open || $("#modalRoot").innerHTML || S.tab !== "home") return; openFirst();
+}
+/* ---------- "Is this one of the people in your log?" ----------
+   When someone new joins your crew and your log has typed names that aren't linked to anyone, ask once whether any of
+   them is this person, most likely first. Linking tags them on those shows. Answers are kept in prefs/names (private). */
+// Each line is one name and its everyday short forms. A short form can be on several lines (Al, Chris, Sam...).
+const NICKS = `aaron ron ronnie|abigail abby abbie gail|abraham abe bram|adam ad addy|addison addie addy|adrian ade|agnes aggie|alan allan allen al|albert al bert bertie|alberta bertie|alexander alex al xander zander sandy lex alec alejandro sasha|alexandra alexandria alex lexi lexie lexy sandra sandy alexa allie ali sasha|alfred al alf alfie fred freddie|alice ali allie|alicia ali allie lisha|allison alison ali allie ally|amanda mandy manda|amelia amy millie mia|amy ames|andrea andi andie drea dre|andrew andy drew andi andre andres dre|angela angie ang angel|angelina angie lina|ann anne anna annie ana nan nancy|annabelle anna annie belle bella|anthony antonio tony ant toni|antoinette toni nettie|archibald archie|arthur art artie|ashley ashleigh ash lee|audrey aud|augustus gus august|austin aus|barbara barb barbie babs|bartholomew bart|beatrice bea trixie bee|benjamin ben benji benny benjy|bernard bernie barney|bernadette bernie detta|beth bethany beth|beverly bev|blake|bradley brad|brandon bran|brendan bren|brenda bren|brian bryan bri|brianna brie bri breanna|bridget bridgette bridie biddy|brittany britt brit|brooklyn brooke|bruce|calvin cal|cameron cam|camille cam cami millie|candace candice candy|carl karl|caroline carolyn carol carrie caro lina|carter|casey case kc|cassandra cass cassie sandra|catherine katherine kathryn katharine cathy kathy kate katie katy kat cat kitty kay kit|cecilia cece celia|charles charlie chuck chas chip charley carlos|charlotte charlie lottie char|chelsea chels|cheryl cher sherry|chester chet|christian chris|christina kristina christine kristine chris chrissy tina kris krissy kristy christy|christopher chris topher kit cristopher kristopher kris|cindy cynthia cyn|clarence clare|claire clare clara|clayton clay|clifford cliff|clinton clint|cody codey|colin col|connor conor con|constance connie|corey cory cor|courtney court|craig|crystal krystal crys|curtis curt kurt|cassidy cass cassie|daniel dan danny dani|danielle dani dan danny ellie|darlene dar|darren daz|david dave davey davy|dawn|dean|deborah debra deb debbie debby|delilah lila|dennis denny den|derek derrick rick|desiree desi|destiny des|diana diane di|dominic dominick dom nick|dominique dom nikki|donald don donnie donny|donna|dorothy dot dottie dolly|douglas doug|dustin dusty|dylan dyl|edgar ed eddie|edward ed eddie ted teddy ned eduardo|edwin ed eddie|eleanor elle ellie nell nora lenore ella|elijah eli|elizabeth elisabeth liz lizzie lizzy beth betsy betty eliza lisa libby ellie elle bess lil lizbeth|ellen ellie nell|emily em emmy emmie millie|emma em emmy|emmanuel manny manuel|enrique rick ricky kiki|eric erik erick rick|erica erika ricki|ernest ernie|esther essie|ethan eth|eugene gene|evan ev|evelyn evie eve lyn|felicia fel lisha|florence flo flossie|frances fran frannie francie frankie|francesca fran frankie chess cesca|francis frank frankie fran francisco paco pancho|frank franklin frankie|frederick fred freddie freddy rick|gabriel gabe|gabriella gabrielle gabby gab ella bella brielle|garrett gary|gary gaz|genevieve gen viv eve evie|geoffrey jeffrey jeff geoff|george georgie jorge|georgia georgina georgie gina|gerald geraldine gerry jerry|gilbert gil bert gillbert|gillian jillian jill gill|giovanni gio gianni vanni|gloria glo|gordon gord gordy|grace gracie|graham gray|gregory greg gregg|gretchen gretch|guillermo memo bill will|gwendolyn gwen wendy|hannah han|harold hal harry|harrison harry|harriet hattie|harvey harv|hayden|heather heath|helen helena nell lena|henry hank harry hal|herbert herb bert|howard howie|hunter hunt|ian iain|ignacio nacho|isaac ike zac|isabel isabelle isabella izzy bella belle izzie|jackson jack jax|jacob jake jakob coby|jacqueline jackie jacqui jacky|james jim jimmy jimbo jamie jaime jay jem|janet jan|janice jan|jared jare|jasmine jas jazz jazzy|jason jay jase|jean jeanne jeannie|jeanette jeannie nettie jean|jeffrey jeff|jenna jen|jennifer jen jenny jenn jennie jenna|jeremiah jerry jeremy|jeremy jer jem|jerome jerry|jessica jess jessie jessi|jesse jess|jill jillian|joan joanie|joanna joanne jo joan annie|jocelyn joss jo|jodi jody|joel|john johnny jon jack johnnie juan ian sean|jonathan jon jonny john johnny nathan johnathan jono|jordan jordy jord|joseph joe joey jo jose pepe|josephine jo josie joey|joshua josh|joyce joy|judith judy jude|julia julie jules|julian jules|juliana julianne jules julie ana|justin jus|justine tina|kaitlyn caitlin katelyn kate katie kait cait kaity|karen kar|kayla kay|keith|kelly kel kells|kelsey kels|kendall ken|kenneth ken kenny|kevin kev|kimberly kim kimmy kimber|kirsten kristen kristin kris kirstie kristy krissy|kyle ky|lance|larry lawrence laurence larry laurie|laura laurie laur lori|lauren laurie ren laur|leah lee|leonard leo len lenny|leonardo leo lenny|leroy roy|leslie lesley les|lester les|lewis louis lou louie luis|lillian lily lil lilly|linda lindy lin|lindsay lindsey linds|logan loge|lorraine lori rainey|louise louisa lou lulu|lucas luke luca|lucille lucy lucia lu|lucinda cindy lucy|lydia lyd|mackenzie mckenzie kenzie mack kenz|madeline madeleine madelyn maddie maddy mads|madison maddie maddy mads|malcolm mal|marcus marc mark|margaret maggie meg megan peggy peg marge margie greta rita daisy margo|maria marie mary mia ria mari|mariana marianna mari ana|marilyn mari lyn|marissa mari rissa|marjorie marge margie|mark marc marky marco|marshall marsh|martha marty mattie|martin marty mart|martina marty tina|marvin marv|mary molly polly mae maria marie|matilda tilly mattie tilda|matthew matt matty mat mateo|maureen mo reenie|maurice mo moe|maxwell maximilian max|maxine max|megan meghan meg meggie|melanie mel|melinda mel mindy|melissa mel missy lissa|melvin mel|mercedes mercy sadie|meredith mer|michael mike mikey mick mickey mitch micky miguel mikael|michaela mikayla makayla kayla mick|michelle shell shelly mich elle micki|mildred millie|miles myles|miranda randi mandy mira|miriam mim mimi|mitchell mitch|mohammed muhammad mohamed mo|monica mon|morgan mo|natalie nat nattie natasha|natasha nat tasha|nathan nathaniel nate nat|neil neal|nicholas nick nicky nico nicolas nik cole klaus|nicole nicky nikki nic nik cole nicola|nora norah|norman norm|oliver ollie oli|olivia liv livvy livie ollie|oscar ozzie oz|owen|pamela pam pammy|parker park|patricia pat patty patti trish tricia patsy trisha|patrick pat paddy patty rick pads|paul paulie pablo|paula pauline polly|penelope penny nell|perry|peter pete petey pedro|peyton pey|philip phillip phil pip felipe|phoebe pheebs|priscilla cilla pris|rachel rachael rach rae|ralph ralphie|ramona mona|randall randolph randy|raymond ray|rebecca becca becky beck bec reba|regina gina reggie|reginald reg reggie|renee ren nay|reuben rube ruben|rhonda ron|richard rick ricky rich richie dick ricardo rico|riley ri|robert rob bob bobby robbie robby bert roberto bobbie|roberta bobbie robbie bert|robin robyn rob|roderick rod roddy rick|rodney rod|roger rog|roland rollie|ronald ron ronnie ronny|rosalie rose rosie|rosemary rose rosie romy|roxanne roxy rox|russell russ rusty|ruth ruthie|ryan ry|sabrina bri brina|salvatore sal sally|samantha sam sammy sammie|samuel sam sammy|sandra sandy sandi|sarah sara sally sadie|savannah sav anna vanna|scott scotty scottie|sean shaun shawn shane|sebastian seb bash bastian|serena rena|seth|shannon shan|sharon shari shaz|shelby shel|sheila shel|sheldon shel shelly|sherman sherm|shirley shirl|sidney sydney sid syd|silvia sylvia syl|simon si|sophia sophie sofia soph|spencer spence|stacey stacy stacie stace anastasia|stanley stan|stephanie steph stephie stevie steffi fanny|steven stephen steve stevie stefan esteban|stuart stewart stu|susan suzanne sue suzie susie suzy|tabitha tabby|tamara tammy tam tara|tammy tam|tanner tan|taylor tay|teresa theresa terry tess tessa tracy resa|terrence terry terrance|thaddeus thad tad|theodore ted teddy theo|theodora thea dora theo|thomas tom tommy thom tomas|tiffany tiff tiffy|timothy tim timmy|tobias toby|todd|tracy tracey trace|travis trav|trevor trev|tristan tris|tyler ty|tyrone ty|valerie val|vanessa nessa van ness|veronica ronnie vera ron roni|victor vic|victoria vicky vicki vic tori tory vickie|vincent vince vinny vinnie vin|violet vi|virginia ginny ginger gina|vivian viv vivienne|walter walt wally|wanda|warren|wayne|wendy wen|wesley wes|whitney whit|william will bill billy willy liam willie wills|winifred winnie fred|winston win|wyatt|yolanda yoli|yvonne vonnie|zachary zach zack zac zak zachariah|zoe zoey zo`
+  .split("|").map(l => new Set(l.split(" ")));
+const plainName = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/^@/, "").replace(/[^a-z0-9\s'-]/g, " ").replace(/['-]/g, "").replace(/\s+/g, " ").trim();
+const sameNick = (a, b) => NICKS.some(g => g.has(a) && g.has(b));
+// 0 to 1: how likely a typed name is this crew member.
+function nameScore(f, typed){
+  const n = plainName(typed), full = plainName(f.name), h = plainName(f.handle).replace(/[^a-z]/g, ""); if (!n) return 0;
+  if (n === full || n === plainName(f.handle)) return 1;
+  const [a, ...ar] = n.split(" "), [b, ...br] = full.split(" "), al = ar[ar.length - 1] || "", bl = br[br.length - 1] || "";
+  let s = 0;
+  if (b && a === b) s = .95;
+  else if (b && sameNick(a, b)) s = .88;
+  else if (b && a.length >= 4 && b.length >= 4 && lev(a, b) === 1) s = .76;
+  else if (b && Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a))) s = .74;
+  else if (b && a.length >= 7 && b.length >= 7 && lev(a, b) === 2) s = .6;
+  else if (!al && bl && (a === bl || (bl.length >= 5 && a.length >= 5 && lev(a, bl) === 1))) s = .72; // goes by their last name
+  else if (!al && b && bl && a === b[0] + bl[0]) s = .62; // initials
+  if (s && al && bl && s < 1) { const ok = al === bl || (al.length === 1 && bl[0] === al) || (bl.length === 1 && al[0] === bl) || (al.length >= 4 && lev(al, bl) <= 1); s = ok ? Math.max(s, .97) : s * .4; } // both have a last name
+  if (h && s < .7) { const w = n.replace(/ /g, ""); if (w.length >= 4 && h.includes(w)) s = Math.max(s, .7); else if (!al && NICKS.some(g => g.has(a) && [...g].some(x => x.length >= 4 && h.startsWith(x)))) s = Math.max(s, .57); }
+  return s;
+}
+const NAME_LIKELY = .55;
+// Typed names, most likely first. A name that already fits someone else in your crew drops down.
+function rankNames(f){
+  const others = friendList().filter(x => x.uid !== f.uid);
+  return untaggedNames().map(e => { const raw = nameScore(f, e.name), taken = raw < 1 && others.some(o => nameMatches(o, e.name)); return { ...e, score: taken ? Math.min(raw, .3) : raw }; })
+    .sort((a, b) => b.score - a.score || b.n - a.n || a.name.localeCompare(b.name));
+}
+// Tags one person on every show where any of these names is typed. They get one alert for the lot, not one per show.
+async function linkNames(names, uid){
+  const f = FR[uid]; if (!f || !names.length) return;
+  const rows = []; for (const s of S.shows) { if (tagsOf(s).some(t => t.uid === uid)) continue; const n = crew(s).find(c => !tagFor(s, c) && names.some(x => ieq(x, c))); if (n) rows.push([s, tagsOf(s).concat({ name: n, uid })]); }
+  if (!rows.length) return; rows.sort((a, b) => (b[0].date || "").localeCompare(a[0].date || ""));
+  const past = rows.find(([s]) => s.date <= todayISO) || rows[0], at = Date.now(), old = rows.map(([s]) => [s.id, tagsOf(s)]);
+  const save = async (list, bulk) => { for (let i = 0; i < list.length; i += 400) { const b = writeBatch(fdb); for (const [id, tagged] of list.slice(i, i + 400)) b.update(myShow(id), { tagged, taggedUids: [...new Set(tagged.map(t => t.uid))], ...(bulk && rows.length > 1 ? { tagBulk: { at, uid, n: rows.length, lead: id === past[0].id } } : {}) }); await b.commit(); } };
+  try { await save(rows.map(([s, t]) => [s.id, t]), true); toastUndo(`Tagged @${f.handle} on ${rows.length} show${rows.length === 1 ? "" : "s"}`, async () => { await save(old, false); toast("Tags taken off"); }); } catch (e) { handleWriteErr(e); }
+}
+let NAMEQ = { asked: null, t: 0 };
+const NAMES_FROM = Date.UTC(2026, 11, 22, 12); // crew added before this existed aren't asked about; their profile still has Tags
+function watchNameAsk(){
+  NAMEQ = { asked: null, t: 0 }; const uid = ME.uid;
+  getDoc(doc(fdb, "users", uid, "prefs", "names")).then(d => { if (ME && ME.uid === uid) { NAMEQ.asked = (d.exists() && d.data().asked) || {}; askNamesSoon(); } }).catch(() => {});
+  UNSUBS.push(() => { clearTimeout(NAMEQ.t); NAMEQ = { asked: null, t: 0 }; });
+}
+function askNamesSoon(ms = 1200){ clearTimeout(NAMEQ.t); NAMEQ.t = setTimeout(askNames, ms); }
+function nameAsked(uid){ NAMEQ.asked[uid] = Date.now(); setDoc(doc(fdb, "users", ME.uid, "prefs", "names"), { asked: { [uid]: Date.now() } }, { merge: true }).catch(() => {}); }
+function askNames(){
+  if (!ME || !NAMEQ.asked || !S.loaded) return;
+  const since = r => actMs({ at: r.acceptedAt || r.createdAt });
+  const fresh = REQ.in.concat(REQ.out).filter(r => r.status === "accepted" && r.acceptedAt && since(r) >= NAMES_FROM && Date.now() - since(r) < 30 * 864e5).map(r => (r.from === ME.uid ? r.to : r.from)).filter(u => FR[u] && !NAMEQ.asked[u]);
+  if (!fresh.length) return;
+  if (S.open || LB || $("#modalRoot").innerHTML.trim() || ["search", "chat", "first"].includes(S.tab) || !WN_DONE) return askNamesSoon(4000); // never on top of something else
+  const f = FR[fresh[0]]; if (!f.name && !f.handle) return askNamesSoon(1500);
+  if (!untaggedNames().length || !canSee(settingsOf(f), "tagMe", f)) { nameAsked(f.uid); return askNamesSoon(300); }
+  nameModal(f);
+}
+function nameModal(f){
+  const list = rankNames(f), likely = list.filter(e => e.score >= NAME_LIKELY), rest = list.filter(e => e.score < NAME_LIKELY), root = $("#modalRoot");
+  const row = (e, on) => `<label class="wcheck"><input type="checkbox" value="${esc(e.name)}" ${on ? "checked" : ""}><span>${esc(e.name)} <span class="ro">· ${e.n} show${e.n === 1 ? "" : "s"}</span></span></label>`;
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Is this someone in your log?"><div class="mbox namebox">
+    <div class="nmhead">${avatar(f.photo, f.name || f.handle)}<div><h3>Is ${esc(firstName(f))} already in your log?</h3><div class="ro">@${esc(f.handle)} just joined your crew. Tick any names you've typed that are really them, and those shows get tagged.</div></div></div>
+    <div class="nmlist">${likely.length ? `<div class="lbl">Most likely</div>${likely.map((e, i) => row(e, i === 0 && e.score >= .85)).join("")}` : ""}
+    ${rest.length ? `<div class="lbl">${likely.length ? "Other names" : "Names in your log"}</div>${rest.map(e => row(e, false)).join("")}` : ""}</div>
+    <div class="mbtns"><button type="button" class="btn ghost" data-nmno>None of these</button><button type="button" class="btn red" data-nmgo></button></div></div></div>`;
+  const go = root.querySelector("[data-nmgo]"), picked = () => [...root.querySelectorAll(".nmlist input:checked")].map(i => i.value);
+  const paint = () => { const n = picked(); go.disabled = !n.length; go.textContent = n.length ? "That's them" : "Tick a name"; }; paint(); root.onchange = paint;
+  const done = () => { root.innerHTML = ""; root.onclick = root.onchange = null; nameAsked(f.uid); askNamesSoon(5000); };
+  root.onclick = async e => { const b = e.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-nmno")) { done(); toast("Got it. You can link names later from their profile.", 3000); }
+    else if (b.hasAttribute("data-nmgo")) { const n = picked(); done(); await linkNames(n, f.uid); } };
 }
 
 // Used by the lazy chunks (tools/split.js)
