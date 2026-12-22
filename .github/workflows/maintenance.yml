@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "fetch-fonts", "landing-data"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "fetch-fonts", "landing-data"]
         default: "sync-crew-copies"
 
 permissions:
@@ -277,6 +277,28 @@ jobs:
               const keys = {}; for (const d of us) for (const k of Object.keys(d.data())) keys[k] = (keys[k] || 0) + 1; console.log("RESULT user doc fields: " + Object.entries(keys).map(([k, v]) => k + " " + v).join(", "));
               console.log(`RESULT plans ${(await db.collection("plans").get()).size} | reports ${(await db.collection("reports").get()).size} | open error docs ${(await db.collection("errors").get()).size} | pushes registered ${(await db.collectionGroup("push").get()).size}`);
             })().catch(e => { console.log("RESULT ERROR", e.message); process.exit(1); });'
+      # Which field names are used on show and profile docs, and how many docs have each. Names and counts only, never values.
+      - name: Field census
+        if: ${{ inputs.task == 'field-census' }}
+        working-directory: functions
+        run: |
+          node -e '
+            require("firebase-admin/app").initializeApp(); const db = require("firebase-admin/firestore").getFirestore("pit-log");
+            (async () => {
+              const c = async (docs, l) => { const k = {}; for (const d of docs) for (const f of Object.keys(d.data())) k[f] = (k[f] || 0) + 1; console.log(`RESULT ${l} (${docs.length}): ` + Object.entries(k).sort((a, b) => b[1] - a[1]).map(([f, n]) => f + " " + n).join(", ")); };
+              const sh = (await db.collectionGroup("shows").get()).docs.filter(d => /^users\/[^/]+\/shows\//.test(d.ref.path)); await c(sh, "shows"); const us = (await db.collection("users").get()).docs; await c(us, "users");
+              const st = {}; for (const u of us) for (const [k, v] of Object.entries(u.data().settings || {})) if (["public", "crew", "family", "private"].includes(v)) st[k + "=" + v] = (st[k + "=" + v] || 0) + 1; console.log("RESULT privacy settings chosen: " + JSON.stringify(st));
+              console.log("RESULT block lists: " + us.filter(u => (u.data().blocked || []).length).length);
+              const media = {}; for (const d of sh) for (const m of [...(d.data().photos || []), ...(d.data().merch || [])]) for (const f of Object.keys(m || {})) media[f] = (media[f] || 0) + 1; console.log("RESULT media fields: " + JSON.stringify(media));
+            })().catch(e => { console.log("RESULT ERROR", e.message); process.exit(1); });'
+      # Builds (or rebuilds) the trimmed copies of shows that crew members read, and the small public profile cards.
+      - name: Crew copies
+        if: ${{ inputs.task == 'crew-copies' }}
+        working-directory: functions
+        run: |
+          node -e '
+            const F = require("./index.js");
+            (async () => { const r = await F.crewCopiesBackfill({ force: true, limit: 5000 }); console.log("RESULT " + JSON.stringify(r)); console.log("RESULT check " + JSON.stringify(await F.crewCopiesCheck())); })().catch(e => { console.log("RESULT ERROR", e.message); process.exit(1); });'
       # Downloads the app's fonts (Open Font License) from npm so the site can serve them itself.
       - name: Fetch fonts
         if: ${{ inputs.task == 'fetch-fonts' }}
