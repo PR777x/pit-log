@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "name-dupes", "live-check", "venue-search-check", "fetch-fonts", "landing-data", "warm-band-photos"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "name-dupes", "live-check", "venue-search-check", "fetch-fonts", "landing-data", "warm-band-photos", "band-logos-check", "band-logos"]
         default: "sync-crew-copies"
 
 permissions:
@@ -229,6 +229,24 @@ jobs:
               console.log("RESULT bands", names.size, "to look up", todo.length);
               const why = {}; let miss = 0; await Promise.all([0].map(async () => { while (i < todo.length && Date.now() - t0 < 45 * 60e3) { const [k, b] = todo[i++]; try { const info = await A.bandInfo(b); await db.doc("bandInfo/b3_" + k).set({ at: Date.now(), info }); ok++; if (info.image) photo++; miss = 0; } catch (e) { fail++; const m = String(e.message).slice(0, 40); why[m] = (why[m] || 0) + 1; if (/429|403|503/.test(m) && miss++ < 6) { i--; fail--; await new Promise(r => setTimeout(r, 15e3 * miss)); } } await new Promise(r => setTimeout(r, 1200)); } })); console.log("RESULT errors", JSON.stringify(why));
               const all = (await db.collection("bandInfo").get()).docs.map(d => d.data()); console.log("RESULT looked up", ok, "with a photo", photo, "failed", fail, "| cache now", all.length, "with a photo", all.filter(c => c.info.image).length); })().catch(e => { console.error(e.message); process.exit(1); });'
+      # Finds openly licensed logos (Wikimedia Commons) for every band we have a page for. "check" only counts.
+      - name: Band logos
+        if: ${{ inputs.task == 'band-logos' || inputs.task == 'band-logos-check' }}
+        working-directory: functions
+        env:
+          DRY: ${{ inputs.task == 'band-logos-check' && '1' || '' }}
+        run: |
+          node -e '
+            require("firebase-admin/app").initializeApp(); const db = require("firebase-admin/firestore").getFirestore("pit-log"), LG = require("./logos"), wait = ms => new Promise(r => setTimeout(r, ms)), UA = "PitLog/1.0 (https://thepitlog.com; support@thepitlog.com)";
+            const again = async f => { for (let i = 0; ; i++) try { return await f(); } catch (e) { if (i >= 5 || !/429|403|50\d|fetch/.test(e.message)) throw e; await wait(8e3 * (i + 1)); } };
+            (async () => { const docs = (await db.collection("bandInfo").get()).docs.filter(d => d.id.startsWith("b3_")).map(d => ({ ref: d.ref, x: d.data() })), wd = docs.filter(d => d.x.info.wd), file = new Map();
+              for (let i = 0; i < wd.length; i += 40) { const j = await again(async () => { const r = await fetch("https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims&format=json&ids=" + wd.slice(i, i + 40).map(d => d.x.info.wd).join("%7C"), { headers: { "User-Agent": UA } }); if (!r.ok) throw new Error("wikidata " + r.status); return r.json(); });
+                for (const [q, e] of Object.entries(j.entities || {})) { const f = LG.logoFile(e); if (f) file.set(q, f); } await wait(600); }
+              const info = await again(() => LG.fileInfo([...new Set(file.values())])); let a = 0, b = 0, none = 0, fail = 0; const lic = {}, tone = {};
+              for (const d of docs) { let logo = null; try { const f = file.get(d.x.info.wd); logo = f && info.get(f); if (logo) a++; else { logo = await again(() => LG.searchLogo(d.x.info.name)); await wait(500); if (logo) b++; }
+                  if (logo) { logo = await LG.withTone(logo); lic[logo.license] = (lic[logo.license] || 0) + 1; tone[logo.tone || "own"] = (tone[logo.tone || "own"] || 0) + 1; await wait(250); } else none++;
+                  if (!process.env.DRY) await d.ref.update({ "info.logo": logo, logoAt: Date.now() }); } catch (e) { fail++; if (fail < 4) console.log("RESULT err", String(e.message).slice(0, 80)); } }
+              console.log("RESULT bands", docs.length, "on wikidata", wd.length, "| logos: wikidata", a, "commons search", b, "none", none, "failed", fail, JSON.stringify(lic), JSON.stringify(tone)); })().catch(e => { console.error("ERROR " + e.message); process.exit(1); });'
       # Prints upcoming catalog listings for one band (public Ticketmaster data only).
       - name: Catalog band check
         if: ${{ inputs.task == 'catalog-band-check' }}
