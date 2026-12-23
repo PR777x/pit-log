@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "name-dupes", "live-check", "venue-search-check", "fetch-fonts", "landing-data"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "name-dupes", "live-check", "venue-search-check", "fetch-fonts", "landing-data", "warm-band-photos"]
         default: "sync-crew-copies"
 
 permissions:
@@ -215,6 +215,20 @@ jobs:
               if (!d.exists) { console.log(id, "no saved result", s.exists ? "deep state exists" : ""); continue; } const o = JSON.parse(d.data().data);
               const st = s.exists ? JSON.parse(s.data().data) : null;
               console.log(id, "deep", !!d.data().deep, "| checked", o.checked, "| tours", o.tours.length, (o.tours || []).slice(0, 5).map(t => t.name).join(" / "), "| partners", o.partners.length, (o.partners || []).slice(0, 6).map(p => p.band + ":" + p.tours.length).join(", "), st ? `| state page ${st.page}/${st.pages} nights ${st.nights.length} named ${st.nights.filter(n => n[2]).length} tours ${st.next}/${st.tours.length} calls ${st.calls}` : ""); } })().catch(e => { console.error(e.message); process.exit(1); });'
+      # Looks up band photos nobody has opened yet, so lists fill in at once. Prints totals only.
+      - name: Warm band photos
+        if: ${{ inputs.task == 'warm-band-photos' }}
+        working-directory: functions
+        run: |
+          node -e '
+            require("firebase-admin/app").initializeApp(); const db = require("firebase-admin/firestore").getFirestore("pit-log"), A = require("./artists");
+            (async () => { const names = new Map(); const q = await db.collectionGroup("shows").select("lineup", "watched").get();
+              for (const d of q.docs) for (const b of [...(d.get("lineup") || []).slice(0, 8), ...(d.get("watched") || [])]) { const k = A.norm(b).slice(0, 80); if (k && !names.has(k)) names.set(k, String(b).trim().slice(0, 80)); }
+              const have = new Map((await db.collection("bandInfo").get()).docs.map(d => [d.id, d.data()])), fresh = c => c && Date.now() - c.at < (c.info.found ? 30 : 7) * 864e5;
+              const todo = [...names].filter(([k]) => !fresh(have.get("b3_" + k))); let ok = 0, photo = 0, fail = 0, i = 0; const t0 = Date.now();
+              console.log("RESULT bands", names.size, "to look up", todo.length);
+              await Promise.all([0, 1].map(async () => { while (i < todo.length && Date.now() - t0 < 45 * 60e3) { const [k, b] = todo[i++]; try { const info = await A.bandInfo(b); await db.doc("bandInfo/b3_" + k).set({ at: Date.now(), info }); ok++; if (info.image) photo++; } catch (_) { fail++; } await new Promise(r => setTimeout(r, 350)); } }));
+              const all = (await db.collection("bandInfo").get()).docs.map(d => d.data()); console.log("RESULT looked up", ok, "with a photo", photo, "failed", fail, "| cache now", all.length, "with a photo", all.filter(c => c.info.image).length); })().catch(e => { console.error(e.message); process.exit(1); });'
       # Prints upcoming catalog listings for one band (public Ticketmaster data only).
       - name: Catalog band check
         if: ${{ inputs.task == 'catalog-band-check' }}

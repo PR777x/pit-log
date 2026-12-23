@@ -44,10 +44,10 @@ function statRows(){
 const statTimes = n => `<span class="sln num">${n}×</span>`;
 function statRow(e){
   const list = S.statList;
-  if (list === "bands") return `<button type="button" class="slr" data-bandp="${esc(e.name)}"><span class="slt"><b>${esc(e.name)}</b><span class="ro">${esc(e.n > 1 ? `First ${parse(e.first.date).y} · last ${fmtDate(e.last.date)}` : [fmtDate(e.last.date), e.last.venue].filter(Boolean).join(" · "))}</span>${e.avg ? skullRow(Math.round(e.avg * 2) / 2) : ""}</span>${statTimes(e.n)}</button>`;
-  if (list === "venues") { const city = e.cities.size === 1 ? [...e.cities][0] : ""; return `<button type="button" class="slr" data-venuep="${esc(e.name)}" data-vcity="${esc(city)}"><span class="slt"><b>${esc(e.name)}</b><span class="ro">${esc([city, `last ${fmtDate(e.last.date)}`].filter(Boolean).join(" · "))}</span></span>${statTimes(e.n)}</button>`; }
+  if (list === "bands") return `<button type="button" class="slr" data-bandp="${esc(e.name)}">${rowPic(e.name, bandPic(e.name))}<span class="slt"><b>${esc(e.name)}</b><span class="ro">${esc(e.n > 1 ? `First ${parse(e.first.date).y} · last ${fmtDate(e.last.date)}` : [fmtDate(e.last.date), e.last.venue].filter(Boolean).join(" · "))}</span>${e.avg ? skullRow(Math.round(e.avg * 2) / 2) : ""}</span>${statTimes(e.n)}</button>`;
+  if (list === "venues") { const city = e.cities.size === 1 ? [...e.cities][0] : ""; return `<button type="button" class="slr" data-venuep="${esc(e.name)}" data-vcity="${esc(city)}">${rowPic(lineup(e.last)[0] || e.name, coverOf(e.last))}<span class="slt"><b>${esc(e.name)}</b>${city ? `<span class="ro">${esc(city)}</span>` : ""}<span class="ro">${esc(`${e.n > 1 ? "Last: " : ""}${[headline(e.last), fmtDate(e.last.date)].filter(Boolean).join(", ")}`)}</span></span>${statTimes(e.n)}</button>`; }
   const open = SL.open.has(e.k);
-  return `<div class="slw" data-key="${esc(e.k)}"><button type="button" class="slr" data-slsong="${esc(e.k)}" aria-expanded="${open}"><span class="slt"><b>${esc(e.name)}</b><span class="ro">${S.statBand ? esc(e.n > 1 ? `Last ${fmtDate(e.last.date)}` : [fmtDate(e.last.date), e.last.venue].filter(Boolean).join(" · ")) : esc(e.b)}</span></span>${statTimes(e.n)}</button>
+  return `<div class="slw" data-key="${esc(e.k)}"><button type="button" class="slr" data-slsong="${esc(e.k)}" aria-expanded="${open}">${S.statBand ? "" : rowPic(e.b, bandPic(e.b))}<span class="slt"><b>${esc(e.name)}</b><span class="ro">${S.statBand ? esc(e.n > 1 ? `Last ${fmtDate(e.last.date)}` : [fmtDate(e.last.date), e.last.venue].filter(Boolean).join(" · ")) : esc(e.b)}</span></span>${statTimes(e.n)}</button>
     ${open ? `<div class="sln2">${e.at.map(({ s, from }) => `<button type="button" class="slnight" data-open="${esc(s.id)}"><span>${esc([fmtDate(s.date), s.venue].filter(Boolean).join(" · "))}${from ? `<span class="ro">Setlist from another night on the tour</span>` : ""}</span>${hic("fwd", 16, 2)}</button>`).join("")}${S.statBand ? "" : `<button type="button" class="slnight" data-bandp="${esc(e.b)}"><span>About ${esc(e.b)}</span>${hic("fwd", 16, 2)}</button>`}</div>` : ""}</div>`;
 }
 function statListBody(){
@@ -65,7 +65,7 @@ function renderStatList(){
   if (!S.loaded) { $("#view").innerHTML = skel("home"); return; }
   const L = STATL[S.statList], band = S.statList === "songs" ? S.statBand || "" : (S.statBand = ""), from = prevTab(), sort = SL.sort[S.statList];
   $("#view").innerHTML = `<div class="hpage slpage"><div class="hbar"><button type="button" class="backlink" data-slback>${hic("back", 18, 2.2)}${from && from !== "stats" ? "Back" : "Stats"}</button>${band ? `<button type="button" class="hmore" data-slall>All bands' songs</button>` : yearPick()}</div>
-    <h2 class="hh1">${band ? `${esc(band)} songs you've heard` : L.title}</h2>
+    ${band ? `<div class="slhead">${rowPic(band, bandPic(band), "big")}<h2 class="hh1">${esc(band)} songs you've heard</h2></div>` : `<h2 class="hh1">${L.title}</h2>`}
     <div class="slbar"><input class="search" id="slq" type="search" placeholder="${band ? "Find a song" : L.find}" aria-label="${band ? "Find a song" : L.find}" value="${esc(SL.q)}" autocomplete="off">
       <select class="slsort" id="slsort" aria-label="Sort">${L.sorts.filter(([k]) => !(band && k === "band")).map(([k, l]) => `<option value="${k}"${sort === k ? " selected" : ""}>${l}</option>`).join("")}</select></div>
     <div id="slist">${statListBody()}</div></div>`;

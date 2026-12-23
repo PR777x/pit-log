@@ -311,21 +311,30 @@ function coverOf(s){
   // Tour poster first, then a photo picked with Use as cover, then the headliner's photo.
   if (s.poster) { const p = pid(s.poster); if (p) return src((s.poster && s.poster.thumb) || p); }
   if (s.cover && s.cover.id) return src(s.cover.thumb || s.cover.id);
-  const h = lineup(s)[0]; if (!h) return "";
-  const v = BANDIMG.get(normBand(h));
+  return bandPic(lineup(s)[0]);
+}
+// A band's photo, or "" while it's being looked up (or there isn't one).
+function bandPic(h){
+  if (!h) return ""; const v = BANDIMG.get(normBand(h));
   if (v && (v.u || Date.now() - (v.t || 0) < 7 * 864e5)) return v.u || "";
-  if (BI.rounds < 12) { BI.want.add(h); clearTimeout(BI.timer); BI.timer = setTimeout(fetchBandImages, 400); }
+  if (BI.rounds < 30) { BI.want.add(h); clearTimeout(BI.timer); BI.timer = setTimeout(fetchBandImages, 400); }
   return "";
 }
+/* A square picture for a list row: the photo, over the band's first letter for when there isn't one. It's marked with
+   the band's name so photos that arrive later drop into place without redrawing the list. */
+const picImg = u => `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`;
+const rowPic = (band, u, cls = "") => `<span class="rpic ${cls}" aria-hidden="true"${u ? "" : ` data-bpic="${esc(band)}"`}><i>${esc((band || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</i>${u ? picImg(u) : ""}</span>`;
+function fillPics(){ document.querySelectorAll("[data-bpic]").forEach(el => { const v = BANDIMG.get(normBand(el.dataset.bpic)); if (!v || !v.u) return; el.removeAttribute("data-bpic"); el.insertAdjacentHTML("beforeend", picImg(v.u)); }); }
 async function fetchBandImages(){
   if (BI.busy || !BI.want.size || !ME) return; BI.busy = true; BI.rounds++;
-  const bands = [...BI.want].slice(0, 120); BI.want.clear();
+  const bands = [...BI.want].slice(0, 120); for (const b of bands) BI.want.delete(b);
   try {
     const r = await callAccount("bandImages", { bands });
     let got = 0; for (const b of bands) if (r.imgs && b in r.imgs) { BANDIMG.set(normBand(b), { u: r.imgs[b], t: Date.now() }); if (r.imgs[b]) got++; } else BI.want.add(b);
     try { localStorage.setItem("pitlog.bandImg", JSON.stringify(Object.fromEntries([...BANDIMG].slice(-800)))); } catch (_) {}
+    if (got) fillPics();
     if (got && S.tab === "shows" && !S.open && !LB && !$("#modalRoot").innerHTML) { const y = window.scrollY; renderTab(); window.scrollTo(0, y); }
-    BI.busy = false; if (r.pending && BI.want.size) BI.timer = setTimeout(fetchBandImages, 1200);
+    BI.busy = false; if (BI.want.size && (r.pending || bands.length === 120)) BI.timer = setTimeout(fetchBandImages, 1200);
   } catch (_) { BI.busy = false; for (const b of bands) BI.want.add(b); }
 }
 // Wall view: a gallery of covers. Shows with no picture get a lettered tile with the date.
