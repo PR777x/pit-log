@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=161";
-const APP_V = "161"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=162";
+const APP_V = "162"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -59,6 +59,7 @@ function autoMore(sel){ const b = $(sel); if (!b || AUTO_MORE.has(b) || !("Inter
 const IH = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
 const morphKey = n => n.nodeType === 1 ? (n.id || n.getAttribute("data-key") || n.getAttribute("data-open") || n.getAttribute("data-gkey") || n.getAttribute("data-tband") || n.getAttribute("data-bandp") || null) : null;
 function morphNode(a, b){
+  if (a.nodeType === 1 && a.classList.contains("iwrap") && a.classList.contains("open")) return; // an info tip you're reading stays open
   if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
   for (const at of [...a.attributes]) if (!b.hasAttribute(at.name)) a.removeAttribute(at.name);
   for (const at of b.attributes) if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
@@ -3542,13 +3543,31 @@ function crewRows0(C, rows){
     out.push({ i: "crew_" + uid + "_" + sh.id, d: sh.date, h: "", l: lu, c: sh.coHead ? 1 : 0, v: sh.venue || "", y: sh.city || "", t: sh.tour || "", u: webUrl(sh.ticketUrl), g: "", s: "", f: Number(sh.addedAt) ? new Date(Number(sh.addedAt)).toISOString().slice(0, 10) : "", o: "", crew: [handle] }); }
   return out;
 }
+/* ---------- Who's playing: the little "i" on a listing ----------
+   About two thirds of listings only name the headliner. When another date on the tour within six weeks names the openers,
+   those are shown instead, marked as coming from that date. */
+function nearBill(bills, date){
+  const t = parse(date).dt, gap = b => Math.abs(parse(b.d).dt - t) / 864e5;
+  const b = (bills || []).filter(x => gap(x) <= 42).sort((a, c) => gap(a) - gap(c) || c.l.length - a.l.length)[0]; return b ? { d: b.d, l: b.l.slice(1) } : null;
+}
+// A card stands for the whole tour: its next date near you that names the openers, or the first one.
+const tipShow = g => g.dates.find(x => lineup(x).length > 1) || g.dates.find(x => x.also) || g.dates[0];
+let SEENB = { src: null, set: null };
+const seenBands = () => { if (SEENB.src !== S.shows) SEENB = { src: S.shows, set: new Set(S.shows.filter(countsAsShow).flatMap(counted).map(normBand)) }; return SEENB.set; };
+function billTip(sh){
+  const own = lineup(sh), from = own.length > 1 ? null : sh.also, names = from ? [...own, ...from.l] : own, h = headline(sh);
+  const mark = b => { const k = trackOf(b); return k === "bucket" ? "Bucket list" : k === "follow" ? "Following" : seenBands().has(normBand(b)) ? "Seen" : ""; };
+  return `<span class="iwrap bill"><button type="button" class="ibtn${names.length > 1 ? "" : " dim"}" data-itip aria-expanded="false" aria-label="Who's playing with ${esc(h)}, ${esc(shortDate(sh.date))}">i</button><span class="ipop" role="tooltip"><span class="lbl">Who's playing · ${esc(shortDate(sh.date))}</span>
+    ${names.map(b => `<button type="button" class="billb" data-bandp="${esc(b)}"><b>${esc(b)}</b>${(m => m ? `<span>${m}</span>` : "")(mark(b))}</button>`).join("")}
+    ${names.length < 2 ? `<span class="ro">No openers listed yet. They're often added closer to the show.</span>` : from ? `<span class="ro">Openers from the ${esc(shortDate(from.d))} date on this tour, so this night could differ.</span>` : own.length >= 8 ? `<span class="ro">There may be more on the full bill.</span>` : ""}</span></span>`;
+}
 function buildGroups(){
   const C = discContext(), d = S.disc, q = d.q.trim().toLowerCase(), groups = new Map(), listed = discRows();
   for (const r of [...listed, ...crewRows0(C, listed)]) {
     if (r.d < todayISO) continue;
     const key = tourGroupKey(r.l, r.c);
-    const g = groups.get(key) || { key, dates: [], all: 0, tours: new Map(), genres: new Map() }; groups.set(key, g);
-    g.all++;
+    const g = groups.get(key) || { key, dates: [], bills: [], all: 0, tours: new Map(), genres: new Map() }; groups.set(key, g);
+    g.all++; if (r.l.length > 1 && r.l.length <= 5) g.bills.push({ d: r.d, l: r.l });
     // Card title comes from the fullest listing of the whole tour, so filters don't change it.
     if (!g.rep || r.l.length > g.rep.l.length || (r.l.length === g.rep.l.length && r.t && !g.rep.t)) g.rep = r;
     if (r.t) g.tours.set(r.t, (g.tours.get(r.t) || 0) + 1);
@@ -3567,7 +3586,7 @@ function buildGroups(){
     if (!g.dates.length) continue;
     const top = mostCommon(g.tours), r0 = g.rep;
     g.tour = top || ""; g.genre = mostCommon(g.genres) || ""; g.show = catShow({ id: r0.i, date: r0.d, lineup: r0.l, coHead: !!r0.c, venue: r0.v, city: r0.y, tour: g.tour, url: r0.u });
-    g.dates.sort((a, b) => a.date.localeCompare(b.date));
+    g.dates.sort((a, b) => a.date.localeCompare(b.date)); for (const x of g.dates) x.also = lineup(x).length > 1 ? null : nearBill(g.bills, x.date);
     g.first = g.dates[0].date; g.last = g.dates[g.dates.length - 1].date;
     g.listed = g.dates.reduce((m, x) => x.firstSeen > m ? x.firstSeen : m, "");
     g.pv = g.dates.filter(x => x.pv); g.mine = g.dates.some(x => x.mine) || C.myUp.has(g.key);
@@ -3659,7 +3678,7 @@ const rangeText = g => g.first === g.last ? fmtDate(g.first) : `${shortDate(g.fi
 function dateRow(sh, gi, di){
   const p = parse(sh.date);
   return `<div class="ddate${sh.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}${sh.time ? " " + esc(fmtTime(sh.time)) : ""}</span>
-    <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(sh.venue)}" data-vcity="${esc(sh.city || "")}">${esc(sh.venue)}</button></div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
+    <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(sh.venue)}" data-vcity="${esc(sh.city || "")}">${esc(sh.venue)}</button>${(DISC.groups[gi] || { dates: [] }).dates.length > 1 ? billTip(sh) : ""}</div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
       <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}${((DISC.groups[gi] || {}).spare || []).filter(x => x.date === sh.date).map(x => `<button type="button" class="chip tixx" data-fopen="${esc(x.uid)}|${esc(x.id)}">@${esc(x.handle)}: ${extraText(x.n)} ›</button>`).join("")}</div>${sh.crewAdded ? `<div class="ro">Not on Ticketmaster. From ${sh.crewAdded.map(h => "@" + esc(h)).join(", ")}'s log.</div>` : ""}</div></div>`;
 }
 /* Keep your place: Discover redraws its whole list on every tap, so before a redraw we note where the tapped
@@ -3710,11 +3729,11 @@ function drawDiscover0(){
     if (more) tags.push(`<span class="chip dim">+${more}</span>`);
     const isHidden = hid.has(g.key);
     return `<article class="tourcard${g.pv.length ? " haspv" : ""}${open ? " open" : ""}" data-gkey="${esc(g.key)}">
-      <button class="tourhead" ${g.dates.length > 1 ? `data-dtoggle="${gi}" aria-expanded="${open}"` : "tabindex=\"-1\""}>
+      <div class="thw"><button class="tourhead" ${g.dates.length > 1 ? `data-dtoggle="${gi}" aria-expanded="${open}"` : "tabindex=\"-1\""}>
         <div class="th1"><div class="nm">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.slice(0, 4).join(" · "))}${sup.length > 4 ? " …" : ""}</div>` : `<div class="ro tslot" aria-hidden="true"></div>`}
           ${g.tour ? `<div class="tn">${esc(g.tour)}</div>` : `<div class="tn tslot" aria-hidden="true"></div>`}
           <div class="ro">${esc(rangeText(g))} · ${g.dates.length} date${g.dates.length > 1 ? "s" : ""}${g.dates.length < g.all ? ` (of ${g.all})` : ""}${g.states.length ? " · " + esc(g.states.join(", ")) : ""}</div></div>
-        ${g.dates.length > 1 ? `<span class="chev" aria-hidden="true">${open ? "−" : "+"}</span>` : ""}</button>
+        ${g.dates.length > 1 ? `<span class="chev" aria-hidden="true">${open ? "−" : "+"}</span>` : ""}</button>${billTip(tipShow(g))}</div>
       <div class="tagrow">${tags.join("")}</div>
       ${open ? `<div class="tdates">${dates.map(x => dateRow(x, gi, g.dates.indexOf(x))).join("")}</div>` : ""}
       <div class="tfoot"><button class="tact${g.interested ? " on" : ""}" data-dint="${gi}" aria-pressed="${g.interested}">${g.interested ? "✓ Interested" : "🎟 Interested"}</button>${isHidden ? `<button class="tact quiet" data-dunhide="${gi}">Unhide</button>` : `<button class="tact quiet" data-dhide="${gi}" aria-label="Hide this tour">Hide</button>`}</div>
@@ -5947,6 +5966,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 162, date: "2026-12-22", icon: "🎸", t: "See who else is playing", d: "Tap the i on any show in Just announced or Discover for the full bill. Tap a band to open its page.", go: "home" },
   { b: 161, date: "2026-12-22", icon: "🏠", t: "A new Home", d: "Swipe through your crew's top 5s of the year and add your own. Below that: shows to rate, tags to answer, spare tickets and chats, what your crew's been up to, and shows just announced near you. Your recap has its own page now, and going back returns you to where you were.", go: "home" },
   { b: 159, date: "2026-12-22", icon: "🔎", t: "Match the crew you already have", d: "Typed your friends' names before they joined? Settings → Crew names in your log finds the likely matches and goes through them with you.", go: "me:crewnames" },
   { b: 158, date: "2026-12-22", icon: "🏷️", t: "Is that Bob in your log?", d: "When someone new joins your crew, you'll be asked if they're one of the names you've already typed, with the most likely at the top (Bob, Bobby and Rob can all be Robert). Tick them and every one of those shows gets tagged." },
@@ -6340,6 +6360,9 @@ function fitTip(w){
   const pop = w.querySelector(".ipop"); if (!pop) return; pop.style.left = "";
   const r = pop.getBoundingClientRect(), over = r.right - (document.documentElement.clientWidth - 10);
   if (over > 0) pop.style.left = `${-8 - over}px`;
+  // Near the bottom (or behind the phone's tab bar) it opens upwards instead.
+  const nav = document.querySelector("nav.tabs"), nr = nav && getComputedStyle(nav).position === "fixed" ? nav.getBoundingClientRect().top : innerHeight, r2 = pop.getBoundingClientRect(); w.classList.remove("up");
+  if (r2.bottom > nr - 6 && w.getBoundingClientRect().top - r2.height > 8) w.classList.add("up");
 }
 document.addEventListener("mouseover", e => { const w = e.target.closest && e.target.closest(".iwrap"); if (w && !w.classList.contains("open")) fitTip(w); });
 
@@ -7306,7 +7329,7 @@ const phillyKey = () => "pitlog.philly." + (ME && ME.uid);
 const phillyOn = () => { try { return localStorage.getItem(phillyKey()) === "1"; } catch (_) { return false; } };
 const homeArea = () => S.home || (phillyOn() ? PHILLY : null);
 const HNEW = { key: "", data: null, loading: "" }, HNEW_KEEP = 4 * 3600e3;
-const hnewKey = a => [ME.uid, todayISO, a.state, a.lat, a.lng, a.radius].join("|");
+const hnewKey = a => ["2", ME.uid, todayISO, a.state, a.lat, a.lng, a.radius].join("|");
 function hnewClear(){ HNEW.key = ""; HNEW.data = null; HNEW.loading = ""; try { localStorage.removeItem("pitlog.hnew"); } catch (_) {} }
 // Run something as if this were your area, with Discover's own filters out of the way.
 function withArea(a, fn){ const h = S.home, d = S.disc; S.home = a; S.disc = { ...d, mode: "all", q: "", st: "near", g: "", minDates: 1, sameTour: true, showHidden: true, sort: "listed" }; try { return fn(); } finally { S.home = h; S.disc = d; } }
@@ -7316,7 +7339,7 @@ async function loadNew(a){
   try { await loadDiscover("near", a); } catch (_) {}
   if (HNEW.loading !== key) return; HNEW.loading = "";
   const rows = !(DISC.months || []).length ? [] : withArea(a, () => buildGroups().shown).map(g => { const x = g.dates[0]; return { k: g.key, fresh: !!g.isNew, listed: g.listed || "", crew: !!(g.crewAdded || []).length,
-    sh: { id: x.id, date: x.date, lineup: x.lineup, coHead: !!x.coHead, venue: x.venue, city: x.city, tour: x.tour || "", url: x.url || "", time: x.time || "" } }; });
+    sh: { id: x.id, date: x.date, lineup: x.lineup, coHead: !!x.coHead, venue: x.venue, city: x.city, tour: x.tour || "", url: x.url || "", time: x.time || "", ...(x.also ? { also: x.also } : {}) } }; });
   const fresh = rows.filter(r => r.fresh), rest = rows.filter(r => !r.fresh);
   HNEW.key = key; HNEW.data = { fresh: fresh.slice(0, 80), rest: rest.slice(0, 30) };
   if (rows.length) try { localStorage.setItem("pitlog.hnew", JSON.stringify({ key, at: Date.now(), data: HNEW.data })); } catch (_) {}
@@ -7337,7 +7360,7 @@ function homeNew(){
   const list = pool.map(r => { const [p, w] = why(r); return { ...r, p, w }; }).sort((x, y) => y.p - x.p || y.listed.localeCompare(x.listed) || x.sh.date.localeCompare(y.sh.date));
   const out = { area: a, ready: true, n: fresh.length, list, fresh: !!fresh.length }; HNL = { refs, out }; return out;
 }
-const newRow = (r, why = true) => { const p = parse(r.sh.date), h = headline(r.sh); return `<div class="hnr"><button type="button" class="hnm" data-bandp="${esc(lineup(r.sh)[0] || h)}" data-key="hn-${esc(r.k)}"><span class="hnd"><i>${MONTHS[p.m - 1]}</i><b>${p.d}</b></span><span class="hnt"><b>${esc(h)}</b><span class="ro">${esc([r.sh.venue, String(r.sh.city || "").split(",")[0]].filter(Boolean).join(", "))}</span>${why && r.w ? `<span class="hwhy">${esc(r.w)}</span>` : ""}</span></button><button type="button" class="hadd" data-hnadd="${esc(r.k)}" aria-label="Add ${esc(h)} to my shows">${hic("plus", 20, 2.2)}</button></div>`; };
+const newRow = (r, why = true) => { const p = parse(r.sh.date), h = headline(r.sh); return `<div class="hnr"><button type="button" class="hnm" data-bandp="${esc(lineup(r.sh)[0] || h)}" data-key="hn-${esc(r.k)}"><span class="hnd"><i>${MONTHS[p.m - 1]}</i><b>${p.d}</b></span><span class="hnt"><b>${esc(h)}</b><span class="ro">${esc([r.sh.venue, String(r.sh.city || "").split(",")[0]].filter(Boolean).join(", "))}</span>${why && r.w ? `<span class="hwhy">${esc(r.w)}</span>` : ""}</span></button>${billTip(r.sh)}<button type="button" class="hadd" data-hnadd="${esc(r.k)}" aria-label="Add ${esc(h)} to my shows">${hic("plus", 20, 2.2)}</button></div>`; };
 function newSection(){
   const nw = homeNew(), a = nw.area;
   if (!a) return `<section class="hnew" id="hArea">${hh("Shows near you")}<div class="harea"><h3>Where do you catch shows?</h3><div class="ro">Add your ZIP and see what's just been announced around you. Only you can see it.</div>

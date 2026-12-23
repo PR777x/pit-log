@@ -1769,3 +1769,20 @@ button.hcm{cursor:pointer}
 .home .fsoc,.hpage .fsoc,.home .fthread,.hpage .fthread{grid-column:2/-1}
 @media (max-width:360px){.home .kpi{padding:8px 7px}.home .kpi span{font-size:14px}}
 @media (max-width:759px){body[data-tab="recap"] nav.tabs .add,body[data-tab="foryou"] nav.tabs .add,body[data-tab="crewfeed"] nav.tabs .add,body[data-tab="whosin"] nav.tabs .add,body[data-tab="likes"] nav.tabs .add,body[data-tab="newshows"] nav.tabs .add,body[data-tab="tags"] nav.tabs .add{display:none!important}}
+/* Who's playing (info button on listings) */
+.iwrap.up .ipop{top:auto;bottom:calc(100% + 6px)}.iwrap.up .ipop::before{top:auto;bottom:-8px}
+.iwrap.bill{margin:0;flex:none}
+.iwrap.bill .ibtn{width:44px;height:44px;border:0;background:none;border-radius:0;position:relative;font-size:15px;z-index:0}
+.iwrap.bill .ibtn::before{content:"";position:absolute;inset:9px;border:1px solid var(--ash);border-radius:50%;z-index:-1}
+.iwrap.bill .ibtn.dim{color:var(--ash)}.iwrap.bill .ibtn.dim::before{border-color:var(--iron)}
+@media (hover:hover){.iwrap.bill .ibtn:hover::before{background:var(--blood);border-color:var(--blood)}}
+.iwrap.bill.open .ibtn::before{background:var(--blood);border-color:var(--blood)}.iwrap.bill.open .ibtn{color:var(--bone)}
+.iwrap.bill .ipop{padding:12px 14px;text-align:left}
+.iwrap.bill .ipop .lbl{display:block;margin-bottom:4px}.iwrap.bill .ipop .ro{display:block;margin-top:8px;font-size:14px}
+.billb{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:40px;padding:4px 0;background:none;border:0;border-top:1px solid var(--iron);color:var(--bone);text-align:left;cursor:pointer}
+.billb b{font-family:var(--f-display);font-weight:400;font-size:22px;line-height:1.05}.billb span{color:#e0934f;font-size:13px;white-space:nowrap}
+.hnr{gap:2px}
+.thw{display:flex;align-items:flex-start;gap:2px}.thw .tourhead{flex:1;min-width:0}.thw .iwrap.bill{margin:-6px -8px 0 0}
+.ddate .dv{display:flex;align-items:center}.ddate .dv .iwrap.bill{margin:-10px 0}
+/* Off-screen cards skip drawing, which also clips them: not while a tip is open. */
+.tourcard:has(.iwrap.open),.tourcard:has(.iwrap:hover){content-visibility:visible;contain:none;overflow:visible;position:relative;z-index:6}

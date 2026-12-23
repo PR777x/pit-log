@@ -175,7 +175,7 @@ const phillyKey = () => "pitlog.philly." + (ME && ME.uid);
 const phillyOn = () => { try { return localStorage.getItem(phillyKey()) === "1"; } catch (_) { return false; } };
 const homeArea = () => S.home || (phillyOn() ? PHILLY : null);
 const HNEW = { key: "", data: null, loading: "" }, HNEW_KEEP = 4 * 3600e3;
-const hnewKey = a => [ME.uid, todayISO, a.state, a.lat, a.lng, a.radius].join("|");
+const hnewKey = a => ["2", ME.uid, todayISO, a.state, a.lat, a.lng, a.radius].join("|");
 function hnewClear(){ HNEW.key = ""; HNEW.data = null; HNEW.loading = ""; try { localStorage.removeItem("pitlog.hnew"); } catch (_) {} }
 // Run something as if this were your area, with Discover's own filters out of the way.
 function withArea(a, fn){ const h = S.home, d = S.disc; S.home = a; S.disc = { ...d, mode: "all", q: "", st: "near", g: "", minDates: 1, sameTour: true, showHidden: true, sort: "listed" }; try { return fn(); } finally { S.home = h; S.disc = d; } }
@@ -185,7 +185,7 @@ async function loadNew(a){
   try { await loadDiscover("near", a); } catch (_) {}
   if (HNEW.loading !== key) return; HNEW.loading = "";
   const rows = !(DISC.months || []).length ? [] : withArea(a, () => buildGroups().shown).map(g => { const x = g.dates[0]; return { k: g.key, fresh: !!g.isNew, listed: g.listed || "", crew: !!(g.crewAdded || []).length,
-    sh: { id: x.id, date: x.date, lineup: x.lineup, coHead: !!x.coHead, venue: x.venue, city: x.city, tour: x.tour || "", url: x.url || "", time: x.time || "" } }; });
+    sh: { id: x.id, date: x.date, lineup: x.lineup, coHead: !!x.coHead, venue: x.venue, city: x.city, tour: x.tour || "", url: x.url || "", time: x.time || "", ...(x.also ? { also: x.also } : {}) } }; });
   const fresh = rows.filter(r => r.fresh), rest = rows.filter(r => !r.fresh);
   HNEW.key = key; HNEW.data = { fresh: fresh.slice(0, 80), rest: rest.slice(0, 30) };
   if (rows.length) try { localStorage.setItem("pitlog.hnew", JSON.stringify({ key, at: Date.now(), data: HNEW.data })); } catch (_) {}
@@ -206,7 +206,7 @@ function homeNew(){
   const list = pool.map(r => { const [p, w] = why(r); return { ...r, p, w }; }).sort((x, y) => y.p - x.p || y.listed.localeCompare(x.listed) || x.sh.date.localeCompare(y.sh.date));
   const out = { area: a, ready: true, n: fresh.length, list, fresh: !!fresh.length }; HNL = { refs, out }; return out;
 }
-const newRow = (r, why = true) => { const p = parse(r.sh.date), h = headline(r.sh); return `<div class="hnr"><button type="button" class="hnm" data-bandp="${esc(lineup(r.sh)[0] || h)}" data-key="hn-${esc(r.k)}"><span class="hnd"><i>${MONTHS[p.m - 1]}</i><b>${p.d}</b></span><span class="hnt"><b>${esc(h)}</b><span class="ro">${esc([r.sh.venue, String(r.sh.city || "").split(",")[0]].filter(Boolean).join(", "))}</span>${why && r.w ? `<span class="hwhy">${esc(r.w)}</span>` : ""}</span></button><button type="button" class="hadd" data-hnadd="${esc(r.k)}" aria-label="Add ${esc(h)} to my shows">${hic("plus", 20, 2.2)}</button></div>`; };
+const newRow = (r, why = true) => { const p = parse(r.sh.date), h = headline(r.sh); return `<div class="hnr"><button type="button" class="hnm" data-bandp="${esc(lineup(r.sh)[0] || h)}" data-key="hn-${esc(r.k)}"><span class="hnd"><i>${MONTHS[p.m - 1]}</i><b>${p.d}</b></span><span class="hnt"><b>${esc(h)}</b><span class="ro">${esc([r.sh.venue, String(r.sh.city || "").split(",")[0]].filter(Boolean).join(", "))}</span>${why && r.w ? `<span class="hwhy">${esc(r.w)}</span>` : ""}</span></button>${billTip(r.sh)}<button type="button" class="hadd" data-hnadd="${esc(r.k)}" aria-label="Add ${esc(h)} to my shows">${hic("plus", 20, 2.2)}</button></div>`; };
 function newSection(){
   const nw = homeNew(), a = nw.area;
   if (!a) return `<section class="hnew" id="hArea">${hh("Shows near you")}<div class="harea"><h3>Where do you catch shows?</h3><div class="ro">Add your ZIP and see what's just been announced around you. Only you can see it.</div>

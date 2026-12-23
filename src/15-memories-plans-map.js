@@ -216,6 +216,9 @@ function fitTip(w){
   const pop = w.querySelector(".ipop"); if (!pop) return; pop.style.left = "";
   const r = pop.getBoundingClientRect(), over = r.right - (document.documentElement.clientWidth - 10);
   if (over > 0) pop.style.left = `${-8 - over}px`;
+  // Near the bottom (or behind the phone's tab bar) it opens upwards instead.
+  const nav = document.querySelector("nav.tabs"), nr = nav && getComputedStyle(nav).position === "fixed" ? nav.getBoundingClientRect().top : innerHeight, r2 = pop.getBoundingClientRect(); w.classList.remove("up");
+  if (r2.bottom > nr - 6 && w.getBoundingClientRect().top - r2.height > 8) w.classList.add("up");
 }
 document.addEventListener("mouseover", e => { const w = e.target.closest && e.target.closest(".iwrap"); if (w && !w.classList.contains("open")) fitTip(w); });
 

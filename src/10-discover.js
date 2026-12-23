@@ -180,13 +180,31 @@ function crewRows0(C, rows){
     out.push({ i: "crew_" + uid + "_" + sh.id, d: sh.date, h: "", l: lu, c: sh.coHead ? 1 : 0, v: sh.venue || "", y: sh.city || "", t: sh.tour || "", u: webUrl(sh.ticketUrl), g: "", s: "", f: Number(sh.addedAt) ? new Date(Number(sh.addedAt)).toISOString().slice(0, 10) : "", o: "", crew: [handle] }); }
   return out;
 }
+/* ---------- Who's playing: the little "i" on a listing ----------
+   About two thirds of listings only name the headliner. When another date on the tour within six weeks names the openers,
+   those are shown instead, marked as coming from that date. */
+function nearBill(bills, date){
+  const t = parse(date).dt, gap = b => Math.abs(parse(b.d).dt - t) / 864e5;
+  const b = (bills || []).filter(x => gap(x) <= 42).sort((a, c) => gap(a) - gap(c) || c.l.length - a.l.length)[0]; return b ? { d: b.d, l: b.l.slice(1) } : null;
+}
+// A card stands for the whole tour: its next date near you that names the openers, or the first one.
+const tipShow = g => g.dates.find(x => lineup(x).length > 1) || g.dates.find(x => x.also) || g.dates[0];
+let SEENB = { src: null, set: null };
+const seenBands = () => { if (SEENB.src !== S.shows) SEENB = { src: S.shows, set: new Set(S.shows.filter(countsAsShow).flatMap(counted).map(normBand)) }; return SEENB.set; };
+function billTip(sh){
+  const own = lineup(sh), from = own.length > 1 ? null : sh.also, names = from ? [...own, ...from.l] : own, h = headline(sh);
+  const mark = b => { const k = trackOf(b); return k === "bucket" ? "Bucket list" : k === "follow" ? "Following" : seenBands().has(normBand(b)) ? "Seen" : ""; };
+  return `<span class="iwrap bill"><button type="button" class="ibtn${names.length > 1 ? "" : " dim"}" data-itip aria-expanded="false" aria-label="Who's playing with ${esc(h)}, ${esc(shortDate(sh.date))}">i</button><span class="ipop" role="tooltip"><span class="lbl">Who's playing · ${esc(shortDate(sh.date))}</span>
+    ${names.map(b => `<button type="button" class="billb" data-bandp="${esc(b)}"><b>${esc(b)}</b>${(m => m ? `<span>${m}</span>` : "")(mark(b))}</button>`).join("")}
+    ${names.length < 2 ? `<span class="ro">No openers listed yet. They're often added closer to the show.</span>` : from ? `<span class="ro">Openers from the ${esc(shortDate(from.d))} date on this tour, so this night could differ.</span>` : own.length >= 8 ? `<span class="ro">There may be more on the full bill.</span>` : ""}</span></span>`;
+}
 function buildGroups(){
   const C = discContext(), d = S.disc, q = d.q.trim().toLowerCase(), groups = new Map(), listed = discRows();
   for (const r of [...listed, ...crewRows0(C, listed)]) {
     if (r.d < todayISO) continue;
     const key = tourGroupKey(r.l, r.c);
-    const g = groups.get(key) || { key, dates: [], all: 0, tours: new Map(), genres: new Map() }; groups.set(key, g);
-    g.all++;
+    const g = groups.get(key) || { key, dates: [], bills: [], all: 0, tours: new Map(), genres: new Map() }; groups.set(key, g);
+    g.all++; if (r.l.length > 1 && r.l.length <= 5) g.bills.push({ d: r.d, l: r.l });
     // Card title comes from the fullest listing of the whole tour, so filters don't change it.
     if (!g.rep || r.l.length > g.rep.l.length || (r.l.length === g.rep.l.length && r.t && !g.rep.t)) g.rep = r;
     if (r.t) g.tours.set(r.t, (g.tours.get(r.t) || 0) + 1);
@@ -205,7 +223,7 @@ function buildGroups(){
     if (!g.dates.length) continue;
     const top = mostCommon(g.tours), r0 = g.rep;
     g.tour = top || ""; g.genre = mostCommon(g.genres) || ""; g.show = catShow({ id: r0.i, date: r0.d, lineup: r0.l, coHead: !!r0.c, venue: r0.v, city: r0.y, tour: g.tour, url: r0.u });
-    g.dates.sort((a, b) => a.date.localeCompare(b.date));
+    g.dates.sort((a, b) => a.date.localeCompare(b.date)); for (const x of g.dates) x.also = lineup(x).length > 1 ? null : nearBill(g.bills, x.date);
     g.first = g.dates[0].date; g.last = g.dates[g.dates.length - 1].date;
     g.listed = g.dates.reduce((m, x) => x.firstSeen > m ? x.firstSeen : m, "");
     g.pv = g.dates.filter(x => x.pv); g.mine = g.dates.some(x => x.mine) || C.myUp.has(g.key);
@@ -297,7 +315,7 @@ const rangeText = g => g.first === g.last ? fmtDate(g.first) : `${shortDate(g.fi
 function dateRow(sh, gi, di){
   const p = parse(sh.date);
   return `<div class="ddate${sh.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}${sh.time ? " " + esc(fmtTime(sh.time)) : ""}</span>
-    <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(sh.venue)}" data-vcity="${esc(sh.city || "")}">${esc(sh.venue)}</button></div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
+    <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(sh.venue)}" data-vcity="${esc(sh.city || "")}">${esc(sh.venue)}</button>${(DISC.groups[gi] || { dates: [] }).dates.length > 1 ? billTip(sh) : ""}</div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
       <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}${((DISC.groups[gi] || {}).spare || []).filter(x => x.date === sh.date).map(x => `<button type="button" class="chip tixx" data-fopen="${esc(x.uid)}|${esc(x.id)}">@${esc(x.handle)}: ${extraText(x.n)} ›</button>`).join("")}</div>${sh.crewAdded ? `<div class="ro">Not on Ticketmaster. From ${sh.crewAdded.map(h => "@" + esc(h)).join(", ")}'s log.</div>` : ""}</div></div>`;
 }
 /* Keep your place: Discover redraws its whole list on every tap, so before a redraw we note where the tapped
@@ -348,11 +366,11 @@ function drawDiscover0(){
     if (more) tags.push(`<span class="chip dim">+${more}</span>`);
     const isHidden = hid.has(g.key);
     return `<article class="tourcard${g.pv.length ? " haspv" : ""}${open ? " open" : ""}" data-gkey="${esc(g.key)}">
-      <button class="tourhead" ${g.dates.length > 1 ? `data-dtoggle="${gi}" aria-expanded="${open}"` : "tabindex=\"-1\""}>
+      <div class="thw"><button class="tourhead" ${g.dates.length > 1 ? `data-dtoggle="${gi}" aria-expanded="${open}"` : "tabindex=\"-1\""}>
         <div class="th1"><div class="nm">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.slice(0, 4).join(" · "))}${sup.length > 4 ? " …" : ""}</div>` : `<div class="ro tslot" aria-hidden="true"></div>`}
           ${g.tour ? `<div class="tn">${esc(g.tour)}</div>` : `<div class="tn tslot" aria-hidden="true"></div>`}
           <div class="ro">${esc(rangeText(g))} · ${g.dates.length} date${g.dates.length > 1 ? "s" : ""}${g.dates.length < g.all ? ` (of ${g.all})` : ""}${g.states.length ? " · " + esc(g.states.join(", ")) : ""}</div></div>
-        ${g.dates.length > 1 ? `<span class="chev" aria-hidden="true">${open ? "−" : "+"}</span>` : ""}</button>
+        ${g.dates.length > 1 ? `<span class="chev" aria-hidden="true">${open ? "−" : "+"}</span>` : ""}</button>${billTip(tipShow(g))}</div>
       <div class="tagrow">${tags.join("")}</div>
       ${open ? `<div class="tdates">${dates.map(x => dateRow(x, gi, g.dates.indexOf(x))).join("")}</div>` : ""}
       <div class="tfoot"><button class="tact${g.interested ? " on" : ""}" data-dint="${gi}" aria-pressed="${g.interested}">${g.interested ? "✓ Interested" : "🎟 Interested"}</button>${isHidden ? `<button class="tact quiet" data-dunhide="${gi}">Unhide</button>` : `<button class="tact quiet" data-dhide="${gi}" aria-label="Hide this tour">Hide</button>`}</div>
