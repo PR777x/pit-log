@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=164";
-const APP_V = "164"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=165";
+const APP_V = "165"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -313,10 +313,10 @@ function ticket(s, firsts, opts){
   const sup = support(s), firstsHere = (firsts[s.id]||[]), rating = Number(s.rating)||0;
   const media = [...items(s,"photos"), ...items(s,"merch")];
   const vids = media.filter(m=>m.type==="video").length;
-  const cov = coverOf(s), npics = media.filter(m => m.type !== "video").length;
+  const ci = coverInfo(s), cov = ci.u, npics = media.filter(m => m.type !== "video").length;
   const thumbs = cov ? [] : [pid(s.poster), ...media.filter(m=>m.type!=="video").map(m=>m.thumb || m.id)].filter(Boolean).slice(0,5);
   const stub = cov
-    ? `<div class="stub cov"><img class="cbg" src="${esc(cov)}" alt="" aria-hidden="true" loading="lazy"><img class="cimg" src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.classList.add('noimg')"><div class="cdate"><span class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</span><span class="dd num">${p.d||"?"}</span><span class="dw">${DAYS[p.dt.getDay()]}</span></div>${npics ? `<span class="ccount">${npics} photo${npics > 1 ? "s" : ""}</span>` : ""}</div>`
+    ? `<div class="stub cov${ci.logo ? " lgc" + picCls(ci) : ""}">${ci.logo && ci.tone !== "own" ? "" : `<img class="cbg" src="${esc(cov)}" alt="" aria-hidden="true" loading="lazy">`}<img class="cimg" src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.classList.add('noimg')"><div class="cdate"><span class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</span><span class="dd num">${p.d||"?"}</span><span class="dw">${DAYS[p.dt.getDay()]}</span></div>${npics ? `<span class="ccount">${npics} photo${npics > 1 ? "s" : ""}</span>` : ""}</div>`
     : `<div class="stub"><div class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</div><div class="dd num">${p.d||"?"}</div><div class="dw">${DAYS[p.dt.getDay()]}</div></div>`;
   return `<button class="ticket ${up?'upcoming':''}${cov ? " hascov" : ""}${opts.friend && S.tab!=="crew" ? " crewt" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(lu[0]||'show')}">
     ${stub}
@@ -2958,6 +2958,13 @@ document.addEventListener("click", e => {
   setTrack(name, st === want ? "" : want);
 }, true);
 
+// Whose pictures these are, and how a band gets them changed or taken down.
+function bandCredits(I){
+  const link = (u, l) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${l}</a>` : l, bits = [];
+  if (I && I.logo) bits.push(`Logo: ${esc(I.logo.credit || "")}${I.logo.credit && I.logo.src === "commons" ? ", " : ""}${I.logo.src === "commons" ? link(I.logo.page, "Wikimedia Commons") : ""}`.replace(/: $/, ": added by Pit Log"));
+  if (I && I.image && I.imageCredit !== "your Vault") bits.push(`Photo: ${esc(I.imageCredit || "")}${I.imageCredit ? "" : link(I.wiki, "Wikimedia Commons")}`);
+  return `<div class="bcred ro">${bits.length ? bits.join(". ") + ". " : ""}Band names, logos and photos belong to their owners and are only here to show who's who. Your band or your picture? <a href="terms.html#band-pictures" target="_blank" rel="noopener">Ask us to change it or take it down</a>.</div>`;
+}
 function renderBand(){
   const name = S.band || "", k = normBand(name);
   const has = s => (isUpcoming(s) ? lineup(s) : counted(s)).some(b => normBand(b) === k);
@@ -2983,7 +2990,7 @@ function renderBand(){
   $("#view").innerHTML = `<div class="bandp">
     <button class="backlink" data-bandback>‹ Back</button>
     <section class="bhero${I && I.image ? " hasimg" : ""}">${I && I.image ? `<div class="bimg"><img src="${esc(I.image)}" alt="${esc(name)}" referrerpolicy="no-referrer" data-alt="${esc(I.imageSmall || "")}" onerror="if(this.dataset.alt&&this.src!==this.dataset.alt){this.src=this.dataset.alt}else{this.closest('.bhero').classList.remove('hasimg');this.parentNode.remove()}"></div>` : ""}
-      <div class="bhead"><h2 class="bname">${esc((I && I.name) || name)}</h2>
+      <div class="bhead">${I && I.logo ? rowPic(name, "big blogo", { u: I.logo.url, logo: true, tone: I.logo.tone || "own" }) : ""}<h2 class="bname">${esc((I && I.name) || name)}</h2>
         <div class="bmeta">${I ? esc([I.origin, I.formed ? (I.ended ? `${I.formed}–${I.ended === "yes" ? "" : I.ended}` : `since ${I.formed}`) : ""].filter(Boolean).join(" · ")) : `<span class="ro">Looking them up…</span>`}</div>
         ${I && I.genres && I.genres.length ? `<div class="tagrow">${I.genres.map(g => `<span class="chip dim">${esc(g)}</span>`).join("")}</div>` : ""}</div></section>
     <div class="tagrow">${link(spotifyUrl(name) && (I && I.links && I.links.spotify || spotifyUrl(name)), "▶ Spotify")}${I && I.links ? link(I.links.site, "Website") + link(I.links.instagram, "Instagram") + link(I.links.bandcamp, "Bandcamp") + link(I.links.youtube, "YouTube") : ""}
@@ -3005,6 +3012,7 @@ function renderBand(){
     ${FEAT.setlist ? `<section class="sect"><details class="spoil" data-brecent="${esc(name)}" ${RECENT.open.has(k) ? "open" : ""}><summary><span class="fst"><h3>What they've been playing</h3><span class="ro">Hidden in case you'd rather be surprised. Tap to show their latest setlist.</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="brecent">${RECENT.open.has(k) ? recentBody(name) : ""}</div></details>${bandSongsLink(name, seen)}</section>` : bandSongsLink(name, seen)}
     <section class="sect"><h3>Past tours</h3><div class="ro" style="margin-bottom:8px">Find a night you were at, with the full bill and setlists.</div>${FEAT.setlist ? `<button class="btn" data-bandpast>Search past shows</button>` : `<div class="soon"><b>Coming soon:</b> past tours from setlist.fm.</div>`}</section>
     ${touredWith(name, dates)}
+    ${bandCredits(I)}${FEAT.admin ? `<button type="button" class="linkbtn" data-admbandgo="${esc(name)}">Change this band's pictures (admin)</button>` : ""}
   </div>`;
   S.bandDates = dates.slice(0, 8); savedTours(name);
   if (!info) bandInfoFor(name).then(() => { if (S.tab === "band" && normBand(S.band) === k) renderBand(); });
@@ -5181,24 +5189,24 @@ async function avatarSource(file){
 // Same frame, wide and square-cornered, for the profile background (opts.aspect = width / height).
 function cropAvatar(img, opts){
   opts = opts || {};
-  const aspect = opts.aspect || 1, round = aspect === 1;
+  const aspect = opts.aspect || 1, round = aspect === 1 && !opts.logo; let back = "#0e0b0c";
   return new Promise(resolve => {
     const W = img.width || img.naturalWidth, H = img.height || img.naturalHeight;
     const VW = Math.round(Math.min(round ? 300 : 360, window.innerWidth - 72)), VH = Math.round(VW / aspect);
-    const base = Math.max(VW / W, VH / H), MAXZ = 5;
-    let z = 1, ox = 0, oy = 0;
+    const base = Math.max(VW / W, VH / H), MAXZ = 5, MINZ = opts.logo ? Math.min(VW / W, VH / H) * .86 / base : 1; // a logo can shrink until all of it fits
+    let z = MINZ, ox = 0, oy = 0;
     const root = document.createElement("div"); root.className = "cropmodal";
     root.innerHTML = `<div class="cropbox" role="dialog" aria-modal="true" aria-label="Position your photo"><h3>${opts.title || "Position your photo"}</h3>
       <div class="cropview" style="width:${VW}px;height:${VH}px"><canvas width="${VW * 2}" height="${VH * 2}"></canvas><div class="cropring${round ? "" : " wide"}"></div></div>
-      <label class="cropzoom"><span class="lbl">Zoom</span><input type="range" min="1" max="${MAXZ}" step="0.01" value="1" aria-label="Zoom"></label>
+      <label class="cropzoom"><span class="lbl">Zoom</span><input type="range" min="${MINZ}" max="${MAXZ}" step="0.01" value="${MINZ}" aria-label="Zoom"></label>${opts.logo ? `<div class="seg cropback" role="group" aria-label="Behind the logo"><button type="button" data-cback="#0e0b0c" aria-pressed="true">Dark behind</button><button type="button" data-cback="#ece4d4" aria-pressed="false">Light behind</button></div>` : ""}
       <div class="ro">Drag the photo to move it. Pinch or slide to zoom.</div>
       <div class="cropbtns"><button class="btn ghost" data-cc>Cancel</button><button class="btn red" data-cok>${opts.ok || "Use photo"}</button></div></div>`;
     document.body.appendChild(root);
     const cv = root.querySelector("canvas"), ctx = cv.getContext("2d"), rng = root.querySelector("input[type=range]");
-    const clamp = () => { const s = base * z, hw = W * s / 2, hh = H * s / 2; ox = Math.max(VW / 2 - hw, Math.min(hw - VW / 2, ox)); oy = Math.max(VH / 2 - hh, Math.min(hh - VH / 2, oy)); };
-    const paint = (c, w, h) => { const k = w / VW, s = base * z * k; c.fillStyle = "#000"; c.fillRect(0, 0, w, h); c.imageSmoothingQuality = "high"; c.drawImage(img, w / 2 - W * s / 2 + ox * k, h / 2 - H * s / 2 + oy * k, W * s, H * s); };
+    const clamp = () => { const s = base * z, hw = W * s / 2, hh = H * s / 2; const mx = Math.abs(hw - VW / 2), my = Math.abs(hh - VH / 2); ox = Math.max(-mx, Math.min(mx, ox)); oy = Math.max(-my, Math.min(my, oy)); };
+    const paint = (c, w, h) => { const k = w / VW, s = base * z * k; c.fillStyle = opts.logo ? back : "#000"; c.fillRect(0, 0, w, h); c.imageSmoothingQuality = "high"; c.drawImage(img, w / 2 - W * s / 2 + ox * k, h / 2 - H * s / 2 + oy * k, W * s, H * s); };
     const draw = () => { clamp(); paint(ctx, VW * 2, VH * 2); };
-    const zoomTo = (nz, cx = 0, cy = 0) => { nz = Math.max(1, Math.min(MAXZ, nz)); const r = nz / z; ox = cx + (ox - cx) * r; oy = cy + (oy - cy) * r; z = nz; rng.value = z; draw(); };
+    const zoomTo = (nz, cx = 0, cy = 0) => { nz = Math.max(MINZ, Math.min(MAXZ, nz)); const r = nz / z; ox = cx + (ox - cx) * r; oy = cy + (oy - cy) * r; z = nz; rng.value = z; draw(); };
     const pts = new Map(); let last = null;
     const rel = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left - VW / 2, e.clientY - b.top - VH / 2]; };
     cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, rel(e)); last = null; });
@@ -5215,6 +5223,7 @@ function cropAvatar(img, opts){
     const done = blob => { document.removeEventListener("keydown", key, true); root.remove(); resolve(blob); };
     const key = e => { if (e.key === "Escape") { e.stopPropagation(); done(null); } };
     document.addEventListener("keydown", key, true);
+    root.querySelectorAll("[data-cback]").forEach(b => b.onclick = () => { back = b.dataset.cback; root.querySelectorAll("[data-cback]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); draw(); });
     root.querySelector("[data-cc]").onclick = () => done(null);
     root.querySelector("[data-cok]").onclick = () => {
       const ow = opts.outW || 400, oh = Math.round(ow / aspect), c = document.createElement("canvas"); c.width = ow; c.height = oh;
@@ -5650,7 +5659,7 @@ function loadFeatures(){
   if (FEAT_OK || !ME) return Promise.resolve(FEAT); if (FEAT_BUSY) return FEAT_BUSY;
   if (!FEAT.admin) try { FEAT.admin = localStorage.getItem("pitlog.adm") === ME.uid; } catch (_) {}
   FEAT_BUSY = (async () => {
-    try { const j = await callAccount("features"); FEAT.setlist = !!j.setlist; FEAT.admin = !!j.admin; FEAT.pulse = j.pulse || null; FEAT_OK = true;
+    try { const j = await callAccount("features"); setArtRev(j.artRev); FEAT.setlist = !!j.setlist; FEAT.admin = !!j.admin; FEAT.pulse = j.pulse || null; FEAT_OK = true;
       try { if (FEAT.admin) localStorage.setItem("pitlog.adm", ME.uid); else localStorage.removeItem("pitlog.adm"); } catch (_) {} }
     catch (_) { if (FEAT.setlist === null) FEAT.setlist = false; if (++FEAT_TRY < 6) setTimeout(loadFeatures, Math.min(60000, 3000 * 2 ** FEAT_TRY)); }
     finally { FEAT_BUSY = null; }
@@ -5969,6 +5978,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 165, date: "2026-12-23", icon: "🤘", t: "Band logos", d: "Bands with a logo now show it on lists, on their page and on shows without a tour poster. Posters still come first.", go: "stats" },
   { b: 163, date: "2026-12-23", icon: "🎶", t: "Every band, venue and song", d: "Stats now opens full lists of every band you've seen, every venue you've been to and every song you've heard live. Band photos throughout. Tap a song for the nights you heard it. Band pages link to the songs you've heard them play.", go: "stats" },
   { b: 162, date: "2026-12-22", icon: "🎸", t: "See who else is playing", d: "Tap the i on any show in Just announced or Discover for the full bill. Tap a band to open its page.", go: "home" },
   { b: 161, date: "2026-12-22", icon: "🏠", t: "A new Home", d: "Swipe through your crew's top 5s of the year and add your own. Below that: shows to rate, tags to answer, spare tickets and chats, what your crew's been up to, and shows just announced near you. Your recap has its own page now, and going back returns you to where you were.", go: "home" },
@@ -6449,36 +6459,39 @@ document.addEventListener("click", e => { const b = e.target.closest && e.target
   S.disc.view = b.dataset.godisc; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {}
   closeSheet(); S.tab = "disc"; renderTab(); window.scrollTo(0, 0); });
 
-/* ---------- Show covers (Shows list) ----------
-   The picture on a show card, best first: the photo you chose with "Use as cover", the tour poster, the headliner's
-   photo (from their band page: Wikipedia, else Deezer). None → the classic date stub. */
+/* ---------- Show covers and band pictures ----------
+   A show's picture, best first: the tour poster, a photo picked with "Use as cover", the headliner's logo, their
+   photo. None → the classic date stub. A band has two pictures: a logo (the icon on lists) and a photo (the background
+   of their page). Both come from the server, which also knows what the site owner changed or took down. */
 const BANDIMG = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem("pitlog.bandImg") || "{}"))); } catch (_) { return new Map(); } })();
-const BI = { want: new Set(), timer: 0, rounds: 0, busy: false };
+const BI = { want: new Set(), timer: 0, rounds: 0, busy: false, rev: (() => { try { return Number(localStorage.getItem("pitlog.artRev")) || 0; } catch (_) { return 0; } })() };
 try { S.lview = localStorage.getItem("pitlog.lview") === "wall" ? "wall" : "list"; } catch (_) { S.lview = "list"; }
-function coverOf(s){
-  // Tour poster first, then a photo picked with Use as cover, then the headliner's photo.
-  if (s.poster) { const p = pid(s.poster); if (p) return src((s.poster && s.poster.thumb) || p); }
-  if (s.cover && s.cover.id) return src(s.cover.thumb || s.cover.id);
-  return bandPic(lineup(s)[0]);
+// The server's count of picture changes. When it moves, saved pictures are checked again (the old ones show meanwhile).
+function setArtRev(n){ n = Number(n) || 0; if (n === BI.rev) return; BI.rev = n; try { localStorage.setItem("pitlog.artRev", String(n)); } catch (_) {} }
+// What we have saved for a band: { u: photo, l: logo, lt: what goes behind the logo }. Looks it up when it's missing or old.
+function bandArt(h){
+  if (!h) return null; const v = BANDIMG.get(normBand(h));
+  if ((!v || v.r !== BI.rev || Date.now() - (v.t || 0) > 7 * 864e5) && BI.rounds < 30) { BI.want.add(h); clearTimeout(BI.timer); BI.timer = setTimeout(fetchBandImages, 400); }
+  return v || null;
 }
-// A band's photo, or "" while it's being looked up (or there isn't one).
-function bandPic(h){
-  if (!h) return ""; const v = BANDIMG.get(normBand(h));
-  if (v && (v.u || Date.now() - (v.t || 0) < 7 * 864e5)) return v.u || "";
-  if (BI.rounds < 30) { BI.want.add(h); clearTimeout(BI.timer); BI.timer = setTimeout(fetchBandImages, 400); }
-  return "";
+const bandIcon = h => { const v = bandArt(h); return v && v.l ? { u: v.l, logo: true, tone: v.lt || "own", band: h } : { u: (v && v.u) || "", band: h || "" }; };
+function coverInfo(s){
+  if (s.poster) { const p = pid(s.poster); if (p) return { u: src((s.poster && s.poster.thumb) || p) }; }
+  if (s.cover && s.cover.id) return { u: src(s.cover.thumb || s.cover.id) };
+  return bandIcon(lineup(s)[0]);
 }
-/* A square picture for a list row: the photo, over the band's first letter for when there isn't one. It's marked with
-   the band's name so photos that arrive later drop into place without redrawing the list. */
-const picImg = u => `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`;
-const rowPic = (band, u, cls = "") => `<span class="rpic ${cls}" aria-hidden="true"${u ? "" : ` data-bpic="${esc(band)}"`}><i>${esc((band || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</i>${u ? picImg(u) : ""}</span>`;
-function fillPics(){ document.querySelectorAll("[data-bpic]").forEach(el => { const v = BANDIMG.get(normBand(el.dataset.bpic)); if (!v || !v.u) return; el.removeAttribute("data-bpic"); el.insertAdjacentHTML("beforeend", picImg(v.u)); }); }
+/* A square picture for a list row, over the band's first letter for when there isn't one. It's marked with the band's
+   name so pictures that arrive or change later drop into place without redrawing the list. */
+const picImg = x => `<img${x.logo ? ` class="lg"` : ""} src="${esc(x.u)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`;
+const picCls = x => x.logo ? " t-" + x.tone : "";
+const rowPic = (band, cls, cov) => { const x = cov || bandIcon(band); return `<span class="rpic${cls ? " " + cls : ""}${picCls(x)}" aria-hidden="true"${x.band === undefined ? "" : ` data-bpic="${esc(band)}"`}><i>${esc((band || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</i>${x.u ? picImg(x) : ""}</span>`; };
+function fillPics(){ document.querySelectorAll("[data-bpic]").forEach(el => { const x = bandIcon(el.dataset.bpic), im = el.querySelector("img"); if ((im ? im.getAttribute("src") : "") === x.u) return; if (im) im.remove(); el.className = el.className.replace(/ t-\w+/g, "") + picCls(x); if (x.u) el.insertAdjacentHTML("beforeend", picImg(x)); }); }
 async function fetchBandImages(){
   if (BI.busy || !BI.want.size || !ME) return; BI.busy = true; BI.rounds++;
-  const bands = [...BI.want].slice(0, 120); for (const b of bands) BI.want.delete(b);
+  const bands = [...BI.want].slice(0, 120), rev = BI.rev; for (const b of bands) BI.want.delete(b);
   try {
-    const r = await callAccount("bandImages", { bands });
-    let got = 0; for (const b of bands) if (r.imgs && b in r.imgs) { BANDIMG.set(normBand(b), { u: r.imgs[b], t: Date.now() }); if (r.imgs[b]) got++; } else BI.want.add(b);
+    const r = await callAccount("bandImages", { bands }), logos = r.logos || {};
+    let got = 0; for (const b of bands) if (r.imgs && b in r.imgs) { const k = normBand(b), old = BANDIMG.get(k) || {}, l = logos[b] || {}, v = { u: r.imgs[b], ...(l.u ? { l: l.u, lt: l.t || "" } : {}), t: Date.now(), r: rev }; BANDIMG.set(k, v); if ((old.u || "") !== v.u || (old.l || "") !== (v.l || "")) got++; } else BI.want.add(b);
     try { localStorage.setItem("pitlog.bandImg", JSON.stringify(Object.fromEntries([...BANDIMG].slice(-800)))); } catch (_) {}
     if (got) fillPics();
     if (got && S.tab === "shows" && !S.open && !LB && !$("#modalRoot").innerHTML) { const y = window.scrollY; renderTab(); window.scrollTo(0, y); }
@@ -6487,10 +6500,10 @@ async function fetchBandImages(){
 }
 // Wall view: a gallery of covers. Shows with no picture get a lettered tile with the date.
 function wallTile(s, opts){
-  opts = opts || {}; const p = parse(s.date), up = isUpcoming(s), cov = coverOf(s), r = Number(s.rating) || 0;
+  opts = opts || {}; const p = parse(s.date), up = isUpcoming(s), ci = coverInfo(s), cov = ci.u, r = Number(s.rating) || 0;
   const date = `${MONTHS[(p.m || 1) - 1].toUpperCase()} ${p.d || "?"} '${String(p.y).slice(2)}`;
   return `<button class="wtile${up ? " upcoming" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(headline(s) || "show")}">
-    <span class="wimg">${cov ? `<img class="cbg" src="${esc(cov)}" alt="" aria-hidden="true" loading="lazy" onerror="this.remove()"><img src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.querySelectorAll('img').forEach(i=>i.remove())">` : ""}<span class="wfall" aria-hidden="true">${esc((headline(s) || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</span>
+    <span class="wimg${ci.logo ? " lgc" + picCls(ci) : ""}">${cov ? `${ci.logo && ci.tone !== "own" ? "" : `<img class="cbg" src="${esc(cov)}" alt="" aria-hidden="true" loading="lazy" onerror="this.remove()">`}<img class="fg" src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.querySelectorAll('img').forEach(i=>i.remove())">` : ""}<span class="wfall" aria-hidden="true">${esc((headline(s) || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</span>
       <span class="wdate">${date}</span>${up ? `<span class="wbadge up">Upcoming</span>` : r ? `<span class="wbadge">${fmtRating(r)} / 5</span>` : ""}</span>
     <span class="wname">${esc(headline(s) || "Untitled show")}</span><span class="wven">${esc(s.venue || s.city || "")}</span></button>`;
 }
@@ -6581,6 +6594,7 @@ addEventListener("pagehide", savePlace); document.addEventListener("visibilitych
 const ADM = { data: null, err: "", tab: "overview", sort: "last", open: "", run: null, res: {}, showNone: false, q: "", arm: "", nudged: {}, busy: "", showHandled: {} };
 try { ADM.tab = localStorage.getItem("pitlog.admTab") || "overview"; } catch (_) {}
 const admPulseCount = () => { const p = FEAT.pulse; return p ? (p.setlists ? 1 : 0) + (p.reports || 0) + (p.errors ? 1 : 0) + (p.caps ? 1 : 0) + (p.dupShows ? 1 : 0) + (p.tourAsks || 0) : 0; };
+document.addEventListener("click", e => { const t = e.target.closest && e.target.closest("[data-admbandgo]"); if (t) lazy("admin").then(m => m.openAdminBand(t.dataset.admbandgo)).catch(lazyFail); });
 function renderAdmin(fresh){
   if (LAZY_DONE.admin) return LAZY_DONE.admin.renderAdminNow(fresh);
   $("#view").innerHTML = `<div class="wload" style="padding:30px 0"><div class="spin"></div><div class="ro">Opening admin…</div></div>`;
@@ -7602,10 +7616,10 @@ function statRows(){
 const statTimes = n => `<span class="sln num">${n}×</span>`;
 function statRow(e){
   const list = S.statList;
-  if (list === "bands") return `<button type="button" class="slr" data-bandp="${esc(e.name)}">${rowPic(e.name, bandPic(e.name))}<span class="slt"><b>${esc(e.name)}</b><span class="ro">${esc(e.n > 1 ? `First ${parse(e.first.date).y} · last ${fmtDate(e.last.date)}` : [fmtDate(e.last.date), e.last.venue].filter(Boolean).join(" · "))}</span>${e.avg ? skullRow(Math.round(e.avg * 2) / 2) : ""}</span>${statTimes(e.n)}</button>`;
-  if (list === "venues") { const city = e.cities.size === 1 ? [...e.cities][0] : ""; return `<button type="button" class="slr" data-venuep="${esc(e.name)}" data-vcity="${esc(city)}">${rowPic(lineup(e.last)[0] || e.name, coverOf(e.last))}<span class="slt"><b>${esc(e.name)}</b>${city ? `<span class="ro">${esc(city)}</span>` : ""}<span class="ro">${esc(`${e.n > 1 ? "Last: " : ""}${[headline(e.last), fmtDate(e.last.date)].filter(Boolean).join(", ")}`)}</span></span>${statTimes(e.n)}</button>`; }
+  if (list === "bands") return `<button type="button" class="slr" data-bandp="${esc(e.name)}">${rowPic(e.name)}<span class="slt"><b>${esc(e.name)}</b><span class="ro">${esc(e.n > 1 ? `First ${parse(e.first.date).y} · last ${fmtDate(e.last.date)}` : [fmtDate(e.last.date), e.last.venue].filter(Boolean).join(" · "))}</span>${e.avg ? skullRow(Math.round(e.avg * 2) / 2) : ""}</span>${statTimes(e.n)}</button>`;
+  if (list === "venues") { const city = e.cities.size === 1 ? [...e.cities][0] : ""; return `<button type="button" class="slr" data-venuep="${esc(e.name)}" data-vcity="${esc(city)}">${rowPic(lineup(e.last)[0] || e.name, "", coverInfo(e.last))}<span class="slt"><b>${esc(e.name)}</b>${city ? `<span class="ro">${esc(city)}</span>` : ""}<span class="ro">${esc(`${e.n > 1 ? "Last: " : ""}${[headline(e.last), fmtDate(e.last.date)].filter(Boolean).join(", ")}`)}</span></span>${statTimes(e.n)}</button>`; }
   const open = SL.open.has(e.k);
-  return `<div class="slw" data-key="${esc(e.k)}"><button type="button" class="slr" data-slsong="${esc(e.k)}" aria-expanded="${open}">${S.statBand ? "" : rowPic(e.b, bandPic(e.b))}<span class="slt"><b>${esc(e.name)}</b><span class="ro">${S.statBand ? esc(e.n > 1 ? `Last ${fmtDate(e.last.date)}` : [fmtDate(e.last.date), e.last.venue].filter(Boolean).join(" · ")) : esc(e.b)}</span></span>${statTimes(e.n)}</button>
+  return `<div class="slw" data-key="${esc(e.k)}"><button type="button" class="slr" data-slsong="${esc(e.k)}" aria-expanded="${open}">${S.statBand ? "" : rowPic(e.b)}<span class="slt"><b>${esc(e.name)}</b><span class="ro">${S.statBand ? esc(e.n > 1 ? `Last ${fmtDate(e.last.date)}` : [fmtDate(e.last.date), e.last.venue].filter(Boolean).join(" · ")) : esc(e.b)}</span></span>${statTimes(e.n)}</button>
     ${open ? `<div class="sln2">${e.at.map(({ s, from }) => `<button type="button" class="slnight" data-open="${esc(s.id)}"><span>${esc([fmtDate(s.date), s.venue].filter(Boolean).join(" · "))}${from ? `<span class="ro">Setlist from another night on the tour</span>` : ""}</span>${hic("fwd", 16, 2)}</button>`).join("")}${S.statBand ? "" : `<button type="button" class="slnight" data-bandp="${esc(e.b)}"><span>About ${esc(e.b)}</span>${hic("fwd", 16, 2)}</button>`}</div>` : ""}</div>`;
 }
 function statListBody(){
@@ -7623,7 +7637,7 @@ function renderStatList(){
   if (!S.loaded) { $("#view").innerHTML = skel("home"); return; }
   const L = STATL[S.statList], band = S.statList === "songs" ? S.statBand || "" : (S.statBand = ""), from = prevTab(), sort = SL.sort[S.statList];
   $("#view").innerHTML = `<div class="hpage slpage"><div class="hbar"><button type="button" class="backlink" data-slback>${hic("back", 18, 2.2)}${from && from !== "stats" ? "Back" : "Stats"}</button>${band ? `<button type="button" class="hmore" data-slall>All bands' songs</button>` : yearPick()}</div>
-    ${band ? `<div class="slhead">${rowPic(band, bandPic(band), "big")}<h2 class="hh1">${esc(band)} songs you've heard</h2></div>` : `<h2 class="hh1">${L.title}</h2>`}
+    ${band ? `<div class="slhead">${rowPic(band, "big")}<h2 class="hh1">${esc(band)} songs you've heard</h2></div>` : `<h2 class="hh1">${L.title}</h2>`}
     <div class="slbar"><input class="search" id="slq" type="search" placeholder="${band ? "Find a song" : L.find}" aria-label="${band ? "Find a song" : L.find}" value="${esc(SL.q)}" autocomplete="off">
       <select class="slsort" id="slsort" aria-label="Sort">${L.sorts.filter(([k]) => !(band && k === "band")).map(([k, l]) => `<option value="${k}"${sort === k ? " selected" : ""}>${l}</option>`).join("")}</select></div>
     <div id="slist">${statListBody()}</div></div>`;
@@ -7648,4 +7662,4 @@ document.addEventListener("input", e => { if (e.target.id === "slq") { SL.q = e.
 document.addEventListener("change", e => { if (e.target.id === "slsort") { SL.sort[S.statList] = e.target.value; SL.n = 80; drawStatList(); } });
 
 // Used by the lazy chunks (tools/split.js)
-export { $, ADM, ANNOUNCE, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, bandPic, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, dist, distLbl, drawAnnounce, esc, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, parse, personLabel, pid, renderAdmin, renderTab, saveTours, setAnnounce, shortDate, slug, src, strip, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx };
+export { $, ADM, ANNOUNCE, BANDIMG, BANDINFO, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, avatarSource, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, cropAvatar, dist, distLbl, drawAnnounce, esc, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, parse, personLabel, pid, renderAdmin, renderTab, rid, rowPic, saveTours, setAnnounce, shortDate, slug, src, sref, storage, strip, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx, uploadBytes };

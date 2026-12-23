@@ -761,24 +761,24 @@ async function avatarSource(file){
 // Same frame, wide and square-cornered, for the profile background (opts.aspect = width / height).
 function cropAvatar(img, opts){
   opts = opts || {};
-  const aspect = opts.aspect || 1, round = aspect === 1;
+  const aspect = opts.aspect || 1, round = aspect === 1 && !opts.logo; let back = "#0e0b0c";
   return new Promise(resolve => {
     const W = img.width || img.naturalWidth, H = img.height || img.naturalHeight;
     const VW = Math.round(Math.min(round ? 300 : 360, window.innerWidth - 72)), VH = Math.round(VW / aspect);
-    const base = Math.max(VW / W, VH / H), MAXZ = 5;
-    let z = 1, ox = 0, oy = 0;
+    const base = Math.max(VW / W, VH / H), MAXZ = 5, MINZ = opts.logo ? Math.min(VW / W, VH / H) * .86 / base : 1; // a logo can shrink until all of it fits
+    let z = MINZ, ox = 0, oy = 0;
     const root = document.createElement("div"); root.className = "cropmodal";
     root.innerHTML = `<div class="cropbox" role="dialog" aria-modal="true" aria-label="Position your photo"><h3>${opts.title || "Position your photo"}</h3>
       <div class="cropview" style="width:${VW}px;height:${VH}px"><canvas width="${VW * 2}" height="${VH * 2}"></canvas><div class="cropring${round ? "" : " wide"}"></div></div>
-      <label class="cropzoom"><span class="lbl">Zoom</span><input type="range" min="1" max="${MAXZ}" step="0.01" value="1" aria-label="Zoom"></label>
+      <label class="cropzoom"><span class="lbl">Zoom</span><input type="range" min="${MINZ}" max="${MAXZ}" step="0.01" value="${MINZ}" aria-label="Zoom"></label>${opts.logo ? `<div class="seg cropback" role="group" aria-label="Behind the logo"><button type="button" data-cback="#0e0b0c" aria-pressed="true">Dark behind</button><button type="button" data-cback="#ece4d4" aria-pressed="false">Light behind</button></div>` : ""}
       <div class="ro">Drag the photo to move it. Pinch or slide to zoom.</div>
       <div class="cropbtns"><button class="btn ghost" data-cc>Cancel</button><button class="btn red" data-cok>${opts.ok || "Use photo"}</button></div></div>`;
     document.body.appendChild(root);
     const cv = root.querySelector("canvas"), ctx = cv.getContext("2d"), rng = root.querySelector("input[type=range]");
-    const clamp = () => { const s = base * z, hw = W * s / 2, hh = H * s / 2; ox = Math.max(VW / 2 - hw, Math.min(hw - VW / 2, ox)); oy = Math.max(VH / 2 - hh, Math.min(hh - VH / 2, oy)); };
-    const paint = (c, w, h) => { const k = w / VW, s = base * z * k; c.fillStyle = "#000"; c.fillRect(0, 0, w, h); c.imageSmoothingQuality = "high"; c.drawImage(img, w / 2 - W * s / 2 + ox * k, h / 2 - H * s / 2 + oy * k, W * s, H * s); };
+    const clamp = () => { const s = base * z, hw = W * s / 2, hh = H * s / 2; const mx = Math.abs(hw - VW / 2), my = Math.abs(hh - VH / 2); ox = Math.max(-mx, Math.min(mx, ox)); oy = Math.max(-my, Math.min(my, oy)); };
+    const paint = (c, w, h) => { const k = w / VW, s = base * z * k; c.fillStyle = opts.logo ? back : "#000"; c.fillRect(0, 0, w, h); c.imageSmoothingQuality = "high"; c.drawImage(img, w / 2 - W * s / 2 + ox * k, h / 2 - H * s / 2 + oy * k, W * s, H * s); };
     const draw = () => { clamp(); paint(ctx, VW * 2, VH * 2); };
-    const zoomTo = (nz, cx = 0, cy = 0) => { nz = Math.max(1, Math.min(MAXZ, nz)); const r = nz / z; ox = cx + (ox - cx) * r; oy = cy + (oy - cy) * r; z = nz; rng.value = z; draw(); };
+    const zoomTo = (nz, cx = 0, cy = 0) => { nz = Math.max(MINZ, Math.min(MAXZ, nz)); const r = nz / z; ox = cx + (ox - cx) * r; oy = cy + (oy - cy) * r; z = nz; rng.value = z; draw(); };
     const pts = new Map(); let last = null;
     const rel = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left - VW / 2, e.clientY - b.top - VH / 2]; };
     cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, rel(e)); last = null; });
@@ -795,6 +795,7 @@ function cropAvatar(img, opts){
     const done = blob => { document.removeEventListener("keydown", key, true); root.remove(); resolve(blob); };
     const key = e => { if (e.key === "Escape") { e.stopPropagation(); done(null); } };
     document.addEventListener("keydown", key, true);
+    root.querySelectorAll("[data-cback]").forEach(b => b.onclick = () => { back = b.dataset.cback; root.querySelectorAll("[data-cback]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); draw(); });
     root.querySelector("[data-cc]").onclick = () => done(null);
     root.querySelector("[data-cok]").onclick = () => {
       const ow = opts.outW || 400, oh = Math.round(ow / aspect), c = document.createElement("canvas"); c.width = ow; c.height = oh;

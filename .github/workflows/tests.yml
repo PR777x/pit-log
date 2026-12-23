@@ -41,6 +41,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/years.js
+      - name: Band logos and the admin Bands tab
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: node tests/browser/bandart.js
       - name: Crew Family test
         env:
           OUT: ${{ runner.temp }}/shots

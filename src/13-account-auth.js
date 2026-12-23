@@ -162,7 +162,7 @@ function loadFeatures(){
   if (FEAT_OK || !ME) return Promise.resolve(FEAT); if (FEAT_BUSY) return FEAT_BUSY;
   if (!FEAT.admin) try { FEAT.admin = localStorage.getItem("pitlog.adm") === ME.uid; } catch (_) {}
   FEAT_BUSY = (async () => {
-    try { const j = await callAccount("features"); FEAT.setlist = !!j.setlist; FEAT.admin = !!j.admin; FEAT.pulse = j.pulse || null; FEAT_OK = true;
+    try { const j = await callAccount("features"); setArtRev(j.artRev); FEAT.setlist = !!j.setlist; FEAT.admin = !!j.admin; FEAT.pulse = j.pulse || null; FEAT_OK = true;
       try { if (FEAT.admin) localStorage.setItem("pitlog.adm", ME.uid); else localStorage.removeItem("pitlog.adm"); } catch (_) {} }
     catch (_) { if (FEAT.setlist === null) FEAT.setlist = false; if (++FEAT_TRY < 6) setTimeout(loadFeatures, Math.min(60000, 3000 * 2 ** FEAT_TRY)); }
     finally { FEAT_BUSY = null; }

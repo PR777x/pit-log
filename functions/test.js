@@ -26,6 +26,7 @@ function coll(path, filters = [], lim = 1e9){
 }
 const fakeDb = { doc: docRef, collection: p => coll(p),
   collectionGroup: name => ({ get: async () => ({ docs: [...store.keys()].filter(k => k.split("/").slice(-2, -1)[0] === name).map(k => ({ id: k.split("/").pop(), ref: docRef(k), data: () => clone(store.get(k)) })) }) }), batch: () => { const ops = []; return { set: (r, v) => ops.push(() => r.set(v)), delete: r => ops.push(() => r.delete()), commit: async () => { for (const o of ops) await o(); } }; } };
+const FILES = new Map(); // storage paths → metadata
 const fakes = {
   "firebase-functions/v2/firestore": { onDocumentCreated: (o, h) => h, onDocumentUpdated: (o, h) => h, onDocumentWritten: (o, h) => h },
   "firebase-functions/v2/scheduler": { onSchedule: (o, h) => h },
@@ -34,7 +35,7 @@ const fakes = {
   "firebase-functions/v2": { setGlobalOptions: () => {}, logger: { info: () => {}, warn: () => {}, error: (...a) => console.error(...a) } },
   "firebase-admin/app": { initializeApp: () => {} },
   "firebase-admin/messaging": { getMessaging: () => ({ send: async m => { if (m.token === "dead") { const e = new Error("gone"); e.code = "messaging/registration-token-not-registered"; throw e; } PUSHES.push(m); return "id"; } }) },
-  "firebase-admin/storage": { getStorage: () => ({ bucket: () => ({ deleteFiles: async o => { DELETED_PREFIX.push(o.prefix); }, getFiles: async () => [[{ name: "users/adm1/shows/x/photo-a.jpg", metadata: { size: "2000000" } }, { name: "users/adm1/shows/x/video-b.mp4", metadata: { size: "8000000" } }]] }) }) },
+  "firebase-admin/storage": { getStorage: () => ({ bucket: () => ({ file: k => ({ name: k, exists: async () => [FILES.has(k)], copy: async d => { FILES.set(d.name, {}); }, setMetadata: async m => { FILES.set(k, m); }, delete: async () => { FILES.delete(k); } }), deleteFiles: async o => { DELETED_PREFIX.push(o.prefix); }, getFiles: async () => [[{ name: "users/adm1/shows/x/photo-a.jpg", metadata: { size: "2000000" } }, { name: "users/adm1/shows/x/video-b.mp4", metadata: { size: "8000000" } }]] }) }) },
   "firebase-admin/auth": { getAuth: () => ({ getUser: async uid => AUTH[uid] || { email: uid + "@example.com", emailVerified: true },
     generateEmailVerificationLink: async (email, s) => `https://pit-log.firebaseapp.com/__/auth/action?mode=verifyEmail&oobCode=CODE-${encodeURIComponent(email)}&continueUrl=${encodeURIComponent(s.url)}`,
     deleteUser: async uid => { DELETED_USERS.push(uid); },
@@ -793,6 +794,7 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     store.set("users/adm2/shows/a2", { date: past, lineup: ["Wage War"], venue: "Archer Music Hall" });
     store.set(`setlistCache/${past}__${require("./setlists").normKey("Wage War")}`, { setlist: { songs: ["Magnetic", "Low"], url: "https://www.setlist.fm/x" }, at: Date.now() });
     const r = await F.adminOverview();
+    assert.ok(r.bandsAll > 3 && r.noLogo > 0 && r.noLogo <= r.bandsAll, "bands without a logo are counted");
     const a1 = r.people.find(p => p.uid === "adm1"); assert.strictEqual(a1.photos, 1); assert.strictEqual(a1.videos, 1); assert.strictEqual(a1.bytes, 10000000); assert.ok(a1.cost > 0);
     const night = r.setlists.todo.find(n => n.date === past && n.bands[0] === "Wage War"); assert.ok(night, "night queued"); assert.strictEqual(night.copies, 2);
     const g = await F.adminSetlistNight("key", night.id); assert.strictEqual(g.updated, 2); assert.strictEqual(g.songs, 2);
@@ -1084,6 +1086,21 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     // Marked by hand: crew with the same night are told.
     put("users/kB/shows/same", { date: up, lineup: ["Currents"], venue: "Fillmore" }); await F.rebuildShowIndex("kB"); PUSHES.length = 0; const b = store.get("users/kA/shows/s");
     await write("users/kA/shows/s", b, { ...b, cancelled: { status: "cancelled", src: "me", at: 1 } }); assert.deepStrictEqual(PUSHES.map(m => m.token), ["t-kB"]); assert.ok(!store.get("users/kB/shows/same").cancelled, "their own log isn't touched"); }
+
+  // 65. Band pictures: found logos, your uploads, and takedowns that reach every phone. Admin only.
+  { const put = (k, v) => store.set(k, v), LG = require("./logos"); assert.strictEqual(LG.fileBand("Imminence band logo (white).svg"), "imminence"); assert.ok(LG.isFree("CC BY-SA 4.0") && LG.isFree("Public domain") && !LG.isFree("CC BY-NC 2.0") && !LG.isFree("CC BY-ND 4.0") && !LG.isFree(""));
+    put("bandInfo/b3_varials", { at: Date.now(), info: { name: "Varials", image: "https://upload.wikimedia.org/v.jpg", imageSmall: "https://upload.wikimedia.org/vs.jpg", links: {}, logo: { url: "https://upload.wikimedia.org/vl.png", tone: "bone", license: "CC BY 4.0", credit: "J. Doe", page: "https://commons.wikimedia.org/wiki/File:V" } } });
+    F.ADMIN_SHA.push(require("crypto").createHash("sha256").update("adm1@example.com").digest("hex"));
+    const adm = b => call("tok-adm1", b), imgs = async () => (await adm({ action: "bandImages", bands: ["Varials"] })).out; let r = await imgs(); assert.deepStrictEqual(r.logos.Varials, { u: "https://upload.wikimedia.org/vl.png", t: "bone" }); assert.ok(/vs\.jpg/.test(r.imgs.Varials));
+    for (const action of ["adminBands", "adminBandArt"]) assert.strictEqual((await call("tok-pat", { action, band: "Varials", kind: "logo", op: "takedown" })).code, 403, action + " is admin only");
+    FILES.set("users/adm1/bandart-x1.jpg", {}); FILES.set("users/pat/bandart-x2.jpg", {}); const set = x => adm({ action: "adminBandArt", band: "Varials", kind: "logo", op: "set", path: "users/adm1/bandart-x1.jpg", from: "permission", note: "secret: said yes by email", ...x });
+    assert.ok((await set({ from: "" })).out.error, "source needed"); for (const path of ["users/pat/bandart-x2.jpg", "users/adm1/shows/x/photo-a.jpg", "users/adm1/bandart-none.jpg"]) assert.ok((await set({ path })).out.error, path);
+    r = (await set({})).out; assert.ok(r.ok && r.band.logo.src === "upload" && r.band.logoNote, JSON.stringify(r)); assert.ok(!FILES.has("users/adm1/bandart-x1.jpg")); const kept = [...FILES.keys()].filter(k => /^bands\/varials\/logo-/.test(k)); assert.strictEqual(kept.length, 1);
+    r = await imgs(); assert.ok(/firebasestorage/.test(r.logos.Varials.u)); assert.ok(!/secret/.test(JSON.stringify(r) + JSON.stringify(store.get("bandArtPublic/all")) + JSON.stringify((await call("tok-pat", { action: "bandInfo", band: "Varials" })).out)), "the note stays private");
+    const rev = (await adm({ action: "features" })).out.artRev; assert.ok(rev > 0); await new Promise(z => setTimeout(z, 5));
+    r = (await adm({ action: "adminBandArt", band: "Varials", kind: "logo", op: "takedown", why: "label asked" })).out; assert.ok(r.ok && !r.band.logo && r.band.hideLogo && r.band.log[0].why === "label asked"); assert.ok(![...FILES.keys()].some(k => /^bands\/varials\/logo-/.test(k)), "the file is deleted"); assert.ok(!(await imgs()).logos.Varials, "and the found one is hidden too"); assert.ok((await adm({ action: "features" })).out.artRev > rev);
+    await adm({ action: "adminBandArt", band: "Varials", kind: "bg", op: "takedown" }); assert.strictEqual((await imgs()).imgs.Varials, ""); await adm({ action: "adminBandArt", band: "Varials", kind: "logo", op: "auto" }); await adm({ action: "adminBandArt", band: "Varials", kind: "bg", op: "auto" }); r = await imgs(); assert.ok(/vl\.png/.test(r.logos.Varials.u) && /vs\.jpg/.test(r.imgs.Varials), "automatic again");
+    const l = (await adm({ action: "adminBands" })).out.bands; assert.ok(l.length > 5 && l.every((b, i) => !i || l[i - 1].people >= b.people)); }
 
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

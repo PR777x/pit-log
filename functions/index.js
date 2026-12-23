@@ -41,6 +41,7 @@ const SETLISTFM_API_KEY = defineSecret("SETLISTFM_API_KEY");
 const MERCHBABES_SYNC_SECRET = defineSecret("MERCHBABES_SYNC_SECRET");
 const SUPPORT = "support@thepitlog.com";
 const BUCKET = "pit-log.firebasestorage.app";
+const ART = require("./bandart")({ db, FieldValue, bucket: () => getStorage().bucket(BUCKET), bucketName: BUCKET, logger });
 const FROM = "Pit Log <alerts@thepitlog.com>";
 setGlobalOptions({ region: "us-central1", maxInstances: 3 });
 
@@ -82,7 +83,8 @@ async function friendsOf(uid){
    in traffic/{date}; visitor IDs are stored hashed, only to count unique visitors. Nobody else can read it. */
 const ADMIN_EMAIL_SHA = ["756dc8d665670c2e7b9550374dd0faca59ca1638be06ec438737d87fb810eae3"];
 const isAdmin = au => !!(au && au.email && au.emailVerified !== false && ADMIN_EMAIL_SHA.includes(crypto.createHash("sha256").update(String(au.email).trim().toLowerCase()).digest("hex")));
-const SCREENS = new Set(["landing", "home", "shows", "cal", "disc", "disc-bands", "disc-past", "vault", "stats", "crew", "friend", "me", "search", "profile", "band", "inbox", "settings", "showday", "show", "add", "traffic", "admin", "other"]);
+const SCREENS = new Set(["landing", "home", "shows", "cal", "disc", "disc-bands", "disc-past", "vault", "stats", "crew", "friend", "me", "search", "profile", "band", "inbox", "settings", "showday", "show", "add", "traffic", "admin", "other",
+  "recap", "foryou", "crewfeed", "whosin", "likes", "newshows", "tags", "chat", "venue", "first", "moderation", "stats-bands", "stats-venues", "stats-songs"]);
 const clip = (x, n) => String(x || "").replace(/[^\w.\-]/g, "").slice(0, n);
 async function recordHit(body, now = new Date()){
   const day = L.todayET(now), ref = db.doc(`traffic/${day}`), inc = FieldValue.increment;
@@ -796,7 +798,7 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "suggestPeople") return res.json(await suggestPeople(uid));
   if (action === "features") { const k = SETLISTFM_API_KEY.value(), adm = isAdmin(au); let pulse = null;
     if (adm) { await rememberAdmin(uid); try { const d = await db.doc("admin/pulse").get(); if (d.exists) pulse = d.data(); } catch (_) {} }
-    return res.json({ setlist: !!k && k !== "none", admin: adm, ...(pulse ? { pulse } : {}) }); }
+    return res.json({ setlist: !!k && k !== "none", admin: adm, artRev: await ART.rev(), ...(pulse ? { pulse } : {}) }); }
   if (action === "traffic") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await trafficReport()); }
   if (action === "admin") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); await rememberAdmin(uid); return res.json(await adminOverview()); }
   if (action === "adminSetlist") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminSetlistNight(SETLISTFM_API_KEY.value(), String((req.body || {}).id || ""), !!(req.body || {}).recheck)); }
@@ -813,6 +815,9 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
     if (action === "adminSpell") return res.json(await adminSpell(b));
     if (action === "adminHandle") { const k = String(b.key || "").slice(0, 300); if (!/^(dup|spell|err):/.test(k)) return res.json({ error: "bad key" });
       await db.doc("admin/handled").set({ items: { [k]: b.undo ? FieldValue.delete() : Date.now() } }, { merge: true }); return res.json({ ok: true }); } }
+  // Band logos and backgrounds the site owner sets, and takedowns (functions/bandart.js).
+  if (action === "adminBands") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json({ bands: await ART.list(await bandNames()) }); }
+  if (action === "adminBandArt") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); try { return res.json(await ART.change(uid, req.body || {})); } catch (e) { logger.warn("bandArt", e.message); return res.json({ error: e.message || "couldn't save that" }); } }
   if (action === "adminReports") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminReports()); }
   if (action === "adminAct") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminAct(req.body || {}, uid)); }
   if (action === "chatOpen") return res.json(await N.chatOpen(uid, req.body || {}));
@@ -824,26 +829,27 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "bandInfo") {
     const band = String((req.body && req.body.band) || "").trim().slice(0, 80); if (!band) return res.status(400).json({ error: "which band?" });
     const key = "b3_" + A.norm(band).slice(0, 80); if (key.length < 3) return res.json({ found: false, name: band });
-    const ref = db.doc(`bandInfo/${key}`), c = await ref.get();
-    if (c.exists && Date.now() - c.data().at < (c.data().info.found ? 30 : 7) * 864e5) return res.json(c.data().info);
-    try { const info = await A.bandInfo(band); await ref.set({ at: Date.now(), info }); return res.json(info); }
+    const ref = db.doc(`bandInfo/${key}`), [c, art] = await Promise.all([ref.get(), ART.publicMap()]), mine = i => ART.show(i, art[ART.keyOf(band)]);
+    if (c.exists && Date.now() - c.data().at < (c.data().info.found ? 30 : 7) * 864e5) return res.json(mine(c.data().info));
+    try { const info = await A.bandInfo(band); await ref.set({ at: Date.now(), info }); return res.json(mine(info)); }
     catch (e) { logger.warn("bandInfo", e.message); return res.status(502).json({ error: "couldn't look that band up right now" }); }
   }
   // Shows list covers: the headliner's photo for shows with no poster or chosen cover. Cached answers come back at
   // once; a few new bands are looked up per call (the app asks again for the rest).
   if (action === "bandImages") {
     const want = [...new Set((Array.isArray((req.body || {}).bands) ? req.body.bands : []).map(b => String(b || "").trim().slice(0, 80)).filter(Boolean))].slice(0, 120);
-    const out = {}; let looked = 0, pending = 0;
+    const out = {}, logos = {}; let looked = 0, pending = 0; const art = await ART.publicMap();
+    const put = (b, info) => { const s = ART.show(info, art[ART.keyOf(b)]); out[b] = s.imageSmall || s.image || ""; if (s.logo) logos[b] = { u: s.logo.url, t: s.logo.tone || "" }; };
     const refs = want.map(b => db.doc(`bandInfo/b3_${A.norm(b).slice(0, 80)}`)), snaps = refs.length ? await Promise.all(refs.map(r => r.get())) : [];
     for (let i = 0; i < want.length; i++) {
       const c = snaps[i], b = want[i];
-      if (c.exists && Date.now() - c.data().at < (c.data().info.found ? 30 : 7) * 864e5) { out[b] = c.data().info.imageSmall || c.data().info.image || ""; continue; }
+      if (c.exists && Date.now() - c.data().at < (c.data().info.found ? 30 : 7) * 864e5) { put(b, c.data().info); continue; }
       if (looked >= 6) { pending++; continue; }
       looked++;
-      try { const info = await A.bandInfo(b); await refs[i].set({ at: Date.now(), info }); out[b] = info.imageSmall || info.image || ""; }
+      try { const info = await A.bandInfo(b); await refs[i].set({ at: Date.now(), info }); put(b, info); }
       catch (e) { pending++; }
     }
-    return res.json({ imgs: out, pending });
+    return res.json({ imgs: out, logos, pending });
   }
   if (action === "artistLinks") {
     const bands = (Array.isArray(req.body && req.body.bands) ? req.body.bands : []).map(String).filter(Boolean).slice(0, 8);
@@ -1610,6 +1616,11 @@ async function allUserShows(){
   for (const d of all.docs) { const m = /^users\/([^/]+)\/shows\//.exec(d.ref.path || ""); if (!m) continue; (by.get(m[1]) || by.set(m[1], []).get(m[1])).push({ id: d.id, path: d.ref.path, x: d.data() }); }
   return by;
 }
+// Every band in anyone's log: its usual spelling, how many shows and how many people.
+async function bandNames(by){
+  const m = new Map(); for (const [uid, list] of by || await allUserShows()) for (const { x } of list) for (const b of L.lineup(x)) { const k = ART.keyOf(b); if (!k) continue; const e = m.get(k) || { sp: new Map(), shows: 0, people: new Set() }; e.shows++; e.people.add(uid); e.sp.set(b, (e.sp.get(b) || 0) + 1); m.set(k, e); }
+  for (const e of m.values()) e.name = [...e.sp].sort((a, b) => b[1] - a[1])[0][0]; return m;
+}
 // Nights (date + headliner + venue) in the past that nobody's copy has a setlist for. Nights checked and not found
 // on setlist.fm in the last 30 days are listed separately so they don't clog the queue.
 async function setlistQueue(byUser, users){
@@ -1713,6 +1724,7 @@ async function adminOverview(){
   const dupes = (m, kind) => [...m.values()].filter(e => e.spell.size > 1).sort((a, b) => b.shows - a.shows).slice(0, 30).map(e => { const sp = [...e.spell.entries()].sort((a, b) => b[1] - a[1]);
     const key = `spell:${kind}:` + crypto.createHash("sha256").update(sp.map(([x]) => x).sort().join("\u0001")).digest("hex").slice(0, 16);
     return { key, handled: !!handledMap[key], ...(kind === "venue" && e.city ? { city: e.city } : {}), spellings: sp.map(([s, n], i) => ({ s, n, why: i ? why(s, sp[0][0]) : "" })), hits: hitsOut(e.hits) }; });
+  let noLogo = 0, bandsAll = 0; try { const bl = await ART.list(await bandNames(byUser)); bandsAll = bl.length; noLogo = bl.filter(b => !b.logo && !b.hideLogo).length; } catch (e) { logger.warn("admin bands", e.message); }
   const { todo, none } = await setlistQueue(byUser, users);
   // Items marked "handled" on the admin page stay out of the counts (they're still listed, folded away).
   const handled = handledMap;
@@ -1739,6 +1751,7 @@ async function adminOverview(){
     cost: { storage: Math.max(0, totalGb - PRICE.freeGb) * PRICE.gbMonth, download: Math.max(0, totalGb * PRICE.viewsPerMonth - PRICE.freeDownloadGb) * PRICE.gbDownload, listStorage: totalGb * PRICE.gbMonth, listDownload: totalGb * PRICE.viewsPerMonth * PRICE.gbDownload, price: PRICE },
     topBands: top(allBands, 25), topVenues: top(allVenues, 25), topSongs: [...allSongs.values()].sort((a, b) => b.n - a.n || b.people.size - a.people.size).slice(0, 25).map(e => ({ s: e.name, band: e.band, n: e.n, people: e.people.size, hits: hitsOut(e.hits) })),
     bandDupes: dupes(allBands, "band"), venueDupes: dupes(allVenues, "venue"), dupShows,
+    noLogo, bandsAll,
     setlists: { todo: todo.slice(0, 400), todoCount: todo.length, none: none.slice(0, 200), noneCount: none.length },
     health: { appCheck: ac, caps, errors: errOpen.length, errors7: errs7.length, errorGroups,
       catalog: months.exists ? months.data().updated : "", catalogFresh: months.exists && months.data().updated === today,
@@ -1978,7 +1991,7 @@ async function adminExport(){
 }
 module.exports.tourRequest = tourRequest; module.exports.adminTourDeep = adminTourDeep; module.exports.adminTourList = adminTourList; module.exports.adminSpell = adminSpell;
 module.exports.adminMerge = adminMerge; module.exports.adminBroadcast = adminBroadcast; module.exports.adminAnnounce = adminAnnounce; module.exports.dupListings = dupListings;
-module.exports.adminOverview = adminOverview; module.exports.adminSetlistNight = adminSetlistNight; module.exports.adminDaily = adminDaily;
+module.exports.adminOverview = adminOverview; module.exports.ADMIN_SHA = ADMIN_EMAIL_SHA; module.exports.adminSetlistNight = adminSetlistNight; module.exports.adminDaily = adminDaily;
 
 /* ---------- App Check (monitor mode) ----------
    The app sends an App Check token with each request once a site key is set. For now we only count requests with and

@@ -82,6 +82,13 @@ document.addEventListener("click", e => {
   setTrack(name, st === want ? "" : want);
 }, true);
 
+// Whose pictures these are, and how a band gets them changed or taken down.
+function bandCredits(I){
+  const link = (u, l) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${l}</a>` : l, bits = [];
+  if (I && I.logo) bits.push(`Logo: ${esc(I.logo.credit || "")}${I.logo.credit && I.logo.src === "commons" ? ", " : ""}${I.logo.src === "commons" ? link(I.logo.page, "Wikimedia Commons") : ""}`.replace(/: $/, ": added by Pit Log"));
+  if (I && I.image && I.imageCredit !== "your Vault") bits.push(`Photo: ${esc(I.imageCredit || "")}${I.imageCredit ? "" : link(I.wiki, "Wikimedia Commons")}`);
+  return `<div class="bcred ro">${bits.length ? bits.join(". ") + ". " : ""}Band names, logos and photos belong to their owners and are only here to show who's who. Your band or your picture? <a href="terms.html#band-pictures" target="_blank" rel="noopener">Ask us to change it or take it down</a>.</div>`;
+}
 function renderBand(){
   const name = S.band || "", k = normBand(name);
   const has = s => (isUpcoming(s) ? lineup(s) : counted(s)).some(b => normBand(b) === k);
@@ -107,7 +114,7 @@ function renderBand(){
   $("#view").innerHTML = `<div class="bandp">
     <button class="backlink" data-bandback>‹ Back</button>
     <section class="bhero${I && I.image ? " hasimg" : ""}">${I && I.image ? `<div class="bimg"><img src="${esc(I.image)}" alt="${esc(name)}" referrerpolicy="no-referrer" data-alt="${esc(I.imageSmall || "")}" onerror="if(this.dataset.alt&&this.src!==this.dataset.alt){this.src=this.dataset.alt}else{this.closest('.bhero').classList.remove('hasimg');this.parentNode.remove()}"></div>` : ""}
-      <div class="bhead"><h2 class="bname">${esc((I && I.name) || name)}</h2>
+      <div class="bhead">${I && I.logo ? rowPic(name, "big blogo", { u: I.logo.url, logo: true, tone: I.logo.tone || "own" }) : ""}<h2 class="bname">${esc((I && I.name) || name)}</h2>
         <div class="bmeta">${I ? esc([I.origin, I.formed ? (I.ended ? `${I.formed}–${I.ended === "yes" ? "" : I.ended}` : `since ${I.formed}`) : ""].filter(Boolean).join(" · ")) : `<span class="ro">Looking them up…</span>`}</div>
         ${I && I.genres && I.genres.length ? `<div class="tagrow">${I.genres.map(g => `<span class="chip dim">${esc(g)}</span>`).join("")}</div>` : ""}</div></section>
     <div class="tagrow">${link(spotifyUrl(name) && (I && I.links && I.links.spotify || spotifyUrl(name)), "▶ Spotify")}${I && I.links ? link(I.links.site, "Website") + link(I.links.instagram, "Instagram") + link(I.links.bandcamp, "Bandcamp") + link(I.links.youtube, "YouTube") : ""}
@@ -129,6 +136,7 @@ function renderBand(){
     ${FEAT.setlist ? `<section class="sect"><details class="spoil" data-brecent="${esc(name)}" ${RECENT.open.has(k) ? "open" : ""}><summary><span class="fst"><h3>What they've been playing</h3><span class="ro">Hidden in case you'd rather be surprised. Tap to show their latest setlist.</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="brecent">${RECENT.open.has(k) ? recentBody(name) : ""}</div></details>${bandSongsLink(name, seen)}</section>` : bandSongsLink(name, seen)}
     <section class="sect"><h3>Past tours</h3><div class="ro" style="margin-bottom:8px">Find a night you were at, with the full bill and setlists.</div>${FEAT.setlist ? `<button class="btn" data-bandpast>Search past shows</button>` : `<div class="soon"><b>Coming soon:</b> past tours from setlist.fm.</div>`}</section>
     ${touredWith(name, dates)}
+    ${bandCredits(I)}${FEAT.admin ? `<button type="button" class="linkbtn" data-admbandgo="${esc(name)}">Change this band's pictures (admin)</button>` : ""}
   </div>`;
   S.bandDates = dates.slice(0, 8); savedTours(name);
   if (!info) bandInfoFor(name).then(() => { if (S.tab === "band" && normBand(S.band) === k) renderBand(); });

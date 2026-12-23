@@ -1813,3 +1813,23 @@ button.hcm{cursor:pointer}
 .rpic.big{width:92px;height:92px}.rpic.big i{font-size:48px}
 .slhead{display:flex;align-items:center;gap:14px}.slhead .hh1{min-width:0;font-size:36px;overflow-wrap:anywhere}
 .slr:has(.rpic){padding:10px 14px 10px 10px}.slr:has(.rpic)+.sln2 .slnight{padding-left:76px}
+/* Band logos: shown whole, on whichever tile they can be read against */
+.rpic{transition:none}.rpic img.lg{object-fit:contain;object-position:center;padding:5px;box-sizing:border-box}
+.rpic.t-own{background:#0e0b0c}.rpic.t-own img.lg{padding:0}.t-bone{background:#ece4d4!important}.t-void{background:#0e0b0c!important}
+.rpic[class*="t-"]:has(img) i{visibility:hidden}
+.rpic.big img.lg{padding:8px}.rpic.big.t-own img.lg{padding:0}
+.rpic.wide{width:100%;max-width:260px;height:auto;aspect-ratio:3/2}
+.stub.cov.lgc>.cimg{padding:46px 6px 8px;box-sizing:border-box;object-fit:contain}.stub.cov.lgc.t-own>.cimg{padding:0}
+.wimg.lgc img.fg{padding:16px;box-sizing:border-box}.wimg.lgc.t-own img.fg{padding:0}
+.blogo{box-shadow:0 4px 18px rgba(0,0,0,.55)}
+.bcred{margin-top:26px;font-size:13px;line-height:1.5}.bcred a,.admin .abslot .ro a{color:var(--ash)}
+.admseg button[aria-selected="true"]{background:var(--slab);color:var(--bone)}
+.cropback{margin:8px 0;width:100%;flex-wrap:nowrap}.cropback button{flex:1;min-height:44px;white-space:nowrap}
+.abf{margin-bottom:10px}.abq{width:100%;box-sizing:border-box;height:48px;margin-bottom:10px;font-size:16px}
+.admin .slr .chip{flex:none}
+.abedit{padding:14px;border-top:1px solid var(--iron);background:rgba(0,0,0,.22);display:grid;gap:14px}
+.abslots{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+.abslot{display:grid;gap:9px;align-content:start;justify-items:start;min-width:0}.abslot h4{margin:0;font-family:var(--f-label);font-size:17px}
+.abslot .search,.abslot .abfrom{width:100%;max-width:none;box-sizing:border-box;flex:none;min-height:46px;height:auto;font-size:16px;padding:10px 12px}
+.abdown{display:grid;gap:8px;width:100%}.abwarn{color:#e0934f}
+.wimg.lgc:has(img.fg) .wfall{visibility:hidden}.wimg.lgc:not(:has(img.fg)),.stub.cov.lgc.noimg{background:var(--slab)!important}

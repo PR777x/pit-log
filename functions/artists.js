@@ -2,6 +2,7 @@
 // (often including Spotify); if not, its Wikidata entry usually has the Spotify artist ID (P1902).
 // Results (including "not found") are cached in artistLinks/{key} so each band is looked up once a month.
 const UA = "PitLog/1.0 (https://thepitlog.com; support@thepitlog.com)";
+const LG = require("./logos");
 const norm = b => String(b || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
 async function getJSON(url, fetchImpl){
   const r = await fetchImpl(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
@@ -96,11 +97,13 @@ async function bandInfo(name, { fetchImpl = fetch } = {}){
     const a = ((dz && dz.data) || []).find(x => norm(x.name) === norm(name) && x.picture_xl && !/\/artist\/\/|\/images\/artist\/\//.test(x.picture_xl));
     if (a) { out.image = a.picture_xl; out.imageSmall = a.picture_big || a.picture_xl; out.imageCredit = "Deezer"; out.found = true; if (!out.links.deezer && a.link) out.links.deezer = a.link; }
   } catch (_) {}
-  return out;
+  // An openly licensed logo, if there is one (see logos.js).
+  try { out.logo = await LG.findLogo(out.name || name, out.logoFile, fetchImpl); } catch (_) { out.logo = null; }
+  delete out.logoFile; return out;
 }
 async function fillFromEntity(out, e, id, name, fetchImpl){
   {
-    out.found = true; out.name = ((e.labels || {}).en || {}).value || out.name || name; out.wd = id;
+    out.found = true; out.name = ((e.labels || {}).en || {}).value || out.name || name; out.wd = id; out.logoFile = LG.logoFile(e);
     out.formed = yearOf(claim(e, "P571")[0]); const end = yearOf(claim(e, "P576")[0]); if (end) out.ended = end;
     const place = claim(e, "P740").map(v => v.id), country = claim(e, "P495").map(v => v.id), genres = claim(e, "P136").map(v => v.id).slice(0, 6);
     const labels = await wdEntities([...new Set([...place.slice(0, 1), ...country.slice(0, 1), ...genres])], "labels", fetchImpl).catch(() => ({}));

@@ -246,6 +246,7 @@ jobs:
               for (const d of docs) { let logo = null; try { const f = file.get(d.x.info.wd); logo = f && info.get(f); if (logo) a++; else { logo = await again(() => LG.searchLogo(d.x.info.name)); await wait(500); if (logo) b++; }
                   if (logo) { logo = await LG.withTone(logo); lic[logo.license] = (lic[logo.license] || 0) + 1; tone[logo.tone || "own"] = (tone[logo.tone || "own"] || 0) + 1; await wait(250); } else none++;
                   if (!process.env.DRY) await d.ref.update({ "info.logo": logo, logoAt: Date.now() }); } catch (e) { fail++; if (fail < 4) console.log("RESULT err", String(e.message).slice(0, 80)); } }
+              if (!process.env.DRY) await db.doc("bandArtPublic/rev").set({ rev: Date.now() });
               console.log("RESULT bands", docs.length, "on wikidata", wd.length, "| logos: wikidata", a, "commons search", b, "none", none, "failed", fail, JSON.stringify(lic), JSON.stringify(tone)); })().catch(e => { console.error("ERROR " + e.message); process.exit(1); });'
       # Prints upcoming catalog listings for one band (public Ticketmaster data only).
       - name: Catalog band check
