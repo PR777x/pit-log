@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=160";
-const APP_V = "160"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=161";
+const APP_V = "161"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -289,13 +289,13 @@ function renderNext(){
   if (ys.length) $("#yearLabel").textContent = `EST. ${Math.min(...ys)} · ${S.shows.filter(s=>!isUpcoming(s) && !s.cancelled).length} SHOWS DEEP`;
   const el = $("#next");
   const nx = sorted().find(s => !s.cancelled && (isUpcoming(s) || s.date === todayISO));
-  if (!nx) { el.hidden = true; return; }
-  const days = Math.round((parse(nx.date).dt - parse(todayISO).dt) / 86400000);
+  if (!nx || nx.date === todayISO) { el.hidden = true; return; } // tonight has its own card on Home
+  const days = daysTo(nx.date);
   el.hidden = false; el.dataset.nextid = nx.id; el.setAttribute("role", "button"); el.tabIndex = 0; el.setAttribute("aria-label", "Open your next show");
-  el.innerHTML = `<div class="cd num">${days === 0 ? "!" : days}</div>
-    <div><div class="lbl">${days === 0 ? "Tonight" : days === 1 ? "Day until next show" : "Days until next show"}</div>
-    <div class="who">${esc([headline(nx), ...support(nx)].filter(Boolean).join(" · "))}</div>
-    <div class="where">${esc([nx.venue, nx.city].filter(Boolean).join(", ") || "Venue TBD")}${nx.unsure ? " · not locked in" : ""}</div></div>`;
+  el.innerHTML = `<div class="cd num">${days}</div>
+    <div><div class="lbl">${days === 1 ? "Day until next show" : "Days until next show"}</div>
+    <div class="who">${esc(headline(nx))}</div>
+    <div class="where">${esc([dayDate(nx.date), [nx.venue, String(nx.city || "").split(",")[0]].filter(Boolean).join(", ") || "Venue TBD"].join(" · "))}${nx.unsure ? " · not locked in" : ""}</div></div>${hic("fwd", 20, 2)}`;
 }
 
 
@@ -778,12 +778,13 @@ function renderCal(){
 }
 
 function renderTab(){
+  NAV.at = Math.round(window.scrollY); // before the header changes height and moves the page
   updateCrewBadge(); setTimeout(savePlace, 0);
   if (S.tab === "cal") { S.tab = "shows"; S.showView = "cal"; }
   for (const t of ["shows","disc","vault","stats","crew"]) $("#tab-"+t).setAttribute("aria-selected", S.tab===t);
   if (typeof drawSelBar === "function" && S.tab !== "disc") drawSelBar();
   document.body.classList.toggle("tab-home", S.tab === "home"); document.body.dataset.tab = S.tab; // the countdown banner and tagline only show on Home
-  $("#navHome")?.classList.toggle("on", S.tab === "home"); $("#bellBtn")?.classList.toggle("on", S.tab === "inbox");
+  $("#navHome")?.classList.toggle("on", HOME_TABS.has(S.tab)); if (S.tab !== "home") HRATE.id = ""; $("#bellBtn")?.classList.toggle("on", S.tab === "inbox");
   // Keep the current tab in view (measured on the next frame, so drawing the screen isn't held up by a layout).
   requestAnimationFrame(() => { const cur = $("#tab-" + S.tab), sc = $("#tabScroll");
     if (cur && sc) { const l = cur.offsetLeft - sc.offsetLeft, r = l + cur.offsetWidth; if (l < sc.scrollLeft || r > sc.scrollLeft + sc.clientWidth) sc.scrollTo({ left: l - 12, behavior: "smooth" }); } });
@@ -792,10 +793,10 @@ function renderTab(){
   trackScreen(S.tab === "disc" && S.disc && S.disc.view && S.disc.view !== "up" ? "disc-" + S.disc.view : S.tab === "crew" && S.crewSel ? "friend" : S.tab);
   if (S.tab === "band") renderBand();
   else if (S.tab === "venue") renderVenue();
-  else if (S.tab === "home") renderHome();
+  else if (HOME_TABS.has(S.tab)) HOME_DRAW[S.tab]();
   else if (S.tab === "chat") renderChat();
   else if (S.tab === "first") renderFirst();
-  else if (S.tab === "disc") renderDiscover();
+  else if (S.tab === "disc") { renderDiscover(); if (!S.home) setTimeout(askArea, 900); }
   else if (S.tab === "search") renderSearch(); else if (S.tab === "me") renderMe(); else if (S.tab === "settings") { renderSettings(); if (!FEAT_OK) loadFeatures(); } else if (S.tab === "inbox") renderInbox(); else if (S.tab === "traffic") renderTraffic(); else if (S.tab === "moderation") renderModeration(); else if (S.tab === "admin") renderAdmin(); else if (S.tab === "showday") renderShowDay(); else if (S.tab === "crew") renderCrew(); else if (S.tab === "shows") renderShows(); else if (S.tab === "cal") renderCal(); else if (S.tab === "vault") renderVault(); else renderStats();
 }
 function render(){ renderNext(); renderTab(); if (S.open) renderSheet(); }
@@ -803,7 +804,7 @@ function render(){ renderNext(); renderTab(); if (S.open) renderSheet(); }
 /* ---------- Phone back button ----------
    Every screen change and every overlay (show, photo viewer, pop-up) gets a history entry, so Android's back
    button (and swipe-back) steps back one layer at a time instead of leaving the app. */
-const NAV = { ov: 0, skip: 0, pend: [], stack: [], cur: null, popping: false };
+const NAV = { ov: 0, skip: 0, pend: [], stack: [], cur: null, popping: false, y: {}, at: 0 } /* y: how far down each screen was when you left it */;
 const overlayCount = () => ["#lbRoot", "#sheetRoot", "#modalRoot"].filter(sel => { const el = $(sel); return el && el.innerHTML.trim(); }).length + document.querySelectorAll("body > .sharemodal, body > .cropmodal").length;
 function navPush(kind){ if (NAV.skip) { NAV.pend.push(kind); return; } try { history.pushState({ pl: kind }, ""); } catch (_) {} }
 function navSync(){
@@ -814,8 +815,8 @@ function navSync(){
 }
 function navScreen(){
   navSync();
-  const key = JSON.stringify([S.tab, S.tab === "band" ? S.band || "" : S.tab === "chat" ? S.chatId || "" : S.tab === "venue" ? (S.venue || {}).name || "" : "", S.tab === "crew" ? S.crewSel || "" : "", S.tab === "settings" ? S.setSec || "" : ""]);
-  if (NAV.cur && key !== NAV.cur && !NAV.popping) { NAV.stack.push(NAV.cur); if (NAV.stack.length > 40) NAV.stack.shift(); navPush("scr"); }
+  const key = JSON.stringify([S.tab, S.tab === "band" ? S.band || "" : S.tab === "chat" ? S.chatId || "" : S.tab === "whosin" ? S.planId || "" : S.tab === "venue" ? (S.venue || {}).name || "" : "", S.tab === "crew" ? S.crewSel || "" : "", S.tab === "settings" ? S.setSec || "" : ""]);
+  if (NAV.cur && key !== NAV.cur && !NAV.popping) { NAV.y[NAV.cur] = NAV.at; NAV.stack.push(NAV.cur); if (NAV.stack.length > 40) NAV.stack.shift(); navPush("scr"); }
   NAV.cur = key;
 }
 function closeTopOverlay(){
@@ -830,7 +831,7 @@ window.addEventListener("popstate", () => {
   NAV.popping = true;
   try {
     if (overlayCount()) { closeTopOverlay(); NAV.ov = overlayCount(); }
-    else if (NAV.stack.length) { const prev = JSON.parse(NAV.stack.pop()); S.tab = prev[0]; if (prev[1]) { if (prev[0] === "chat") S.chatId = prev[1]; else S.band = prev[1]; } S.crewSel = prev[2] || null; S.setSec = prev[3] || ""; NAV.cur = JSON.stringify(prev); renderTab(); window.scrollTo(0, 0); }
+    else if (NAV.stack.length) { const prev = JSON.parse(NAV.stack.pop()); S.tab = prev[0]; if (prev[1]) { if (prev[0] === "chat") S.chatId = prev[1]; else if (prev[0] === "whosin") S.planId = prev[1]; else S.band = prev[1]; } S.crewSel = prev[2] || null; S.setSec = prev[3] || ""; NAV.cur = JSON.stringify(prev); renderTab(); window.scrollTo(0, HOME_TABS.has(S.tab) ? NAV.y[NAV.cur] || 0 : 0); } // Home and the pages behind it reopen where you left them
   } catch (e) { console.error("back", e); }
   NAV.popping = false;
 });
@@ -1875,13 +1876,11 @@ document.addEventListener("click", e => {
   else if (t.id === "homeBtn" || t.id === "navHome") { S.tab = "home"; S.search.profile = null; renderTab(); window.scrollTo({ top: 0, behavior: "smooth" }); }
   else if (t.dataset.gotab) { S.tab = t.dataset.gotab; renderTab(); scrollToContent(); }
   else if (t.dataset.rateopen) { openSheet(t.dataset.rateopen); S.editing = true; renderSheet(true); }
-  else if (t.hasAttribute("data-recap")) { S.recapOpen = !S.recapOpen; try { localStorage.setItem("pitlog.recapOpen", S.recapOpen ? "1" : ""); } catch (_) {} renderHome(); }
-  else if (t.dataset.feedsort) { S.feedSort = t.dataset.feedsort; S.feedN = 15; try { localStorage.setItem("pitlog.feedSort", S.feedSort); } catch (_) {} renderHome(); }
   else if (t.dataset.like) toggleLike(t.dataset.like);
-  else if (t.dataset.fcmt) { const k = t.dataset.fcmt; FEED_OPEN.has(k) ? FEED_OPEN.delete(k) : FEED_OPEN.add(k); renderHome(); loadSocial(k, true).then(() => paintSocial(k)); setTimeout(() => { const i = document.querySelector(`[data-fin="${CSS.escape(k)}"]`); if (i && FEED_OPEN.has(k)) i.focus(); }, 60); }
+  else if (t.dataset.fcmt) { const k = t.dataset.fcmt; FEED_OPEN.has(k) ? FEED_OPEN.delete(k) : FEED_OPEN.add(k); redrawHome(); loadSocial(k, true).then(() => paintSocial(k)); setTimeout(() => { const i = document.querySelector(`[data-fin="${CSS.escape(k)}"]`); if (i && FEED_OPEN.has(k)) i.focus(); }, 60); }
   else if (t.dataset.fpost) postComment2(t.dataset.fpost, document.querySelector(`[data-fin="${CSS.escape(t.dataset.fpost)}"]`));
   else if (t.dataset.cdel2) { const i = t.dataset.cdel2.lastIndexOf("|"); deleteComment2(t.dataset.cdel2.slice(0, i), t.dataset.cdel2.slice(i + 1)); }
-  else if (t.hasAttribute("data-feedmore")) { S.feedN = (S.feedN || 15) + 15; renderHome(); }
+  else if (t.hasAttribute("data-feedmore")) { S.feedN = (S.feedN || 15) + 15; redrawHome(); }
   else if (t.dataset.feedadd) { const [u, id] = splitKey(t.dataset.feedadd); const f = FR[u], sh = f && (f.shows || []).find(x => x.id === id); if (sh) openSheetFrom(sh); }
   else if (t.dataset.sview) { if (t.dataset.sview !== "cal") { S.lview = t.dataset.sview; try { localStorage.setItem("pitlog.lview", S.lview); } catch (_) {} } S.showView = t.dataset.sview === "cal" ? "cal" : "list"; try { localStorage.setItem("pitlog.showView", S.showView); } catch (_) {} renderShows(); window.scrollTo(0, 0); }
   else if (t.dataset.year) { S.year = t.dataset.year; renderTab(); }
@@ -1925,7 +1924,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-signout2")) { try { localStorage.removeItem(profKey(ME.uid)); } catch (_) {} signOut(auth); }
   else if (t.hasAttribute("data-whatsnew2")) showWhatsNew(true);
   else if (t.hasAttribute("data-homearea2")) homeAreaModal();
-  else if (t.dataset.pymkadd) { sendRequest(t.dataset.pymkadd).then(() => { const b = $("#pymk"); if (b) b.innerHTML = pymkBlock(); }); }
+  else if (t.dataset.pymkadd) { sendRequest(t.dataset.pymkadd).then(() => { const b = $("#pymk"); if (b) b.innerHTML = pymkBlock(); redrawHome(); }); }
   else if (t.dataset.pymkx) pymkHide(t.dataset.pymkx);
   else if (t.dataset.tipx) tipHide(t.dataset.tipx);
   else if (t.hasAttribute("data-install")) { const ev = INSTALL_EVT; if (ev) { ev.prompt(); ev.userChoice.then(c => { INSTALL_EVT = null; if (c && c.outcome === "accepted") tipHide("install"); else tipRerender(); }).catch(() => {}); } }
@@ -1940,10 +1939,9 @@ document.addEventListener("click", e => {
   else if (t.dataset.vopen) { openSheet(t.dataset.vopen); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); }
   else if (t.hasAttribute("data-backfill")) startBackfill();
   else if (t.dataset.wrapy) openWrapped(t.dataset.wrapy);
-  else if (t.dataset.wrapgone) { try { localStorage.setItem("pitlog.wrapGone", t.dataset.wrapgone); } catch (_) {} renderHome(); }
   else if (t.hasAttribute("data-newshow")) { $("#modalRoot").innerHTML = ""; openSheet("__new"); }
   else if (t.hasAttribute("data-bfimport")) { $("#modalRoot").innerHTML = ""; S.tab = "settings"; S.setSec = "data"; renderTab(); window.scrollTo(0, 0); setTimeout(() => { const i = $("#slUser"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 80); }
-  else if (t.hasAttribute("data-gsall")) { S.gsAll = !S.gsAll; renderHome(); }
+  else if (t.hasAttribute("data-gsall")) { S.gsAll = !S.gsAll; redrawHome(); }
   else if (t.hasAttribute("data-myprofile") && S.tab === "search") { S.search.profile = null; S.search.pub = null; S.pubView = "public"; S.tab = "me"; renderTab(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-myprofile2")) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-crewtoggle")) { S.crewOn = !S.crewOn; /* crew shows use the short index; a show loads in full when opened */ try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} renderTab(); }
@@ -2270,7 +2268,8 @@ function rerenderSoft(){ updateCrewBadge(); if (SOFT_T) return; SOFT_T = setTime
 function rerenderSoftNow(){ SOFT_T = 0; if (S.tab === "search") return; if (S.open || LB || $("#modalRoot").innerHTML) return; if (S.tab !== "vault") { if (MORPH_TABS.has(S.tab)) patchRender(renderTab); else renderTab(); } }
 // Tabs whose background redraws are patched in place (see patchRender). Others still rebuild: their screens set
 // things up on specific elements after drawing (maps, croppers, charts).
-const MORPH_TABS = new Set(["home", "shows", "crew", "me", "disc"]);
+const HOME_TABS0 = ["home", "recap", "foryou", "crewfeed", "whosin", "likes", "newshows", "tags"];
+const MORPH_TABS = new Set([...HOME_TABS0, "shows", "crew", "me", "disc"]);
 
 async function sendRequest(raw){
   const h = String(raw||"").trim().replace(/^@/, "").toLowerCase();
@@ -2687,67 +2686,8 @@ $("#navR")?.addEventListener("click", () => { const sc = $("#tabScroll"); sc.scr
   prev.disabled = true;
 })();
 
-/* ---------- Home: a quick recap of every tab (tap the Pit Log logo) ---------- */
-function renderHome(){
-  if (!S.loaded) { $("#view").innerHTML = `<div class="home">${S.loaded || S.slow || S.error ? statusBlock() : skel("home")}</div>`; return; }
-  const all = sorted(), past = all.filter(countsAsShow), up = all.filter(s => isUpcoming(s) || s.date === todayISO);
-  const yr = String(parse(todayISO).y), thisYear = past.filter(s => (s.date || "").startsWith(yr));
-  const days = s => Math.round((parse(s.date).dt - parse(todayISO).dt) / 864e5);
-  const nx = up.find(s => !s.cancelled), last = past[past.length - 1];
-  const skulls = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
-  const card = (tab, title, body, cta) => `<button type="button" class="hcard" data-gotab="${tab}"><div class="hct"><h3>${title}</h3><span class="hgo">${cta} ›</span></div>${body}</button>`;
-  const big = (n, l) => `<div class="hnum"><b class="num">${n}</b><span>${l}</span></div>`;
-  // Shows
-  const shows = card("shows", "Shows",
-    (nx ? `<div class="hnext"><div class="hcd num">${days(nx) === 0 ? "!" : days(nx)}</div><div><div class="lbl">${days(nx) === 0 ? "Tonight" : days(nx) === 1 ? "Tomorrow" : "Days to next show"}</div><div class="hh">${esc(headline(nx))}</div><div class="ro">${esc([nx.venue, nx.city].filter(Boolean).join(" · "))}</div></div></div>` : `<div class="ro">Nothing on the calendar. Discover has what's coming.</div>`) +
-    `<div class="hrow">${big(up.length, "coming up")}${big(thisYear.length, "seen in " + yr)}${big(past.length, "all time")}</div>` +
-    (last ? `<div class="hlast"><span class="lbl">Last show</span> <b>${esc(headline(last))}</b> <span class="ro">${esc(fmtDate(last.date))}</span> ${skulls(Number(last.rating) || 0)}</div>` : ""), "All shows");
-  // Discover (filled in after the catalog loads)
-  const disc = card("disc", "Discover", `<div id="hdisc" data-async><div class="ro">Checking new tour dates…</div></div>`, "Find shows");
-  // Stats (this year, falling back to all time)
-  const base = thisYear.length ? thisYear : past, lbl = thisYear.length ? yr : "all time";
-  const bands = counts(base.flatMap(counted)), venues = counts(base.map(s => s.venue || "")).filter(v => v.name);
-  const rated = base.filter(s => Number(s.rating) > 0), avg = rated.length ? (rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length).toFixed(1) : "–";
-  const stats = card("stats", "Stats",
-    `<div class="hrow">${big(bands.length, "bands · " + lbl)}${big(venues.length, "venues")}${big(avg, "avg skulls")}</div>` +
-    (bands[0] ? `<div class="ro">Most seen: <b class="bone">${esc(bands[0].name)}</b>${bands[0].n > 1 ? ` (${bands[0].n}×)` : ""}${venues[0] ? ` · Home turf: <b class="bone">${esc(venues[0].name)}</b>` : ""}</div>` : `<div class="ro">Log a show to start the numbers.</div>`), "All stats");
-  // Vault
-  const media = []; for (const sh of [...past].reverse()) { if (sh.poster) media.push(pid(sh.poster)); for (const m of [...items(sh, "photos"), ...items(sh, "merch")]) if (m.type !== "video") media.push(m.thumb || m.url || m.id); }
-  const vcount = past.reduce((n, sh) => n + (sh.poster ? 1 : 0) + items(sh, "photos").length + items(sh, "merch").length, 0);
-  const vault = card("vault", "Vault",
-    (media.length ? `<div class="hthumbs">${media.slice(0, 4).map(u => `<img src="${esc(src(u))}" alt="" loading="lazy" onerror="this.remove()">`).join("")}</div>` : "") +
-    `<div class="ro">${vcount ? `${vcount} poster${vcount === 1 ? "" : "s"}, photos and merch saved` : "No photos yet. Add posters, photos and merch to any show."}</div>`, "Open vault");
-  // Crew
-  const crew = friendList(), pending = REQ.in.filter(r => r.status === "pending").length + crew.filter(f => f.famState === "pending" && f.famBy && f.famBy !== ME.uid).length + tagInbox().length;
-  const together = up.map(s => ({ s, fr: togetherWith(s) })).filter(x => x.fr.length).slice(0, 2);
-  const recent = crew.flatMap(f => (f.shows || []).filter(sh => !isUpcoming(sh) && days(sh) >= -30).map(sh => ({ sh, f }))).sort((a, b) => b.sh.date.localeCompare(a.sh.date)).slice(0, 3);
-  const crewCard = card("crew", "Crew",
-    (pending ? `<div class="hpend"><b>${pending}</b> waiting on you: requests, invites or tags</div>` : "") +
-    `<div class="hrow">${big(crew.length, "in your crew")}${big(up.filter(s => togetherWith(s).length).length, "shows together")}</div>` +
-    together.map(x => `<div class="ro">With ${x.fr.map(f => "@" + esc(f.handle)).join(", ")} at <b class="bone">${esc(headline(x.s))}</b>, ${esc(fmtDate(x.s.date))}</div>`).join("") +
-    (recent.length ? `<div class="lbl" style="margin-top:6px">Lately</div>` + recent.map(x => `<div class="ro">@${esc(x.f.handle)} saw <b class="bone">${esc(headline(x.sh))}</b></div>`).join("") : (crew.length ? "" : `<div class="ro">Add friends by username to see their shows.</div>`)), "Open crew");
-  const hi = new Date().getHours();
-  const hello = hi < 12 ? "Morning" : hi < 18 ? "Afternoon" : "Evening";
-  const kpi = (n, l, tab) => `<button type="button" class="kpi" data-gotab="${tab}"><b class="num">${n}</b><span>${l}</span></button>`;
-  const kpis = `<div class="kpis">${kpi(up.length, "coming up", "shows")}${kpi(thisYear.length, "seen in " + yr, "shows")}${kpi(counts(thisYear.flatMap(lineup)).length, "bands in " + yr, "stats")}${pending ? kpi(pending, "waiting on you", "inbox") : kpi(crew.length, "in your crew", "crew")}</div>`;
-  const open = !!S.recapOpen;
-  $("#view").innerHTML = `<div class="home"><p class="kick">${hello}, ${esc((PROFILE.name || PROFILE.handle || "").split(" ")[0])}</p>
-    ${showDayCta()}${extraHome()}${chatsBlock(true)}${festNudge()}${wrappedCard()}${top5Home()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
-    <div class="rechead"><h2 class="hh2">Your recap</h2><button class="btn ghost sm" data-recap aria-expanded="${open}">${open ? "Hide details ▴" : "Details ▾"}</button></div>
-    ${kpis}
-    ${open ? `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>` : ""}
-    ${(() => { const late = S.shows.filter(x => !isUpcoming(x) && !x.cancelled && x.date && x.date <= todayISO && !(Number(x.rating) > 0) && (parse(todayISO).dt - parse(x.date).dt) / 864e5 <= 7).sort((a, b) => b.date.localeCompare(a.date));
-      return late.length ? `<div class="nudges home">${late.slice(0, 3).map(x => `<div class="nudge"><span><b>Rate ${esc(headline(x))}</b> · ${esc(fmtDate(x.date))}</span><button class="btn red sm" data-rateopen="${esc(x.id)}">Rate it</button></div>`).join("")}</div>` : ""; })()}
-    ${feedBlock()}</div>`;
-  if (open) fillHomeDiscover();
-  document.querySelectorAll(".fsoc[data-soc]").forEach(el => { const k = el.dataset.soc; if (!SOC.get(k)) loadSocial(k).then(() => paintSocial(k)); });
-}
 /* ---------- Show day mode: everything for tonight on one screen ---------- */
 const showsToday = () => S.shows.filter(x => !x.cancelled).filter(x => x.date === todayISO || (x.endDate && x.date <= todayISO && x.endDate >= todayISO)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
-function showDayCta(){
-  const t = showsToday()[0]; if (!t) return "";
-  return `<button class="sdcta" data-showday="${esc(t.id)}"><span class="sdk">🤘 It's show day</span><b>${esc(headline(t))}</b><span class="ro">${esc([t.venue, t.city].filter(Boolean).join(" · "))}</span><span class="sdgo">Open show day mode ›</span></button>`;
-}
 function catalogFor(x){
   const vk = venueKey(x.venue), lk = normBand(lineup(x)[0]);
   return discRows("").find(r => r.d === x.date && (venueKey(r.v) === vk || (r.l || []).some(b => normBand(b) === lk))) || null;
@@ -2755,7 +2695,7 @@ function catalogFor(x){
 const SD_LOADED = new Set();
 function renderShowDay(){
   const list = showsToday(), x = list.find(y => y.id === S.showDayId) || list[0];
-  if (!x) { $("#view").innerHTML = `<div class="crew"><button class="backlink" data-gotab="home">‹ Home</button><div class="empty"><h3>No show today</h3><div>Show day mode opens on the day of a show in your log.</div></div></div>`; return; }
+  if (!x) { $("#view").innerHTML = `<div class="crew"><button class="backlink" data-hback>‹ Home</button><div class="empty"><h3>No show today</h3><div>Show day mode opens on the day of a show in your log.</div></div></div>`; return; }
   S.showDayId = x.id;
   const cat = catalogFor(x), time = x.time || (cat && cat.h) || "", url = webUrl(x.ticketUrl) || (cat && cat.u) || "";
   if (!cat && !SD_LOADED.has(x.date)) { SD_LOADED.add(x.date); loadDiscover("").then(() => { if (S.tab === "showday" && catalogFor(x)) renderShowDay(); }); }
@@ -2809,19 +2749,9 @@ function showDayClick(t){
   return false;
 }
 document.addEventListener("change", e => { if (e.target.id === "sdHigh" && S.tab === "showday") sdSave({ highlight: e.target.value.trim() }, true); });
-/* ---------- Festivals waiting for "who did you see" (Home) ---------- */
-function festNudge(){
-  const p = S.shows.filter(s => festPending(s) && s.date >= L_addDaysISO(todayISO, -180)).sort((a, b) => b.date.localeCompare(a.date))[0]; if (!p) return "";
-  return `<button class="sdcta fnudge" data-open="${esc(p.id)}"><span class="sdk">Finish your festival</span><b>${esc(headline(p))}</b><span class="ro">Tick the bands you saw so it counts in your stats ›</span></button>`;
-}
 const L_addDaysISO = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 /* ---------- Year in review on Home: December through mid-January, for the year with shows in it ---------- */
 function wrapYear(){ const p = parse(todayISO); return p.m === 12 ? p.y : p.m === 1 && p.d <= 15 ? p.y - 1 : 0; }
-function wrappedCard(){
-  const y = wrapYear(); if (!y) return ""; let gone = false; try { gone = localStorage.getItem("pitlog.wrapGone") === String(y); } catch (_) {}
-  const n = S.shows.filter(s => !isUpcoming(s) && (s.date || "").startsWith(String(y))).length; if (gone || !n) return "";
-  return `<section class="wraphome"><button class="wrapbtn" data-wrapy="${y}"><span class="lbl">Your ${y}</span><b>Year in review</b><span>${n} show${n > 1 ? "s" : ""}. Top bands, your pit crew and the best night, as cards to share ›</span></button><button class="linkbtn" data-wrapgone="${y}">Hide</button></section>`;
-}
 /* ---------- First shows: one by hand, or a backfill of many past nights at once ---------- */
 function firstShowChoice(){
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Log your shows"><div class="mbox fsc">
@@ -2868,7 +2798,7 @@ function startChecklist(){
     <div class="gslist">${shown.map(([k, t, sub, ok]) => `<button class="gsi${ok ? " ok" : ""}${k === next[0] ? " nx" : ""}" data-gs="${k}" ${ok ? "disabled" : ""}><span class="gsck" aria-hidden="true">${ok ? "✓" : ""}</span><span><b>${esc(t)}</b>${ok ? "" : `<span class="ro">${esc(sub)}</span>`}</span>${ok ? "" : `<span class="chev" aria-hidden="true">›</span>`}</button>`).join("")}</div>
     ${more > 0 || S.gsAll ? `<button type="button" class="linkbtn gsmore" data-gsall>${S.gsAll ? "Show less" : `See all ${st.length} steps`}</button>` : ""}</section>`;
 }
-async function gsHide(){ PROFILE.gsHidden = true; cacheProfile(); renderHome(); toastUndo("Checklist hidden", async () => { PROFILE.gsHidden = false; cacheProfile(); renderHome(); await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: false }); });
+async function gsHide(){ PROFILE.gsHidden = true; cacheProfile(); redrawHome(); toastUndo("Checklist hidden", async () => { PROFILE.gsHidden = false; cacheProfile(); redrawHome(); await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: false }); });
   try { await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: true }); } catch (_) {} }
 function gsGo(k){
   if (k === "show") firstShowChoice();
@@ -2878,7 +2808,7 @@ function gsGo(k){
   else if (k === "bucket") { S.tab = "me"; renderTab(); setTimeout(() => { const i = $("#bk-in"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 60); }
   else if (k === "area") homeAreaModal();
   else if (k === "install") { if (INSTALL_EVT && !PHONE_UA.inApp) { const ev = INSTALL_EVT; ev.prompt(); ev.userChoice.then(c => { INSTALL_EVT = null; tipRerender(); }).catch(() => {}); return; }
-    S.showInstall = true; renderHome(); setTimeout(() => { const c = $("#homeInstall"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60); }
+    S.showInstall = true; if (S.tab !== "foryou") openHome("foryou"); else redrawHome(); setTimeout(() => { const c = $("#homeInstall"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60); }
   else if (k === "push") { S.tab = "settings"; S.setSec = "push"; renderTab(); window.scrollTo(0, 0); }
 }
 
@@ -3014,7 +2944,7 @@ async function setTrack(name, next, quiet){
 function refreshTrack(name){
   const k = normBand(name);
   document.querySelectorAll(".track[data-tband]").forEach(el => { if (normBand(el.dataset.tband) !== k) return; const w = document.createElement("span"); w.innerHTML = trackBtns(el.dataset.tband, el.dataset.tv); el.replaceWith(w.firstElementChild); });
-  if (S.tab === "me") renderMe(); else if (S.tab === "home") renderHome(); else if (S.tab === "band" && normBand(S.band) === k) renderBand();
+  if (S.tab === "me") renderMe(); else if (HOME_TABS.has(S.tab)) redrawHome(); else if (S.tab === "band" && normBand(S.band) === k) renderBand();
 }
 document.addEventListener("click", e => {
   const b = e.target.closest && e.target.closest("[data-trk]"); if (!b) return; const box = b.closest(".track"); if (!box) return;
@@ -3243,12 +3173,9 @@ function feedVerb(x, plural){
   return parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
 }
 const FEED_OPEN = new Set();
-function feedBlock(){
-  const fl = friendList();
-  if (!fl.length) return `<section class="feed"><h2 class="hh2 fh">Crew feed</h2><div class="empty"><h3>No crew yet</h3><div>Add friends on the Crew tab and the shows they log show up here.</div></div></section>`;
-  const all = feedItems(), n = S.feedN || 15, list = all.slice(0, n);
-  const skull = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
-  const rows = list.map(item => { if (item.top5) return top5FeedRow(item); const { s, f, who, at } = item;
+// One line of the crew feed (Home shows the newest two; the Your crew page has them all).
+function feedRow(item){
+  if (item.top5) return top5FeedRow(item); const { s, f, who, at } = item, skull = skullRow;
     const up = isUpcoming(s) || s.date === todayISO, mine = sameAny(s, S.shows);
     const tagged = Array.isArray(s.taggedUids) && ME && s.taggedUids.includes(ME.uid);
     const names = who.map(w => esc(personLabel(w.uid, "@" + w.handle)));
@@ -3273,15 +3200,10 @@ function feedBlock(){
         return `<div class="fsoc" data-soc="${esc(key)}">${hornsBtn(key, c)}<button class="fcm${open ? " on" : ""}" data-fcmt="${esc(key)}" aria-expanded="${open}"><span>💬</span><b>${c && c.comments.length || ""}</b></button><span class="likers ro">${c && c.likes.length ? "🤘 " + esc(likeNames(c)) : ""}</span></div>
         ${open ? `<div class="fthread" data-thread="${esc(key)}"><div class="cmlist">${c ? commentHTML(key, c) : `<div class="ro">Loading…</div>`}</div><div class="cform"><input class="fin" data-fin="${esc(key)}" maxlength="500" placeholder="Say something…" aria-label="Write a comment"><button class="btn red" data-fpost="${esc(key)}">Post</button></div></div>` : ""}`; })()}
     </article>`;
-  }).join("");
-  return `<section class="feed"><div class="fhead"><h2 class="hh2 fh">Crew feed</h2>
-      <label class="feedsort"><span class="vhid">Sort the feed</span><select data-feedsortsel aria-label="Sort the feed">${FEED_SORTS.map(([k, l]) => `<option value="${k}"${(S.feedSort || "recent") === k ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
-    ${list.length ? `<div class="flist">${rows}</div>` : `<div class="ro">Nothing new from your crew yet. Shows they add will land here.</div>`}
-    ${all.length > n ? `<button class="btn ghost dmore" data-feedmore>Show more</button>` : ""}</section>`;
 }
 async function fillHomeDiscover(){
   await loadDiscover(S.home ? "near" : "");
-  const box = $("#hdisc"); if (!box || S.tab !== "home") return;
+  const box = $("#hdisc"); if (!box || S.tab !== "recap") return;
   if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="ro">Tour dates load every day.</div>`; return; }
   const keep = S.disc; S.disc = { ...keep, mode: "foryou", q: "", st: S.home ? "near" : "", g: "", minDates: 1, sameTour: false, showHidden: false, sort: "soon" };
   let res; try { res = buildGroups(); } finally { S.disc = keep; }
@@ -3437,7 +3359,7 @@ function venueClick(t){
   return false;
 }
 
-document.addEventListener("change", e => { if (!e.target.matches || !e.target.matches("select[data-feedsortsel]")) return; S.feedSort = e.target.value; S.feedN = 15; try { localStorage.setItem("pitlog.feedSort", S.feedSort); } catch (_) {} renderHome(); });
+document.addEventListener("change", e => { if (!e.target.matches || !e.target.matches("select[data-feedsortsel]")) return; S.feedSort = e.target.value; S.feedN = 15; try { localStorage.setItem("pitlog.feedSort", S.feedSort); } catch (_) {} redrawHome(); });
 /* ---------- Discover: upcoming tours from the daily catalog ----------
    Dates are grouped into one card per tour (by headliner; co-headliners in either order count as one).
    A card is flagged when the tour plays a venue you've been to; expanding it lists the dates with
@@ -3449,7 +3371,7 @@ const DMODES = [["all", "All bands"], ["foryou", "For you"], ["mine", "My bands"
 try {
   const m = localStorage.getItem("pitlog.discMode"); if (DMODES.some(x => x[0] === m)) S.disc.mode = m;
   if (localStorage.getItem("pitlog.discView") === "past") S.disc.view = "past";
-  S.recapOpen = localStorage.getItem("pitlog.recapOpen") === "1"; S.feedSort = (v => ({ date: "dateDesc", added: "recent" })[v] || (["recent", "relevant", "dateDesc", "dateAsc"].includes(v) ? v : "recent"))(localStorage.getItem("pitlog.feedSort"));
+  S.feedSort = (v => ({ date: "dateDesc", added: "recent" })[v] || (["recent", "relevant", "dateDesc", "dateAsc"].includes(v) ? v : "recent"))(localStorage.getItem("pitlog.feedSort"));
   const md = Number(localStorage.getItem("pitlog.discMin")); if (md > 1) S.disc.minDates = md;
   const so = localStorage.getItem("pitlog.discSort"); if (so) S.disc.sort = so;
   S.disc.sameTour = localStorage.getItem("pitlog.discTour") === "1";
@@ -3484,7 +3406,9 @@ function discKeys(st){
   return months.flatMap(x => want.filter(w => x.st && x.st[w]).map(w => `${x.m}_${w}`));
 }
 const discRows = st => discKeys(st).flatMap(k => DISC.data.get(k) || []);
-function loadDiscover(st){
+// area: work out which states to load as if this were your area (Home, before you have one).
+function loadDiscover(st, area){
+  const keys = () => area ? withArea(area, () => discKeys("near")) : discKeys(st);
   if (!DISC.meta) DISC.meta = (async () => {
     const d = await getDoc(doc(fdb, "catalogMeta", "months"));
     const list = d.exists() ? (d.data().list || []).filter(x => x.m >= todayISO.slice(0, 7)) : [];
@@ -3492,7 +3416,7 @@ function loadDiscover(st){
     DISC.states = [...new Set(list.flatMap(x => Object.keys(x.st || {})))].filter(x => x !== "XX").sort();
     DISC.months = list;
   })().catch(e => { console.warn("discover", e); DISC.months = DISC.months || []; DISC.meta = null; });
-  return DISC.meta.then(() => Promise.all(discKeys(st).filter(k => !DISC.data.has(k)).map(async k => {
+  return DISC.meta.then(() => Promise.all(keys().filter(k => !DISC.data.has(k)).map(async k => {
     try { const md = await getDoc(doc(fdb, "catalogMonths", k)); DISC.data.set(k, md.exists() ? JSON.parse(md.data().data || "[]") : []); } catch (e) { console.warn(e); DISC.data.set(k, []); } })));
 }
 /* ---------- Discover area: where you live and how far you'll travel ----------
@@ -3504,8 +3428,6 @@ const HOME_READY = { p: null }; // set at sign-in, so lists that depend on your 
 async function loadHome(){
   try { const c = JSON.parse(localStorage.getItem(homeKey()) || "null"); if (c && c.state) S.home = c; } catch (_) {}
   try { const d = await getDoc(doc(fdb, "users", ME.uid, "prefs", "home")); S.home = d.exists() && d.data().state ? d.data() : null; try { localStorage.setItem(homeKey(), JSON.stringify(S.home)); } catch (_) {} } catch (e) { console.warn("home", e); return; }
-  // No area yet: ask once (then every 2 weeks after Not now), with why it helps.
-  if (!S.home) setTimeout(askArea, 1800);
   if (S.home && !S.disc.stSet) S.disc.st = "near";
   if (S.tab === "disc" && S.disc.view !== "past" && S.disc.view !== "bands") renderDiscover();
 }
@@ -3515,10 +3437,11 @@ async function saveHome(h){
   catch (e) { handleWriteErr(e); return; }
   S.disc.st = h ? "near" : ""; S.disc.stSet = true; try { localStorage.setItem("pitlog.discSt", S.disc.st); } catch (_) {}
   if (h && h.state) fetchArea(h.state);
-  if (S.tab === "disc") renderDiscover(); else if (S.tab === "settings") renderSettings();
+  if (S.tab === "disc") renderDiscover(); else if (S.tab === "settings") renderSettings(); else redrawHome();
 }
+// Opening Discover without an area asks for one (then every 2 weeks after Not now). Home has its own card for it.
 function askArea(){
-  if (S.home || !ME || $("#modalRoot").innerHTML.trim() || S.open || S.tab === "first" || S.justJoined) return;
+  if (S.home || !ME || $("#modalRoot").innerHTML.trim() || S.open || S.tab !== "disc") return;
   let until = 0; try { until = Number(localStorage.getItem("pitlog.areaAsk." + ME.uid) || 0); } catch (_) {}
   if (until > Date.now()) return;
   homeAreaModal(true);
@@ -3527,7 +3450,7 @@ function askArea(){
 async function fetchArea(st){
   try {
     const r = await callAccount("areaFetch", { state: st });
-    if (r && r.fetched) { DISC.meta = null; DISC.data = new Map(); toast(`Tour dates for ${st} are in`, 2600); if (S.tab === "disc") renderDiscover(); else if (S.tab === "home") renderHome(); }
+    if (r && r.fetched) { DISC.meta = null; DISC.data = new Map(); hnewClear(); toast(`Tour dates for ${st} are in`, 2600); if (S.tab === "disc") renderDiscover(); else redrawHome(); }
   } catch (_) {}
 }
 function homeAreaModal(ask){
@@ -4471,7 +4394,7 @@ function tagInboxBlock(){
     return `<div class="tagin${stage === "ask" ? " ask" : ""}">${showRow(s, f.uid, "@" + f.handle + " tagged you" + (mine ? " · already in your log" : ""))}<div class="tagact">${stage === "ask"
       ? `<button class="btn red" data-tagyes="${k}">${isUpcoming(s) ? "I'm going too" : "I was there"}</button><button class="btn ghost" data-tagno="${k}">${isUpcoming(s) ? "Not going" : "Not me"}</button>`
       : `<button class="btn red" data-tagadd="${k}">Add show only</button><button class="btn" data-tagfull="${k}">Add with their details</button><button class="btn ghost" data-tagdis="${k}">Skip</button>`}</div></div>`; }).join("")}</div>
-    <div class="ro" style="margin-top:8px"><b>Show only</b> adds the date, bands and venue. Your rating, notes, spend and photos start blank. <b>With their details</b> also copies their rating, notes, spend and photos, which you can edit after.</div></section>`;
+    ${list.some(x => x.stage !== "ask") ? `<div class="ro" style="margin-top:8px"><b>Show only</b> adds the date, bands and venue. Your rating, notes, spend and photos start blank. <b>With their details</b> also copies their rating, notes, spend and photos, which you can edit after.</div>` : ""}</section>`;
 }
 /* ---------- Activity inbox (the bell) ----------
    "Needs you" holds anything waiting on an answer (crew requests, Family invites, tags).
@@ -4534,7 +4457,7 @@ function actLine(a){
 // Small reminders at the top of Activity: phone notifications (if this phone doesn't have them on) and
 // adding Pit Log to the home screen (phones only, when it isn't opened that way already).
 let INSTALL_EVT = null;
-const tipRerender = () => { if (S.tab === "inbox") renderInbox(); else if (S.tab === "home") renderHome(); };
+const tipRerender = () => { if (S.tab === "inbox") renderInbox(); else redrawHome(); };
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); INSTALL_EVT = e; tipRerender(); });
 window.addEventListener("appinstalled", () => { INSTALL_EVT = null; tipHide("install"); });
 // Phone that hasn't opened Pit Log from its home screen. In-app browsers (Instagram, Facebook…) can't install,
@@ -4550,12 +4473,6 @@ function installHow(){
 function installCard(id){
   return `<div class="tipcard"${id ? ` id="${id}"` : ""}><span class="tipic" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><div class="tipt"><b>Put Pit Log on your home screen</b><span class="ro">It opens full screen like an app, loads faster, and updates itself.</span>${installHow()}
       <div class="tipbtns"><button class="linkbtn" data-tipx="install">Not now</button></div></div></div>`;
-}
-// Home: shown unless the Get started checklist already carries the step (or you asked for it from there).
-function homeInstallTip(){
-  if (!canInstallHere()) return "";
-  if (!S.showInstall && (tipHidden("install") || startChecklist())) return "";
-  return `<div class="tips hometips">${installCard("homeInstall")}</div>`;
 }
 const tipHidden = k => { try { return Number(localStorage.getItem("pitlog.tip." + k) || 0) > Date.now(); } catch (_) { return false; } };
 function tipHide(k){ try { localStorage.setItem("pitlog.tip." + k, String(Date.now() + 14 * 864e5)); } catch (_) {} if (k === "install") S.showInstall = false; tipRerender(); }
@@ -4578,7 +4495,7 @@ function renderInbox(){
       <div class="prow">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)} wants to link logs</div></div>
       <button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div>`).join("")}</div></section>`;
   if (tags.length) html += tagInboxBlock();
-  html += chatsBlock(false) + plansInbox() + dupInbox();
+  html += chatsBlock() + plansInbox() + dupInbox();
   const list = ACT.slice(0, 40);
   html += `<section class="sect"><h3>Recent</h3>${list.length ? `<div class="actlist">${list.map(a => { const [ic, txt] = actLine(a); return `<button class="actrow${a.read ? "" : " unread"}" data-actgo="${esc(a.id)}"><span class="actic" aria-hidden="true">${ic}</span><span class="actt">${txt}</span><span class="actago">${agoText(actMs(a))}</span></button>`; }).join("")}</div>`
     : `<div class="empty"><h3>All quiet</h3><div>Comments, 🤘s, tags and crew requests show up here.</div></div>`}</section></div>`;
@@ -4757,11 +4674,12 @@ function openCrewAdd(){
 const PYMK = { list: null, loading: false };
 function pymkList(){ const skip = new Set((PROFILE && PROFILE.pymkSkip) || []), out = new Set(REQ.out.map(r => r.to)), inn = new Set(REQ.in.map(r => r.from));
   return (PYMK.list || []).filter(p => !skip.has(p.uid) && !FR[p.uid] && !out.has(p.uid) && !inn.has(p.uid) && !myBlocks().includes(p.uid)); }
+const pymkWhy = p => p.mutual ? `${p.mutual} mutual crew${p.mutualNames && p.mutualNames.length ? ": " + p.mutualNames.join(", ") : ""}` : p.shows && p.shows[0] ? `Also at ${p.shows[0].band || p.shows[0].venue} · ${shortDate(p.shows[0].date)}${p.shows.length > 1 ? ` (+${p.shows.length - 1} more)` : ""}` : "";
 function pymkBlock(){
-  if (PYMK.list === null) { if (!PYMK.loading) { PYMK.loading = true; callAccount("suggestPeople").then(j => { PYMK.list = j.list || []; }).catch(() => { PYMK.list = []; }).finally(() => { PYMK.loading = false; const b = $("#pymk"); if (b) b.innerHTML = pymkBlock(); }); } return ""; }
+  if (PYMK.list === null) { if (!PYMK.loading) { PYMK.loading = true; callAccount("suggestPeople").then(j => { PYMK.list = j.list || []; }).catch(() => { PYMK.list = []; }).finally(() => { PYMK.loading = false; const b = $("#pymk"); if (b) b.innerHTML = pymkBlock(); redrawHome(); }); } return ""; }
   const list = pymkList().slice(0, 6); if (!list.length) return "";
   return `<section class="sect pymk"><h3>People you may know</h3><div class="plist">${list.map(p => {
-    const why = p.mutual ? `${p.mutual} mutual crew${p.mutualNames && p.mutualNames.length ? ": " + p.mutualNames.join(", ") : ""}` : p.shows && p.shows[0] ? `Also at ${p.shows[0].band || p.shows[0].venue} · ${shortDate(p.shows[0].date)}${p.shows.length > 1 ? ` (+${p.shows.length - 1} more)` : ""}` : "";
+    const why = pymkWhy(p);
     return `<div class="prow">${avatar(p.photo, p.name || p.handle)}<div class="pt"><div class="nm">${esc(p.name || p.handle)}</div><div class="hd">@${esc(p.handle)}</div>${why ? `<div class="ro">${esc(why)}</div>` : ""}</div>
       <button class="btn red sm" data-pymkadd="${esc(p.handle)}">Add</button><button class="btn ghost sm" data-pymkx="${esc(p.uid)}" aria-label="Hide ${esc(p.handle)}">✕</button></div>`; }).join("")}</div></section>`;
 }
@@ -6029,6 +5947,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 161, date: "2026-12-22", icon: "🏠", t: "A new Home", d: "Swipe through your crew's top 5s of the year and add your own. Below that: shows to rate, tags to answer, spare tickets and chats, what your crew's been up to, and shows just announced near you. Your recap has its own page now, and going back returns you to where you were.", go: "home" },
   { b: 159, date: "2026-12-22", icon: "🔎", t: "Match the crew you already have", d: "Typed your friends' names before they joined? Settings → Crew names in your log finds the likely matches and goes through them with you.", go: "me:crewnames" },
   { b: 158, date: "2026-12-22", icon: "🏷️", t: "Is that Bob in your log?", d: "When someone new joins your crew, you'll be asked if they're one of the names you've already typed, with the most likely at the top (Bob, Bobby and Rob can all be Robert). Tick them and every one of those shows gets tagged." },
   { b: 155, date: "2026-12-22", icon: "💬", t: "Show chat", d: "One thread per night for everyone going. Open it from any upcoming show: sort out rides and doors, pin the plan at the top, and mute or leave whenever. Chats clear 30 days after the show." },
@@ -6203,21 +6122,6 @@ async function checkForUpdate(){
   } catch (_) {}
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && STANDALONE) checkForUpdate(); });
-/* ---------- On this day: past shows from today's date in earlier years (Home) ---------- */
-function onThisDay(){
-  if (!S.loaded) return "";
-  const md = todayISO.slice(5), y = parse(todayISO).y;
-  const hits = S.shows.filter(s => s.date && s.date.slice(5) === md && parse(s.date).y < y).sort((a, b) => a.date.localeCompare(b.date));
-  if (!hits.length) return "";
-  return `<section class="otd"><h2 class="hh2">On this day</h2>${hits.slice(0, 3).map(s => {
-    const n = y - parse(s.date).y, r = Number(s.rating) || 0, ph = items(s, "photos").length;
-    const th = s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
-    return `<button type="button" class="otdc" data-otd="${esc(s.id)}">${th ? `<img src="${esc(src(th))}" alt="" loading="lazy" onerror="this.remove()">` : `<span class="otdy"><b class="num">${n}</b>yr${n > 1 ? "s" : ""}</span>`}
-      <span class="otdt"><span class="lbl">${n} year${n > 1 ? "s" : ""} ago · ${esc(fmtDate(s.date))}</span><b>${esc(headline(s) || "A show")}</b>
-      <span class="ro">${esc([s.venue, s.city].filter(Boolean).join(" · "))}</span>
-      <span class="otdm">${r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : ""}${ph ? `<span class="ro">${ph} photo${ph > 1 ? "s" : ""}</span>` : ""}</span></span></button>`; }).join("")}</section>`;
-}
-
 /* ---------- Who's in?: ask some of your crew about a show; they answer Going / Maybe / Can't ----------
    plans/{id}: { by, byHandle, byName, date, venue, city, lineup, tour, url, crew: [uids incl. by], answers: {uid: going|maybe|no} } */
 let PLANS = [];
@@ -6225,7 +6129,7 @@ function watchPlans(){
   UNSUBS.push(onSnapshot(query(collection(fdb, "plans"), where("crew", "array-contains", ME.uid)), snap => {
     PLANS = snap.docs.map(d => ({ id: d.id, ...d.data() })); updateBell();
     if (S.open || LB || $("#modalRoot").innerHTML) return;
-    if (S.tab === "inbox") renderInbox(); else if (S.tab === "home") renderHome();
+    if (S.tab === "inbox") renderInbox(); else redrawHome();
   }, err => console.warn("plans", err)));
 }
 const activePlans = () => PLANS.filter(p => p.date && p.date >= todayISO && Array.isArray(p.crew)).sort((a, b) => a.date.localeCompare(b.date));
@@ -6242,11 +6146,6 @@ function planCard(p){
     <div class="seg pseg" role="group" aria-label="Your answer">${[["going", "Going 🤘"], ["maybe", "Maybe"], ["no", "Can't"]].map(([k, l]) => `<button type="button" data-planans="${esc(p.id)}|${k}" aria-pressed="${mine === k}">${l}</button>`).join("")}</div>
     <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : mine === "going" ? `<button type="button" class="chip catadd" data-planadd="${esc(p.id)}">+ Add to my shows</button>` : ""}${p.url ? ticketLink(webUrl(p.url)) : ""}${p.crew.length > 1 ? `<button type="button" class="chip" data-chatplan="${esc(p.id)}">Show chat</button>` : ""}
       ${p.by === ME.uid ? `<button type="button" class="linkbtn" data-planmore="${esc(p.id)}">Ask more people</button><button type="button" class="linkbtn" data-plandel="${esc(p.id)}">Cancel</button>` : ""}</div></div>`;
-}
-function plansHome(){
-  const list = activePlans(); if (!list.length) return "";
-  const first = [...plansWaiting(), ...list].filter((p, i, a) => a.indexOf(p) === i);
-  return `<section class="plans"><h2 class="hh2">Who's in?</h2>${first.slice(0, 2).map(planCard).join("")}${list.length > 2 ? `<button type="button" class="btn ghost sm" data-gotab="inbox">See all ${list.length}</button>` : ""}</section>`;
 }
 function plansInbox(){
   const list = activePlans(); if (!list.length) return "";
@@ -6283,7 +6182,7 @@ function askWho(sh){
 }
 async function answerPlan(id, k){
   const p = PLANS.find(x => x.id === id); if (!p || (p.answers || {})[ME.uid] === k) return;
-  p.answers = { ...(p.answers || {}), [ME.uid]: k }; S.tab === "inbox" ? renderInbox() : S.tab === "home" ? renderHome() : null;
+  p.answers = { ...(p.answers || {}), [ME.uid]: k }; S.tab === "inbox" ? renderInbox() : redrawHome();
   try { await updateDoc(doc(fdb, "plans", id), { [`answers.${ME.uid}`]: k }); if (k === "going" && !sameAny(p, S.shows)) toast("You're in. Tap + Add to my shows to put it in your log.", 3200); }
   catch (e) { handleWriteErr(e); }
 }
@@ -6485,27 +6384,12 @@ function loadLovedTours(){
   if (!FEAT.setlist || typeof TOURS === "undefined") return;
   const top = [...bandScores(S.shows)].filter(([, e]) => e.r >= LIKE_HI).sort((a, b) => b[1].r - a[1].r).slice(0, 6);
   for (const [k, e] of top) { if (TOURS.has(k) || LOVED_ASKED.has(k)) continue; LOVED_ASKED.add(k);
-    callAccount("bandTours", { band: e.name, saved: true }).then(r => { if (r && !r.none && !r.busy && r.partners) { TOURS.set(k, r); saveTours(); if (S.tab === "home") renderHome(); } }).catch(() => {}); }
+    callAccount("bandTours", { band: e.name, saved: true }).then(r => { if (r && !r.none && !r.busy && r.partners) { TOURS.set(k, r); saveTours(); redrawHome(); } }).catch(() => {}); }
 }
-function likeSection(){
-  loadLovedTours();
-  const list = youMightLike(); if (!list.length) return "";
-  const many = list.length > 1;
-  return `<section class="ylike"><div class="ylhead"><h2 class="hh2">You might like</h2>${many ? `<span class="ylnav"><button type="button" class="ylarr" data-ylgo="-1" aria-label="Previous band" disabled>‹</button><span class="ro ylpos" aria-live="polite">1 / ${list.length}</span><button type="button" class="ylarr" data-ylgo="1" aria-label="Next band">›</button></span>` : ""}</div>
-    <div class="ylrow" id="ylrow">${list.map(c => { const w = c.why.sort((a, b) => b.r - a.r)[0], more = c.why.length - 1;
-      return `<div class="ylc"><button type="button" class="ylname" data-bandp="${esc(c.name)}"><b>${esc(c.name)}</b>
-        <span class="ro">${w.tour ? `Toured with ${esc(w.both)}${w.n > 1 ? ` (${w.n} tours)` : ""}${more ? ` +${more}` : ""}, a band you rate 4+` : `@${esc(w.f.handle)}${more ? ` +${more}` : ""} <span class="skulls">${[1,2,3,4,5].map(i => SKULLV(w.r, i)).join("")}</span> · you both love ${esc(w.both)}`}</span></button>
-        <span class="ylbtns">${trackBtns(c.name, "full")}
-        <button type="button" class="ylx" data-likeno="${esc(c.name)}" aria-label="Don't suggest ${esc(c.name)} again">✕</button></span></div>`; }).join("")}</div></section>`;
-}
-// Carousel: arrows step one card; the counter follows swipes.
-document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-ylgo]"); if (!b) return; const r = $("#ylrow"); if (r) r.scrollBy({ left: Number(b.dataset.ylgo) * r.clientWidth, behavior: "smooth" }); });
-document.addEventListener("scroll", e => { const r = e.target; if (!r || r.id !== "ylrow") return; const n = r.children.length, i = Math.min(n, Math.round(r.scrollLeft / Math.max(1, r.clientWidth)) + 1), pos = $(".ylpos");
-  if (pos) pos.textContent = `${i} / ${n}`; r.closest(".ylike").querySelectorAll("[data-ylgo]").forEach(x => { x.disabled = Number(x.dataset.ylgo) < 0 ? i <= 1 : i >= n; }); }, true);
 async function likeHide(name){
   const old = (PROFILE.likeNo || []).slice(), list = [...old.filter(x => normBand(x) !== normBand(name)), name].slice(-300);
-  PROFILE.likeNo = list; cacheProfile(); if (S.tab === "home") renderHome();
-  toastUndo(`Won't suggest ${name} again`, async () => { PROFILE.likeNo = old; cacheProfile(); if (S.tab === "home") renderHome(); try { await updateDoc(doc(fdb, "users", ME.uid), { likeNo: old }); } catch (_) {} });
+  PROFILE.likeNo = list; cacheProfile(); redrawHome();
+  toastUndo(`Won't suggest ${name} again`, async () => { PROFILE.likeNo = old; cacheProfile(); redrawHome(); try { await updateDoc(doc(fdb, "users", ME.uid), { likeNo: old }); } catch (_) {} });
   try { await updateDoc(doc(fdb, "users", ME.uid), { likeNo: list }); } catch (e) { handleWriteErr(e); }
 }
 document.addEventListener("click", e => {
@@ -6629,7 +6513,7 @@ document.addEventListener("click", async e => {
    Pulling down to refresh (or any reload) used to start over on Home. The current screen, open show and scroll
    position are kept for this browser tab (sessionStorage) and put back after a reload. A link that says where to
    go (?go=…) still wins. */
-const PLACE_TABS = new Set(["home", "shows", "disc", "vault", "stats", "crew", "inbox", "settings", "admin", "traffic", "moderation"]);
+const PLACE_TABS = new Set(["home", "shows", "disc", "vault", "stats", "crew", "inbox", "settings", "admin", "traffic", "moderation", "recap", "foryou", "crewfeed", "likes", "newshows", "tags"]);
 let PLACE = null;
 function savePlace(){
   try { if (!ME || !PLACE_TABS.has(S.tab)) return;
@@ -6696,7 +6580,7 @@ function watchMyTop5(){
   TOP5.mine = {}; TOP5.loaded = false;
   UNSUBS.push(onSnapshot(doc(fdb, "users", ME.uid, "lists", "top5"), snap => {
     TOP5.mine = (snap.exists() && snap.data().y) || {}; TOP5.loaded = true;
-    if (!S.open && !$("#modalRoot").innerHTML && ["home", "stats", "shows", "crew"].includes(S.tab)) renderTab();
+    if (!S.open && !$("#modalRoot").innerHTML && ["stats", "shows", "crew"].includes(S.tab)) renderTab(); else if (!S.open && !$("#modalRoot").innerHTML) redrawHome();
   }, () => { TOP5.loaded = true; }));
 }
 function watchFriendTop5(f){
@@ -6727,7 +6611,7 @@ const T5P = { y: 0, ids: [], q: "" };
 function openTop5Pick(y){
   y = String(y); const cands = t5Cands(y);
   if (!cands.length) { toast(`No shows logged in ${y} yet.`); return; }
-  const e = t5Entry(TOP5.mine, y); T5P.y = y; T5P.q = ""; T5P.ids = e ? e.ids.filter(id => cands.some(s => s.id === id)) : [];
+  const e = t5Entry(TOP5.mine, y); T5P.y = y; T5P.q = ""; T5P.ids = e ? e.ids.filter(id => cands.some(s => s.id === id)) : t5Guess(y).filter(s => Number(s.rating) > 0).map(s => s.id); T5P.guess = !e && T5P.ids.length > 0;
   drawTop5Pick();
 }
 function drawTop5Pick(){
@@ -6743,7 +6627,7 @@ function drawTop5Pick(){
   const full = T5P.ids.length >= max, root = $("#modalRoot");
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Your top 5 of ${y}"><div class="mbox t5box">
     <h3>Your top ${max} of ${y}</h3>
-    <div class="ro">${cands.length < T5_MAX ? `You logged ${cands.length} show${cands.length > 1 ? "s" : ""} in ${y}, so rank ${cands.length > 1 ? "them" : "it"}.` : "Tap your five best nights, best first. Use the arrows to reorder."} Your crew sees your picks and can compare theirs.</div>
+    <div class="ro">${cands.length < T5_MAX ? `You logged ${cands.length} show${cands.length > 1 ? "s" : ""} in ${y}, so rank ${cands.length > 1 ? "them" : "it"}.` : T5P.guess ? "We started you off with your highest rated, so change what you like. Arrows reorder, ✕ takes one off." : "Tap your five best nights, best first. Use the arrows to reorder."} Your crew sees your picks and can compare theirs.</div>
     <ol class="t5slots">${slots}</ol>
     ${cands.length > 8 ? `<input class="search" id="t5q" type="search" placeholder="Find a show in ${y}…" aria-label="Find a show" value="${esc(T5P.q)}">` : ""}
     <div class="lbl">${full ? "Your top " + max + " is full. Tap a pick to take it off." : `Your ${y} shows · ${cands.length}`}</div>
@@ -6797,17 +6681,6 @@ function openTop5View(uid, y){
 }
 
 /* ----- Where it shows up ----- */
-// Home, December and January: pick your top 5, or yours plus how many of your crew have picked.
-function top5Home(){
-  const y = top5Year(); if (!y || !ME) return ""; let gone = false; try { gone = localStorage.getItem("pitlog.t5gone") === String(y); } catch (_) {}
-  const n = t5Cands(y).length; if (gone || !n || !TOP5.loaded) return "";
-  const mine = top5Of(ME.uid, y), crewN = t5Board(y).filter(p => !p.me).length;
-  const crewTxt = crewN ? `${crewN} of your crew ${crewN > 1 ? "have" : "has"} picked` : friendList().length ? "None of your crew have picked yet" : "";
-  if (!mine.length) return `<section class="t5home"><button class="wrapbtn t5cta" data-t5pick="${y}"><span class="lbl">Your ${y}</span><b>Pick your top 5</b><span>${n < T5_MAX ? `Rank your ${n} show${n > 1 ? "s" : ""}` : `The five best of your ${n} shows`}, best first. Your crew sees your picks and you can compare lists${crewTxt ? ` · ${crewTxt}` : ""} ›</span></button><button class="linkbtn" data-t5gone="${y}">Hide</button></section>`;
-  return `<section class="t5home on"><div class="t5hhead"><span class="lbl">Your top 5 of ${y}</span><button class="linkbtn" data-t5pick="${y}">Edit</button><button class="linkbtn" data-t5gone="${y}">Hide</button></div>
-    <ol class="t5ol mini">${mine.map((s, i) => `<li><span class="t5n">${i + 1}</span><span class="t5t"><b>${esc(headline(s))}</b><span class="ro">${esc(t5Line(s))}</span></span></li>`).join("")}</ol>
-    ${friendList().length ? `<button class="linkbtn t5more" data-t5view="${y}">${crewTxt}. ${crewN ? "Compare picks ›" : "See the crew board ›"}</button>` : ""}</section>`;
-}
 // Stats overview: the picked year's list, or a way to pick it.
 function top5Stats(yr){
   if (!ME || !TOP5.loaded) return ""; const mine = top5Of(ME.uid, yr);
@@ -6853,12 +6726,11 @@ function top5FeedRow(item){
 
 document.addEventListener("click", e => {
   if (e.target.classList && e.target.classList.contains("modal") && e.target.querySelector(".t5box")) { $("#modalRoot").innerHTML = ""; return; }
-  const b = e.target.closest && e.target.closest("[data-t5pick],[data-t5view],[data-t5cmp],[data-t5gone],[data-t5no],[data-t5tog],[data-t5up],[data-t5dn],[data-t5rm],[data-t5save],[data-t5clear],[data-t5close]"); if (!b || !ME) return;
+  const b = e.target.closest && e.target.closest("[data-t5pick],[data-t5view],[data-t5cmp],[data-t5no],[data-t5tog],[data-t5up],[data-t5dn],[data-t5rm],[data-t5save],[data-t5clear],[data-t5close]"); if (!b || !ME) return;
   const d = b.dataset;
   if (d.t5pick) { e.preventDefault(); e.stopPropagation(); openTop5Pick(d.t5pick); }
   else if (d.t5view) { e.preventDefault(); e.stopPropagation(); openTop5View(null, d.t5view); }
   else if (d.t5cmp) { e.preventDefault(); e.stopPropagation(); const [uid, y] = d.t5cmp.split("|"); ensureFriendFull(uid); openTop5View(uid, y); }
-  else if (d.t5gone) { try { localStorage.setItem("pitlog.t5gone", d.t5gone); } catch (_) {} renderTab(); toastUndo("Top 5 hidden from Home. It's still on Stats.", () => { try { localStorage.removeItem("pitlog.t5gone"); } catch (_) {} renderTab(); }); }
   else if (d.t5no) { try { const no = JSON.parse(localStorage.getItem("pitlog.t5no") || "[]"); no.push(d.t5no); localStorage.setItem("pitlog.t5no", JSON.stringify(no)); } catch (_) {} renderTab(); }
   else if (d.t5tog) { const i = T5P.ids.indexOf(d.t5tog), max = Math.min(T5_MAX, t5Cands(T5P.y).length);
     if (i >= 0) T5P.ids.splice(i, 1); else if (T5P.ids.length < max) T5P.ids.push(d.t5tog); else { toast(`Your top ${max} is full. Take one off first.`); return; }
@@ -6950,12 +6822,6 @@ document.addEventListener("click", async e => {
     }
   } catch (err) { t.disabled = false; handleWriteErr(err); }
 });
-// Home: your crew's extra tickets for shows still to come.
-function extraHome(){
-  const list = friendList().flatMap(f => (f.shows || []).filter(s => { const x = extraOf(s); return x && (x.n > 0 || (x.to || []).includes(ME.uid)); }).map(s => ({ f, s, x: extraOf(s) }))).sort((a, b) => a.s.date.localeCompare(b.s.date)); if (!list.length) return "";
-  return `<section class="exhome"><h2 class="hh2">Extra tickets</h2>${list.slice(0, 4).map(({ f, s, x }) => `<button type="button" class="excard" data-fopen="${esc(f.uid)}|${esc(s.id)}">${avatar(f.photo, f.name, "sm")}<span class="ext"><b>${(x.to || []).includes(ME.uid) ? `@${esc(f.handle)}'s extra ticket is yours` : `@${esc(f.handle)} has ${extraText(x.n)}`}</b><span class="bone">${esc(headline(s) || "A show")}</span><span class="ro">${esc([fmtDate(s.date), s.venue].filter(Boolean).join(" · "))}${x.note ? ` · “${esc(x.note)}”` : ""}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("")}</section>`;
-}
-
 /* ---------- Cancelled and postponed shows ----------
    show.cancelled = { status, at, src: "tm" (Ticketmaster, set by the server) or "me", url }. A cancelled night never counts in stats. */
 const offWord = c => ({ postponed: "Postponed", moved: "New date" })[c && c.status] || "Cancelled";
@@ -6977,7 +6843,7 @@ function watchChats(){
   UNSUBS.push(onSnapshot(query(collection(fdb, "chats"), where("members", "array-contains", ME.uid)), snap => {
     CHATS = snap.docs.map(d => ({ id: d.id, ...d.data() })); CHATS.loaded = true; updateBell();
     if (S.tab === "chat") { if (CHAT.id && !CHATS.some(c => c.id === CHAT.id) && CHAT.loaded && Date.now() - CHAT.since > 6000) { S.tab = "inbox"; renderTab(); return; } drawChatTop(); }
-    if (S.open || LB || $("#modalRoot").innerHTML) return; if (S.tab === "inbox") renderInbox(); else if (S.tab === "home") rerenderSoft();
+    if (S.open || LB || $("#modalRoot").innerHTML) return; if (S.tab === "inbox") renderInbox(); else if (HOME_TABS.has(S.tab)) rerenderSoft();
   }, err => console.warn("chats", err)));
   UNSUBS.push(onSnapshot(doc(fdb, "users", ME.uid, "prefs", "chat"), d => { const x = d.exists() ? d.data() : {}; CHATP = { seen: x.seen || {}, mute: x.mute || {} }; updateBell(); }, () => {}));
   UNSUBS.push(() => { if (CHAT.unsub) CHAT.unsub(); CHAT = { id: "", msgs: [], unsub: null, act: "", loaded: false }; });
@@ -6996,13 +6862,15 @@ function chatRow(c){
   return `<button type="button" class="chatrow${un ? " unread" : ""}" data-chatgo="${esc(c.id)}"><span class="ct1"><b>${esc(headline(c) || "Show chat")}</b><span class="ro">${esc(fmtDate(c.date))} · ${n} ${n === 1 ? "person" : "people"}</span></span>
     <span class="ro ct2">${l ? `${esc(chatName(c, l.uid))}: ${esc(l.text)}` : "No messages yet"}</span>${un ? `<span class="ctdot" aria-label="New messages"></span>` : ""}</button>`;
 }
-const chatsBlock = home => { const l = home ? liveChats().filter(c => chatUnread(c) || c.date <= dayAfter(todayISO, 7)) : liveChats(); return l.length ? `<section class="${home ? "chathome" : "sect"}">${home ? `<h2 class="hh2">Show chats</h2>` : `<h3>Show chats <span class="lbl">${l.length}</span></h3>`}${l.slice(0, home ? 3 : 20).map(chatRow).join("")}</section>` : ""; };
+const chatsBlock = () => { const l = liveChats(); return l.length ? `<section class="sect"><h3>Show chats <span class="lbl">${l.length}</span></h3>${l.slice(0, 20).map(chatRow).join("")}</section>` : ""; };
 async function openChatFor(arg, btn){
   if (btn) { btn.disabled = true; btn.textContent = "Opening…"; }
   let r; try { r = await callAccount("chatOpen", arg); } catch (e) { r = { error: e.message }; }
   if (r.error || !r.id) { if (btn) { btn.disabled = false; btn.textContent = "Open the show chat"; } toast(r.error || "Couldn't open the chat. Try again.", 4000); return; }
   goChat(r.id, r.created);
 }
+// Back from a chat goes where you came from.
+const chatBack = () => HOME_TABS.has(prevTab()) ? `<button class="backlink" data-hback>‹ ${prevTab() === "home" ? "Home" : "Back"}</button>` : `<button class="backlink" data-gotab="inbox">‹ Activity</button>`;
 function goChat(id, fresh){ if (S.open) closeSheet(); CHAT.fresh = !!fresh; S.chatId = id; S.tab = "chat"; renderTab(); window.scrollTo(0, 0); }
 function markChatSeen(id){
   const c = CHATS.find(x => x.id === id), at = Math.max(Date.now(), Number(c && c.last && c.last.at) || 0); if (!c || !(Number(CHATP.seen[id]) < at) && CHATP.seen[id]) return; if (c && !chatUnread(c) && CHATP.seen[id]) return;
@@ -7020,9 +6888,9 @@ function renderChat(){
 }
 function drawChatTop(){
   const box = $("#chtop"); if (!box) return; const c = CHATS.find(x => x.id === CHAT.id);
-  if (!c) { box.innerHTML = `<button class="backlink" data-gotab="inbox">‹ Activity</button>${Date.now() - CHAT.since < 6000 ? `<div class="ro" role="status">Opening the chat…</div>` : CHATS.loaded ? `<div class="empty"><h3>Not available</h3><div>This chat has cleared, or you left it.</div></div>` : ""}`; if (Date.now() - CHAT.since < 6000) setTimeout(() => { if (S.tab === "chat") drawChatTop(); }, 6100); return; }
+  if (!c) { box.innerHTML = `${chatBack()}${Date.now() - CHAT.since < 6000 ? `<div class="ro" role="status">Opening the chat…</div>` : CHATS.loaded ? `<div class="empty"><h3>Not available</h3><div>This chat has cleared, or you left it.</div></div>` : ""}`; if (Date.now() - CHAT.since < 6000) setTimeout(() => { if (S.tab === "chat") drawChatTop(); }, 6100); return; }
   const mine = S.shows.find(s => sameShow(s, c)), who = (c.members || []).map(u => chatName(c, u)), pin = c.pin && c.pin.text;
-  box.innerHTML = `<div class="chhead"><button class="backlink" data-gotab="inbox">‹ Activity</button><span class="tagrow"><button type="button" class="btn sm" data-chpeople>People</button><button type="button" class="btn sm ghost" data-chmute aria-pressed="${!!CHATP.mute[c.id]}">${CHATP.mute[c.id] ? "Unmute" : "Mute"}</button></span></div>
+  box.innerHTML = `<div class="chhead">${chatBack()}<span class="tagrow"><button type="button" class="btn sm" data-chpeople>People</button><button type="button" class="btn sm ghost" data-chmute aria-pressed="${!!CHATP.mute[c.id]}">${CHATP.mute[c.id] ? "Unmute" : "Mute"}</button></span></div>
     <h2 class="chtitle">${mine ? `<button class="bandlink" data-open="${esc(mine.id)}">${esc(headline(c) || "Show chat")}</button>` : esc(headline(c) || "Show chat")}</h2>
     <div class="ro">${esc([fmtDate(c.date), c.venue, c.city].filter(Boolean).join(" · "))}</div><div class="ro chwho">${esc(who.slice(0, 6).join(", "))}${who.length > 6 ? ` +${who.length - 6}` : ""}</div>
     <button type="button" class="chpin${pin ? " on" : ""}" data-chpin><span class="lbl">The plan</span>${pin ? `<span>${esc(c.pin.text)}</span>` : `<span class="ro">Pin where and when you're meeting</span>`}<span class="linkbtn">${pin ? "Edit" : "Add"}</span></button>`;
@@ -7262,5 +7130,396 @@ function walkNames(uids, likelyOnly){
 document.addEventListener("click", e => { const t = e.target.closest && e.target.closest("[data-nmone],[data-nmall]"); if (!t) return;
   walkNames(t.dataset.nmone ? [t.dataset.nmone] : nameCrew().filter(x => x.likely.length).map(x => x.f.uid), !t.dataset.nmone); });
 
+/* ---------- Home ----------
+   Order on the page: next show (header strip) or tonight's card, the crew's top 5s (December and January), things for
+   you (swipe cards), what your crew's up to, your recap, shows just announced near you, and a look back. Every section
+   has a stand-in for when there's nothing in it, so nobody lands on a blank page.
+   The pages behind it (recap, foryou, crewfeed, whosin, likes, newshows, tags) are screens of their own: phone back or
+   "‹ Home" returns to the spot you left. */
+const HOME_TABS = new Set(HOME_TABS0);
+const HOME_DRAW = { home: () => renderHome(), recap: () => renderRecap(), foryou: () => renderForYou(), crewfeed: () => renderCrewFeed(), whosin: () => renderWhosIn(), likes: () => renderLikes(), newshows: () => renderNewShows(), tags: () => renderTags() };
+// Redraw whichever Home screen is showing (used when something on it changed). Patched in place, so nothing jumps.
+function redrawHome(){ if (HOME_TABS.has(S.tab)) patchRender(HOME_DRAW[S.tab]); }
+function openHome(tab){ S.tab = tab; renderTab(); window.scrollTo(0, 0); }
+function drawHomePage(html){
+  // A row you haven't swiped stays at its start when new cards arrive in front (the browser would keep the old first card in view).
+  const rows = [...document.querySelectorAll("#view .hstrip, #view .hfaces, #view .t5faces")].filter(x => x.scrollLeft < 4);
+  $("#view").innerHTML = html;
+  for (const x of rows) if (x.isConnected && x.scrollLeft) x.scrollLeft = 0;
+  document.querySelectorAll("#view [data-soc]").forEach(el => { const k = el.dataset.soc; if (!SOC.get(k) && !HSOC.has(k)) { HSOC.add(k); loadSocial(k).then(() => paintSocial(k)).catch(() => {}).finally(() => HSOC.delete(k)); } });
+}
+const HSOC = new Set();
+
+const HIC = { star: "M12 4l2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z", clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2", check: "M5 12.5l4.5 4.5L19 7.5", chat: "M4 5h16v11H11l-4 4v-4H4z",
+  ticket: "M3 7a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4zM14 5v14", near: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15.5 8.5l-2 5-5 2 2-5z", stats: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+  crew: "M9 4.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4zM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M17 6.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2zM15.5 14.2A5 5 0 0 1 21 19", plus: "M12 5v14M5 12h14", back: "M15 5l-7 7 7 7", fwd: "M9 5l7 7-7 7", phone: "M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM10.5 18.5h3" };
+const hic = (n, s = 20, w = 1.9) => `<svg class="hic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${HIC[n]}"/></svg>`;
+const skullRow = r => r ? `<span class="skulls" aria-label="${fmtRating(r)} skulls">${[1, 2, 3, 4, 5].map(i => SKULLV(r, i)).join("")}</span>` : "";
+const hh = (title, right) => `<div class="hsh"><h2 class="hh2">${title}</h2>${right || ""}</div>`;
+const seeAll = (attr, label) => `<button type="button" class="hmore" ${attr}>${label || "See all"}</button>`;
+// The screen you came from ("" when there isn't one).
+const prevTab = () => { try { return JSON.parse(NAV.stack[NAV.stack.length - 1] || "[]")[0] || ""; } catch (_) { return ""; } };
+const homeBack = right => `<div class="hbar"><button type="button" class="backlink" data-hback>${hic("back", 18, 2.2)}${HOME_TABS.has(prevTab()) && prevTab() !== "home" ? "Back" : "Home"}</button>${right || ""}</div>`;
+const homePage = (title, sub, body, right) => `<div class="hpage">${homeBack(right)}<h2 class="hh1">${title}</h2>${sub ? `<div class="hsub">${sub}</div>` : ""}${body}</div>`;
+const ago1 = n => `${n} year${n > 1 ? "s" : ""} ago`;
+const dayDate = iso => { const p = parse(iso); return p.y ? `${DAYS[p.dt.getDay()]}, ${MONTHS[p.m - 1]} ${p.d}` : ""; };
+const daysTo = iso => Math.round((parse(iso).dt - parse(todayISO).dt) / 864e5);
+const sentence = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+/* ----- What's worth showing ----- */
+const pastShows = () => sorted().filter(countsAsShow).reverse();
+const rateWaiting = () => S.shows.filter(x => countsAsShow(x) && x.date && x.date < todayISO && !(Number(x.rating) > 0) && daysTo(x.date) >= -21).sort((a, b) => b.date.localeCompare(a.date));
+function otdList(){ const md = todayISO.slice(5), y = parse(todayISO).y; return S.shows.filter(s => s.date && s.date.slice(5) === md && parse(s.date).y < y && !s.cancelled).sort((a, b) => a.date.localeCompare(b.date)).map(s => ({ s, n: y - parse(s.date).y })); }
+const extraList = () => friendList().flatMap(f => (f.shows || []).filter(s => { const x = extraOf(s); return x && (x.n > 0 || (x.to || []).includes(ME.uid)); }).map(s => ({ f, s, x: extraOf(s) }))).sort((a, b) => a.s.date.localeCompare(b.s.date));
+const festWaiting = () => S.shows.filter(s => festPending(s) && s.date >= L_addDaysISO(todayISO, -180)).sort((a, b) => b.date.localeCompare(a.date))[0] || null;
+const yearCount = y => S.shows.filter(s => countsAsShow(s) && (s.date || "").startsWith(String(y))).length;
+
+/* Cards for you. Each is also a row on the For you page:
+   { k, ic or f (a face), top, big, act: the small card; attr: where a tap goes; rt, rs: the row's two lines; g: "you" (new for you), "look" (worth a look) or "back" (look back) } */
+function homeCards(){
+  const out = [], add = c => out.push(c), today = showsToday()[0], { inc, fam } = needsYou();
+  for (const r of inc.slice(0, 1)) { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto), nm = q.name || "@" + q.handle; add({ k: "req", f: q, top: "Crew request", big: nm.split(" ")[0], act: inc.length > 1 ? `And ${inc.length - 1} more` : "Let them in?", attr: `data-gotab="inbox"`, rt: `${nm} wants in your crew`, rs: inc.length > 1 ? `And ${inc.length - 1} more` : `@${q.handle}`, g: "you" }); }
+  for (const f of fam.slice(0, 1)) add({ k: "fam", f, top: "Crew Family", big: firstName(f), act: "Link your logs?", attr: `data-gotab="inbox"`, rt: `${f.name || "@" + f.handle} wants to link logs`, rs: "Shows either of you add land in both", g: "you" });
+  const late = rateWaiting(), lead = homeLead();
+  for (const s of late.slice(0, 2)) add({ k: "rate:" + s.id, ic: "star", top: "You were there", big: headline(s), act: "How was it?", attr: `data-rateopen="${esc(s.id)}"`, rt: `How was ${headline(s)}?`, rs: [shortDate(s.date), s.venue].filter(Boolean).join(" · "), g: "you" });
+  const tags = tagInbox();
+  if (tags.length) { const x = tags[0], n = tags.length - 1, up = isUpcoming(x.s), more = n ? ` · ${n} more` : "";
+    add({ k: "tags", f: x.f, top: `${firstName(x.f)} tagged you`, big: headline(x.s) || "A show", act: (x.kind === "media" ? "In a photo" : x.stage === "add" ? "Add it to your log" : up ? "You going?" : "Were you there?") + more, attr: `data-hp="tags"`, rt: `${firstName(x.f)} tagged you at ${headline(x.s) || "a show"}`, rs: n ? `And ${n} more` : fmtDate(x.s.date), g: "you" }); }
+  const nw = homeNew(), near = nw.area && !nw.area.philly ? "Near you" : "Around Philly";
+  if (nw.area && nw.n) add({ k: "new", ic: "near", top: near, big: `${nw.n} new show${nw.n > 1 ? "s" : ""}`, act: "Take a look", attr: `data-hp="newshows"`, rt: `${nw.n} new show${nw.n > 1 ? "s" : ""} ${nw.area.philly ? "around Philly" : "near you"}`, rs: nw.list.slice(0, 2).map(r => headline(r.sh)).join(", ") + (nw.n > 2 ? " and more" : ""), g: "look" });
+  for (const { f, s, x } of extraList().slice(0, 2)) { const yours = (x.to || []).includes(ME.uid); add({ k: "ex:" + s.id, f, top: yours ? "It's yours" : `${firstName(f)} has a spare`, big: headline(s) || "A show", act: yours ? `From ${firstName(f)}` : "Ask for it", attr: `data-fopen="${esc(f.uid)}|${esc(s.id)}"`, rt: yours ? `${firstName(f)}'s ${headline(s)} ticket is yours` : `${firstName(f)} has a spare ${headline(s)} ticket`, rs: [shortDate(s.date), x.note ? `“${x.note}”` : s.venue].filter(Boolean).join(" · "), g: "you", warm: true }); }
+  for (const c of liveChats().filter(c => chatUnread(c) || c.date <= dayAfter(todayISO, 7)).sort((a, b) => chatUnread(b) - chatUnread(a)).slice(0, 2)) { const un = chatUnread(c), l = c.last && !BLK.mine.has(c.last.uid) ? c.last : null;
+    add({ k: "chat:" + c.id, ic: "chat", top: "Show chat", big: headline(c) || "Tonight", act: un ? "New messages" : c.date === todayISO ? "Tonight" : "Open the chat", attr: `data-chatgo="${esc(c.id)}"`, rt: `${headline(c) || "Show"} chat`, rs: l ? `${chatName(c, l.uid)}: ${l.text}` : `${(c.members || []).length} going`, dot: un, g: "you" }); }
+  for (const p of plansWaiting().slice(0, 2)) { const f = FR[p.by], going = (p.answers || {})[p.by] === "going", nm = f ? firstName(f) : "@" + (p.byHandle || "crew");
+    add({ k: "plan:" + p.id, f: f || { name: p.byName || p.byHandle }, top: going ? `${nm}'s going` : `${nm} asked`, big: headline(p) || "A show", act: "You in?", attr: `data-hplan="${esc(p.id)}"`, rt: `${headline(p) || "A show"}: you in?`, rs: [going ? `${nm}'s going` : `${nm} asked`, shortDate(p.date), p.venue].filter(Boolean).join(" · "), g: "you" }); }
+  const fw = festWaiting(); if (fw) add({ k: "fest", ic: "check", top: "Your festival", big: headline(fw), act: "Who did you see?", attr: `data-open="${esc(fw.id)}"`, rt: `Who did you see at ${headline(fw)}?`, rs: "Tick the bands so they count in your stats", g: "you" });
+  if (today) out.sort((a, b) => (String(b.k).startsWith("chat:") ? 1 : 0) - (String(a.k).startsWith("chat:") ? 1 : 0));
+  // Always something here: memories, bands and the year fill in when there's little new.
+  const fill = [], past = pastShows();
+  for (const { s, n } of otdList().slice(0, 2)) fill.push({ k: "otd:" + s.id, ic: "clock", top: ago1(n), big: headline(s) || "A show", act: "Look back", attr: `data-otd="${esc(s.id)}"`, rt: `On this day: ${headline(s) || "a show"}`, rs: [ago1(n), s.venue].filter(Boolean).join(" · "), g: "back" });
+  if (!friendList().length && past.length) fill.push({ k: "invite", ic: "crew", top: `You saw ${headline(past[0])}`, big: "Who with?", act: "Send an invite", attr: "data-invite", rt: `Who was with you at ${headline(past[0])}?`, rs: "Send them an invite to your crew", g: "look" });
+  const gs = gettingStarted(); if (gs) fill.push(gs);
+  if (!nw.area) fill.push({ k: "area", ic: "near", top: "Near you", big: "Find shows", act: "Set your area", attr: "data-harea", rt: "Find shows near you", rs: "Add your ZIP. Only you can see it", g: "look" });
+  const likes = youMightLike(); if (likes.length) fill.push({ k: "like", ic: "star", top: "You might like", big: likes[0].name, act: likes.length > 1 ? `And ${likes.length - 1} more` : "See why", attr: `data-hp="likes"`, rt: "Bands you might like", rs: likes[0].name + (likes.length > 1 ? ` and ${likes.length - 1} more` : ""), g: "look" });
+  const wy = wrapYear(), wn = wy ? yearCount(wy) : 0; if (wn) fill.push({ k: "year", ic: "stats", top: `Your ${wy}`, big: "Year in review", act: "See your cards", attr: `data-wrapy="${wy}"`, rt: `Your ${wy} in review`, rs: `${wn} show${wn > 1 ? "s" : ""}. Top bands and your best night, to share`, g: "back" });
+  const dup = friendList().length ? dupList()[0] : null; if (dup) fill.push({ k: "dup", f: dup.fl[0], top: `${firstName(dup.fl[0])} was there too`, big: headline(dup.s) || "A show", act: "Went together?", attr: `data-open="${esc(dup.s.id)}"`, rt: `Did you go to ${headline(dup.s) || "this one"} with ${firstName(dup.fl[0])}?`, rs: "You both logged it. Tag them so it shows", g: "look" });
+  if (canInstallHere() && !tipHidden("install") && !gs) fill.push({ k: "install", ic: "phone", top: "On your phone", big: "Open like an app", act: "Show me how", attr: `data-hp="foryou"`, rt: "", rs: "", g: "" });
+  if (fill.length + out.length < 3) {
+    const best = past.filter(s => Number(s.rating) >= 4 && daysTo(s.date) < -60).sort((a, b) => Number(b.rating) - Number(a.rating) || b.date.localeCompare(a.date))[0];
+    if (best) fill.push({ k: "best", ic: "star", top: "One of your best", big: headline(best), act: "Look back", attr: `data-otd="${esc(best.id)}"`, rt: `One of your best: ${headline(best)}`, rs: [fmtDate(best.date), best.venue].filter(Boolean).join(" · "), g: "back" });
+    fill.push({ k: "disc", ic: "near", top: "What's coming", big: "Find a show", act: "Open Discover", attr: `data-gotab="disc"`, rt: "Find a show", rs: "Tours, bands and past nights in Discover", g: "look" });
+  }
+  return { you: out, fill, lead };
+}
+// New accounts: the next step of the Get started list, as a card. The whole list is on the For you page.
+function gettingStarted(){
+  if (!startChecklist()) return null; const st = gsSteps(), nx = st.find(x => !x[3]), done = st.filter(x => x[3]).length;
+  return { k: "gs", ic: "check", top: "Get started", big: nx[1], act: `${done} of ${st.length} done`, attr: `data-hp="foryou"`, rt: "", rs: "", g: "" };
+}
+const homeCard = c => `<button type="button" class="hc${c.warm ? " warm" : ""}" data-key="${esc(c.k)}" ${c.attr}><span class="hct1">${c.f ? avatar(c.f.photo, c.f.name || c.f.handle, "sm") : hic(c.ic)}<span>${esc(c.top)}</span></span><span class="hcb">${esc(c.big)}</span><span class="hca">${c.dot ? `<i class="hdot" aria-hidden="true"></i>` : ""}${esc(c.act)}</span></button>`;
+const homeRow = c => `<button type="button" class="hr${c.warm ? " warm" : ""}" data-key="${esc(c.k)}" ${c.attr}><span class="hri">${c.f ? avatar(c.f.photo, c.f.name || c.f.handle, "sm") : hic(c.ic, 22)}</span><span class="hrt"><b>${esc(c.rt)}</b><span class="ro">${esc(c.rs)}</span></span>${c.dot ? `<i class="hdot" aria-label="New"></i>` : ""}${hic("fwd", 18, 2)}</button>`;
+const strip = cards => `<div class="hstrip" tabindex="0" role="group" aria-label="Swipe for more">${cards.map(homeCard).join("")}</div>`;
+
+/* ----- The one big card, outside December and January (then the top 5 has that spot) ----- */
+const HRATE = { id: "" }; // a show rated from this card stays up until you leave Home
+const RATE_WORD = ["", "Rough night", "It was fine", "Good night", "Great night", "One of the best"];
+function homeLead(){
+  if (!S.shows.length) return { k: "first" };
+  if (top5Shows()) return null;
+  const held = HRATE.id && S.shows.find(s => s.id === HRATE.id), late = held || rateWaiting()[0]; if (late) return { k: "rate", s: late };
+  const o = otdList()[0]; if (o) return { k: "otd", ...o };
+  const last = pastShows()[0]; if (!friendList().length && last) return { k: "who", s: last };
+  return null;
+}
+function leadCard(l){
+  if (!l) return "";
+  const box = (kick, title, sub, body) => `<section class="hlead"><span class="hkick">${esc(kick)}</span><h3>${esc(title)}</h3><div class="ro">${esc(sub)}</div>${body}</section>`;
+  if (l.k === "first") return FEAT.setlist === false ? box("Start with one you remember", "Who have you seen live?", "Past or upcoming. Every show counts.", `<button type="button" class="btn red" data-gs="show">Log your first show</button>`)
+    : `<section class="hlead"><span class="hkick">Start with one you remember</span><h3>Who have you seen live?</h3><div class="ro">Name a band and we'll find the night.</div><form class="hform" id="hFirst" autocomplete="off"><input class="search" id="hFirstIn" maxlength="80" placeholder="Band name" aria-label="Band name"><button class="btn red" type="submit">Find it</button></form><button type="button" class="linkbtn hlk" data-gs="show">Other ways to add shows</button></section>`;
+  const s = l.s;
+  if (l.k === "rate") { const r = Number(s.rating) || 0;
+    return box("You were there", `How was ${headline(s) || "it"}?`, [dayDate(s.date), s.venue].filter(Boolean).join(" · "), `<div class="hskulls" role="group" aria-label="Rate the show">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-hrate="${esc(s.id)}|${i}" aria-pressed="${r >= i - .5}" aria-label="${i} skull${i > 1 ? "s" : ""}">${SKULLV(r, i)}</button>`).join("")}</div>
+      <div class="hleadf">${r ? `<b>${RATE_WORD[Math.ceil(r)]}</b><button type="button" class="hmore" data-rateopen="${esc(s.id)}">Rate the bands</button>` : `<span class="ro">Tap a skull to rate it</span>`}</div>`); }
+  if (l.k === "otd") return box(`${sentence(ago1(l.n))} today`, headline(s) || "A show", [s.venue, s.city].filter(Boolean).join(" · "), `${skullRow(Number(s.rating))}<div class="hbtns"><button type="button" class="btn red" data-otd="${esc(s.id)}">Look back</button></div>`);
+  return box(`You saw ${headline(s)}`, "Who was with you?", "Add them and every show you share links up.", `<div class="hbtns"><button type="button" class="btn red" data-invite>Share an invite</button><button type="button" class="btn ghost" data-crewadd>Find friends</button></div>`);
+}
+
+/* ----- Top 5 of the year: your crew's lists as a stack of cards, yours last ----- */
+const T5D = { uid: "", dx: 0, out: 0, drag: false, id: null, x0: 0 };
+// The year in the spotlight, when you have shows in it (0 = not now).
+function top5Shows(){ const y = top5Year(); return y && ME && t5Cands(y).length ? y : 0; }
+// A first go at your list: your best rated shows of the year.
+function t5Guess(y){ return t5Cands(y).sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || (b.date || "").localeCompare(a.date || "")).slice(0, T5_MAX); }
+function deckPeople(y){
+  const at = f => Number(((f.top5 || {})[String(y)] || {}).at) || 0;
+  return [...friendList().filter(f => top5Of(f.uid, y).length).sort((a, b) => at(b) - at(a)).map(f => ({ uid: f.uid, f, list: top5Of(f.uid, y) })), { uid: ME.uid, me: true, list: top5Of(ME.uid, y) }];
+}
+const deckAt = ppl => Math.max(0, ppl.findIndex(p => p.uid === T5D.uid));
+// Where card k sits. The top card follows your finger; past 70px (or an arrow) it flies off and goes to the back.
+function deckPos(k, i, n){
+  const p = ((k - i) % n + n) % n, q = T5D.out ? p - 1 : p;
+  const tf = p === 0 ? (T5D.out ? `translateX(${T5D.out * 125}%) rotate(${T5D.out * 16}deg)` : `translateX(${Math.round(T5D.dx)}px) rotate(${(T5D.dx / 24).toFixed(2)}deg)`) : `translateY(${Math.min(2, q) * 11}px) scale(${1 - Math.min(2, q) * .045})`;
+  return { p, style: `transform:${tf};z-index:${n - p};opacity:${q > 2 ? 0 : 1};transition:${T5D.drag || (n > 1 && p === n - 1 && !T5D.out) ? "none" : "transform .26s ease-out"}` };
+}
+function top5Stack(){
+  const y = top5Shows(); if (!y) return "";
+  if (!TOP5.loaded) return `<section class="t5st">${hh(`Top 5 of ${y}`)}<div class="t5hold"></div></section>`;
+  const ppl = deckPeople(y), n = ppl.length, i = deckAt(ppl), mine = ppl[n - 1].list, fl = friendList().length, picked = ppl.filter(p => p.list.length).length;
+  const row = (s, k, right, dim) => `<li class="${dim ? "dim" : ""}"><span class="t5n">${k + 1}</span><b>${esc(headline(s))}</b><span class="t5v${right ? " too" : ""}">${right || esc(s.venue || "")}</span></li>`;
+  const card = (p, k) => { const pos = deckPos(k, i, n); let head, list, side = "";
+    if (!p.me) { const both = p.list.filter(s => sameAny(s, S.shows)).length, key = `${p.uid}__top5-${y}`; side = `<span data-soc="${esc(key)}">${hornsBtn(key, SOC.get(key))}</span>`;
+      head = `${avatar(p.f.photo, p.f.name)}<span class="t5h"><b>${esc(firstName(p.f))}'s top ${p.list.length}</b><span class="ro">${both ? `You were at ${both < p.list.length ? both : both === 1 ? "this one" : both === 2 ? "both" : "all"}${both === p.list.length && both < 3 ? "" : " of these"}` : "Best nights first"}</span></span>`; list = p.list.map((s, x) => row(s, x, sameAny(s, S.shows) ? "You too" : "")); }
+    else if (mine.length) { const same = ppl.find(o => !o.me && normBand(headline(o.list[0])) === normBand(headline(mine[0]))); side = `<button type="button" class="hmore" data-t5pick="${y}">Edit</button>`;
+      head = `${avatar(PROFILE.photoURL, PROFILE.name || PROFILE.handle)}<span class="t5h"><b>Your top ${mine.length}</b><span class="ro">${same ? `${esc(firstName(same.f))} has the same #1` : fl ? "Your crew can see it" : `The best of your ${y}`}</span></span>`; list = mine.map((s, x) => row(s, x)); }
+    else { const g = t5Guess(y), rated = g.some(s => Number(s.rating) > 0); head = `<span class="t5plus">${hic("plus", 20, 2.4)}</span><span class="t5h"><b>Your turn, ${esc(firstName(PROFILE))}</b><span class="ro">${n > 1 ? (rated ? "We lined these up from your ratings" : "Which nights were the best?") : fl ? "Be the first in your crew" : "Pick yours, then share the card"}</span></span>`; list = g.map((s, x) => row(s, x, "", true)); }
+    return `<div class="t5card" data-key="t5-${esc(p.uid)}" style="${pos.style}"${pos.p ? " inert" : ""}><div class="t5top">${head}${side}</div><ol>${list.join("")}</ol></div>`; };
+  const face = (p, k) => `<button type="button" class="t5face${p.me && !mine.length ? " open" : ""}" data-key="t5f-${esc(p.uid)}" data-t5jump="${esc(p.uid)}" aria-pressed="${k === i}" aria-label="Show ${p.me ? "your" : esc(firstName(p.f)) + "'s"} top 5"><span>${p.me && !mine.length ? hic("plus", 20, 2.4) : p.me ? avatar(PROFILE.photoURL, PROFILE.name || PROFILE.handle) : avatar(p.f.photo, p.f.name)}</span>${p.me ? "You" : esc(firstName(p.f))}</button>`;
+  const cta = !mine.length ? `<button type="button" class="btn red" data-t5pick="${y}">Pick my top 5</button>` : fl ? `<button type="button" class="btn ghost" data-t5deck="${y}">Compare with your crew</button>` : `<button type="button" class="btn ghost" data-wrapy="${y}">Share it as a card</button>`;
+  return `<section class="t5st">${hh(`Top 5 of ${y}`, n > 1 ? `<span class="ro">${picked} ${picked > 1 ? "are" : "is"} in · swipe</span>` : "")}
+    ${n > 1 ? `<div class="t5faces">${ppl.map(face).join("")}</div>` : ""}
+    <div class="t5deck${n > 1 ? " many" : ""}"${n > 1 ? " data-deck" : ""} style="--rows:${Math.max(...ppl.map(p => p.list.length || t5Guess(y).length))}">${ppl.map(card).join("")}</div>
+    <div class="t5ctl">${n > 1 ? `<button type="button" class="btn ghost" data-t5go="-1" aria-label="Previous top 5">${hic("back", 20, 2.2)}</button><button type="button" class="btn ghost" data-t5go="1" aria-label="Next top 5">${hic("fwd", 20, 2.2)}</button>` : ""}${cta}</div></section>`;
+}
+// Move the cards without redrawing the page.
+function deckPaint(){
+  const cards = [...document.querySelectorAll(".t5deck .t5card")], n = cards.length; if (!n) return;
+  const uids = cards.map(c => c.dataset.key.slice(3)), i = Math.max(0, uids.indexOf(T5D.uid));
+  cards.forEach((c, k) => { const pos = deckPos(k, i, n); c.style.cssText = pos.style; c.toggleAttribute("inert", !!pos.p); });
+  document.querySelectorAll("[data-t5jump]").forEach((b, k) => { const on = k === i; if (on && b.getAttribute("aria-pressed") !== "true") { const r = b.parentElement; r.scrollTo({ left: b.offsetLeft - r.clientWidth / 2 + b.offsetWidth / 2, behavior: "smooth" }); } b.setAttribute("aria-pressed", String(on)); });
+}
+function deckGo(d, fly){
+  const uids = [...document.querySelectorAll(".t5deck .t5card")].map(c => c.dataset.key.slice(3)), n = uids.length; if (n < 2 || T5D.out) return;
+  const i = Math.max(0, uids.indexOf(T5D.uid)), to = uids[(i + d + n) % n], land = () => { Object.assign(T5D, { uid: to, out: 0, dx: 0, drag: false }); deckPaint(); };
+  if (!fly || matchMedia("(prefers-reduced-motion: reduce)").matches) return land();
+  T5D.out = fly; T5D.drag = false; deckPaint(); setTimeout(land, 250);
+}
+document.addEventListener("pointerdown", e => { const d = e.target.closest && e.target.closest("[data-deck]"); if (!d || T5D.out || e.button || e.target.closest("button,a")) return; T5D.id = e.pointerId; T5D.x0 = e.clientX; T5D.dx = 0; T5D.drag = true; try { d.setPointerCapture(e.pointerId); } catch (_) {} });
+document.addEventListener("pointermove", e => { if (!T5D.drag || e.pointerId !== T5D.id) return; T5D.dx = e.clientX - T5D.x0; deckPaint(); });
+const deckDrop = e => { if (!T5D.drag || e.pointerId !== T5D.id) return; const d = T5D.dx; T5D.drag = false; T5D.id = null; if (e.type === "pointerup" && Math.abs(d) > 70) deckGo(1, d > 0 ? 1 : -1); else { T5D.dx = 0; deckPaint(); } };
+document.addEventListener("pointerup", deckDrop); document.addEventListener("pointercancel", deckDrop);
+
+/* ----- Just announced near you -----
+   Worked out from the tour catalog for your area, then kept on this device for a few hours so opening Home doesn't
+   download the catalog each time. No area yet: ask for a ZIP, or show Philadelphia if they'd rather not. */
+const PHILLY = { state: "PA", lat: 39.9526, lng: -75.1652, radius: 50, place: "Philly", philly: true };
+const phillyKey = () => "pitlog.philly." + (ME && ME.uid);
+const phillyOn = () => { try { return localStorage.getItem(phillyKey()) === "1"; } catch (_) { return false; } };
+const homeArea = () => S.home || (phillyOn() ? PHILLY : null);
+const HNEW = { key: "", data: null, loading: "" }, HNEW_KEEP = 4 * 3600e3;
+const hnewKey = a => [ME.uid, todayISO, a.state, a.lat, a.lng, a.radius].join("|");
+function hnewClear(){ HNEW.key = ""; HNEW.data = null; HNEW.loading = ""; try { localStorage.removeItem("pitlog.hnew"); } catch (_) {} }
+// Run something as if this were your area, with Discover's own filters out of the way.
+function withArea(a, fn){ const h = S.home, d = S.disc; S.home = a; S.disc = { ...d, mode: "all", q: "", st: "near", g: "", minDates: 1, sameTour: true, showHidden: true, sort: "listed" }; try { return fn(); } finally { S.home = h; S.disc = d; } }
+async function loadNew(a){
+  const key = hnewKey(a); if (HNEW.key === key || HNEW.loading === key) return; HNEW.loading = key;
+  try { const c = JSON.parse(localStorage.getItem("pitlog.hnew") || "null"); if (c && c.key === key && Date.now() - c.at < HNEW_KEEP) { HNEW.key = key; HNEW.data = c.data; HNEW.loading = ""; return; } } catch (_) {}
+  try { await loadDiscover("near", a); } catch (_) {}
+  if (HNEW.loading !== key) return; HNEW.loading = "";
+  const rows = !(DISC.months || []).length ? [] : withArea(a, () => buildGroups().shown).map(g => { const x = g.dates[0]; return { k: g.key, fresh: !!g.isNew, listed: g.listed || "", crew: !!(g.crewAdded || []).length,
+    sh: { id: x.id, date: x.date, lineup: x.lineup, coHead: !!x.coHead, venue: x.venue, city: x.city, tour: x.tour || "", url: x.url || "", time: x.time || "" } }; });
+  const fresh = rows.filter(r => r.fresh), rest = rows.filter(r => !r.fresh);
+  HNEW.key = key; HNEW.data = { fresh: fresh.slice(0, 80), rest: rest.slice(0, 30) };
+  if (rows.length) try { localStorage.setItem("pitlog.hnew", JSON.stringify({ key, at: Date.now(), data: HNEW.data })); } catch (_) {}
+  redrawHome();
+}
+// The rows to show, the ones that matter most to you first: { area, ready, n: new this week, list, fresh }.
+let HNL = null;
+function homeNew(){
+  const a = homeArea(); if (!a) return { area: null, n: 0, list: [] };
+  const key = hnewKey(a); if (HNEW.key !== key) loadNew(a);
+  if (HNEW.key !== key) return { area: a, n: 0, list: [] };
+  const refs = [HNEW.data, S.shows, PROFILE, PROFILE.bucket, PROFILE.follow, PROFILE.hiddenTours, PROFILE.likeNo, ...friendList().map(f => f.shows)];
+  if (HNL && HNL.refs.length === refs.length && HNL.refs.every((r, i) => r === refs[i])) return HNL.out;
+  const C = discContext(), like = new Set(youMightLike().map(c => normBand(c.name)));
+  const why = r => { const ks = lineup(r.sh).map(normBand), who = C.crewUp.find(x => x.sh.date === r.sh.date && lineup(x.sh).some(b => ks.includes(normBand(b)))), sees = ks.map(k => C.crewSeen.get(k)).find(Boolean);
+    return ks.some(k => C.bucket.has(k)) ? [9, "On your bucket list"] : ks.some(k => C.fol.has(k)) ? [8, "You follow them"] : who ? [7, `${firstName(FR[who.uid])}'s going`] : ks.some(k => like.has(k)) ? [6, "You might like them"] : ks.some(k => C.mine.has(k)) ? [5, "You've seen them"] : sees ? [4, `@${sees} has seen them`] : venueVisits(r.sh.venue, r.sh.city, C.venues) ? [3, "You've been to this venue"] : r.listed === todayISO ? [2, "New today"] : [1, r.fresh ? "New this week" : ""]; };
+  const ok = r => r.sh.date >= todayISO && !C.hidden.has(r.k) && !haveShow(r.sh), fresh = HNEW.data.fresh.filter(ok), pool = fresh.length ? fresh : HNEW.data.rest.filter(ok);
+  const list = pool.map(r => { const [p, w] = why(r); return { ...r, p, w }; }).sort((x, y) => y.p - x.p || y.listed.localeCompare(x.listed) || x.sh.date.localeCompare(y.sh.date));
+  const out = { area: a, ready: true, n: fresh.length, list, fresh: !!fresh.length }; HNL = { refs, out }; return out;
+}
+const newRow = (r, why = true) => { const p = parse(r.sh.date), h = headline(r.sh); return `<div class="hnr"><button type="button" class="hnm" data-bandp="${esc(lineup(r.sh)[0] || h)}" data-key="hn-${esc(r.k)}"><span class="hnd"><i>${MONTHS[p.m - 1]}</i><b>${p.d}</b></span><span class="hnt"><b>${esc(h)}</b><span class="ro">${esc([r.sh.venue, String(r.sh.city || "").split(",")[0]].filter(Boolean).join(", "))}</span>${why && r.w ? `<span class="hwhy">${esc(r.w)}</span>` : ""}</span></button><button type="button" class="hadd" data-hnadd="${esc(r.k)}" aria-label="Add ${esc(h)} to my shows">${hic("plus", 20, 2.2)}</button></div>`; };
+function newSection(){
+  const nw = homeNew(), a = nw.area;
+  if (!a) return `<section class="hnew" id="hArea">${hh("Shows near you")}<div class="harea"><h3>Where do you catch shows?</h3><div class="ro">Add your ZIP and see what's just been announced around you. Only you can see it.</div>
+    <form class="hform" id="hZipForm" autocomplete="off"><input class="search" id="hZip" inputmode="numeric" maxlength="5" placeholder="ZIP code" aria-label="ZIP code" autocomplete="postal-code"><button class="btn red" type="submit">Show me</button></form><div class="ro hzm" id="hZipMsg" role="status" data-async></div>
+    <button type="button" class="linkbtn hlk" data-hphilly>Not now, show me Philly</button></div></section>`;
+  const title = a.philly ? "New around Philly" : nw.ready && !nw.fresh && nw.list.length ? "Coming up near you" : "Just announced";
+  const top = nw.list.slice(0, 3).sort((x, y) => x.sh.date.localeCompare(y.sh.date));
+  return `<section class="hnew" id="hArea">${hh(title, nw.list.length ? seeAll(`data-hp="newshows"`) : "")}
+    ${a.philly ? `<div class="hphl"><span class="ro">Showing Philly until you pick an area</span><button type="button" class="hmore warm" data-homearea2>Set mine</button></div>` : ""}
+    ${!nw.ready ? `<div class="hbox hwait"><div class="ro">Checking what's new…</div></div>` : top.length ? `<div class="hbox">${top.map(r => newRow(r)).join("")}</div>` : `<div class="hbox hwait"><div class="ro">Nothing listed ${a.philly ? "there" : "near you"} right now. New dates come in every morning.</div><button type="button" class="btn ghost" data-gotab="disc">Look further out</button></div>`}</section>`;
+}
+
+/* ----- Your crew ----- */
+const inviteBox = (title, text) => `<div class="hinv"><h3>${title}</h3><div class="ro">${text}</div><div class="hbtns"><button type="button" class="btn red" data-invite>Share an invite</button><button type="button" class="btn ghost" data-crewadd>Find friends</button></div></div>`;
+// Shows your crew has coming up, one line per night.
+function crewNext(){
+  const out = []; for (const f of friendList()) for (const s of f.shows || []) { if (!(s.date >= todayISO) || s.cancelled) continue; const g = out.find(x => sameShow(x.s, s)); if (g) g.who.push(f); else out.push({ s, who: [f] }); }
+  return out.sort((a, b) => a.s.date.localeCompare(b.s.date));
+}
+const crewNextRow = ({ s, who }) => { const mine = sameAny(s, S.shows), f = who[0]; return `<div class="hcn">${avatar(f.photo, f.name)}<button type="button" class="hcm" data-fopen="${esc(f.uid)}|${esc(s.id)}"><span class="ro">${who.length > 1 ? `${esc(firstName(f))} +${who.length - 1} are going to` : `${esc(firstName(f))} is going to`}</span><b>${esc(headline(s) || "A show")}</b><span class="ro">${esc([s.date === todayISO ? "Tonight" : shortDate(s.date), s.venue].filter(Boolean).join(" · "))}</span></button>${mine ? `<span class="hwhy">You too</span>` : `<button type="button" class="btn ghost" data-feedadd="${esc(f.uid)}|${esc(s.id)}">I'm in</button>`}</div>`; };
+function crewSection(){
+  const fl = friendList(), all = `<button type="button" class="hall" data-hp="crewfeed">See everything they're up to</button>`;
+  if (fl.length) {
+    const keep = S.feedSort; S.feedSort = "recent"; let items0; try { items0 = feedItems(); } finally { S.feedSort = keep; }
+    const items1 = items0.filter(x => !(x.top5 && top5Shows())), fresh = items1.filter(x => x.at && Date.now() - x.at < 14 * 864e5), next = crewNext();
+    const rows = fresh.length ? fresh : next.length ? [] : items1;
+    if (rows.length) return `<section class="hcrew">${hh("Your crew lately")}<div class="hbox">${rows.slice(0, 2).map(feedRow).join("")}${all}</div></section>`;
+    if (next.length) return `<section class="hcrew">${hh("Next for your crew")}<div class="hbox">${next.slice(0, 3).map(crewNextRow).join("")}${all}</div></section>`;
+    if (S.shows.length && fl.some(f => !f.loaded)) return `<section class="hcrew">${hh("Your crew lately")}<div class="hbox hwait"><div class="ro">Loading your crew…</div></div></section>`;
+    return `<section class="hcrew">${hh("Your crew lately")}<div class="hbox"><div class="hfaces">${crewFaces()}</div>${all}</div></section>`;
+  }
+  if (PYMK.list === null) pymkBlock(); // looks them up; Home redraws when they're in
+  const ppl = S.shows.length ? pymkList().slice(0, 3) : [];
+  if (!ppl.length) return `<section class="hcrew">${inviteBox("See what your friends are seeing", "Add your crew and their shows, ratings and spare tickets land right here.")}</section>`;
+  return `<section class="hcrew">${hh("They were there too")}<div class="hbox">${ppl.map(p => `<div class="hcn">${avatar(p.photo, p.name || p.handle)}<span class="hcm"><b class="pn">${esc(p.name || p.handle)}</b><span class="ro">${esc(pymkWhy(p) || "@" + p.handle)}</span></span><button type="button" class="btn red" data-pymkadd="${esc(p.handle)}">Add</button></div>`).join("")}</div><div class="hbtns"><button type="button" class="btn ghost" data-invite>Share an invite</button><button type="button" class="btn ghost" data-crewadd>Find friends</button></div></section>`;
+}
+// Faces, whoever did something most recently first.
+function crewFaces(){
+  const at = f => (f.shows || []).reduce((m, s) => Math.max(m, Number(s.addedAt) || 0, Number(s.ratedAt) || 0, Number(s.photosAt) || 0), 0);
+  return friendList().map(f => [f, at(f)]).sort((a, b) => b[1] - a[1]).map(([f]) => `<button type="button" class="hface" data-hfriend="${esc(f.uid)}" aria-label="Open ${esc(f.name || f.handle)}'s log">${avatar(f.photo, f.name)}<span>${esc(firstName(f))}</span></button>`).join("");
+}
+
+/* ----- Your recap: four numbers here, everything else on its own page ----- */
+function recapTiles(){
+  const up = S.shows.filter(s => (isUpcoming(s) || s.date === todayISO) && !s.cancelled), yr = String(parse(todayISO).y), ty = S.shows.filter(s => countsAsShow(s) && (s.date || "").startsWith(yr)), fl = friendList().length;
+  const t = (n, l) => `<button type="button" class="kpi" data-hp="recap"><b class="num">${n}</b><span>${l}</span></button>`;
+  return `<section class="hrecap"><div class="rechead"><h2 class="hh2">Your recap</h2><button type="button" class="btn ghost" data-hp="recap">Details ${hic("fwd", 15, 2.2)}</button></div>
+    <div class="kpis">${t(up.length, "Coming up")}${t(ty.length, "Seen in " + yr)}${t(counts(ty.flatMap(counted)).length, "Bands in " + yr)}${fl ? t(fl, "In your crew") : t(counts(ty.map(s => s.venue || "")).filter(v => v.name).length, "Venues in " + yr)}</div></section>`;
+}
+
+/* ----- Show day ----- */
+function tonightCard(t){
+  const c = chatFor(t), url = webUrl(t.ticketUrl), tick = hasTickets(t) ? `<button type="button" class="btn ghost" data-tixopen="${esc(t.id)}:0">Ticket</button>` : url ? `<a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Tickets</a>` : "";
+  const chat = c ? `<button type="button" class="btn ghost" data-chatgo="${esc(c.id)}">Chat</button>` : friendList().length ? `<button type="button" class="btn ghost" data-chatopen="${esc(t.id)}">Chat</button>` : "";
+  return `<section class="htonight"><span class="hkick">It's show day</span><h2>${esc(headline(t) || "Tonight")}</h2><div class="ro">${esc([t.time ? "Starts " + fmtTime(t.time) : "", t.venue, t.city].filter(Boolean).join(" · "))}</div><div class="hbtns"><button type="button" class="btn red" data-showday="${esc(t.id)}">Show day mode</button>${tick}${chat}</div></section>`;
+}
+
+/* ----- The page ----- */
+function renderHome(){
+  if (!S.loaded) { $("#view").innerHTML = `<div class="home">${S.slow || S.error ? statusBlock() : skel("home")}</div>`; return; }
+  const today = showsToday()[0], { you, fill, lead } = homeCards(), day1 = !S.shows.length, name = esc((PROFILE.name || PROFILE.handle || "").split(" ")[0]), hr = new Date().getHours();
+  const hello = today ? "Tonight" : day1 ? `Welcome, ${name}` : `${hr < 12 ? "Morning" : hr < 18 ? "Afternoon" : "Evening"}, ${name}`;
+  // Cards: what's new for you, then enough of the rest to fill the row. The big card's subject isn't repeated.
+  const lk = lead ? { rate: "rate:" + (lead.s || {}).id, otd: "otd:" + (lead.s || {}).id, who: "invite" }[lead.k] : "", mine = you.filter(c => c.k !== lk), more = fill.filter(c => c.k !== lk);
+  const cards = day1 ? [...mine, ...more.filter(c => c.k === "area"), ...dayOneCards(), ...more.filter(c => c.k === "gs")] : [...mine, ...more.slice(0, Math.max(0, 4 - mine.length))].slice(0, 9), shown = new Set(cards.map(c => c.k));
+  const back = fill.filter(c => (c.g === "back" || c.k === "like") && c.k !== lk && !shown.has(c.k)), with1 = today ? crewNext().filter(x => x.s.date === todayISO && sameAny(x.s, S.shows)) : [];
+  const greet = `<section class="hyou">${hh(hello, seeAll(`data-hp="foryou"`))}${leadCard(lead)}${with1.length ? `<div class="hbox">${with1.slice(0, 1).map(crewNextRow).join("")}</div>` : ""}${cards.length ? strip(cards) : ""}</section>`, stack = top5Stack();
+  drawHomePage(`<div class="home">
+    <div class="hmain">${today ? tonightCard(today) + greet + stack : stack + greet}${day1 ? newSection() : ""}${crewSection()}</div>
+    <div class="hside">${day1 ? "" : recapTiles() + newSection()}${back.length ? `<section class="hback">${hh("Look back")}${strip(back)}</section>` : ""}</div></div>`);
+}
+function dayOneCards(){
+  return [{ k: "d1crew", ic: "crew", top: "Your crew", big: "Add friends", act: "Share an invite", attr: "data-invite" }, { k: "d1band", ic: "star", top: "Never miss one", big: "Follow a band", act: "Get tour dates", attr: "data-hbands" }];
+}
+
+/* ---------- For you: everything from the cards as a list ---------- */
+function renderForYou(){
+  const { you, fill } = homeCards(), look = [...you, ...fill].filter(c => c.g === "look"), back = fill.filter(c => c.g === "back"), mine = you.filter(c => c.g === "you"), y = top5Shows();
+  const picked = y ? t5Board(y).filter(p => !p.me).length : 0;
+  if (y && TOP5.loaded) { const has = top5Of(ME.uid, y).length; back.push({ k: "t5", ic: "star", rt: has ? `Your top ${has} of ${y}` : `Pick your top 5 of ${y}`, rs: picked ? `${picked} of your crew ${picked > 1 ? "have" : "has"} picked` : "Best night first", attr: has ? `data-t5view="${y}"` : `data-t5pick="${y}"` }); }
+  const list = l => `<div class="hbox">${l.map(homeRow).join("")}</div>`, tip = canInstallHere() && (S.showInstall || !tipHidden("install")) ? `<div class="tips hometips">${installCard("homeInstall")}</div>` : "";
+  drawHomePage(homePage("For you", "What's new since you were last here.", `${mine.length ? list(mine) : `<div class="hbox hwait"><b class="bone">All caught up</b><div class="ro">Tags, spare tickets, chats and shows to rate land here.</div></div>`}
+    ${startChecklist()}${tip}${look.length ? hh("Worth a look") + list(look) : ""}${back.length ? hh("Look back") + list(back) : ""}`));
+}
+
+/* ---------- Your crew: the whole feed ---------- */
+function renderCrewFeed(){
+  const fl = friendList();
+  if (!fl.length) { drawHomePage(homePage("Your crew", "", inviteBox("See what your friends are seeing", "Add your crew and their shows, ratings and spare tickets land right here."))); return; }
+  const sort = `<label class="feedsort"><span class="vhid">Sort the feed</span><select data-feedsortsel aria-label="Sort the feed">${FEED_SORTS.map(([k, l]) => `<option value="${k}"${(S.feedSort || "recent") === k ? " selected" : ""}>${l}</option>`).join("")}</select></label>`;
+  const all = feedItems(), n = S.feedN || 15, list = all.slice(0, n);
+  drawHomePage(homePage("Your crew", "", `<div class="hfaces">${crewFaces()}</div><section class="feed">${list.length ? `<div class="flist">${list.map(feedRow).join("")}</div>` : `<div class="ro">Nothing new from your crew yet. Shows they add will land here.</div>`}
+    ${all.length > n ? `<button type="button" class="btn ghost dmore" data-feedmore>Show more</button>` : ""}</section>`, sort));
+}
+
+/* ---------- Tags waiting for a yes or no ---------- */
+function renderTags(){
+  const list = tagInbox(); drawHomePage(homePage("Were you there?", list.length ? "" : "Nothing waiting. Tags from your crew show up here.", list.length ? tagInboxBlock() : `<button type="button" class="btn ghost" data-hback>Back to Home</button>`));
+}
+
+/* ---------- Who's in? ---------- */
+function renderWhosIn(){
+  const all = activePlans(), p = all.find(x => x.id === S.planId) || plansWaiting()[0] || all[0];
+  if (!p) { drawHomePage(homePage("Who's in?", "Nobody's asking right now. Open any upcoming show to ask your crew.", `<button type="button" class="btn ghost" data-hback>Back to Home</button>`)); return; }
+  S.planId = p.id; const a = p.answers || {}, mine = a[ME.uid], others = p.crew.length - 2, WORD = { going: "Going", maybe: "Maybe", no: "Can't" }, inLog = sameAny(p, S.shows), rest = all.filter(x => x !== p), url = webUrl(p.url);
+  const person1 = u => u === ME.uid ? { name: PROFILE.name || PROFILE.handle, photo: PROFILE.photoURL } : FR[u] || { name: u === p.by ? p.byName || p.byHandle : "Crew" };
+  const row = (attr, ic, t, sub) => homeRow({ k: attr, attr, ic, rt: t, rs: sub });
+  drawHomePage(homePage("Who's in?", p.by === ME.uid ? `You asked ${p.crew.length - 1} ${p.crew.length === 2 ? "person" : "people"}` : `${esc(planWho(p, p.by))} asked you${others > 0 ? ` and ${others} other${others > 1 ? "s" : ""}` : ""}`,
+    `<div class="hinv"><h3>${esc(headline(p) || "A show")}</h3><div class="ro">${esc([dayDate(p.date), p.venue, p.city].filter(Boolean).join(" · "))}</div>
+      <div class="seg pseg" role="group" aria-label="Your answer">${[["going", "Going"], ["maybe", "Maybe"], ["no", "Can't"]].map(([k, l]) => `<button type="button" data-planans="${esc(p.id)}|${k}" aria-pressed="${mine === k}">${l}</button>`).join("")}</div>
+      ${inLog ? `<div class="ro">It's in your log.</div>` : mine === "going" ? `<button type="button" class="btn red" data-planadd="${esc(p.id)}">Add it to my shows</button>` : ""}</div>
+    ${hh("Answers")}<div class="hbox">${p.crew.map(u => { const q = person1(u); return `<div class="hans">${avatar(q.photo, q.name || q.handle)}<b>${u === ME.uid ? "You" : esc(q.name || "@" + q.handle)}</b><span class="a-${a[u] || "none"}">${WORD[a[u]] || "No answer yet"}</span></div>`; }).join("")}</div>
+    <div class="hbox">${p.crew.length > 1 ? row(`data-chatplan="${esc(p.id)}"`, "chat", "Show chat", "Sort out rides and doors") : ""}${url ? `<a class="hr" href="${esc(url)}" target="_blank" rel="noopener"><span class="hri">${hic("ticket", 22)}</span><span class="hrt"><b>Get tickets</b><span class="ro">Opens the ticket page</span></span>${hic("fwd", 18, 2)}</a>` : ""}${p.by === ME.uid ? row(`data-planmore="${esc(p.id)}"`, "crew", "Ask more people", "Add anyone in your crew") : ""}</div>
+    ${p.by === ME.uid ? `<button type="button" class="linkbtn hlk" data-plandel="${esc(p.id)}">Cancel</button>` : ""}
+    ${rest.length ? hh("Also asking") + `<div class="hbox">${rest.map(x => row(`data-hplan="${esc(x.id)}"`, "crew", headline(x) || "A show", [shortDate(x.date), x.venue, (x.answers || {})[ME.uid] ? "You: " + WORD[x.answers[ME.uid]] : "Waiting for your answer"].filter(Boolean).join(" · "))).join("")}</div>` : ""}`));
+}
+
+/* ---------- You might like ---------- */
+function renderLikes(){
+  loadLovedTours(); const list = youMightLike();
+  drawHomePage(homePage("You might like", "Picked from what you and your crew rate highly.", list.length ? `<div class="ylike">${list.map(c => { const w = c.why.sort((a, b) => b.r - a.r)[0], more = c.why.length - 1;
+    return `<div class="ylc" data-key="yl-${esc(c.name)}"><button type="button" class="ylname" data-bandp="${esc(c.name)}"><b>${esc(c.name)}</b>
+      <span class="ro">${w.tour ? `Toured with ${esc(w.both)}${w.n > 1 ? ` (${w.n} tours)` : ""}${more ? ` +${more}` : ""}, a band you rate 4+` : `@${esc(w.f.handle)}${more ? ` +${more}` : ""} ${skullRow(w.r)} · you both love ${esc(w.both)}`}</span></button>
+      <span class="ylbtns">${trackBtns(c.name, "full")}<button type="button" class="ylx" data-likeno="${esc(c.name)}" aria-label="Don't suggest ${esc(c.name)} again">✕</button></span></div>`; }).join("")}</div>`
+    : `<div class="hbox hwait"><div class="ro">Nothing to suggest yet. Rate a few bands 4 skulls or more and add your crew, and picks show up here.</div><button type="button" class="btn ghost" data-hbands>Browse bands</button></div>`));
+}
+
+/* ---------- Just announced: the whole list ---------- */
+function renderNewShows(){
+  const nw = homeNew(), a = nw.area; if (!a) { drawHomePage(homePage("Just announced", "", newSection())); return; }
+  const where = a.philly ? "around Philly" : a.lat != null && a.radius ? `within ${radiusLabel(a.radius)}${a.place ? " of " + esc(a.place) : ""}` : `in ${esc(a.state)}`;
+  drawHomePage(homePage(nw.ready && !nw.fresh ? "Coming up" : "Just announced", `${nw.ready && !nw.fresh ? "Shows" : "New shows"} ${where}. Tap + to add one.${a.philly ? ` <button type="button" class="hmore warm" data-homearea2>Set your area</button>` : ""}`,
+    !nw.ready ? `<div class="hbox hwait"><div class="ro">Checking what's new…</div></div>` : nw.list.length ? `<div class="hbox">${nw.list.map(r => newRow(r)).join("")}</div><button type="button" class="btn ghost" data-gotab="disc">All tours in Discover</button>` : `<div class="hbox hwait"><div class="ro">Nothing listed right now. New dates come in every morning.</div></div>`, `<button type="button" class="btn ghost" data-hfilter>Filter</button>`));
+}
+
+/* ---------- Your recap ---------- */
+function renderRecap(){
+  if (!S.loaded) { $("#view").innerHTML = skel("home"); return; }
+  const past = pastShows(), up = sorted().filter(s => (isUpcoming(s) || s.date === todayISO) && !s.cancelled), yr = String(parse(todayISO).y), ty = past.filter(s => (s.date || "").startsWith(yr)), nx = up[0], last = past[0];
+  const card = (tab, title, cta, body) => `<section class="hcard"><div class="hct"><h3>${title}</h3><button type="button" class="hmore" data-gotab="${tab}">${cta}${hic("fwd", 15, 2.2)}</button></div>${body}</section>`;
+  const big = (n, l) => `<div class="hnum"><b class="num">${n}</b><span>${l}</span></div>`, line = (a, b, tag) => `<div class="hdline"><span class="ro"><b class="bone">${a}</b> ${b}</span>${tag || ""}</div>`, d = nx ? daysTo(nx.date) : 0;
+  const shows = card("shows", "Shows", "All shows", (nx ? `<button type="button" class="hnext" data-open="${esc(nx.id)}"><span class="hcd num">${d || "!"}</span><span><span class="ro">${d === 0 ? "Tonight" : d === 1 ? "Day until next show" : "Days until next show"}</span><b class="hh">${esc(headline(nx))}</b><span class="ro">${esc([dayDate(nx.date), nx.venue].filter(Boolean).join(" · "))}</span></span>${hic("fwd", 18, 2)}</button>` : `<div class="ro">Nothing on the calendar yet.</div>`)
+    + `<div class="hrow">${big(up.length, "coming up")}${big(ty.length, "seen in " + yr)}${big(past.length, "all time")}</div>`
+    + (last ? line("Last show", `${esc(headline(last))}, ${esc(shortDate(last.date))}`, Number(last.rating) ? skullRow(Number(last.rating)) : `<button type="button" class="hmore" data-rateopen="${esc(last.id)}">Rate it</button>`) : ""));
+  const disc = card("disc", "Discover", "Find shows", `<div id="hdisc" data-async><div class="ro">Checking tour dates…</div></div>`);
+  const base = ty.length ? ty : past, lbl = ty.length ? yr : "all time", bands = counts(base.flatMap(counted)), venues = counts(base.map(s => s.venue || "")).filter(v => v.name), rated = base.filter(s => Number(s.rating) > 0);
+  const stats = card("stats", "Stats", "All stats", `<div class="hrow">${big(bands.length, ty.length ? "bands in " + yr : "bands, all time")}${big(venues.length, "venues")}${big(rated.length ? (rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length).toFixed(1) : "–", "average skulls")}</div>`
+    + (bands[0] ? line("Most seen", `${esc(bands[0].name)}${bands[0].n > 1 ? `, ${bands[0].n} times` : ""}`) + (venues[0] ? line("Home turf", esc(venues[0].name)) : "") : `<div class="ro">Log a show to start the numbers.</div>`));
+  const media = []; for (const s of past) { if (s.poster) media.push(pid(s.poster)); for (const m of [...items(s, "photos"), ...items(s, "merch")]) if (m.type !== "video") media.push(m.thumb || m.url || m.id); }
+  const vn = past.reduce((n, s) => n + (s.poster ? 1 : 0) + items(s, "photos").length + items(s, "merch").length, 0);
+  const vault = card("vault", "Vault", "Open vault", (media.length ? `<div class="hthumbs">${media.slice(0, 4).map(u => `<img src="${esc(src(u))}" alt="" loading="lazy" onerror="this.remove()">`).join("")}</div>` : "") + `<div class="ro">${vn ? `${vn} poster${vn === 1 ? "" : "s"}, photos and merch saved` : "No photos yet. Add posters, photos and merch to any show."}</div>`);
+  const fl = friendList(), tog = up.map(s => ({ s, fr: togetherWith(s) })).filter(x => x.fr.length), lately = fl.flatMap(f => (f.shows || []).filter(s => countsAsShow(s) && s.date <= todayISO && daysTo(s.date) >= -30).map(s => ({ s, f }))).sort((a, b) => b.s.date.localeCompare(a.s.date)).slice(0, 3);
+  const crewCard = card("crew", "Crew", "Open crew", fl.length ? `<div class="hrow">${big(fl.length, "in your crew")}${big(tog.length, "shows together coming up")}</div>` + tog.slice(0, 2).map((x, i) => line(i ? "Then" : "Next together", `${esc(headline(x.s))}, ${esc(shortDate(x.s.date))} with ${esc(x.fr.map(firstName).join(", "))}`)).join("") + lately.map((x, i) => line(i ? "Also" : "Lately", `${esc(firstName(x.f))} saw ${esc(headline(x.s))}`)).join("") : `<div class="ro">Add friends by username to see their shows.</div><button type="button" class="btn ghost" data-crewadd>Find friends</button>`);
+  drawHomePage(homePage("Your recap", "Everything in your log, at a glance.", `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>`));
+  fillHomeDiscover();
+}
+
+/* ---------- Taps ---------- */
+document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("[data-hp],[data-hback],[data-hplan],[data-harea],[data-hphilly],[data-hnadd],[data-hfriend],[data-hrate],[data-hbands],[data-hfilter],[data-t5jump],[data-t5go],[data-t5deck]"); if (!t || t.closest("#modalRoot") || !ME) return; const d = t.dataset;
+  if (d.hp) openHome(d.hp);
+  else if ("hback" in d) { if (HOME_TABS.has(prevTab())) history.back(); else openHome("home"); }
+  else if (d.hplan) { S.planId = d.hplan; openHome("whosin"); }
+  else if ("harea" in d) { const el = $("#hArea"); if (el) { el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); setTimeout(() => $("#hZip")?.focus({ preventScroll: true }), 350); } else homeAreaModal(); }
+  else if ("hphilly" in d) { try { localStorage.setItem(phillyKey(), "1"); localStorage.setItem("pitlog.areaAsk." + ME.uid, String(Date.now() + 14 * 864e5)); } catch (_) {} redrawHome(); }
+  else if (d.hnadd) { const r = homeNew().list.find(x => x.k === d.hnadd); if (r) openSheetFrom(r.sh); }
+  else if (d.hfriend) { S.tab = "crew"; S.crewSel = d.hfriend; S.crewView = "shows"; renderTab(); window.scrollTo(0, 0); }
+  else if (d.hrate) { const i = d.hrate.lastIndexOf("|"), s = S.shows.find(x => x.id === d.hrate.slice(0, i)); if (!s) return; const rating = stepRating(Number(s.rating) || 0, Number(d.hrate.slice(i + 1))), patch = { rating, ...(rating ? { ratedAt: Date.now() } : {}) }; HRATE.id = s.id; Object.assign(s, patch); redrawHome(); updateDoc(myShow(s.id), patch).catch(handleWriteErr); }
+  else if ("hbands" in d) { S.disc.view = "bands"; openHome("disc"); }
+  else if ("hfilter" in d) { S.disc.view = "up"; openHome("disc"); }
+  else if (d.t5jump) { Object.assign(T5D, { uid: d.t5jump, dx: 0, out: 0, drag: false }); deckPaint(); }
+  else if (d.t5go) deckGo(Number(d.t5go), Number(d.t5go) > 0 ? -1 : 0);
+  else if (d.t5deck) { const ppl = deckPeople(d.t5deck), p = ppl[deckAt(ppl)], o = p && !p.me ? p : ppl[0]; if (o && !o.me) ensureFriendFull(o.uid); openTop5View(o && !o.me ? o.uid : null, d.t5deck); }
+});
+document.addEventListener("submit", async e => {
+  if (e.target.id === "hFirst") { e.preventDefault(); const v = $("#hFirstIn").value.trim(); if (!v) { toast("Name a band first"); return; } openFirst(); const i = document.querySelector('[data-fband="0"]'); if (i) { i.value = v; $("#firstForm").requestSubmit(); } return; }
+  if (e.target.id !== "hZipForm") return; e.preventDefault();
+  const zip = $("#hZip").value.trim(), msg = $("#hZipMsg"), b = e.target.querySelector("button"); if (!/^\d{5}$/.test(zip)) { msg.textContent = "Enter a 5-digit ZIP code."; return; }
+  b.disabled = true; msg.textContent = "Finding it…";
+  try { const g = await callAccount("geoZip", { zip }); if (!g.state) throw new Error("We couldn't find that ZIP code"); await saveHome({ zip, lat: g.lat, lng: g.lng, state: g.state, place: g.place || "", radius: 100 }); toast(`Showing shows within ${radiusLabel(100)} of ${g.place || zip}`, 3200); redrawHome(); }
+  catch (err) { b.disabled = false; msg.textContent = (err && err.message) || "Couldn't look that up. Try again."; }
+});
+
 // Used by the lazy chunks (tools/split.js)
-export { $, ADM, ANNOUNCE, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, dist, distLbl, drawAnnounce, esc, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, parse, personLabel, pid, renderAdmin, renderTab, saveTours, setAnnounce, shortDate, slug, src, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx };
+export { $, ADM, ANNOUNCE, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, dist, distLbl, drawAnnounce, esc, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, parse, personLabel, pid, renderAdmin, renderTab, saveTours, setAnnounce, shortDate, slug, src, strip, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx };

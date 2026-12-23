@@ -9,7 +9,7 @@ const DMODES = [["all", "All bands"], ["foryou", "For you"], ["mine", "My bands"
 try {
   const m = localStorage.getItem("pitlog.discMode"); if (DMODES.some(x => x[0] === m)) S.disc.mode = m;
   if (localStorage.getItem("pitlog.discView") === "past") S.disc.view = "past";
-  S.recapOpen = localStorage.getItem("pitlog.recapOpen") === "1"; S.feedSort = (v => ({ date: "dateDesc", added: "recent" })[v] || (["recent", "relevant", "dateDesc", "dateAsc"].includes(v) ? v : "recent"))(localStorage.getItem("pitlog.feedSort"));
+  S.feedSort = (v => ({ date: "dateDesc", added: "recent" })[v] || (["recent", "relevant", "dateDesc", "dateAsc"].includes(v) ? v : "recent"))(localStorage.getItem("pitlog.feedSort"));
   const md = Number(localStorage.getItem("pitlog.discMin")); if (md > 1) S.disc.minDates = md;
   const so = localStorage.getItem("pitlog.discSort"); if (so) S.disc.sort = so;
   S.disc.sameTour = localStorage.getItem("pitlog.discTour") === "1";
@@ -44,7 +44,9 @@ function discKeys(st){
   return months.flatMap(x => want.filter(w => x.st && x.st[w]).map(w => `${x.m}_${w}`));
 }
 const discRows = st => discKeys(st).flatMap(k => DISC.data.get(k) || []);
-function loadDiscover(st){
+// area: work out which states to load as if this were your area (Home, before you have one).
+function loadDiscover(st, area){
+  const keys = () => area ? withArea(area, () => discKeys("near")) : discKeys(st);
   if (!DISC.meta) DISC.meta = (async () => {
     const d = await getDoc(doc(fdb, "catalogMeta", "months"));
     const list = d.exists() ? (d.data().list || []).filter(x => x.m >= todayISO.slice(0, 7)) : [];
@@ -52,7 +54,7 @@ function loadDiscover(st){
     DISC.states = [...new Set(list.flatMap(x => Object.keys(x.st || {})))].filter(x => x !== "XX").sort();
     DISC.months = list;
   })().catch(e => { console.warn("discover", e); DISC.months = DISC.months || []; DISC.meta = null; });
-  return DISC.meta.then(() => Promise.all(discKeys(st).filter(k => !DISC.data.has(k)).map(async k => {
+  return DISC.meta.then(() => Promise.all(keys().filter(k => !DISC.data.has(k)).map(async k => {
     try { const md = await getDoc(doc(fdb, "catalogMonths", k)); DISC.data.set(k, md.exists() ? JSON.parse(md.data().data || "[]") : []); } catch (e) { console.warn(e); DISC.data.set(k, []); } })));
 }
 /* ---------- Discover area: where you live and how far you'll travel ----------
@@ -64,8 +66,6 @@ const HOME_READY = { p: null }; // set at sign-in, so lists that depend on your 
 async function loadHome(){
   try { const c = JSON.parse(localStorage.getItem(homeKey()) || "null"); if (c && c.state) S.home = c; } catch (_) {}
   try { const d = await getDoc(doc(fdb, "users", ME.uid, "prefs", "home")); S.home = d.exists() && d.data().state ? d.data() : null; try { localStorage.setItem(homeKey(), JSON.stringify(S.home)); } catch (_) {} } catch (e) { console.warn("home", e); return; }
-  // No area yet: ask once (then every 2 weeks after Not now), with why it helps.
-  if (!S.home) setTimeout(askArea, 1800);
   if (S.home && !S.disc.stSet) S.disc.st = "near";
   if (S.tab === "disc" && S.disc.view !== "past" && S.disc.view !== "bands") renderDiscover();
 }
@@ -75,10 +75,11 @@ async function saveHome(h){
   catch (e) { handleWriteErr(e); return; }
   S.disc.st = h ? "near" : ""; S.disc.stSet = true; try { localStorage.setItem("pitlog.discSt", S.disc.st); } catch (_) {}
   if (h && h.state) fetchArea(h.state);
-  if (S.tab === "disc") renderDiscover(); else if (S.tab === "settings") renderSettings();
+  if (S.tab === "disc") renderDiscover(); else if (S.tab === "settings") renderSettings(); else redrawHome();
 }
+// Opening Discover without an area asks for one (then every 2 weeks after Not now). Home has its own card for it.
 function askArea(){
-  if (S.home || !ME || $("#modalRoot").innerHTML.trim() || S.open || S.tab === "first" || S.justJoined) return;
+  if (S.home || !ME || $("#modalRoot").innerHTML.trim() || S.open || S.tab !== "disc") return;
   let until = 0; try { until = Number(localStorage.getItem("pitlog.areaAsk." + ME.uid) || 0); } catch (_) {}
   if (until > Date.now()) return;
   homeAreaModal(true);
@@ -87,7 +88,7 @@ function askArea(){
 async function fetchArea(st){
   try {
     const r = await callAccount("areaFetch", { state: st });
-    if (r && r.fetched) { DISC.meta = null; DISC.data = new Map(); toast(`Tour dates for ${st} are in`, 2600); if (S.tab === "disc") renderDiscover(); else if (S.tab === "home") renderHome(); }
+    if (r && r.fetched) { DISC.meta = null; DISC.data = new Map(); hnewClear(); toast(`Tour dates for ${st} are in`, 2600); if (S.tab === "disc") renderDiscover(); else redrawHome(); }
   } catch (_) {}
 }
 function homeAreaModal(ask){

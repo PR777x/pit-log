@@ -72,7 +72,7 @@ async function setTrack(name, next, quiet){
 function refreshTrack(name){
   const k = normBand(name);
   document.querySelectorAll(".track[data-tband]").forEach(el => { if (normBand(el.dataset.tband) !== k) return; const w = document.createElement("span"); w.innerHTML = trackBtns(el.dataset.tband, el.dataset.tv); el.replaceWith(w.firstElementChild); });
-  if (S.tab === "me") renderMe(); else if (S.tab === "home") renderHome(); else if (S.tab === "band" && normBand(S.band) === k) renderBand();
+  if (S.tab === "me") renderMe(); else if (HOME_TABS.has(S.tab)) redrawHome(); else if (S.tab === "band" && normBand(S.band) === k) renderBand();
 }
 document.addEventListener("click", e => {
   const b = e.target.closest && e.target.closest("[data-trk]"); if (!b) return; const box = b.closest(".track"); if (!box) return;
@@ -301,12 +301,9 @@ function feedVerb(x, plural){
   return parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
 }
 const FEED_OPEN = new Set();
-function feedBlock(){
-  const fl = friendList();
-  if (!fl.length) return `<section class="feed"><h2 class="hh2 fh">Crew feed</h2><div class="empty"><h3>No crew yet</h3><div>Add friends on the Crew tab and the shows they log show up here.</div></div></section>`;
-  const all = feedItems(), n = S.feedN || 15, list = all.slice(0, n);
-  const skull = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
-  const rows = list.map(item => { if (item.top5) return top5FeedRow(item); const { s, f, who, at } = item;
+// One line of the crew feed (Home shows the newest two; the Your crew page has them all).
+function feedRow(item){
+  if (item.top5) return top5FeedRow(item); const { s, f, who, at } = item, skull = skullRow;
     const up = isUpcoming(s) || s.date === todayISO, mine = sameAny(s, S.shows);
     const tagged = Array.isArray(s.taggedUids) && ME && s.taggedUids.includes(ME.uid);
     const names = who.map(w => esc(personLabel(w.uid, "@" + w.handle)));
@@ -331,15 +328,10 @@ function feedBlock(){
         return `<div class="fsoc" data-soc="${esc(key)}">${hornsBtn(key, c)}<button class="fcm${open ? " on" : ""}" data-fcmt="${esc(key)}" aria-expanded="${open}"><span>💬</span><b>${c && c.comments.length || ""}</b></button><span class="likers ro">${c && c.likes.length ? "🤘 " + esc(likeNames(c)) : ""}</span></div>
         ${open ? `<div class="fthread" data-thread="${esc(key)}"><div class="cmlist">${c ? commentHTML(key, c) : `<div class="ro">Loading…</div>`}</div><div class="cform"><input class="fin" data-fin="${esc(key)}" maxlength="500" placeholder="Say something…" aria-label="Write a comment"><button class="btn red" data-fpost="${esc(key)}">Post</button></div></div>` : ""}`; })()}
     </article>`;
-  }).join("");
-  return `<section class="feed"><div class="fhead"><h2 class="hh2 fh">Crew feed</h2>
-      <label class="feedsort"><span class="vhid">Sort the feed</span><select data-feedsortsel aria-label="Sort the feed">${FEED_SORTS.map(([k, l]) => `<option value="${k}"${(S.feedSort || "recent") === k ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
-    ${list.length ? `<div class="flist">${rows}</div>` : `<div class="ro">Nothing new from your crew yet. Shows they add will land here.</div>`}
-    ${all.length > n ? `<button class="btn ghost dmore" data-feedmore>Show more</button>` : ""}</section>`;
 }
 async function fillHomeDiscover(){
   await loadDiscover(S.home ? "near" : "");
-  const box = $("#hdisc"); if (!box || S.tab !== "home") return;
+  const box = $("#hdisc"); if (!box || S.tab !== "recap") return;
   if (!DISC.months || !DISC.months.length) { box.innerHTML = `<div class="ro">Tour dates load every day.</div>`; return; }
   const keep = S.disc; S.disc = { ...keep, mode: "foryou", q: "", st: S.home ? "near" : "", g: "", minDates: 1, sameTour: false, showHidden: false, sort: "soon" };
   let res; try { res = buildGroups(); } finally { S.disc = keep; }
@@ -495,4 +487,4 @@ function venueClick(t){
   return false;
 }
 
-document.addEventListener("change", e => { if (!e.target.matches || !e.target.matches("select[data-feedsortsel]")) return; S.feedSort = e.target.value; S.feedN = 15; try { localStorage.setItem("pitlog.feedSort", S.feedSort); } catch (_) {} renderHome(); });
+document.addEventListener("change", e => { if (!e.target.matches || !e.target.matches("select[data-feedsortsel]")) return; S.feedSort = e.target.value; S.feedN = 15; try { localStorage.setItem("pitlog.feedSort", S.feedSort); } catch (_) {} redrawHome(); });

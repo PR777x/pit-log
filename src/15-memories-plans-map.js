@@ -1,18 +1,3 @@
-/* ---------- On this day: past shows from today's date in earlier years (Home) ---------- */
-function onThisDay(){
-  if (!S.loaded) return "";
-  const md = todayISO.slice(5), y = parse(todayISO).y;
-  const hits = S.shows.filter(s => s.date && s.date.slice(5) === md && parse(s.date).y < y).sort((a, b) => a.date.localeCompare(b.date));
-  if (!hits.length) return "";
-  return `<section class="otd"><h2 class="hh2">On this day</h2>${hits.slice(0, 3).map(s => {
-    const n = y - parse(s.date).y, r = Number(s.rating) || 0, ph = items(s, "photos").length;
-    const th = s.poster ? pid(s.poster) : (m0 => m0.thumb || m0.url)(items(s, "photos").find(m => m.type !== "video") || {});
-    return `<button type="button" class="otdc" data-otd="${esc(s.id)}">${th ? `<img src="${esc(src(th))}" alt="" loading="lazy" onerror="this.remove()">` : `<span class="otdy"><b class="num">${n}</b>yr${n > 1 ? "s" : ""}</span>`}
-      <span class="otdt"><span class="lbl">${n} year${n > 1 ? "s" : ""} ago · ${esc(fmtDate(s.date))}</span><b>${esc(headline(s) || "A show")}</b>
-      <span class="ro">${esc([s.venue, s.city].filter(Boolean).join(" · "))}</span>
-      <span class="otdm">${r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : ""}${ph ? `<span class="ro">${ph} photo${ph > 1 ? "s" : ""}</span>` : ""}</span></span></button>`; }).join("")}</section>`;
-}
-
 /* ---------- Who's in?: ask some of your crew about a show; they answer Going / Maybe / Can't ----------
    plans/{id}: { by, byHandle, byName, date, venue, city, lineup, tour, url, crew: [uids incl. by], answers: {uid: going|maybe|no} } */
 let PLANS = [];
@@ -20,7 +5,7 @@ function watchPlans(){
   UNSUBS.push(onSnapshot(query(collection(fdb, "plans"), where("crew", "array-contains", ME.uid)), snap => {
     PLANS = snap.docs.map(d => ({ id: d.id, ...d.data() })); updateBell();
     if (S.open || LB || $("#modalRoot").innerHTML) return;
-    if (S.tab === "inbox") renderInbox(); else if (S.tab === "home") renderHome();
+    if (S.tab === "inbox") renderInbox(); else redrawHome();
   }, err => console.warn("plans", err)));
 }
 const activePlans = () => PLANS.filter(p => p.date && p.date >= todayISO && Array.isArray(p.crew)).sort((a, b) => a.date.localeCompare(b.date));
@@ -37,11 +22,6 @@ function planCard(p){
     <div class="seg pseg" role="group" aria-label="Your answer">${[["going", "Going 🤘"], ["maybe", "Maybe"], ["no", "Can't"]].map(([k, l]) => `<button type="button" data-planans="${esc(p.id)}|${k}" aria-pressed="${mine === k}">${l}</button>`).join("")}</div>
     <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : mine === "going" ? `<button type="button" class="chip catadd" data-planadd="${esc(p.id)}">+ Add to my shows</button>` : ""}${p.url ? ticketLink(webUrl(p.url)) : ""}${p.crew.length > 1 ? `<button type="button" class="chip" data-chatplan="${esc(p.id)}">Show chat</button>` : ""}
       ${p.by === ME.uid ? `<button type="button" class="linkbtn" data-planmore="${esc(p.id)}">Ask more people</button><button type="button" class="linkbtn" data-plandel="${esc(p.id)}">Cancel</button>` : ""}</div></div>`;
-}
-function plansHome(){
-  const list = activePlans(); if (!list.length) return "";
-  const first = [...plansWaiting(), ...list].filter((p, i, a) => a.indexOf(p) === i);
-  return `<section class="plans"><h2 class="hh2">Who's in?</h2>${first.slice(0, 2).map(planCard).join("")}${list.length > 2 ? `<button type="button" class="btn ghost sm" data-gotab="inbox">See all ${list.length}</button>` : ""}</section>`;
 }
 function plansInbox(){
   const list = activePlans(); if (!list.length) return "";
@@ -78,7 +58,7 @@ function askWho(sh){
 }
 async function answerPlan(id, k){
   const p = PLANS.find(x => x.id === id); if (!p || (p.answers || {})[ME.uid] === k) return;
-  p.answers = { ...(p.answers || {}), [ME.uid]: k }; S.tab === "inbox" ? renderInbox() : S.tab === "home" ? renderHome() : null;
+  p.answers = { ...(p.answers || {}), [ME.uid]: k }; S.tab === "inbox" ? renderInbox() : redrawHome();
   try { await updateDoc(doc(fdb, "plans", id), { [`answers.${ME.uid}`]: k }); if (k === "going" && !sameAny(p, S.shows)) toast("You're in. Tap + Add to my shows to put it in your log.", 3200); }
   catch (e) { handleWriteErr(e); }
 }
@@ -280,27 +260,12 @@ function loadLovedTours(){
   if (!FEAT.setlist || typeof TOURS === "undefined") return;
   const top = [...bandScores(S.shows)].filter(([, e]) => e.r >= LIKE_HI).sort((a, b) => b[1].r - a[1].r).slice(0, 6);
   for (const [k, e] of top) { if (TOURS.has(k) || LOVED_ASKED.has(k)) continue; LOVED_ASKED.add(k);
-    callAccount("bandTours", { band: e.name, saved: true }).then(r => { if (r && !r.none && !r.busy && r.partners) { TOURS.set(k, r); saveTours(); if (S.tab === "home") renderHome(); } }).catch(() => {}); }
+    callAccount("bandTours", { band: e.name, saved: true }).then(r => { if (r && !r.none && !r.busy && r.partners) { TOURS.set(k, r); saveTours(); redrawHome(); } }).catch(() => {}); }
 }
-function likeSection(){
-  loadLovedTours();
-  const list = youMightLike(); if (!list.length) return "";
-  const many = list.length > 1;
-  return `<section class="ylike"><div class="ylhead"><h2 class="hh2">You might like</h2>${many ? `<span class="ylnav"><button type="button" class="ylarr" data-ylgo="-1" aria-label="Previous band" disabled>‹</button><span class="ro ylpos" aria-live="polite">1 / ${list.length}</span><button type="button" class="ylarr" data-ylgo="1" aria-label="Next band">›</button></span>` : ""}</div>
-    <div class="ylrow" id="ylrow">${list.map(c => { const w = c.why.sort((a, b) => b.r - a.r)[0], more = c.why.length - 1;
-      return `<div class="ylc"><button type="button" class="ylname" data-bandp="${esc(c.name)}"><b>${esc(c.name)}</b>
-        <span class="ro">${w.tour ? `Toured with ${esc(w.both)}${w.n > 1 ? ` (${w.n} tours)` : ""}${more ? ` +${more}` : ""}, a band you rate 4+` : `@${esc(w.f.handle)}${more ? ` +${more}` : ""} <span class="skulls">${[1,2,3,4,5].map(i => SKULLV(w.r, i)).join("")}</span> · you both love ${esc(w.both)}`}</span></button>
-        <span class="ylbtns">${trackBtns(c.name, "full")}
-        <button type="button" class="ylx" data-likeno="${esc(c.name)}" aria-label="Don't suggest ${esc(c.name)} again">✕</button></span></div>`; }).join("")}</div></section>`;
-}
-// Carousel: arrows step one card; the counter follows swipes.
-document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-ylgo]"); if (!b) return; const r = $("#ylrow"); if (r) r.scrollBy({ left: Number(b.dataset.ylgo) * r.clientWidth, behavior: "smooth" }); });
-document.addEventListener("scroll", e => { const r = e.target; if (!r || r.id !== "ylrow") return; const n = r.children.length, i = Math.min(n, Math.round(r.scrollLeft / Math.max(1, r.clientWidth)) + 1), pos = $(".ylpos");
-  if (pos) pos.textContent = `${i} / ${n}`; r.closest(".ylike").querySelectorAll("[data-ylgo]").forEach(x => { x.disabled = Number(x.dataset.ylgo) < 0 ? i <= 1 : i >= n; }); }, true);
 async function likeHide(name){
   const old = (PROFILE.likeNo || []).slice(), list = [...old.filter(x => normBand(x) !== normBand(name)), name].slice(-300);
-  PROFILE.likeNo = list; cacheProfile(); if (S.tab === "home") renderHome();
-  toastUndo(`Won't suggest ${name} again`, async () => { PROFILE.likeNo = old; cacheProfile(); if (S.tab === "home") renderHome(); try { await updateDoc(doc(fdb, "users", ME.uid), { likeNo: old }); } catch (_) {} });
+  PROFILE.likeNo = list; cacheProfile(); redrawHome();
+  toastUndo(`Won't suggest ${name} again`, async () => { PROFILE.likeNo = old; cacheProfile(); redrawHome(); try { await updateDoc(doc(fdb, "users", ME.uid), { likeNo: old }); } catch (_) {} });
   try { await updateDoc(doc(fdb, "users", ME.uid), { likeNo: list }); } catch (e) { handleWriteErr(e); }
 }
 document.addEventListener("click", e => {
@@ -424,7 +389,7 @@ document.addEventListener("click", async e => {
    Pulling down to refresh (or any reload) used to start over on Home. The current screen, open show and scroll
    position are kept for this browser tab (sessionStorage) and put back after a reload. A link that says where to
    go (?go=…) still wins. */
-const PLACE_TABS = new Set(["home", "shows", "disc", "vault", "stats", "crew", "inbox", "settings", "admin", "traffic", "moderation"]);
+const PLACE_TABS = new Set(["home", "shows", "disc", "vault", "stats", "crew", "inbox", "settings", "admin", "traffic", "moderation", "recap", "foryou", "crewfeed", "likes", "newshows", "tags"]);
 let PLACE = null;
 function savePlace(){
   try { if (!ME || !PLACE_TABS.has(S.tab)) return;

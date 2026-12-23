@@ -266,67 +266,8 @@ $("#navR")?.addEventListener("click", () => { const sc = $("#tabScroll"); sc.scr
   prev.disabled = true;
 })();
 
-/* ---------- Home: a quick recap of every tab (tap the Pit Log logo) ---------- */
-function renderHome(){
-  if (!S.loaded) { $("#view").innerHTML = `<div class="home">${S.loaded || S.slow || S.error ? statusBlock() : skel("home")}</div>`; return; }
-  const all = sorted(), past = all.filter(countsAsShow), up = all.filter(s => isUpcoming(s) || s.date === todayISO);
-  const yr = String(parse(todayISO).y), thisYear = past.filter(s => (s.date || "").startsWith(yr));
-  const days = s => Math.round((parse(s.date).dt - parse(todayISO).dt) / 864e5);
-  const nx = up.find(s => !s.cancelled), last = past[past.length - 1];
-  const skulls = r => r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : "";
-  const card = (tab, title, body, cta) => `<button type="button" class="hcard" data-gotab="${tab}"><div class="hct"><h3>${title}</h3><span class="hgo">${cta} ›</span></div>${body}</button>`;
-  const big = (n, l) => `<div class="hnum"><b class="num">${n}</b><span>${l}</span></div>`;
-  // Shows
-  const shows = card("shows", "Shows",
-    (nx ? `<div class="hnext"><div class="hcd num">${days(nx) === 0 ? "!" : days(nx)}</div><div><div class="lbl">${days(nx) === 0 ? "Tonight" : days(nx) === 1 ? "Tomorrow" : "Days to next show"}</div><div class="hh">${esc(headline(nx))}</div><div class="ro">${esc([nx.venue, nx.city].filter(Boolean).join(" · "))}</div></div></div>` : `<div class="ro">Nothing on the calendar. Discover has what's coming.</div>`) +
-    `<div class="hrow">${big(up.length, "coming up")}${big(thisYear.length, "seen in " + yr)}${big(past.length, "all time")}</div>` +
-    (last ? `<div class="hlast"><span class="lbl">Last show</span> <b>${esc(headline(last))}</b> <span class="ro">${esc(fmtDate(last.date))}</span> ${skulls(Number(last.rating) || 0)}</div>` : ""), "All shows");
-  // Discover (filled in after the catalog loads)
-  const disc = card("disc", "Discover", `<div id="hdisc" data-async><div class="ro">Checking new tour dates…</div></div>`, "Find shows");
-  // Stats (this year, falling back to all time)
-  const base = thisYear.length ? thisYear : past, lbl = thisYear.length ? yr : "all time";
-  const bands = counts(base.flatMap(counted)), venues = counts(base.map(s => s.venue || "")).filter(v => v.name);
-  const rated = base.filter(s => Number(s.rating) > 0), avg = rated.length ? (rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length).toFixed(1) : "–";
-  const stats = card("stats", "Stats",
-    `<div class="hrow">${big(bands.length, "bands · " + lbl)}${big(venues.length, "venues")}${big(avg, "avg skulls")}</div>` +
-    (bands[0] ? `<div class="ro">Most seen: <b class="bone">${esc(bands[0].name)}</b>${bands[0].n > 1 ? ` (${bands[0].n}×)` : ""}${venues[0] ? ` · Home turf: <b class="bone">${esc(venues[0].name)}</b>` : ""}</div>` : `<div class="ro">Log a show to start the numbers.</div>`), "All stats");
-  // Vault
-  const media = []; for (const sh of [...past].reverse()) { if (sh.poster) media.push(pid(sh.poster)); for (const m of [...items(sh, "photos"), ...items(sh, "merch")]) if (m.type !== "video") media.push(m.thumb || m.url || m.id); }
-  const vcount = past.reduce((n, sh) => n + (sh.poster ? 1 : 0) + items(sh, "photos").length + items(sh, "merch").length, 0);
-  const vault = card("vault", "Vault",
-    (media.length ? `<div class="hthumbs">${media.slice(0, 4).map(u => `<img src="${esc(src(u))}" alt="" loading="lazy" onerror="this.remove()">`).join("")}</div>` : "") +
-    `<div class="ro">${vcount ? `${vcount} poster${vcount === 1 ? "" : "s"}, photos and merch saved` : "No photos yet. Add posters, photos and merch to any show."}</div>`, "Open vault");
-  // Crew
-  const crew = friendList(), pending = REQ.in.filter(r => r.status === "pending").length + crew.filter(f => f.famState === "pending" && f.famBy && f.famBy !== ME.uid).length + tagInbox().length;
-  const together = up.map(s => ({ s, fr: togetherWith(s) })).filter(x => x.fr.length).slice(0, 2);
-  const recent = crew.flatMap(f => (f.shows || []).filter(sh => !isUpcoming(sh) && days(sh) >= -30).map(sh => ({ sh, f }))).sort((a, b) => b.sh.date.localeCompare(a.sh.date)).slice(0, 3);
-  const crewCard = card("crew", "Crew",
-    (pending ? `<div class="hpend"><b>${pending}</b> waiting on you: requests, invites or tags</div>` : "") +
-    `<div class="hrow">${big(crew.length, "in your crew")}${big(up.filter(s => togetherWith(s).length).length, "shows together")}</div>` +
-    together.map(x => `<div class="ro">With ${x.fr.map(f => "@" + esc(f.handle)).join(", ")} at <b class="bone">${esc(headline(x.s))}</b>, ${esc(fmtDate(x.s.date))}</div>`).join("") +
-    (recent.length ? `<div class="lbl" style="margin-top:6px">Lately</div>` + recent.map(x => `<div class="ro">@${esc(x.f.handle)} saw <b class="bone">${esc(headline(x.sh))}</b></div>`).join("") : (crew.length ? "" : `<div class="ro">Add friends by username to see their shows.</div>`)), "Open crew");
-  const hi = new Date().getHours();
-  const hello = hi < 12 ? "Morning" : hi < 18 ? "Afternoon" : "Evening";
-  const kpi = (n, l, tab) => `<button type="button" class="kpi" data-gotab="${tab}"><b class="num">${n}</b><span>${l}</span></button>`;
-  const kpis = `<div class="kpis">${kpi(up.length, "coming up", "shows")}${kpi(thisYear.length, "seen in " + yr, "shows")}${kpi(counts(thisYear.flatMap(lineup)).length, "bands in " + yr, "stats")}${pending ? kpi(pending, "waiting on you", "inbox") : kpi(crew.length, "in your crew", "crew")}</div>`;
-  const open = !!S.recapOpen;
-  $("#view").innerHTML = `<div class="home"><p class="kick">${hello}, ${esc((PROFILE.name || PROFILE.handle || "").split(" ")[0])}</p>
-    ${showDayCta()}${extraHome()}${chatsBlock(true)}${festNudge()}${wrappedCard()}${top5Home()}${startChecklist()}${homeInstallTip()}${(x => x ? `<aside class="hside">${x}</aside>` : "")(onThisDay() + plansHome() + likeSection())}
-    <div class="rechead"><h2 class="hh2">Your recap</h2><button class="btn ghost sm" data-recap aria-expanded="${open}">${open ? "Hide details ▴" : "Details ▾"}</button></div>
-    ${kpis}
-    ${open ? `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>` : ""}
-    ${(() => { const late = S.shows.filter(x => !isUpcoming(x) && !x.cancelled && x.date && x.date <= todayISO && !(Number(x.rating) > 0) && (parse(todayISO).dt - parse(x.date).dt) / 864e5 <= 7).sort((a, b) => b.date.localeCompare(a.date));
-      return late.length ? `<div class="nudges home">${late.slice(0, 3).map(x => `<div class="nudge"><span><b>Rate ${esc(headline(x))}</b> · ${esc(fmtDate(x.date))}</span><button class="btn red sm" data-rateopen="${esc(x.id)}">Rate it</button></div>`).join("")}</div>` : ""; })()}
-    ${feedBlock()}</div>`;
-  if (open) fillHomeDiscover();
-  document.querySelectorAll(".fsoc[data-soc]").forEach(el => { const k = el.dataset.soc; if (!SOC.get(k)) loadSocial(k).then(() => paintSocial(k)); });
-}
 /* ---------- Show day mode: everything for tonight on one screen ---------- */
 const showsToday = () => S.shows.filter(x => !x.cancelled).filter(x => x.date === todayISO || (x.endDate && x.date <= todayISO && x.endDate >= todayISO)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
-function showDayCta(){
-  const t = showsToday()[0]; if (!t) return "";
-  return `<button class="sdcta" data-showday="${esc(t.id)}"><span class="sdk">🤘 It's show day</span><b>${esc(headline(t))}</b><span class="ro">${esc([t.venue, t.city].filter(Boolean).join(" · "))}</span><span class="sdgo">Open show day mode ›</span></button>`;
-}
 function catalogFor(x){
   const vk = venueKey(x.venue), lk = normBand(lineup(x)[0]);
   return discRows("").find(r => r.d === x.date && (venueKey(r.v) === vk || (r.l || []).some(b => normBand(b) === lk))) || null;
@@ -334,7 +275,7 @@ function catalogFor(x){
 const SD_LOADED = new Set();
 function renderShowDay(){
   const list = showsToday(), x = list.find(y => y.id === S.showDayId) || list[0];
-  if (!x) { $("#view").innerHTML = `<div class="crew"><button class="backlink" data-gotab="home">‹ Home</button><div class="empty"><h3>No show today</h3><div>Show day mode opens on the day of a show in your log.</div></div></div>`; return; }
+  if (!x) { $("#view").innerHTML = `<div class="crew"><button class="backlink" data-hback>‹ Home</button><div class="empty"><h3>No show today</h3><div>Show day mode opens on the day of a show in your log.</div></div></div>`; return; }
   S.showDayId = x.id;
   const cat = catalogFor(x), time = x.time || (cat && cat.h) || "", url = webUrl(x.ticketUrl) || (cat && cat.u) || "";
   if (!cat && !SD_LOADED.has(x.date)) { SD_LOADED.add(x.date); loadDiscover("").then(() => { if (S.tab === "showday" && catalogFor(x)) renderShowDay(); }); }
@@ -388,19 +329,9 @@ function showDayClick(t){
   return false;
 }
 document.addEventListener("change", e => { if (e.target.id === "sdHigh" && S.tab === "showday") sdSave({ highlight: e.target.value.trim() }, true); });
-/* ---------- Festivals waiting for "who did you see" (Home) ---------- */
-function festNudge(){
-  const p = S.shows.filter(s => festPending(s) && s.date >= L_addDaysISO(todayISO, -180)).sort((a, b) => b.date.localeCompare(a.date))[0]; if (!p) return "";
-  return `<button class="sdcta fnudge" data-open="${esc(p.id)}"><span class="sdk">Finish your festival</span><b>${esc(headline(p))}</b><span class="ro">Tick the bands you saw so it counts in your stats ›</span></button>`;
-}
 const L_addDaysISO = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 /* ---------- Year in review on Home: December through mid-January, for the year with shows in it ---------- */
 function wrapYear(){ const p = parse(todayISO); return p.m === 12 ? p.y : p.m === 1 && p.d <= 15 ? p.y - 1 : 0; }
-function wrappedCard(){
-  const y = wrapYear(); if (!y) return ""; let gone = false; try { gone = localStorage.getItem("pitlog.wrapGone") === String(y); } catch (_) {}
-  const n = S.shows.filter(s => !isUpcoming(s) && (s.date || "").startsWith(String(y))).length; if (gone || !n) return "";
-  return `<section class="wraphome"><button class="wrapbtn" data-wrapy="${y}"><span class="lbl">Your ${y}</span><b>Year in review</b><span>${n} show${n > 1 ? "s" : ""}. Top bands, your pit crew and the best night, as cards to share ›</span></button><button class="linkbtn" data-wrapgone="${y}">Hide</button></section>`;
-}
 /* ---------- First shows: one by hand, or a backfill of many past nights at once ---------- */
 function firstShowChoice(){
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Log your shows"><div class="mbox fsc">
@@ -447,7 +378,7 @@ function startChecklist(){
     <div class="gslist">${shown.map(([k, t, sub, ok]) => `<button class="gsi${ok ? " ok" : ""}${k === next[0] ? " nx" : ""}" data-gs="${k}" ${ok ? "disabled" : ""}><span class="gsck" aria-hidden="true">${ok ? "✓" : ""}</span><span><b>${esc(t)}</b>${ok ? "" : `<span class="ro">${esc(sub)}</span>`}</span>${ok ? "" : `<span class="chev" aria-hidden="true">›</span>`}</button>`).join("")}</div>
     ${more > 0 || S.gsAll ? `<button type="button" class="linkbtn gsmore" data-gsall>${S.gsAll ? "Show less" : `See all ${st.length} steps`}</button>` : ""}</section>`;
 }
-async function gsHide(){ PROFILE.gsHidden = true; cacheProfile(); renderHome(); toastUndo("Checklist hidden", async () => { PROFILE.gsHidden = false; cacheProfile(); renderHome(); await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: false }); });
+async function gsHide(){ PROFILE.gsHidden = true; cacheProfile(); redrawHome(); toastUndo("Checklist hidden", async () => { PROFILE.gsHidden = false; cacheProfile(); redrawHome(); await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: false }); });
   try { await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: true }); } catch (_) {} }
 function gsGo(k){
   if (k === "show") firstShowChoice();
@@ -457,7 +388,7 @@ function gsGo(k){
   else if (k === "bucket") { S.tab = "me"; renderTab(); setTimeout(() => { const i = $("#bk-in"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 60); }
   else if (k === "area") homeAreaModal();
   else if (k === "install") { if (INSTALL_EVT && !PHONE_UA.inApp) { const ev = INSTALL_EVT; ev.prompt(); ev.userChoice.then(c => { INSTALL_EVT = null; tipRerender(); }).catch(() => {}); return; }
-    S.showInstall = true; renderHome(); setTimeout(() => { const c = $("#homeInstall"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60); }
+    S.showInstall = true; if (S.tab !== "foryou") openHome("foryou"); else redrawHome(); setTimeout(() => { const c = $("#homeInstall"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60); }
   else if (k === "push") { S.tab = "settings"; S.setSec = "push"; renderTab(); window.scrollTo(0, 0); }
 }
 

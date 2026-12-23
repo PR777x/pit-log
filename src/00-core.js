@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=160";
-const APP_V = "160"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=161";
+const APP_V = "161"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -289,13 +289,13 @@ function renderNext(){
   if (ys.length) $("#yearLabel").textContent = `EST. ${Math.min(...ys)} · ${S.shows.filter(s=>!isUpcoming(s) && !s.cancelled).length} SHOWS DEEP`;
   const el = $("#next");
   const nx = sorted().find(s => !s.cancelled && (isUpcoming(s) || s.date === todayISO));
-  if (!nx) { el.hidden = true; return; }
-  const days = Math.round((parse(nx.date).dt - parse(todayISO).dt) / 86400000);
+  if (!nx || nx.date === todayISO) { el.hidden = true; return; } // tonight has its own card on Home
+  const days = daysTo(nx.date);
   el.hidden = false; el.dataset.nextid = nx.id; el.setAttribute("role", "button"); el.tabIndex = 0; el.setAttribute("aria-label", "Open your next show");
-  el.innerHTML = `<div class="cd num">${days === 0 ? "!" : days}</div>
-    <div><div class="lbl">${days === 0 ? "Tonight" : days === 1 ? "Day until next show" : "Days until next show"}</div>
-    <div class="who">${esc([headline(nx), ...support(nx)].filter(Boolean).join(" · "))}</div>
-    <div class="where">${esc([nx.venue, nx.city].filter(Boolean).join(", ") || "Venue TBD")}${nx.unsure ? " · not locked in" : ""}</div></div>`;
+  el.innerHTML = `<div class="cd num">${days}</div>
+    <div><div class="lbl">${days === 1 ? "Day until next show" : "Days until next show"}</div>
+    <div class="who">${esc(headline(nx))}</div>
+    <div class="where">${esc([dayDate(nx.date), [nx.venue, String(nx.city || "").split(",")[0]].filter(Boolean).join(", ") || "Venue TBD"].join(" · "))}${nx.unsure ? " · not locked in" : ""}</div></div>${hic("fwd", 20, 2)}`;
 }
 
 

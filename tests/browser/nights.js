@@ -7,10 +7,12 @@ require('./run.js')(async (p, shot) => {
   const back = async () => { if (await has('#sheetRoot [data-close]')) await p.click('#sheetRoot [data-close]'); await w(300); };
   await w(1500);
   // Home: spare ticket and chat are up top; the feed says what happened.
-  assert.ok(/has 1 extra ticket/.test(await p.textContent('.exhome')) && /GA floor/.test(await p.textContent('.exhome'))); assert.ok(await has('.chathome .chatrow.unread'), 'unread chat'); await shot('nights-home'); await fits('home');
+  assert.ok(/Dana has a spare/.test(await p.textContent('.hyou .hc.warm')) && /Spare Ticket Band/.test(await p.textContent('.hyou .hc.warm'))); assert.ok(await has('.hyou [data-chatgo="c1"] .hdot'), 'unread chat'); await shot('nights-home'); await fits('home');
+  await p.click('.hyou [data-hp="foryou"]'); await w(300); assert.ok(/GA floor/.test(await p.textContent('.hr.warm')) && /Doors at 6/.test(await p.textContent('.hr[data-chatgo="c1"]')), 'the same things as a list'); await shot('nights-foryou'); await fits('for you'); await p.click('[data-hback]'); await w(300);
+  await p.click('.hcrew [data-hp="crewfeed"]'); await w(300);
   const feed = await p.textContent('.feed'); assert.ok(/has 1 extra ticket for/.test(feed) && /had a show cancelled/.test(feed), 'feed events'); assert.ok(!/is going to[^·]*·[^C]*Cancelled Band/.test(feed));
   // Ask for it, change your mind, ask again.
-  await p.click('.excard'); await p.waitForSelector('#extrabox [data-exask]'); await p.click('[data-exask]'); await w(400); assert.ok(await get('ticketAsks/fr1__ex1/u/me'), 'ask saved'); assert.ok(await has('[data-exunask]')); await shot('nights-extra-theirs');
+  await p.click('[data-hback]'); await w(400); await p.click('.hyou .hc.warm'); await p.waitForSelector('#extrabox [data-exask]'); await p.click('[data-exask]'); await w(400); assert.ok(await get('ticketAsks/fr1__ex1/u/me'), 'ask saved'); assert.ok(await has('[data-exunask]')); await shot('nights-extra-theirs');
   await p.click('[data-exunask]'); await w(300); assert.ok(!(await get('ticketAsks/fr1__ex1/u/me')) && await has('[data-exask]'));
   // Report one comment.
   await p.waitForSelector('[data-crep]'); await p.click('[data-crep]'); await p.waitForSelector('#modalRoot .repq'); await p.click('[data-rgo]'); await w(400);

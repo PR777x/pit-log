@@ -59,7 +59,7 @@ function actLine(a){
 // Small reminders at the top of Activity: phone notifications (if this phone doesn't have them on) and
 // adding Pit Log to the home screen (phones only, when it isn't opened that way already).
 let INSTALL_EVT = null;
-const tipRerender = () => { if (S.tab === "inbox") renderInbox(); else if (S.tab === "home") renderHome(); };
+const tipRerender = () => { if (S.tab === "inbox") renderInbox(); else redrawHome(); };
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); INSTALL_EVT = e; tipRerender(); });
 window.addEventListener("appinstalled", () => { INSTALL_EVT = null; tipHide("install"); });
 // Phone that hasn't opened Pit Log from its home screen. In-app browsers (Instagram, Facebook…) can't install,
@@ -75,12 +75,6 @@ function installHow(){
 function installCard(id){
   return `<div class="tipcard"${id ? ` id="${id}"` : ""}><span class="tipic" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><div class="tipt"><b>Put Pit Log on your home screen</b><span class="ro">It opens full screen like an app, loads faster, and updates itself.</span>${installHow()}
       <div class="tipbtns"><button class="linkbtn" data-tipx="install">Not now</button></div></div></div>`;
-}
-// Home: shown unless the Get started checklist already carries the step (or you asked for it from there).
-function homeInstallTip(){
-  if (!canInstallHere()) return "";
-  if (!S.showInstall && (tipHidden("install") || startChecklist())) return "";
-  return `<div class="tips hometips">${installCard("homeInstall")}</div>`;
 }
 const tipHidden = k => { try { return Number(localStorage.getItem("pitlog.tip." + k) || 0) > Date.now(); } catch (_) { return false; } };
 function tipHide(k){ try { localStorage.setItem("pitlog.tip." + k, String(Date.now() + 14 * 864e5)); } catch (_) {} if (k === "install") S.showInstall = false; tipRerender(); }
@@ -103,7 +97,7 @@ function renderInbox(){
       <div class="prow">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)} wants to link logs</div></div>
       <button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div>`).join("")}</div></section>`;
   if (tags.length) html += tagInboxBlock();
-  html += chatsBlock(false) + plansInbox() + dupInbox();
+  html += chatsBlock() + plansInbox() + dupInbox();
   const list = ACT.slice(0, 40);
   html += `<section class="sect"><h3>Recent</h3>${list.length ? `<div class="actlist">${list.map(a => { const [ic, txt] = actLine(a); return `<button class="actrow${a.read ? "" : " unread"}" data-actgo="${esc(a.id)}"><span class="actic" aria-hidden="true">${ic}</span><span class="actt">${txt}</span><span class="actago">${agoText(actMs(a))}</span></button>`; }).join("")}</div>`
     : `<div class="empty"><h3>All quiet</h3><div>Comments, 🤘s, tags and crew requests show up here.</div></div>`}</section></div>`;
@@ -282,11 +276,12 @@ function openCrewAdd(){
 const PYMK = { list: null, loading: false };
 function pymkList(){ const skip = new Set((PROFILE && PROFILE.pymkSkip) || []), out = new Set(REQ.out.map(r => r.to)), inn = new Set(REQ.in.map(r => r.from));
   return (PYMK.list || []).filter(p => !skip.has(p.uid) && !FR[p.uid] && !out.has(p.uid) && !inn.has(p.uid) && !myBlocks().includes(p.uid)); }
+const pymkWhy = p => p.mutual ? `${p.mutual} mutual crew${p.mutualNames && p.mutualNames.length ? ": " + p.mutualNames.join(", ") : ""}` : p.shows && p.shows[0] ? `Also at ${p.shows[0].band || p.shows[0].venue} · ${shortDate(p.shows[0].date)}${p.shows.length > 1 ? ` (+${p.shows.length - 1} more)` : ""}` : "";
 function pymkBlock(){
-  if (PYMK.list === null) { if (!PYMK.loading) { PYMK.loading = true; callAccount("suggestPeople").then(j => { PYMK.list = j.list || []; }).catch(() => { PYMK.list = []; }).finally(() => { PYMK.loading = false; const b = $("#pymk"); if (b) b.innerHTML = pymkBlock(); }); } return ""; }
+  if (PYMK.list === null) { if (!PYMK.loading) { PYMK.loading = true; callAccount("suggestPeople").then(j => { PYMK.list = j.list || []; }).catch(() => { PYMK.list = []; }).finally(() => { PYMK.loading = false; const b = $("#pymk"); if (b) b.innerHTML = pymkBlock(); redrawHome(); }); } return ""; }
   const list = pymkList().slice(0, 6); if (!list.length) return "";
   return `<section class="sect pymk"><h3>People you may know</h3><div class="plist">${list.map(p => {
-    const why = p.mutual ? `${p.mutual} mutual crew${p.mutualNames && p.mutualNames.length ? ": " + p.mutualNames.join(", ") : ""}` : p.shows && p.shows[0] ? `Also at ${p.shows[0].band || p.shows[0].venue} · ${shortDate(p.shows[0].date)}${p.shows.length > 1 ? ` (+${p.shows.length - 1} more)` : ""}` : "";
+    const why = pymkWhy(p);
     return `<div class="prow">${avatar(p.photo, p.name || p.handle)}<div class="pt"><div class="nm">${esc(p.name || p.handle)}</div><div class="hd">@${esc(p.handle)}</div>${why ? `<div class="ro">${esc(why)}</div>` : ""}</div>
       <button class="btn red sm" data-pymkadd="${esc(p.handle)}">Add</button><button class="btn ghost sm" data-pymkx="${esc(p.uid)}" aria-label="Hide ${esc(p.handle)}">✕</button></div>`; }).join("")}</div></section>`;
 }

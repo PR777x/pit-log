@@ -25,7 +25,7 @@ function watchMyTop5(){
   TOP5.mine = {}; TOP5.loaded = false;
   UNSUBS.push(onSnapshot(doc(fdb, "users", ME.uid, "lists", "top5"), snap => {
     TOP5.mine = (snap.exists() && snap.data().y) || {}; TOP5.loaded = true;
-    if (!S.open && !$("#modalRoot").innerHTML && ["home", "stats", "shows", "crew"].includes(S.tab)) renderTab();
+    if (!S.open && !$("#modalRoot").innerHTML && ["stats", "shows", "crew"].includes(S.tab)) renderTab(); else if (!S.open && !$("#modalRoot").innerHTML) redrawHome();
   }, () => { TOP5.loaded = true; }));
 }
 function watchFriendTop5(f){
@@ -56,7 +56,7 @@ const T5P = { y: 0, ids: [], q: "" };
 function openTop5Pick(y){
   y = String(y); const cands = t5Cands(y);
   if (!cands.length) { toast(`No shows logged in ${y} yet.`); return; }
-  const e = t5Entry(TOP5.mine, y); T5P.y = y; T5P.q = ""; T5P.ids = e ? e.ids.filter(id => cands.some(s => s.id === id)) : [];
+  const e = t5Entry(TOP5.mine, y); T5P.y = y; T5P.q = ""; T5P.ids = e ? e.ids.filter(id => cands.some(s => s.id === id)) : t5Guess(y).filter(s => Number(s.rating) > 0).map(s => s.id); T5P.guess = !e && T5P.ids.length > 0;
   drawTop5Pick();
 }
 function drawTop5Pick(){
@@ -72,7 +72,7 @@ function drawTop5Pick(){
   const full = T5P.ids.length >= max, root = $("#modalRoot");
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Your top 5 of ${y}"><div class="mbox t5box">
     <h3>Your top ${max} of ${y}</h3>
-    <div class="ro">${cands.length < T5_MAX ? `You logged ${cands.length} show${cands.length > 1 ? "s" : ""} in ${y}, so rank ${cands.length > 1 ? "them" : "it"}.` : "Tap your five best nights, best first. Use the arrows to reorder."} Your crew sees your picks and can compare theirs.</div>
+    <div class="ro">${cands.length < T5_MAX ? `You logged ${cands.length} show${cands.length > 1 ? "s" : ""} in ${y}, so rank ${cands.length > 1 ? "them" : "it"}.` : T5P.guess ? "We started you off with your highest rated, so change what you like. Arrows reorder, ✕ takes one off." : "Tap your five best nights, best first. Use the arrows to reorder."} Your crew sees your picks and can compare theirs.</div>
     <ol class="t5slots">${slots}</ol>
     ${cands.length > 8 ? `<input class="search" id="t5q" type="search" placeholder="Find a show in ${y}…" aria-label="Find a show" value="${esc(T5P.q)}">` : ""}
     <div class="lbl">${full ? "Your top " + max + " is full. Tap a pick to take it off." : `Your ${y} shows · ${cands.length}`}</div>
@@ -126,17 +126,6 @@ function openTop5View(uid, y){
 }
 
 /* ----- Where it shows up ----- */
-// Home, December and January: pick your top 5, or yours plus how many of your crew have picked.
-function top5Home(){
-  const y = top5Year(); if (!y || !ME) return ""; let gone = false; try { gone = localStorage.getItem("pitlog.t5gone") === String(y); } catch (_) {}
-  const n = t5Cands(y).length; if (gone || !n || !TOP5.loaded) return "";
-  const mine = top5Of(ME.uid, y), crewN = t5Board(y).filter(p => !p.me).length;
-  const crewTxt = crewN ? `${crewN} of your crew ${crewN > 1 ? "have" : "has"} picked` : friendList().length ? "None of your crew have picked yet" : "";
-  if (!mine.length) return `<section class="t5home"><button class="wrapbtn t5cta" data-t5pick="${y}"><span class="lbl">Your ${y}</span><b>Pick your top 5</b><span>${n < T5_MAX ? `Rank your ${n} show${n > 1 ? "s" : ""}` : `The five best of your ${n} shows`}, best first. Your crew sees your picks and you can compare lists${crewTxt ? ` · ${crewTxt}` : ""} ›</span></button><button class="linkbtn" data-t5gone="${y}">Hide</button></section>`;
-  return `<section class="t5home on"><div class="t5hhead"><span class="lbl">Your top 5 of ${y}</span><button class="linkbtn" data-t5pick="${y}">Edit</button><button class="linkbtn" data-t5gone="${y}">Hide</button></div>
-    <ol class="t5ol mini">${mine.map((s, i) => `<li><span class="t5n">${i + 1}</span><span class="t5t"><b>${esc(headline(s))}</b><span class="ro">${esc(t5Line(s))}</span></span></li>`).join("")}</ol>
-    ${friendList().length ? `<button class="linkbtn t5more" data-t5view="${y}">${crewTxt}. ${crewN ? "Compare picks ›" : "See the crew board ›"}</button>` : ""}</section>`;
-}
 // Stats overview: the picked year's list, or a way to pick it.
 function top5Stats(yr){
   if (!ME || !TOP5.loaded) return ""; const mine = top5Of(ME.uid, yr);
@@ -182,12 +171,11 @@ function top5FeedRow(item){
 
 document.addEventListener("click", e => {
   if (e.target.classList && e.target.classList.contains("modal") && e.target.querySelector(".t5box")) { $("#modalRoot").innerHTML = ""; return; }
-  const b = e.target.closest && e.target.closest("[data-t5pick],[data-t5view],[data-t5cmp],[data-t5gone],[data-t5no],[data-t5tog],[data-t5up],[data-t5dn],[data-t5rm],[data-t5save],[data-t5clear],[data-t5close]"); if (!b || !ME) return;
+  const b = e.target.closest && e.target.closest("[data-t5pick],[data-t5view],[data-t5cmp],[data-t5no],[data-t5tog],[data-t5up],[data-t5dn],[data-t5rm],[data-t5save],[data-t5clear],[data-t5close]"); if (!b || !ME) return;
   const d = b.dataset;
   if (d.t5pick) { e.preventDefault(); e.stopPropagation(); openTop5Pick(d.t5pick); }
   else if (d.t5view) { e.preventDefault(); e.stopPropagation(); openTop5View(null, d.t5view); }
   else if (d.t5cmp) { e.preventDefault(); e.stopPropagation(); const [uid, y] = d.t5cmp.split("|"); ensureFriendFull(uid); openTop5View(uid, y); }
-  else if (d.t5gone) { try { localStorage.setItem("pitlog.t5gone", d.t5gone); } catch (_) {} renderTab(); toastUndo("Top 5 hidden from Home. It's still on Stats.", () => { try { localStorage.removeItem("pitlog.t5gone"); } catch (_) {} renderTab(); }); }
   else if (d.t5no) { try { const no = JSON.parse(localStorage.getItem("pitlog.t5no") || "[]"); no.push(d.t5no); localStorage.setItem("pitlog.t5no", JSON.stringify(no)); } catch (_) {} renderTab(); }
   else if (d.t5tog) { const i = T5P.ids.indexOf(d.t5tog), max = Math.min(T5_MAX, t5Cands(T5P.y).length);
     if (i >= 0) T5P.ids.splice(i, 1); else if (T5P.ids.length < max) T5P.ids.push(d.t5tog); else { toast(`Your top ${max} is full. Take one off first.`); return; }

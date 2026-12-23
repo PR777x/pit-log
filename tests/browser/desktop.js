@@ -5,8 +5,8 @@ require('./run.js')(async (p, shot) => {
   const has = s => p.$(s).then(Boolean), wide = () => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
   const step = async (name, fn) => { await fn(); assert.ok(await wide(), name + ': wider than the window'); await shot('desktop-' + name); console.log('  ✓ desktop ' + name); };
   await p.waitForTimeout(1200);
-  await step('home', async () => { const r = await p.evaluate(() => { const a = document.querySelector('.hside'), m = document.querySelector('.rechead'); return a && m ? [a.getBoundingClientRect().left, m.getBoundingClientRect().right] : null; });
-    assert.ok(r && r[0] > r[1], 'side column sits to the right of the recap'); });
+  await step('home', async () => { const r = await p.evaluate(() => { const a = document.querySelector('.hside'), m = document.querySelector('.hmain'); return a && m ? [a.getBoundingClientRect().left, m.getBoundingClientRect().right] : null; });
+    assert.ok(r && r[0] > r[1], 'recap and new shows sit to the right of your crew'); });
   await step('shows', async () => { await p.click('#tab-shows'); await p.waitForTimeout(600); assert.ok(await p.evaluate(() => getComputedStyle(document.querySelector('.list')).gridTemplateColumns.split(' ').length === 2), 'two columns of shows'); });
   await step('show panel', async () => { await p.click('[data-open="s0"]'); await p.waitForTimeout(700);
     const r = await p.evaluate(() => [document.querySelector('#sheetRoot .sheet').getBoundingClientRect().left, document.querySelector('.list').getBoundingClientRect().right]);

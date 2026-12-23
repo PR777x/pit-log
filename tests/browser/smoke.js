@@ -6,19 +6,18 @@ require('./run.js')(async (p, shot) => {
   const has = sel => p.evaluate(s => !!document.querySelector(s), sel);
   const step = async (name, fn) => { await fn(); assert.ok(!(await wide()), name + ': screen is wider than the phone'); await shot(name); console.log('  ✓', name); };
   await step('home', async () => { assert.ok(await has('.home, .kpis, #view')); await p.waitForTimeout(800);
-    assert.ok(await has('.otd [data-otd="s9"]'), 'on this day card'); assert.ok(await has('.plans [data-planans="p1|going"]'), "who's in card");
-    assert.ok(await p.evaluate(() => /10th show/.test(document.querySelector('.fmile')?.textContent || '')), 'feed milestone'); });
+    assert.ok(await has('.hback [data-otd="s9"], .hyou [data-otd="s9"]'), 'on this day card'); assert.ok(await has('.hyou [data-hplan="p1"]'), "who's in card"); });
   await step('background update patches, not rebuilds', async () => {
-    await p.evaluate(() => { window.__keep = document.querySelector('#view .ylike') || document.querySelector('#view .hcard'); document.querySelector('#ylrow') && (document.querySelector('#ylrow').scrollLeft = 0); });
+    await p.evaluate(() => { window.__keep = document.querySelector('#view .hrecap'); });
     await p.evaluate(() => { window.__STORE['users/fr1'].name = 'Dana Q'; window.__fireAll(); }); await p.waitForTimeout(600);
     assert.ok(await p.evaluate(() => window.__keep && window.__keep.isConnected), 'same elements kept after a crew update'); });
   await step('feed events and sort', async () => {
+    await p.click('.hcrew [data-hp="crewfeed"]'); await p.waitForSelector('.hpage .feed'); assert.ok(await p.evaluate(() => /10th show/.test(document.querySelector('.fmile')?.textContent || '')), 'feed milestone');
     const t = await p.textContent('.feed'); assert.ok(/rated/.test(t) && /Rated Band/.test(t), 'rating event'); assert.ok(/added 1 photo from/.test(t), 'photos event');
     await p.selectOption('[data-feedsortsel]', 'dateAsc'); await p.waitForTimeout(300);
     const order = await p.evaluate(() => [...document.querySelectorAll('.fitem .fshow')].map(x => x.textContent));
     assert.ok(order.indexOf('Rated Band') > -1 && order.indexOf('Rated Band') < order.indexOf('Recent Band'), 'oldest show first: ' + order.join(','));
-    await p.selectOption('[data-feedsortsel]', 'relevant'); await p.waitForTimeout(200); await p.selectOption('[data-feedsortsel]', 'recent'); await p.waitForTimeout(200);
-    await p.evaluate(() => document.querySelector('.feed').scrollIntoView()); await shot('feed-view');
+    await p.selectOption('[data-feedsortsel]', 'relevant'); await p.waitForTimeout(200); await p.selectOption('[data-feedsortsel]', 'recent'); await p.waitForTimeout(200); await shot('feed-view');
   });
   await step('top 5 in the feed', async () => {
     assert.ok(await has('.t5item'), 'crew top 5 in the feed'); const t = await p.textContent('.t5item');
@@ -27,13 +26,14 @@ require('./run.js')(async (p, shot) => {
   await step('pick a top 5', async () => {
     const Y = await p.evaluate(() => window.__STORE['users/fr1/lists/top5'] && Object.keys(window.__STORE['users/fr1/lists/top5'].y)[0]);
     const btn = await p.$(`[data-t5pick="${Y}"]`); if (!btn) { console.log('    (top 5 picking is closed outside Dec/Jan; skipped)'); return; }
-    await btn.click(); await p.waitForSelector('.t5box'); const rows = await p.$$('.t5row'); assert.ok(rows.length >= 2, 'this year\'s shows to pick from');
+    await btn.click(); await p.waitForSelector('.t5box'); const rows = await p.$$('.t5row'); assert.ok(rows.length >= 2, 'this year\'s shows to pick from'); assert.ok((await p.$$('.t5slot.on')).length >= 2, 'starts from your highest rated');
+    while (await has('[data-t5rm="0"]')) { await p.click('[data-t5rm="0"]'); await p.waitForTimeout(80); }
     const imm = await p.$('.t5row[data-t5txt*="imminence"]'); await p.click('.t5row:not([data-t5txt*="imminence"])'); await p.waitForTimeout(150);
     if (imm) { await p.click('.t5row[data-t5txt*="imminence"]'); await p.waitForTimeout(150); await p.click('[data-t5up="1"]'); await p.waitForTimeout(150); }
     await shot('top5-pick'); await p.click('[data-t5save]'); await p.waitForTimeout(500);
     const saved = await p.evaluate(Y => window.__STORE['users/me/lists/top5'].y[Y], Y); assert.ok(saved && saved.ids.length >= 1 && saved.at, 'saved to your lists');
     if (imm) assert.strictEqual(saved.ids[0], await imm.getAttribute('data-t5tog'), 'moved up to #1');
-    await p.click('#navHome'); await p.waitForTimeout(500); assert.ok(await has('.t5home.on .t5ol li'), 'Home shows your picks');
+    await p.click('#navHome'); await p.waitForTimeout(500); assert.ok(await has('.t5card[data-key="t5-me"] li:not(.dim)'), 'Home shows your picks'); assert.ok(await has('[data-t5deck]'), 'compare instead of pick'); await p.click('.hcrew [data-hp="crewfeed"]'); await p.waitForTimeout(300);
     await p.click('.t5item [data-t5cmp]'); await p.waitForSelector('.t5match'); assert.ok(/%/.test(await p.textContent('.t5match')), 'match score');
     if (imm) assert.ok(await has('.t5cols li.hit'), 'same night marked in both lists');
     assert.ok(await has('.t5crew'), 'crew section'); await shot('top5-compare'); await p.keyboard.press('Escape'); await p.waitForTimeout(200); });
@@ -44,12 +44,12 @@ require('./run.js')(async (p, shot) => {
     assert.ok(await has(`.t5note [data-t5pick="${y}"]`), 'short notice to rank ' + y);
     assert.ok(await p.evaluate(y => { const yb = document.querySelector('.yearbar'), b = yb.querySelector(`[data-lyear="${y}"]`).getBoundingClientRect(), r = yb.getBoundingClientRect(); return b.left >= r.left - 1 && b.right <= r.right + 1; }, y), 'picked year stays in view'); await p.click(`[data-t5no="${y}"]`); await p.waitForTimeout(200);
     assert.ok(!(await has('.t5note')), 'dismissed'); await p.evaluate(() => document.querySelector('[data-lyear="all"]')?.click()); await p.click('#navHome'); await p.waitForTimeout(400); });
-  await step('you might like', async () => { assert.ok(await has('.ylike .track[data-tband="Band 1"]'), 'suggests a 5-skull band from crew with shared taste'); assert.ok(!(await has('.ylike .track[data-tband="Band 2"]')), 'not their 3-skull band');
+  await step('you might like', async () => { await p.click('[data-hp="likes"]'); await p.waitForSelector('.hpage .ylike'); assert.ok(await has('.ylike .track[data-tband="Band 1"]'), 'suggests a 5-skull band from crew with shared taste'); assert.ok(!(await has('.ylike .track[data-tband="Band 2"]')), 'not their 3-skull band');
     await p.click('.ylike .track[data-tband="Band 1"] [data-trk="bucket"]'); await p.waitForTimeout(400); assert.ok(await p.evaluate(() => window.__STORE['users/me'].bucket.includes('Band 1')), 'on bucket list'); assert.ok(!(await has('.ylike .track[data-tband="Band 1"]')), 'gone once added');
     assert.ok(await has('.ylike .track[data-tband="Band 3"] [data-trk="follow"]'), 'follow offered'); await p.click('.ylike .track[data-tband="Band 3"] [data-trk="follow"]'); await p.waitForTimeout(400);
     assert.ok(await p.evaluate(() => (window.__STORE['users/me'].follow || []).includes('Band 3') && !window.__STORE['users/me'].bucket.includes('Band 3')), 'followed, not on bucket list'); assert.ok(!(await has('.ylike .track[data-tband="Band 3"]')), 'gone once followed'); });
-  await step('answer plan', async () => { await p.click('[data-planans="p1|going"]'); await p.waitForTimeout(400);
-    assert.strictEqual(await p.evaluate(() => window.__STORE['plans/p1'].answers.me), 'going'); assert.ok(await has('[data-planadd="p1"]'), 'offer to add after Going'); });
+  await step('answer plan', async () => { await p.click('[data-hback]'); await p.waitForSelector('.home'); await p.click('[data-hplan="p1"]'); await p.waitForSelector('.hans'); await p.click('[data-planans="p1|going"]'); await p.waitForTimeout(400);
+    assert.strictEqual(await p.evaluate(() => window.__STORE['plans/p1'].answers.me), 'going'); assert.ok(await has('[data-planadd="p1"]'), 'offer to add after Going'); assert.ok(/YouGoing/.test((await p.textContent('.hpage')).replace(/\s+/g, '')), 'your answer in the list'); });
   await step('shows', async () => { await p.click('#tab-shows'); await p.waitForTimeout(400); await p.evaluate(() => document.querySelector('[data-lyear="all"]')?.click()); await p.waitForTimeout(300); assert.ok(await has('[data-open="s0"]')); });
   await step('show covers', async () => { await p.waitForTimeout(1500);
     assert.ok(await has('[data-open="s0"].hascov .stub.cov img'), 'headliner photo used as the cover');
@@ -135,8 +135,8 @@ require('./run.js')(async (p, shot) => {
     assert.ok(lus.length && lus.every(l => l[0] !== 'Currents'), 'searched band headlines when setlist.fm is unsure: ' + JSON.stringify(lus));
   });
   await step('festival', async () => {
-    await p.click('#navHome').catch(() => p.click('#homeBtn')); await p.waitForSelector('.fnudge'); assert.ok(/Sonic Temple/.test(await p.textContent('.fnudge')));
-    const seenBefore = await p.evaluate(() => Object.keys(window.__STORE).length); await p.click('.fnudge'); await p.waitForSelector('[data-fwatch]');
+    await p.click('#navHome').catch(() => p.click('#homeBtn')); await p.waitForSelector('.hyou [data-open="fest1"]'); assert.ok(/Sonic Temple/.test(await p.textContent('.hyou [data-open="fest1"]')));
+    const seenBefore = await p.evaluate(() => Object.keys(window.__STORE).length); await p.click('.hyou [data-open="fest1"]'); await p.waitForSelector('[data-fwatch]');
     assert.ok(/doesn't count/.test(await p.textContent('.fbox')), 'pending note');
     await p.click('[data-fwatch="Fest Band A"]'); await p.click('[data-fwatch="Fest Band C"]'); await p.waitForTimeout(300);
     assert.deepStrictEqual(await p.evaluate(() => window.__STORE['users/me/shows/fest1'].watched), ['Fest Band A', 'Fest Band C']);

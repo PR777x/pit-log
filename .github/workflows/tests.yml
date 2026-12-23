@@ -28,6 +28,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/smoke.js
+      - name: Home for every kind of member
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: node tests/browser/home.js
       - name: Year picker test (5+ years of shows)
         env:
           OUT: ${{ runner.temp }}/shots
