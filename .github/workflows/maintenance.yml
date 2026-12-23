@@ -223,8 +223,11 @@ jobs:
           node -e '
             require("firebase-admin/app").initializeApp(); const db = require("firebase-admin/firestore").getFirestore("pit-log");
             const nb = b => String(b || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
-            (async () => { const q = await db.collection("catalogMonths").get(); const seen = new Set();
-              for (const d of q.docs) for (const r of JSON.parse(d.data().data)) if ((r.l || []).some(b => nb(b) === "dayseeker") && !seen.has(r.i)) { seen.add(r.i); console.log(d.id, "|", r.d, "|", r.v, "|", r.y, "|", r.t, "|", JSON.stringify(r.l), "|", r.u); } })().catch(e => { console.error(e.message); process.exit(1); });'
+            (async () => { const q = await db.collection("catalogMonths").get(); const seen = new Set(), by = new Map(); let all = 0, solo = 0, fill = 0;
+              for (const d of q.docs) for (const r of JSON.parse(d.data().data)) { if (seen.has(r.i)) continue; seen.add(r.i); all++; const k = nb((r.l || [])[0]); if (!by.has(k)) by.set(k, []); by.get(k).push(r);
+                if ((r.l || []).some(b => nb(b) === nb(process.env.BAND || "Mayday Parade"))) console.log("RESULT", d.id, "|", r.d, "|", r.v, "|", r.y, "|", r.t, "|", JSON.stringify(r.l), "|", r.f); }
+              for (const rs of by.values()) for (const r of rs) if ((r.l || []).length < 2) { solo++; if (rs.some(o => (o.l || []).length > 1 && Math.abs(Date.parse(o.d) - Date.parse(r.d)) < 45 * 864e5)) fill++; }
+              console.log("RESULT totals", JSON.stringify({ all, headlinerOnly: solo, openersKnownFromAnotherDate: fill })); })().catch(e => { console.error(e.message); process.exit(1); });'
       # One setlist.fm call: prints the status and rate-limit headers (never the key), plus Pit Log's own counters.
       - name: setlist.fm check
         if: ${{ inputs.task == 'setlistfm-check' }}
