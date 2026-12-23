@@ -3,7 +3,7 @@
    it costs to store, past nights still missing a setlist (fill them one at a time or in a batch), and health checks.
    Site traffic and Reports and moderation open from here too. The server refuses all of it for anyone else. */
 const ADM_TABS = [["overview", "Overview"], ["people", "People"], ["content", "Content"], ["setlists", "Setlists"], ["health", "Health"], ["tours", "Tours"], ["tools", "Tools"]];
-const SCREEN_NAMES = { landing: "Sign-in page", home: "Home", recap: "Home · Recap", foryou: "Home · For you", crewfeed: "Home · Your crew", whosin: "Home · Who's in", likes: "Home · You might like", newshows: "Home · Just announced", tags: "Home · Tags", shows: "Shows", cal: "Calendar", disc: "Discover · Tours", "disc-bands": "Discover · Bands", "disc-past": "Discover · Past shows",
+const SCREEN_NAMES = { "stats-bands": "Stats · All bands", "stats-venues": "Stats · All venues", "stats-songs": "Stats · All songs", landing: "Sign-in page", home: "Home", recap: "Home · Recap", foryou: "Home · For you", crewfeed: "Home · Your crew", whosin: "Home · Who's in", likes: "Home · You might like", newshows: "Home · Just announced", tags: "Home · Tags", shows: "Shows", cal: "Calendar", disc: "Discover · Tours", "disc-bands": "Discover · Bands", "disc-past": "Discover · Past shows",
   vault: "Vault", stats: "Stats", crew: "Crew", friend: "Crew profile", me: "Profile", search: "Search", profile: "Public profile", band: "Band page", inbox: "Activity",
   settings: "Settings", showday: "Show day", show: "Show details", add: "Add / edit show", traffic: "Site traffic", admin: "Admin", other: "Other" };
 const gb = b => b >= 1e9 ? (b / 1e9).toFixed(2) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : b >= 1e3 ? Math.round(b / 1e3) + " KB" : (b || 0) + " B";

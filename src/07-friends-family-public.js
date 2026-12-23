@@ -254,7 +254,7 @@ function rerenderSoftNow(){ SOFT_T = 0; if (S.tab === "search") return; if (S.op
 // Tabs whose background redraws are patched in place (see patchRender). Others still rebuild: their screens set
 // things up on specific elements after drawing (maps, croppers, charts).
 const HOME_TABS0 = ["home", "recap", "foryou", "crewfeed", "whosin", "likes", "newshows", "tags"];
-const MORPH_TABS = new Set([...HOME_TABS0, "shows", "crew", "me", "disc"]);
+const MORPH_TABS = new Set([...HOME_TABS0, "shows", "crew", "me", "disc", "statlist"]);
 
 async function sendRequest(raw){
   const h = String(raw||"").trim().replace(/^@/, "").toLowerCase();

@@ -43,7 +43,7 @@ function renderTab(){
   NAV.at = Math.round(window.scrollY); // before the header changes height and moves the page
   updateCrewBadge(); setTimeout(savePlace, 0);
   if (S.tab === "cal") { S.tab = "shows"; S.showView = "cal"; }
-  for (const t of ["shows","disc","vault","stats","crew"]) $("#tab-"+t).setAttribute("aria-selected", S.tab===t);
+  for (const t of ["shows","disc","vault","stats","crew"]) $("#tab-"+t).setAttribute("aria-selected", S.tab===t || (t === "stats" && S.tab === "statlist"));
   if (typeof drawSelBar === "function" && S.tab !== "disc") drawSelBar();
   document.body.classList.toggle("tab-home", S.tab === "home"); document.body.dataset.tab = S.tab; // the countdown banner and tagline only show on Home
   $("#navHome")?.classList.toggle("on", HOME_TABS.has(S.tab)); if (S.tab !== "home") HRATE.id = ""; $("#bellBtn")?.classList.toggle("on", S.tab === "inbox");
@@ -52,9 +52,10 @@ function renderTab(){
     if (cur && sc) { const l = cur.offsetLeft - sc.offsetLeft, r = l + cur.offsetWidth; if (l < sc.scrollLeft || r > sc.scrollLeft + sc.clientWidth) sc.scrollTo({ left: l - 12, behavior: "smooth" }); } });
   navArrows();
   navScreen();
-  trackScreen(S.tab === "disc" && S.disc && S.disc.view && S.disc.view !== "up" ? "disc-" + S.disc.view : S.tab === "crew" && S.crewSel ? "friend" : S.tab);
+  trackScreen(S.tab === "disc" && S.disc && S.disc.view && S.disc.view !== "up" ? "disc-" + S.disc.view : S.tab === "crew" && S.crewSel ? "friend" : S.tab === "statlist" ? "stats-" + (S.statList || "bands") : S.tab);
   if (S.tab === "band") renderBand();
   else if (S.tab === "venue") renderVenue();
+  else if (S.tab === "statlist") renderStatList();
   else if (HOME_TABS.has(S.tab)) HOME_DRAW[S.tab]();
   else if (S.tab === "chat") renderChat();
   else if (S.tab === "first") renderFirst();
@@ -77,7 +78,7 @@ function navSync(){
 }
 function navScreen(){
   navSync();
-  const key = JSON.stringify([S.tab, S.tab === "band" ? S.band || "" : S.tab === "chat" ? S.chatId || "" : S.tab === "whosin" ? S.planId || "" : S.tab === "venue" ? (S.venue || {}).name || "" : "", S.tab === "crew" ? S.crewSel || "" : "", S.tab === "settings" ? S.setSec || "" : ""]);
+  const key = JSON.stringify([S.tab, S.tab === "band" ? S.band || "" : S.tab === "chat" ? S.chatId || "" : S.tab === "whosin" ? S.planId || "" : S.tab === "statlist" ? `${S.statList || "bands"}|${S.statBand || ""}` : S.tab === "venue" ? (S.venue || {}).name || "" : "", S.tab === "crew" ? S.crewSel || "" : "", S.tab === "settings" ? S.setSec || "" : ""]);
   if (NAV.cur && key !== NAV.cur && !NAV.popping) { NAV.y[NAV.cur] = NAV.at; NAV.stack.push(NAV.cur); if (NAV.stack.length > 40) NAV.stack.shift(); navPush("scr"); }
   NAV.cur = key;
 }
@@ -93,7 +94,7 @@ window.addEventListener("popstate", () => {
   NAV.popping = true;
   try {
     if (overlayCount()) { closeTopOverlay(); NAV.ov = overlayCount(); }
-    else if (NAV.stack.length) { const prev = JSON.parse(NAV.stack.pop()); S.tab = prev[0]; if (prev[1]) { if (prev[0] === "chat") S.chatId = prev[1]; else if (prev[0] === "whosin") S.planId = prev[1]; else S.band = prev[1]; } S.crewSel = prev[2] || null; S.setSec = prev[3] || ""; NAV.cur = JSON.stringify(prev); renderTab(); window.scrollTo(0, HOME_TABS.has(S.tab) ? NAV.y[NAV.cur] || 0 : 0); } // Home and the pages behind it reopen where you left them
+    else if (NAV.stack.length) { const prev = JSON.parse(NAV.stack.pop()); S.tab = prev[0]; if (prev[1]) { if (prev[0] === "chat") S.chatId = prev[1]; else if (prev[0] === "whosin") S.planId = prev[1]; else if (prev[0] === "statlist") { const i = prev[1].indexOf("|"); S.statList = prev[1].slice(0, i); S.statBand = prev[1].slice(i + 1); } else if (prev[0] === "venue") { if ((S.venue || {}).name !== prev[1]) S.venue = { name: prev[1], city: "" }; } else S.band = prev[1]; } S.crewSel = prev[2] || null; S.setSec = prev[3] || ""; NAV.cur = JSON.stringify(prev); renderTab(); window.scrollTo(0, HOME_TABS.has(S.tab) || ["stats", "statlist", "band", "venue"].includes(S.tab) ? NAV.y[NAV.cur] || 0 : 0); } // Home, Stats and the pages behind them reopen where you left them
   } catch (e) { console.error("back", e); }
   NAV.popping = false;
 });

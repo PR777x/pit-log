@@ -1678,7 +1678,7 @@ body[data-tab="chat"] .wrap{padding-bottom:0}body[data-tab="chat"] #view{padding
 .hall{display:block;width:100%;min-height:48px;background:none;border:0;border-top:1px solid var(--iron);color:var(--bone);font-family:var(--f-label);font-weight:600;font-size:17px;cursor:pointer}
 .hr{display:flex;align-items:center;gap:13px;width:100%;min-height:62px;padding:9px 12px 9px 14px;background:none;border:0;color:var(--bone);font:inherit;text-align:left;text-decoration:none;cursor:pointer;min-width:0}
 .hbox>*+.hr{border-top:1px solid var(--iron)}
-.hr:hover,.hall:hover{background:rgba(236,228,212,.04)}
+@media (hover:hover){.hr:hover,.hall:hover{background:rgba(236,228,212,.04)}}
 .hri{width:24px;flex:none;display:grid;place-items:center;color:var(--blood-tx)}.hr.warm .hri{color:#e0934f}
 .hrt{display:grid;gap:1px;flex:1;min-width:0}.hrt b{font-weight:600;font-size:16px;line-height:1.25;overflow-wrap:anywhere}.hrt .ro{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hr>.hic{color:var(--ash)}
@@ -1786,3 +1786,23 @@ button.hcm{cursor:pointer}
 .ddate .dv{display:flex;align-items:center}.ddate .dv .iwrap.bill{margin:-10px 0}
 /* Off-screen cards skip drawing, which also clips them: not while a tip is open. */
 .tourcard:has(.iwrap.open),.tourcard:has(.iwrap:hover){content-visibility:visible;contain:none;overflow:visible;position:relative;z-index:6}
+/* Full lists behind Stats */
+.tile.tto{position:relative;display:block;width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer;border:solid var(--iron);border-width:0 1px 1px 0;border-radius:0}
+.tile.tto .lbl,.tile.tto .v{display:block}.tile.tto .hic{position:absolute;right:12px;top:14px;color:var(--blood-tx)}@media (hover:hover){.tile.tto:hover{background:var(--slab)}}
+.stats .slall{width:100%;min-height:48px;margin-top:14px}
+.rank button.n{text-align:left}
+.slbar{display:flex;gap:8px}.slbar .search{flex:1;min-width:0;height:48px;box-sizing:border-box;margin:0;font-size:16px;padding:0 14px}
+.slsort{flex:0 0 auto;max-width:44%;height:48px;background:var(--crypt);border:1px solid var(--iron);color:var(--bone);font:600 16px/1 var(--f-label);padding:0 10px}
+#slist{display:grid;gap:12px;min-width:0}#slist>*{min-width:0}#slist .slsub{margin:0}
+.slr{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;padding:10px 14px;background:none;border:0;color:var(--bone);font:inherit;text-align:left;cursor:pointer;min-width:0}
+.hbox>*+.slr,.hbox>*+.slnight{border-top:1px solid var(--iron)}
+@media (hover:hover){.slr:hover,.slnight:hover{background:rgba(236,228,212,.04)}}
+.slt{flex:1;min-width:0;display:grid;gap:2px;justify-items:start}.slt b{font-family:var(--f-display);font-weight:400;font-size:25px;line-height:1.05;overflow-wrap:anywhere}.slt .ro{font-size:14px}
+.slt .skulls svg{width:15px;height:15px}
+.sln{flex:none;font-family:var(--f-display);font-size:26px;color:var(--blood-tx)}
+.slr[aria-expanded="true"]{background:rgba(236,228,212,.04)}
+.sln2{border-top:1px solid var(--iron);background:rgba(0,0,0,.22)}.sln2 .slnight{padding-left:26px}.sln2 .slnight+.slnight{border-top:1px solid var(--iron)}
+.slnight{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;padding:8px 14px;background:none;border:0;color:var(--bone);font:inherit;font-size:15px;text-align:left;cursor:pointer}
+.slnight .ro{display:block;font-size:13px}.slnight .hic{color:var(--ash)}
+.bsongs{margin-top:10px}
+@media (max-width:759px){body[data-tab="statlist"] nav.tabs .add{display:none!important}}

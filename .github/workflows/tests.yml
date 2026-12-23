@@ -32,6 +32,11 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/home.js
+      - name: Full lists behind Stats
+        env:
+          OUT: ${{ runner.temp }}/shots
+          EXTRA_INIT: ${{ github.workspace }}/tests/browser/statlists-init.js
+        run: node tests/browser/statlists.js
       - name: Year picker test (5+ years of shows)
         env:
           OUT: ${{ runner.temp }}/shots

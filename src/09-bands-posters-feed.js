@@ -126,7 +126,7 @@ function renderBand(){
         return `<div class="ddate${venueVisits(r.v, r.y, myV) ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}</span><div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(r.v)}" data-vcity="${esc(r.y || "")}">${esc(r.v)}</button></div><div class="ro">${esc(r.y)}${normBand(r.l[0]) !== k ? ` · with ${esc(r.l[0])}` : ""}</div>
           <div class="tagrow">${inLog ? `<span class="chip tog">In your log</span>` : `${ticketLink(r.u)}<button class="chip catadd" data-bandadd="${i}">+ Add to my shows</button>`}</div></div></div>`; }).join("")}</div>${dates.length > 8 ? `<button class="btn ghost dmore" data-bandmore>See all ${dates.length} in Discover</button>` : ""}`
         : `<div class="ro">${DISC.months ? "No upcoming dates in the areas Pit Log covers right now." : "Loading tour dates…"}</div>`}</section>
-    ${FEAT.setlist ? `<section class="sect"><details class="spoil" data-brecent="${esc(name)}" ${RECENT.open.has(k) ? "open" : ""}><summary><span class="fst"><h3>What they've been playing</h3><span class="ro">Hidden in case you'd rather be surprised. Tap to show their latest setlist.</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="brecent">${RECENT.open.has(k) ? recentBody(name) : ""}</div></details></section>` : ""}
+    ${FEAT.setlist ? `<section class="sect"><details class="spoil" data-brecent="${esc(name)}" ${RECENT.open.has(k) ? "open" : ""}><summary><span class="fst"><h3>What they've been playing</h3><span class="ro">Hidden in case you'd rather be surprised. Tap to show their latest setlist.</span></span><span class="chev" aria-hidden="true">›</span></summary><div class="brecent">${RECENT.open.has(k) ? recentBody(name) : ""}</div></details>${bandSongsLink(name, seen)}</section>` : bandSongsLink(name, seen)}
     <section class="sect"><h3>Past tours</h3><div class="ro" style="margin-bottom:8px">Find a night you were at, with the full bill and setlists.</div>${FEAT.setlist ? `<button class="btn" data-bandpast>Search past shows</button>` : `<div class="soon"><b>Coming soon:</b> past tours from setlist.fm.</div>`}</section>
     ${touredWith(name, dates)}
   </div>`;
@@ -181,7 +181,7 @@ document.addEventListener("submit", e => { if (e.target.id === "bandForm") { e.p
 function bandClick(t){
   if (t.dataset.bandp) { openBand(t.dataset.bandp); return true; }
   if (S.tab !== "band") return false;
-  if (t.hasAttribute("data-bandback")) { S.tab = S.bandBack && S.bandBack !== "band" ? S.bandBack : "home"; renderTab(); return true; }
+  if (t.hasAttribute("data-bandback")) { if (NAV.stack.length) { history.back(); return true; } S.tab = S.bandBack && S.bandBack !== "band" ? S.bandBack : "home"; renderTab(); return true; }
   if (t.dataset.bandadd !== undefined) { const r = (S.bandDates || [])[Number(t.dataset.bandadd)]; if (r) openSheetFrom({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t || "" }); return true; }
   if (t.hasAttribute("data-bandmore")) { S.disc.view = "up"; S.disc.q = S.band; S.disc.mode = "all"; S.tab = "disc"; renderTab(); return true; }
   if (t.hasAttribute("data-bandpast")) { S.disc.view = "past"; PAST.q = S.band; S.tab = "disc"; renderTab(); searchPast(false); return true; }
@@ -480,7 +480,7 @@ function renderVenue(){
 function venueClick(t){
   if (t.dataset.venuep !== undefined) { openVenue(t.dataset.venuep, t.dataset.vcity || ""); return true; }
   if (S.tab !== "venue") return false;
-  if (t.hasAttribute("data-venueback")) { S.tab = S.venueBack && S.venueBack !== "venue" ? S.venueBack : "home"; renderTab(); return true; }
+  if (t.hasAttribute("data-venueback")) { if (NAV.stack.length) { history.back(); return true; } S.tab = S.venueBack && S.venueBack !== "venue" ? S.venueBack : "home"; renderTab(); return true; }
   if (t.dataset.venueadd !== undefined) { const r = (S.venueDates || [])[Number(t.dataset.venueadd)]; if (r) openSheetFrom({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y, tour: r.t || "" }); return true; }
   if (t.dataset.venueshow) { openSheet(t.dataset.venueshow); return true; }
   if (t.hasAttribute("data-venuevault")) { S.vault.by = "venue"; S.vault.sel = S.venue.name; S.tab = "vault"; renderTab(); return true; }

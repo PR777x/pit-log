@@ -372,12 +372,15 @@ function renderStats(){
   const V = ["overview", "bands", "map", "money", "patches", "all"].includes(S.statView) ? S.statView : "overview";
   const seg = `<div class="seg big statseg" role="group" aria-label="Stats view">${[["overview", "Overview"], ["bands", "Bands"], ["map", "Map"], ["money", "Spend"], ["patches", "Patches"], ["all", "All"]].map(([k, l]) => `<button data-statv="${k}" aria-pressed="${V === k}">${l}</button>`).join("")}</div>`;
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
-  const songs = done.reduce((a, s) => a + Object.values(s.songs || {}).reduce((b, l) => b + (Array.isArray(l) ? l.length : 0), 0), 0);
+  const songAll = statSongs(done).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)), songs = songAll.length, venueN = venues.filter(v => v.name).length;
+  // Totals that open the full list, and the button under each top list.
+  const tileTo = (l, v, list) => `<button type="button" class="tile tto" data-statlist="${list}"><span class="lbl">${l}</span><span class="v num">${v}</span>${hic("fwd", 16, 2.2)}</button>`;
+  const allBtn = (n, what, list, extra = "") => n ? `<button type="button" class="btn ghost slall" data-statlist="${list}"${extra}>See ${n === 1 ? "the full list" : `all ${n.toLocaleString()} ${what}`}</button>` : "";
   const parts = {};
   parts.overview = `
     <button class="wrapbtn" data-wrapped><span class="lbl">Your ${S.year === "all" ? parse(todayISO).y : S.year}</span><b>Year in review</b><span>Your shows, top bands and pit crew as shareable cards ›</span></button>
     ${S.crewOn ? crewStats() : ""}
-    <div class="tiles">${tile("Shows attended", done.length)}${tile("Still to come", up.length)}${tile("Bands seen", bands.length)}${tile("Avg rating", `${avg}<small>/5</small>`)}</div>
+    <div class="tiles">${tile("Shows attended", done.length)}${tile("Still to come", up.length)}${tileTo("Bands seen", bands.length, "bands")}${tile("Avg rating", `${avg}<small>/5</small>`)}</div>
     ${top5Stats(yr)}
     <section><h2>${yr} by month</h2>
       <div class="bars">${byM.map((v,i)=>{const f=byMf[i]; const t=v+f; return `<div class="bar">${t?`<span>${t}</span>`:""}${f?`<i class="fut" style="height:${f/maxM*100}%"></i>`:""}<i style="height:${v/maxM*100}%"></i></div>`}).join("")}</div>
@@ -385,19 +388,18 @@ function renderStats(){
       <div class="ro" style="margin-top:6px">Solid = attended · hatched = upcoming</div>
     </section>${firstsStreaks(done)}`;
   parts.bands = `
-    <div class="tiles">${tile("Bands seen", bands.length)}${tile("Seen 2+ times", repeats.length)}${tile("Venues", venues.filter(v=>v.name).length)}${tile("Vault items", `${media.length}${vids?`<small> · ${vids} vid</small>`:""}`)}${songs ? tile("Songs heard live", songs.toLocaleString()) : ""}</div>
+    <div class="tiles">${tileTo("Bands seen", bands.length, "bands")}${tile("Seen 2+ times", repeats.length)}${tileTo("Venues", venueN, "venues")}${tile("Vault items", `${media.length}${vids?`<small> · ${vids} vid</small>`:""}`)}${songs ? tileTo("Songs heard live", songs.toLocaleString(), "songs") : ""}</div>
     <div class="two">
-      <section><h2>Repeat offenders</h2>${rank(repeats, repeats[0]?.n||1, true)}</section>
-      <section><h2>Venues</h2>${rank(venues.filter(v=>v.name), venues[0]?.n||1, "venue")}</section>
+      <section><h2>Repeat offenders</h2>${rank(repeats, repeats[0]?.n||1, true)}${allBtn(bands.length, "bands", "bands", ` data-slsort="n"`)}</section>
+      <section><h2>Venues</h2>${rank(venues.filter(v=>v.name), venues[0]?.n||1, "venue")}${allBtn(venueN, "venues", "venues", ` data-slsort="n"`)}</section>
     </div>
     ${(() => { const br = new Map(); for (const s of done) for (const [b, v] of Object.entries(s.bandRatings || {})) { const e = br.get(b.toLowerCase()) || { name: b, sum: 0, n: 0 }; e.sum += Number(v) || 0; e.n++; br.set(b.toLowerCase(), e); }
       const top = [...br.values()].filter(e => e.sum).map(e => ({ name: e.name, n: Math.round(e.sum / e.n * 2) / 2 })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 8);
-      return top.length ? `<section><h2>Top-rated bands</h2><div class="rank">${top.map(r => `<div class="row"><button class="n bandlink" data-bandp="${esc(r.name)}">${esc(r.name)}</button><span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r.n, i)).join("")}</span></div>`).join("")}</div></section>` : ""; })()}
-    ${(() => { const c = new Map(); for (const s of done) for (const [b, l] of Object.entries(s.songs || {})) for (const sg of new Set((Array.isArray(l) ? l : []).filter(x => !/\(tape\)$/.test(x)))) { const key = sg.toLowerCase() + "|" + normBand(b); const e = c.get(key) || { sg, b, n: 0 }; e.n++; c.set(key, e); }
-      if (!c.size) return `<section><h2>Songs heard live</h2><div class="ro">Pull setlists on your past shows (Get the setlist) and your most-heard songs show up here.</div></section>`;
-      const all = [...c.values()].sort((a, b) => b.n - a.n || a.sg.localeCompare(b.sg)), once = all.filter(x => x.n === 1).length, top = all.filter(x => x.n > 1).slice(0, 10);
-      return `<section><h2>Songs heard live</h2><div class="ro" style="margin-bottom:8px">${all.length.toLocaleString()} different songs across ${done.filter(s => s.songs && Object.keys(s.songs).length).length} shows with setlists${once ? ` · ${once} heard just once` : ""}</div>
-        ${top.length ? `<div class="rank">${top.map(x => `<div class="row"><span class="n">${esc(x.sg)} <span class="ro">· ${esc(x.b)}</span></span><span class="num lbl" style="color:var(--bone)">${x.n}×</span><div class="track"><i style="width:${(x.n / top[0].n * 100).toFixed(1)}%"></i></div></div>`).join("")}</div>` : `<div class="ro">No repeats yet: every song you've heard live, you've heard once.</div>`}</section>`; })()}
+      return top.length ? `<section><h2>Top-rated bands</h2><div class="rank">${top.map(r => `<div class="row"><button class="n bandlink" data-bandp="${esc(r.name)}">${esc(r.name)}</button><span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r.n, i)).join("")}</span></div>`).join("")}</div>${allBtn(bands.length, "bands", "bands", ` data-slsort="rate"`)}</section>` : ""; })()}
+    ${(() => { if (!songs) return `<section><h2>Songs heard live</h2><div class="ro">Pull setlists on your past shows (Get the setlist) and your most-heard songs show up here.</div></section>`;
+      const once = songAll.filter(x => x.n === 1).length, top = songAll.filter(x => x.n > 1).slice(0, 10);
+      return `<section><h2>Songs heard live</h2><div class="ro" style="margin-bottom:8px">${songs.toLocaleString()} different songs across ${done.filter(s => hasSongs(s)).length} shows with setlists${once ? ` · ${once} heard just once` : ""}</div>
+        ${top.length ? `<div class="rank">${top.map(x => `<div class="row"><button type="button" class="n bandlink" data-slband="${esc(x.b)}" data-slkey="${esc(x.k)}">${esc(x.name)} <span class="ro">· ${esc(x.b)}</span></button><span class="num lbl" style="color:var(--bone)">${x.n}×</span><div class="track"><i style="width:${(x.n / top[0].n * 100).toFixed(1)}%"></i></div></div>`).join("")}</div>` : `<div class="ro">No repeats yet: every song you've heard live, you've heard once.</div>`}${allBtn(songs, "songs", "songs", ` data-slsort="n"`)}</section>`; })()}
     <section><h2>The crew</h2>${people.length ? rank(people, people[0].n) + `<div class="ro" style="margin-top:6px">Counts names in Went with, crew you tagged, and Crew Family shows that are in both your logs.</div>` : `<div class="ro">Add who you went with on each show and the crew leaderboard fills in.</div>`}</section>`;
   parts.money = `
     <div class="tiles">${tile("Ticket spend", tix?money(tix):"–")}${tile("Your seats", share?money(share):"–")}${tile("Avg per ticket", avgTix?money2(avgTix):"–")}${tile("Merch haul", merch?money(merch):"–")}${miles ? tile(`Est. ${distLbl()} driven`, Math.round(dist(miles)).toLocaleString()) : ""}${(() => { const n = done.filter(s => orderSpend(s) > 0 || Number(s.merchSpend) > 0).length; return n ? tile("Avg per show", money((tix + merch) / n)) : ""; })()}</div>
