@@ -355,7 +355,8 @@ const alertsOn = () => !!(PROFILE && PROFILE.pushOn) || (typeof pushOnHere === "
 // How new tour dates reach their phone: "now", "week" or "off" for each kind of band (functions/tourdates.js has the same defaults).
 const DATE_OPTS = [["now", "Right away"], ["week", "Weekly"], ["off", "Off"]];
 const dateMode = kind => { const s = (PROFILE && PROFILE.settings) || {}, v = s[{ bucket: "datesBucket", follow: "datesFollow", seen: "datesSeen" }[kind]]; return v || (s.pushAnnounce === "off" ? "off" : kind === "bucket" ? "now" : "week"); };
-const dateWhere = kind => { const m = alertsOn() ? dateMode(kind) : "off"; return m === "now" ? "New tour dates near you go to your phone right away" : m === "week" ? "New tour dates near you come to your phone every Sunday" : "New tour dates near you show in Discover and your Sunday recap"; };
+const emailDatesOn = () => { const s = (PROFILE && PROFILE.settings) || {}; return s.emailDates ? s.emailDates !== "off" : dateMode("bucket") === "now" && s.emailWeekly !== "off"; };
+const dateWhere = kind => { const m = alertsOn() ? dateMode(kind) : kind === "bucket" && emailDatesOn() ? "mail" : "off"; return m === "mail" ? "New tour dates near you are emailed to you right away" : m === "now" ? "New tour dates near you go to your phone right away" : m === "week" ? "New tour dates near you come to your phone every Sunday" : "New tour dates near you show in Discover and your Sunday recap"; };
 function followBlock(){
   const list = followOf(PROFILE); if (!list.length) return "";
   return `<section class="sect follow"><h3>Following <span class="lbl">${list.length}</span></h3>
@@ -514,6 +515,7 @@ function settingsBody(id){
       selectRow("emailTags", "Include tags", "When someone tags you on a show, in the digest.", [["on", "Include"], ["off", "Leave out"]], set.emailTags),
       selectRow("emailReminders", "Include show reminders", "7 days and 1 day before a show, the evening after to rate it, and right away if a show is cancelled.", [["on", "Include"], ["off", "Leave out"]], set.emailReminders),
       selectRow("emailNews", "News from Pit Log", "The occasional email about big new features. Rare.", [["on", "Email me"], ["off", "Off"]], set.emailNews),
+      selectRow("emailDates", "Bucket list tour dates", "Right away, when a bucket list band lists a date near you. Only if you don't have phone alerts on; otherwise it goes to your phone.", [["on", "Email me"], ["off", "Off"]], emailDatesOn() ? "on" : "off"),
       selectRow("emailWeekly", "Weekly recap", "Sunday mornings: open crew requests, your upcoming shows, crew going too, and new tour announcements for your bucket list, bands you follow and bands you've seen.", [["on", "Email me"], ["off", "Off"]], set.emailWeekly)].join("");
   if (id === "display") return [
       textSizeRow(set.textSize),

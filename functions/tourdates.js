@@ -5,11 +5,16 @@
    first that applies: bucket list, then following, then seen.
    Only dates in reach count (the person's area, by miles when we can), and never a show in their log or another date
    of a tour they already have a ticket for: the same rules as the Sunday recap email.
+   People without phone alerts on (or whose phone couldn't be reached) get their bucket list dates by email right away
+   instead (settings.emailDates). Following and seen bands are already in the Sunday recap email.
    mail/{uid}.dates = { b: bands already being watched, s: ["found~date|venue", …] already told or passed over, wk: last Sunday sent }.
    Dates found before a band was added are passed over, so adding a band never sets off an alert about old news. */
 const L = require("./lib"), C = require("./catalog");
 const DEFAULTS = { bucket: "now", follow: "week", seen: "week" }, KEY = { bucket: "datesBucket", follow: "datesFollow", seen: "datesSeen" };
 const modes = set => Object.fromEntries(Object.keys(DEFAULTS).map(k => { const v = (set || {})[KEY[k]]; return [k, ["now", "week", "off"].includes(v) ? v : (set || {}).pushAnnounce === "off" ? "off" : DEFAULTS[k]]; })); // pushAnnounce: the single switch there used to be
+// Bucket list dates by email: on unless they turned it off, chose not to hear right away, or stopped the Sunday recap
+// (which includes anyone who used "stop all emails" before this one existed). The app's emailDatesOn has the same rule.
+const emailOn = set => { const s = set || {}; return s.emailDates ? s.emailDates !== "off" : modes(s).bucket === "now" && s.emailWeekly !== "off"; };
 const keysOf = list => (Array.isArray(list) ? list : []).map(C.normBand).filter(Boolean);
 const miles = (a1, o1, a2, o2) => { const r = x => x * Math.PI / 180, h = Math.sin(r(a2 - a1) / 2) ** 2 + Math.cos(r(a1)) * Math.cos(r(a2)) * Math.sin(r(o2 - o1) / 2) ** 2; return 7917.6 * Math.asin(Math.min(1, Math.sqrt(h))); };
 const statesOf = home => home && home.state ? C.near(String(home.state).toUpperCase(), home.radius) : C.STATES;
@@ -27,13 +32,24 @@ function tourFilter(shows, today){
 const seenBands = (shows, today) => new Set(shows.flatMap(s => s.date >= today ? L.lineup(s) : L.counted(s)).map(C.normBand).filter(Boolean));
 const names = (list, n) => { const a = list.slice(0, n), more = list.length - a.length; return more ? `${a.join(", ")} and ${more} more` : a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] || ""; };
 
-const make = ({ db, pushTo }) => {
+// One email for everything found in a check: groups = [{ b: band, rows }].
+function datesEmail(groups, near){
+  const all = groups.flatMap(g => g.rows).filter((r, i, a) => a.indexOf(r) === i).sort((a, b) => a.d.localeCompare(b.d)), one = groups.length === 1 ? groups[0] : null, show = all.slice(0, 10), s = all.length > 1 ? "s" : "";
+  const tix = u => u ? `<div style="margin-top:6px"><a href="${L.esc(u)}" style="font-size:13px;color:#e0313a;text-decoration:none;font-weight:bold">Tickets ›</a></div></div>` : "</div>";
+  return { subject: one ? (all.length === 1 ? `New ${one.b} date${near}: ${[all[0].v, all[0].y].filter(Boolean).join(", ")}` : `${all.length} new ${one.b} dates${near}`) : `New dates${near}: ${names(groups.map(g => g.b), 3)}`,
+    title: one ? `New ${one.b} date${s}` : "New bucket list dates", intro: L.esc(one ? `${one.b} is on your bucket list, and Ticketmaster just listed ${all.length > 1 ? `${all.length} dates` : "a date"}${near}.` : `Ticketmaster just listed dates${near} for ${groups.length} bands on your bucket list.`),
+    body: show.map(r => L.showCard(L.showSummary({ date: r.d, lineup: r.l, coHead: !!r.c, venue: r.v, city: r.y })).replace(/<\/div>$/, () => tix(r.u))).join("") + (all.length > show.length ? `<p style="margin:4px 0 0;font-size:13px;color:#a2958d">And ${all.length - show.length} more in the app.</p>` : ""),
+    button: { label: `See the date${s}`, url: one ? `${L.SITE}/?go=disc&b=${encodeURIComponent(one.b)}` : `${L.SITE}/?go=disc&m=mine` },
+    after: `<p style="margin:16px 0 0;font-size:14px;line-height:1.5;color:#a2958d">Rather get these on your phone? Turn on alerts in Settings → Phone notifications and they'll go there instead.</p>` };
+}
+const make = ({ db, pushTo, send }) => {
   async function run(now = new Date()){
-    const users = await db.collection("users").where("pushOn", "==", true).get(); let recent = null, sent = 0;
+    const users = await db.collection("users").get(); let recent = null, sent = 0;
     for (const u of users.docs) try {
-      const d = u.data() || {}; if (d.suspended) continue; const M = modes(d.settings), lp = L.localParts((d.settings || {}).tz, now), today = lp.date;
+      const d = u.data() || {}; if (d.suspended) continue; const push = d.pushOn === true; if (!push && !(emailOn(d.settings) && keysOf(d.bucket).length)) continue;
+      const M = push ? modes(d.settings) : { bucket: "now", follow: "off", seen: "off" }, lp = L.localParts((d.settings || {}).tz, now), today = lp.date;
       const mref = db.doc(`mail/${u.id}`), m = await mref.get(), st = (m.exists && m.data().dates) || null;
-      const weekly = lp.dow === 0 && lp.hour >= 10 && lp.hour <= 13 && !(st && st.wk === today), awake = lp.hour >= 8 && lp.hour < 22;
+      const weekly = push && lp.dow === 0 && lp.hour >= 10 && lp.hour <= 13 && !(st && st.wk === today), awake = lp.hour >= 8 && lp.hour < 22;
       const off = new Set(d.followOff || []), bucket = new Set(keysOf(d.bucket)), follow = new Set(keysOf(d.follow).filter(k => !off.has(k)));
       let shows = null; const log = async () => shows || (shows = (await db.collection(`users/${u.id}/shows`).get()).docs.map(x => x.data()));
       const seen = M.seen === "now" || (M.seen === "week" && weekly) ? seenBands(await log(), today) : new Set();
@@ -58,8 +74,12 @@ const make = ({ db, pushTo }) => {
       if (weekly) { const pick = rows.filter(r => !done.has(idOf(r)) && r.l.some(b => modeOf(C.normBand(b)) === "week")); week = (await wanted(pick)).filter((r, i, a) => a.findIndex(x => idOf(x) === idOf(r)) === i); pick.forEach(mark); next.s = [...told].sort(); }
       if (weekly || JSON.stringify({ b: next.b, s: next.s }) !== JSON.stringify(was)) await mref.set({ dates: next }, { merge: true });
       const groups = [...by.values()].map(g => ({ ...g, rows: g.rows.sort((a, b) => a.d.localeCompare(b.d)) })), solo = groups.length > 3 ? groups.slice(0, 2) : groups, rest = groups.slice(solo.length);
-      for (const { b, rows: rs } of solo) sent += await pushTo(u.id, "dates", { title: `New ${b} date${rs.length > 1 ? "s" : ""}${near} 🔥`, body: `${L.placeLine({ date: rs[0].d, venue: rs[0].v, city: rs[0].y })}${rs.length > 1 ? ` (+${rs.length - 1} more)` : ""}`, url: `./?go=disc&b=${encodeURIComponent(b)}`, tag: "ann-" + C.normBand(b) }, d);
-      if (rest.length) sent += await pushTo(u.id, "dates", { title: `New dates from ${rest.length} more bands 🔥`, body: names(rest.map(g => g.b), 4), url: "./?go=disc&m=mine", tag: "ann-more" }, d);
+      let rang = 0;
+      if (push) for (const { b, rows: rs } of solo) rang += await pushTo(u.id, "dates", { title: `New ${b} date${rs.length > 1 ? "s" : ""}${near} 🔥`, body: `${L.placeLine({ date: rs[0].d, venue: rs[0].v, city: rs[0].y })}${rs.length > 1 ? ` (+${rs.length - 1} more)` : ""}`, url: `./?go=disc&b=${encodeURIComponent(b)}`, tag: "ann-" + C.normBand(b) }, d);
+      if (push && rest.length) rang += await pushTo(u.id, "dates", { title: `New dates from ${rest.length} more bands 🔥`, body: names(rest.map(g => g.b), 4), url: "./?go=disc&m=mine", tag: "ann-more" }, d);
+      sent += rang;
+      // No phone rang: email the bucket list ones instead.
+      if (!rang) { const bl = groups.filter(g => bucket.has(C.normBand(g.b))); if (bl.length && emailOn(d.settings) && await send(u.id, "dates", datesEmail(bl, near))) { sent++; await new Promise(z => setTimeout(z, 600)); } }
       // The Sunday summary
       if (week.length) {
         const pickBand = r => { const c = r.l.filter(b => modeOf(C.normBand(b)) === "week"); return ["bucket", "follow", "seen"].map(f => c.find(b => from(C.normBand(b)) === f)).find(Boolean); };
@@ -72,11 +92,12 @@ const make = ({ db, pushTo }) => {
   }
   // The states worth checking again during the day: wherever someone with right-away alerts can get to.
   async function states(){
-    const users = await db.collection("users").where("pushOn", "==", true).get(), out = new Set();
-    for (const u of users.docs) { const d = u.data() || {}, M = modes(d.settings); if (d.suspended || !((M.bucket === "now" && keysOf(d.bucket).length) || (M.follow === "now" && keysOf(d.follow).length) || M.seen === "now")) continue;
+    const users = await db.collection("users").get(), out = new Set();
+    for (const u of users.docs) { const d = u.data() || {}, M = modes(d.settings), bl = keysOf(d.bucket).length; if (d.suspended) continue;
+      if (!(d.pushOn === true ? (M.bucket === "now" && bl) || (M.follow === "now" && keysOf(d.follow).length) || M.seen === "now" : bl && emailOn(d.settings))) continue;
       const h = await db.doc(`users/${u.id}/prefs/home`).get(); for (const s of statesOf(h.exists ? h.data() : null)) out.add(s); }
     return [...out];
   }
   return { run, states };
 };
-module.exports = { make, modes, reachFor, tourFilter };
+module.exports = { make, modes, emailOn, datesEmail, reachFor, tourFilter };

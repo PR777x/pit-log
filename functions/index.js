@@ -182,7 +182,7 @@ async function suggestPeople(uid, { now = Date.now(), fresh = false } = {}){
 module.exports.suggestPeople = suggestPeople;
 
 /* ---------- sending ---------- */
-const KIND_PREF = { requests: "emailRequests", tags: "emailTags", digest: "emailDigest", weekly: "emailWeekly", news: "emailNews", cancelled: "emailReminders" };
+const KIND_PREF = { requests: "emailRequests", tags: "emailTags", digest: "emailDigest", weekly: "emailWeekly", news: "emailNews", cancelled: "emailReminders", dates: "emailDates" };
 async function send(uid, kind, { subject, title, intro, body, button, after }){
   const user = await userDoc(uid); if (!user) return false;
   const p = L.prefs(user);
@@ -1001,7 +1001,7 @@ exports.onLike = onDocumentCreated({ document: "showLikes/{key}/u/{uid}", databa
 });
 // Hourly, in each person's own time zone: "tonight" at noon, tickets going on sale within the hour,
 // and memories. New tour dates are in tourdates.js. Only for people with notifications on.
-const DATES = TD.make({ db, pushTo: (...a) => pushTo(...a) });
+const DATES = TD.make({ db, pushTo: (...a) => pushTo(...a), send: (...a) => send(...a) });
 module.exports.runDateAlerts = DATES.run; module.exports.dateStates = DATES.states;
 async function runPushHourly(now = new Date()){
   const users = await db.collection("users").where("pushOn", "==", true).get();
@@ -1046,7 +1046,7 @@ async function runPushHourly(now = new Date()){
   logger.info(`push hourly: ${sent} sent`);
   return sent;
 }
-exports.pushHourly = onSchedule({ schedule: "11 * * * *", timeZone: "UTC", timeoutSeconds: 300 }, async () => { await runPushHourly(); try { await DATES.run(); } catch (e) { logger.error("tour date alerts", e.message); } await N.runDayAfter(); });
+exports.pushHourly = onSchedule({ schedule: "11 * * * *", timeZone: "UTC", secrets: [RESEND_API_KEY], timeoutSeconds: 300 }, async () => { await runPushHourly(); try { await DATES.run(); } catch (e) { logger.error("tour date alerts", e.message); } await N.runDayAfter(); });
 module.exports.runPushHourly = runPushHourly;
 module.exports.pushTo = pushTo;
 // Every morning: email support if the app logged errors, or if the Discover catalog didn't refresh.
@@ -1327,7 +1327,7 @@ exports.unsubscribe = onRequest({ cors: false }, async (req, res) => {
   if (!u || !t) return page("That link isn't complete.");
   const d = await db.doc(`mail/${u}`).get();
   if (!d.exists || d.data().token !== t) return page("That link has expired. Change your emails in the app under Profile → Settings → Notifications.");
-  const keys = k === "all" ? ["emailRequests", "emailTags", "emailDigest", "emailReminders", "emailWeekly", "emailNews"] : [KIND_PREF[k] || "emailDigest"];
+  const keys = k === "all" ? ["emailRequests", "emailTags", "emailDigest", "emailReminders", "emailWeekly", "emailNews", "emailDates"] : [KIND_PREF[k] || "emailDigest"];
   const patch = {}; for (const key of keys) patch[`settings.${key}`] = "off";
   await db.doc(`users/${u}`).update(patch);
   page(k === "all" ? "Done. Pit Log won't email you anymore." : "Done. You won't get those emails anymore.");
