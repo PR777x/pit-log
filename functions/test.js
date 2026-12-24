@@ -980,6 +980,21 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     await F.runGiftReminder(now); assert.strictEqual(store.get("mail/r1").giftRemind, "2026"); assert.strictEqual(store.get("mail/r4").giftRemind, "2026");
     const again = await F.runGiftReminder(now); assert.ok(again.skipped >= 5 && !again.people, "never sent twice in a year"); }
 
+  // 58b. Top 5 at the end of the year (Dec 30): picked / has shows / no shows each get their own message, once a year; dry run sends nothing.
+  { const now = new Date("2026-12-30T18:13:00Z");
+    store.set("users/q1", { name: "Picked", handle: "picked", settings: {} }); store.set("users/q1/shows/a", { date: "2026-05-01", lineup: ["Polaris"], venue: "Reverb" }); store.set("users/q1/lists/top5", { y: { "2026": { ids: ["a"], at: 1 } } });
+    store.set("users/q2", { name: "Has shows", handle: "hasshows", settings: {} }); store.set("users/q2/shows/b", { date: "2026-06-01", lineup: ["Thornhill"] }); store.set("users/q2/shows/c", { date: "2026-12-31", lineup: ["Later"] });
+    store.set("users/q3", { name: "Empty", handle: "empty", settings: {} });
+    store.set("friendRequests/q1_q2", { from: "q1", to: "q2", status: "accepted" });
+    const before = JSON.stringify([...store.keys()].filter(k => k.startsWith("mail/q")));
+    const dry = await F.runTop5Reminder(now, { dry: true }); assert.ok(dry.picked >= 1 && dry.pick >= 1 && dry.empty >= 1, "dry run counts each kind: " + JSON.stringify(dry));
+    assert.strictEqual(JSON.stringify([...store.keys()].filter(k => k.startsWith("mail/q"))), before, "dry run records nothing");
+    const m2 = F.top5Message({ kind: "pick", shows: 1, picks: [], crew: 1, crewPicked: 1 }, "2026"); assert.ok(/^Before 2026 ends/.test(m2.push.title) && /Rank your 1 show\b/.test(m2.push.body) && /1 of your crew has picked/.test(m2.push.body) && /pick=1/.test(m2.push.url), m2.push.body);
+    const m1 = F.top5Message({ kind: "picked", shows: 1, picks: [{ lineup: ["Polaris"], venue: "Reverb" }], crew: 1, crewPicked: 0 }, "2026"); assert.ok(/Polaris at #1/.test(m1.push.body) && /<b>Polaris<\/b> · Reverb/.test(m1.mail.body));
+    const m3 = F.top5Message({ kind: "empty", shows: 0, picks: [], crew: 0, crewPicked: 0 }, "2026"); assert.ok(/go=backfill/.test(m3.push.url));
+    await F.runTop5Reminder(now); assert.strictEqual(store.get("mail/q1").t5Remind, "2026"); assert.strictEqual(store.get("mail/q3").t5Remind, "2026");
+    const again = await F.runTop5Reminder(now); assert.ok(again.skipped >= 3 && !again.people, "never sent twice in a year"); }
+
   // 59. What crew can read: trimmed copies follow the privacy settings, for shows and when the settings change.
   { const uw = (uid, b, a) => { store.set("users/" + uid, clone(a)); return F.onUserWrite({ params: { uid }, data: { before: snap(!!b, b), after: snap(!!a, a) } }); };
     const today = L.todayET(), past = L.addDays(today, -10), next = L.addDays(today, 20);

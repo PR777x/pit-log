@@ -802,10 +802,11 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "traffic") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await trafficReport()); }
   if (action === "admin") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); await rememberAdmin(uid); return res.json(await adminOverview()); }
   if (action === "adminSetlist") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminSetlistNight(SETLISTFM_API_KEY.value(), String((req.body || {}).id || ""), !!(req.body || {}).recheck)); }
-  if (/^admin(Announce|Broadcast|Merge|Export|Nudge|Handle|TourDeep|TourList|Spell|Gift)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
+  if (/^admin(Announce|Broadcast|Merge|Export|Nudge|Handle|TourDeep|TourList|Spell|Gift|Top5)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
     const b = req.body || {};
     if (action === "adminAnnounce") return res.json(await adminAnnounce(b));
     if (action === "adminBroadcast") return res.json(await adminBroadcast(b, uid));
+    if (action === "adminTop5") return res.json(await runTop5Reminder(new Date(), b.preview ? { test: uid } : { dry: true }));
     if (action === "adminGift") return res.json(await runGiftReminder(new Date(), b.preview ? { test: uid } : { dry: true }));
     if (action === "adminMerge") return res.json(await adminMerge(b));
     if (action === "adminExport") return res.json(await adminExport());
@@ -1178,9 +1179,75 @@ async function runGiftReminder(now = new Date(), { test = "", dry = false } = {}
 }
 module.exports.runGiftReminder = runGiftReminder;
 module.exports.giftMessage = giftMessage; module.exports.giftPlan = giftPlan;
-// December 26, 1:13 PM Eastern, every year. Deployed under its first name (it used to be the top 5 reminder), so the
+// December 26, 1:13 PM Eastern, every year. Deployed under its first name (it used to be the top 5 reminder, now top5YearEnd below), so the
 // new version replaces the old one in place and the two can never both go out.
 exports.top5Reminder = onSchedule({ schedule: "13 13 26 12 *", timeZone: "America/New_York", secrets: [RESEND_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, () => runGiftReminder());
+/* ---------- Top 5, end of the year: December 30 ----------
+   Once a year, to every member: a phone alert (News setting) and an email (News setting; every email can be
+   unsubscribed). What it says depends on where they stand for the year:
+     picked     → see how your crew's top 5s compare
+     has shows  → pick your top 5 (rank them, if fewer than five)
+     no shows   → log this year's shows, then pick
+   Recorded per person in mail/{uid}.t5Remind = year, so a rerun never sends twice. test: only the admin, all three
+   emails labelled [Preview], and nothing recorded. dry: counts only, nothing sent. */
+async function top5Plan(uid, u, yr, today){
+  const ss = await db.collection(`users/${uid}/shows`).get();
+  const shows = ss.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => typeof x.date === "string" && x.date.startsWith(yr) && x.date <= today && (!L.isFest(x) || L.counted(x).length));
+  const lst = await db.doc(`users/${uid}/lists/top5`).get(), ids = ((((lst.exists && lst.data().y) || {})[yr]) || {}).ids || [];
+  const picks = ids.map(id => shows.find(x => x.id === id)).filter(Boolean);
+  const [a, b] = await Promise.all([db.collection("friendRequests").where("from", "==", uid).get(), db.collection("friendRequests").where("to", "==", uid).get()]);
+  const crew = [...a.docs.map(d => d.data()).filter(r => r.status === "accepted").map(r => r.to), ...b.docs.map(d => d.data()).filter(r => r.status === "accepted").map(r => r.from)];
+  let crewPicked = 0;
+  for (const c of [...new Set(crew)]) { const l = await db.doc(`users/${c}/lists/top5`).get(); if ((((((l.exists && l.data().y) || {})[yr]) || {}).ids || []).length) crewPicked++; }
+  return { kind: picks.length ? "picked" : shows.length ? "pick" : "empty", shows: shows.length, picks, crew: new Set(crew).size, crewPicked };
+}
+function top5Message(plan, yr){
+  const crewLine = plan.crewPicked ? `${plan.crewPicked} of your crew ${plan.crewPicked > 1 ? "have" : "has"} picked theirs.` : plan.crew ? "Nobody in your crew has picked yet. Be the first." : "";
+  if (plan.kind === "picked") {
+    const one = L.lineup(plan.picks[0])[0] || "your #1";
+    return { push: { title: `Your top 5 of ${yr} 🏆`, body: plan.crewPicked ? `${crewLine} See how your lists line up.` : `${one} at #1. Your crew sees your list when they pick theirs.`, url: `./?go=top5&y=${yr}` },
+      mail: { subject: plan.crewPicked ? `How your top 5 of ${yr} stacks up` : `Your top 5 of ${yr}`, title: `Your top 5 of ${yr}`,
+        intro: plan.crewPicked ? `${crewLine} Compare lists to see the nights you both picked, the bands in both, and your match score.` : "Your list is in. When your crew picks theirs, you'll see how they line up: nights you both picked, bands in both, and a match score.",
+        body: `<ol style="margin:0 0 14px;padding-left:22px;line-height:1.6">${plan.picks.map(x => `<li><b>${L.esc(L.lineup(x)[0] || "")}</b>${x.venue ? ` · ${L.esc(x.venue)}` : ""}</li>`).join("")}</ol>`,
+        button: { label: plan.crewPicked ? "Compare with your crew" : "See your top 5", url: `${L.SITE}/?go=top5&y=${yr}` } } };
+  }
+  if (plan.kind === "pick") {
+    const n = plan.shows, what = n >= 5 ? `the five best of your ${n} shows` : `your ${n} show${n > 1 ? "s" : ""}`;
+    return { push: { title: `Before ${yr} ends: your top 5 🏆`, body: `Rank ${what}.${crewLine ? " " + crewLine : ""}`, url: `./?go=top5&y=${yr}&pick=1` },
+      mail: { subject: `Before ${yr} ends, pick your top 5`, title: `Your top 5 of ${yr}`,
+        intro: `The year's almost over and you logged ${n} show${n > 1 ? "s" : ""} in ${yr}. Rank ${n >= 5 ? "the five best" : n > 1 ? "them" : "it"}, best first. Your crew sees your picks in their feed, and you can compare lists.${crewLine ? " " + crewLine : ""}`,
+        body: "", button: { label: "Pick my top 5", url: `${L.SITE}/?go=top5&y=${yr}&pick=1` } } };
+  }
+  return { push: { title: `Before ${yr} ends: your year in shows 🏆`, body: `Add the shows you saw this year, then pick your top 5.${plan.crewPicked ? " " + crewLine : ""}`, url: "./?go=backfill" },
+    mail: { subject: `Before ${yr} ends, log your shows and pick your top 5`, title: `Your top 5 of ${yr}`,
+      intro: `The year's almost over. Pick a band you saw, tick the nights you were there, and Pit Log adds them with the full bill and setlists. Then rank your top 5 and compare with your crew.${crewLine ? " " + crewLine : ""}`,
+      body: "", button: { label: `Add my ${yr} shows`, url: `${L.SITE}/?go=backfill` } } };
+}
+async function runTop5Reminder(now = new Date(), { test = "", dry = false } = {}){
+  const today = L.todayET(now), yr = today.slice(0, 4), counts = { people: 0, picked: 0, pick: 0, empty: 0, push: 0, email: 0, skipped: 0 };
+  const us = test ? [await db.doc(`users/${test}`).get()] : (await db.collection("users").get()).docs;
+  for (const d of us) {
+    if (d.exists === false) continue; const u = d.data() || {}; if (u.suspended || !u.handle) { counts.skipped++; continue; }
+    const mref = db.doc(`mail/${d.id}`); if (!test && !dry) { const m = await mref.get(); if (m.exists && m.data().t5Remind === yr) { counts.skipped++; continue; } }
+    const plan = await top5Plan(d.id, u, yr, today); counts.people++; counts[plan.kind]++;
+    if (dry) continue;
+    const msg = top5Message(plan, yr);
+    counts.push += await pushTo(d.id, "news", { ...msg.push, tag: "top5-" + yr }, u).catch(() => 0) ? 1 : 0;
+    if (test) { // every version, so all three can be checked
+      const all = [["picked", { ...plan, kind: "picked", picks: plan.picks.length ? plan.picks : [{ lineup: ["Your #1 band"], venue: "The venue" }] }], ["pick", { ...plan, kind: "pick", shows: plan.shows || 7 }], ["empty", { ...plan, kind: "empty" }]];
+      for (const [k, p] of all) { const m = top5Message(p, yr).mail; if (await send(d.id, "news", { ...m, subject: `[Preview: ${k === "picked" ? "already picked" : k === "pick" ? "has shows" : "no shows yet"}] ${m.subject}` }).catch(() => false)) counts.email++; }
+    } else {
+      if (await send(d.id, "news", msg.mail).catch(() => false)) counts.email++;
+      await mref.set({ t5Remind: yr }, { merge: true });
+    }
+  }
+  logger.info(`top 5 reminder ${test ? "(preview)" : dry ? "(dry run)" : ""}: ${JSON.stringify(counts)}`);
+  return counts;
+}
+module.exports.runTop5Reminder = runTop5Reminder;
+module.exports.top5Message = top5Message;
+// December 30, 1:13 PM Eastern, every year.
+exports.top5YearEnd = onSchedule({ schedule: "13 13 30 12 *", timeZone: "America/New_York", secrets: [RESEND_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, () => runTop5Reminder());
 exports.requestReminders = onSchedule({ schedule: "41 12 * * *", timeZone: "America/New_York", secrets: [RESEND_API_KEY], timeoutSeconds: 300 }, async () => {
   const r = await runRequestReminders(); if (r.sent) logger.info(`crew request reminders sent: ${r.sent}`);
   const n = await runFirstShowNudges().catch(e => { logger.error("first show nudges", e.message); return { sent: 0 }; }); if (n.sent) logger.info(`first-show nudges sent: ${n.sent}`);

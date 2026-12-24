@@ -116,6 +116,8 @@ require('./run.js')(async (p, shot) => {
     await p.click('[data-anngone]'); assert.ok(!(await has('#annBar')), 'banner hides');
     await p.click('[data-admgift="dry"]'); await p.waitForFunction(() => /10 members: 2 whose crew has shows coming up, 4 whose crew has none, 4 with no crew yet/.test(document.querySelector('#giftMsg').textContent));
     await p.click('[data-admgift="preview"]'); await p.waitForFunction(() => /Preview sent: 3 emails/.test(document.querySelector('#giftMsg').textContent));
+    await p.click('[data-admt5="dry"]'); await p.waitForFunction(() => /10 members: 2 already picked, 4 with shows to rank, 4 with no shows/.test(document.querySelector('#t5Msg').textContent));
+    await p.click('[data-admt5="preview"]'); await p.waitForFunction(() => /Preview sent: 3 emails/.test(document.querySelector('#t5Msg').textContent));
     await p.click('[data-admtab="content"]'); await p.waitForSelector('[data-admmerge="band|0|s"]'); assert.ok(/Suggested:\s*Motionless in White/.test(await p.textContent('.admsug')), 'spelling suggestion shown'); await p.click('[data-admmerge="band|0|0"]'); await p.click('[data-admmerge="band|0|0"]'); await p.waitForTimeout(400);
     assert.ok(await has('[data-admnudge]')); await p.click('[data-admnudge]'); await p.waitForTimeout(300);
     await p.click('[data-admhandle="dup:fr1:a+b"]'); await p.waitForSelector('[data-admdone="dups"]'); assert.ok(!(await has('.admdl:not(.done)')), 'handled duplicate folds away');
