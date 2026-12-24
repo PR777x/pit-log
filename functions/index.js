@@ -21,7 +21,7 @@ const C = require("./catalog");
 const S = require("./setlists");
 const A = require("./artists");
 const MB = require("./merchbabes");
-const PV = require("./privacy");
+const PV = require("./privacy"), TD = require("./tourdates");
 const Nights = require("./nights");
 
 initializeApp();
@@ -205,7 +205,7 @@ const handleOf = u => (u && u.handle) || "someone";
 /* ---------- Phone notifications (web push through Firebase Cloud Messaging) ----------
    Each phone that turned notifications on has a token at users/{uid}/push/{id}. Every kind can be switched off
    in Settings; 🤘 likes start off. Tokens the phone has dropped are cleaned up when a send fails. */
-const PUSH_PREF = { news: "pushNews", posters: "pushPosters", requests: "pushRequests", tags: "pushTags", comments: "pushComments", likes: "pushLikes", reminders: "pushReminders", onsale: "pushOnsale", announce: "pushAnnounce", plans: "pushPlans", memories: "pushMemories", after: "pushAfter", tickets: "pushTickets", chat: "pushChat", cancelled: "pushCancelled" };
+const PUSH_PREF = { news: "pushNews", posters: "pushPosters", requests: "pushRequests", tags: "pushTags", comments: "pushComments", likes: "pushLikes", reminders: "pushReminders", onsale: "pushOnsale", plans: "pushPlans", memories: "pushMemories", after: "pushAfter", tickets: "pushTickets", chat: "pushChat", cancelled: "pushCancelled" };
 const PUSH_OFF_BY_DEFAULT = new Set(["pushLikes"]);
 let messaging = null;
 const pushPrefOn = (u, kind) => { const k = PUSH_PREF[kind], v = ((u && u.settings) || {})[k]; return v ? v === "on" : !PUSH_OFF_BY_DEFAULT.has(k); };
@@ -492,11 +492,7 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
     // Just announced (this week) for bands this person has logged, minus shows they already have.
     // ...and for bands on their bucket list (bands they want to see), which come first.
     const myBands = new Set(allMine.flatMap(s => s.date >= today ? L.lineup(s) : L.counted(s)).map(C.normBand).filter(Boolean));
-    // Tours they already have a date for: skip every other date of that tour.
-    const tourKey = (lu, co) => { const k = lu.map(C.normBand); return co && k[1] ? "c:" + [k[0], k[1]].sort().join("+") : "h:" + (k[0] || ""); };
-    const myTours = new Set();
-    for (const s of allMine) if (s.date >= today && L.lineup(s).length) { const lu = L.lineup(s); myTours.add(tourKey(lu, s.coHead)); myTours.add("h:" + C.normBand(lu[0])); if (s.tour && C.normBand(s.tour).length >= 4) myTours.add("t:" + C.normBand(s.tour)); }
-    const onMyTour = (lu, co, tour) => myTours.has(tourKey(lu, co)) || myTours.has("h:" + C.normBand(lu[0] || "")) || (!!tour && myTours.has("t:" + C.normBand(tour)));
+    const onMyTour = TD.tourFilter(allMine, today); // other dates of tours they already have a date for
     const bucket = new Set((Array.isArray(u.data().bucket) ? u.data().bucket : []).map(C.normBand).filter(Boolean));
     // ...and bands they follow by hand (tour alerts without the bucket list), which come next.
     const folOff = new Set(Array.isArray(u.data().followOff) ? u.data().followOff : []);
@@ -504,10 +500,7 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
     // Only shows in reach: the person's area (their state, plus neighbors when they'll travel 40+ miles), or the
     // original region when they haven't set one. Every state is in the catalog now.
     const home = await db.doc(`users/${uid}/prefs/home`).get().then(d => d.exists ? d.data() : null).catch(() => null);
-    const reach = new Set(home && home.state ? C.near(String(home.state).toUpperCase(), home.radius) : C.STATES);
-    // Within their radius in miles when the show and their ZIP both have coordinates (same as the app), else by state.
-    const mi = (a1, o1, a2, o2) => { const r = x => x * Math.PI / 180, h = Math.sin(r(a2 - a1) / 2) ** 2 + Math.cos(r(a1)) * Math.cos(r(a2)) * Math.sin(r(o2 - o1) / 2) ** 2; return 7917.6 * Math.asin(Math.min(1, Math.sqrt(h))); };
-    const inReach = (city, lat, lng) => home && home.radius && home.lat != null && lat != null && lng != null ? mi(home.lat, home.lng, lat, lng) <= Number(home.radius) : reach.has(C.stateOf(city) || "PA");
+    const inReach = TD.reachFor(home);
     const announced = recent.filter(r => inReach(r.y, r.a, r.n) && r.f >= weekAgo && r.d >= today && r.l.some(b => myBands.has(C.normBand(b)) || bucket.has(C.normBand(b)) || follow.has(C.normBand(b))))
       .filter(r => !allMine.some(s => L.sameShow(s, { date: r.d, lineup: r.l, venue: r.v })) && !onMyTour(r.l, !!r.c, r.t))
       .map(r => ({ r, bk: r.l.some(b => bucket.has(C.normBand(b))), fl: r.l.some(b => follow.has(C.normBand(b))) })).sort((a, b) => (b.bk - a.bk) || (b.fl - a.fl) || a.r.d.localeCompare(b.r.d))
@@ -555,7 +548,7 @@ async function runRecap(now = new Date(), { hourly = false } = {}){
   logger.info(`weekly recap sent to ${sent} people`);
 }
 /* ---------- show catalog (from Ticketmaster), state by state ----------
-   Every US state (and DC) is refreshed once a day. A run handles states one at a time until its time budget is
+   Every US state (and DC) is refreshed once a day (runDatePass below checks some of them again). A run handles states one at a time until its time budget is
    used, so the hourly job spreads the ~50 states across the early morning instead of needing one long run.
    Each state keeps its own index (catalogIdx/<ST>) of what's stored, its own Discover docs
    (catalogMonths/<month>_<ST>), and its share of "just announced" (catalogMeta/recent). Someone setting their
@@ -572,9 +565,11 @@ async function catalogMigrate(){
 }
 async function catalogState(key, st, { today, fetchImpl, pause }){
   const ixRef = db.doc(`catalogIdx/${st}`), index = idxOf(await ixRef.get());
-  const { shows: raw, calls } = await C.fetchAll({ apiKey: key, today, states: [st], fetchImpl, pause, log: m => logger.warn(m) });
+  const { shows: raw, calls, failed } = await C.fetchAll({ apiKey: key, today, states: [st], fetchImpl, pause, log: m => logger.warn(m) });
   const shows = raw.filter(x => (C.stateOf(x.city) || st) === st);
   // If Ticketmaster hiccups and returns nothing, don't treat that as "every show was cancelled".
+  // A month that failed to load would look like every show in it was dropped, then "announced" again on the next try.
+  if (failed) { logger.warn(`show catalog ${st}: ${failed} page(s) failed; left alone, trying again next hour`); return { st, calls, aborted: true }; }
   if (!shows.length && Object.keys(index).length) { logger.error(`show catalog ${st}: 0 shows from ${calls} calls; left alone`); return { st, calls, aborted: true }; }
   const recDoc = await db.doc("catalogMeta/recent").get(); let recent = []; try { recent = JSON.parse((recDoc.exists && recDoc.data().data) || "[]"); } catch (_) {}
   const mine = recent.filter(r => (C.stateOf(r.y) || "PA") === st), others = recent.filter(r => (C.stateOf(r.y) || "PA") !== st);
@@ -624,14 +619,28 @@ async function runCatalog({ apiKey, now = new Date(), fetchImpl, pause, states, 
       if (r.aborted) { out.aborted++; continue; }
       for (const k of ["added", "announced", "updated", "removed", "total"]) out[k] += r[k] || 0;
     }
+    const cd = await db.doc("catalogMeta/calls").get(), c0 = cd.exists && cd.data().day === today ? cd.data().n || 0 : 0;
+    await db.doc("catalogMeta/calls").set({ day: today, n: c0 + out.calls }); // Ticketmaster allows 5,000 a day
     logger.info(`show catalog: ${out.states.length} state(s) (${out.states.join(" ")}), ${out.calls} calls; ${out.added} added, ${out.updated} updated, ${out.removed} removed`);
     if (out.states.length && out.aborted === out.states.length) return { aborted: true };
     return out;
   } finally { await lock.set({ until: 0 }); }
 }
+/* Every state is loaded once overnight. During the day (every two hours, 10 AM to 8 PM Eastern, when tours get
+   announced) the states people with right-away alerts can get to are checked again, then the alerts go out.
+   Stops for the day at 3,500 Ticketmaster calls, leaving room under the 5,000 limit. */
+async function runDatePass({ now = new Date(), budgetMs = 240000, ...opt } = {}){
+  const today = L.todayET(now), cd = await db.doc("catalogMeta/calls").get(), used = cd.exists && cd.data().day === today ? cd.data().n || 0 : 0;
+  if (used >= 3500) { logger.warn(`tour date check skipped: ${used} Ticketmaster calls today`); return { skipped: true, used }; }
+  const states = await DATES.states(), r = states.length ? await runCatalog({ ...opt, now, states, budgetMs }) : { states: [] };
+  return { ...r, sent: await DATES.run(now) };
+}
+module.exports.runDatePass = runDatePass;
 // Hourly: each run picks up the states not refreshed yet today (most days they are all done by about 4 AM ET; later runs just catch any that failed).
-exports.refreshCatalog = onSchedule({ schedule: "17 * * * *", timeZone: "America/New_York", secrets: [TICKETMASTER_API_KEY, RESEND_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, async () => { await runCatalog();
-  const h = L.localParts("America/New_York").hour; if (h >= 10 && h <= 21) try { await N.runCancelled(); } catch (e) { logger.error("cancelled shows", e); } }); // found overnight, announced from 10 AM ET
+exports.refreshCatalog = onSchedule({ schedule: "17 * * * *", timeZone: "America/New_York", secrets: [TICKETMASTER_API_KEY, RESEND_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, async () => { const t0 = Date.now(); await runCatalog();
+  const h = L.localParts("America/New_York").hour;
+  if (h >= 10 && h <= 20 && h % 2 === 0) try { await runDatePass({ budgetMs: Math.max(30000, Math.min(240000, 400000 - (Date.now() - t0))) }); } catch (e) { logger.error("tour date check", e.message); }
+  if (h >= 10 && h <= 21) try { await N.runCancelled(); } catch (e) { logger.error("cancelled shows", e); } }); // found overnight, announced from 10 AM ET
 // Someone set their area: if that state hasn't been refreshed today, fetch it now (about 10–30 seconds).
 async function areaFetch(stIn){
   const st = String(stIn || "").toUpperCase(); if (!C.ALL_STATES.includes(st)) return { error: "unknown state" };
@@ -991,18 +1000,12 @@ exports.onLike = onDocumentCreated({ document: "showLikes/{key}/u/{uid}", databa
   await db.collection(`users/${owner}/inbox`).add({ type: "like", from: uid, owner, fromHandle: handleOf(by), show: L.showSummary(show.data(), showId), sent: false, at: FieldValue.serverTimestamp() });
 });
 // Hourly, in each person's own time zone: "tonight" at noon, tickets going on sale within the hour,
-// and new tour dates for bucket-list and followed bands at 10 AM. Only for people with notifications on.
-/* Bands someone wants new-date alerts for: their bucket list and the bands they follow. (Bands rated 4+ skulls used
-   to be followed automatically; that followed too many good-but-not-must-see bands, so following is only by choice.) */
-async function alertBands(uid, d){
-  const off = new Set(Array.isArray(d.followOff) ? d.followOff : []), want = new Set();
-  for (const b of [...(Array.isArray(d.bucket) ? d.bucket : []), ...(Array.isArray(d.follow) ? d.follow : [])]) { const k = C.normBand(b); if (k && !off.has(k)) want.add(k); }
-  return want;
-}
-module.exports.alertBands = alertBands;
+// and memories. New tour dates are in tourdates.js. Only for people with notifications on.
+const DATES = TD.make({ db, pushTo: (...a) => pushTo(...a) });
+module.exports.runDateAlerts = DATES.run; module.exports.dateStates = DATES.states;
 async function runPushHourly(now = new Date()){
   const users = await db.collection("users").where("pushOn", "==", true).get();
-  let recent = null, sent = 0;
+  let sent = 0;
   for (const u of users.docs) {
     const d = u.data(), lp = L.localParts((d.settings || {}).tz, now), mref = db.doc(`mail/${u.id}`);
     const ms0 = await mref.get(), m = (ms0.exists && ms0.data()) || {}, patch = {};
@@ -1038,23 +1041,12 @@ async function runPushHourly(now = new Date()){
       if (n) sent += await pushTo(u.id, "memories", { title: `Your ${yr} in the pit 🤘`, body: `${n} show${n > 1 ? "s" : ""}. Your Year in review is ready to look back on and share.`, url: "./?go=wrapped", tag: "wrapped" }, d);
       patch.pushWrap = yr;
     }
-    if (lp.hour === 10 && m.pushAnn !== lp.date && pushPrefOn(d, "announce")) {
-      const want = await alertBands(u.id, d), today = lp.date;
-      if (!want.size) { patch.pushAnn = lp.date; if (Object.keys(patch).length) await mref.set(patch, { merge: true }); continue; }
-      if (!recent) { const r = await db.doc("catalogMeta/recent").get(); recent = r.exists ? JSON.parse(r.data().data || "[]") : []; }
-      const home = await db.doc(`users/${u.id}/prefs/home`).get().then(x => x.exists ? x.data() : null).catch(() => null);
-      const reach = new Set(home && home.state ? C.near(String(home.state).toUpperCase(), home.radius) : C.STATES);
-      const hits = recent.filter(r => r.f && L.daysBetween(r.f, today) <= 0 && reach.has(C.stateOf(r.y) || "PA") && (r.l || []).some(b => want.has(C.normBand(b))));
-      if (hits.length) { const b = (hits[0].l || []).find(x => want.has(C.normBand(x))) || hits[0].l[0];
-        sent += await pushTo(u.id, "announce", { title: "New tour dates 🔥", body: `${b}: ${hits[0].v}, ${hits[0].d}${hits.length > 1 ? ` (+${hits.length - 1} more)` : ""}`, url: "./?go=disc", tag: "ann" }, d); }
-      patch.pushAnn = lp.date;
-    }
     if (Object.keys(patch).length) await mref.set(patch, { merge: true });
   }
   logger.info(`push hourly: ${sent} sent`);
   return sent;
 }
-exports.pushHourly = onSchedule({ schedule: "11 * * * *", timeZone: "UTC", timeoutSeconds: 300 }, async () => { await runPushHourly(); await N.runDayAfter(); });
+exports.pushHourly = onSchedule({ schedule: "11 * * * *", timeZone: "UTC", timeoutSeconds: 300 }, async () => { await runPushHourly(); try { await DATES.run(); } catch (e) { logger.error("tour date alerts", e.message); } await N.runDayAfter(); });
 module.exports.runPushHourly = runPushHourly;
 module.exports.pushTo = pushTo;
 // Every morning: email support if the app logged errors, or if the Discover catalog didn't refresh.

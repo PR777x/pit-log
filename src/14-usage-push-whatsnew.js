@@ -109,6 +109,7 @@ function goTo(url){
   let q; try { q = new URL(url, location.href).searchParams; } catch (_) { return; }
   const go = q.get("go"); if (!go || !ME || !PROFILE) return;
   if (go === "tags" || go === "inbox") { S.tab = "inbox"; renderTab(); window.scrollTo(0, 0); }
+  else if (go === "disc" && (q.get("b") || q.get("m"))) { S.disc = { ...S.disc, view: "up", mode: q.get("m") === "mine" ? "mine" : "all", q: q.get("b") || "", st: S.home ? "near" : "", g: "", minDates: 1, sort: "listed" }; S.tab = "disc"; renderTab(); window.scrollTo(0, 0); } // a new-tour-dates alert
   else if (go === "crew" || go === "disc") { S.tab = go; renderTab(); }
   else if (go === "chat") { const id = q.get("c"); let n = 0; const open = () => { if (!CHATS.some(c => c.id === id) && n++ < 16) { setTimeout(open, 400); return; } if (CHATS.some(c => c.id === id)) goChat(id); else { S.tab = "inbox"; renderTab(); toast("That chat has cleared, or you left it"); } }; open(); }
   else if (go === "poster") openPosterOffer(q.get("s"));
@@ -122,7 +123,7 @@ function goTo(url){
   else if (go === "show") { const o = q.get("o"), id = q.get("s"); if (o === ME.uid && showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); return; } if (o === ME.uid) { if (S.shows.some(x => x.id === id)) { S.tab = "shows"; renderTab(); openSheet(id); } } else { let n = 0; const open = () => { const f = FR[o]; if (f && (f.shows || []).some(x => x.id === id)) openFriendSheet(o, id); else if (n++ < 16) setTimeout(open, 400); else toast("That show isn't available anymore"); }; open(); } }
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.go) goTo(e.data.go); });
-const START_GO = (() => { try { const q = new URLSearchParams(location.search); if (!q.get("go")) return ""; const u = location.href; q.delete("go"); q.delete("o"); q.delete("s"); q.delete("c"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash); return u; } catch (_) { return ""; } })();
+const START_GO = (() => { try { const q = new URLSearchParams(location.search); if (!q.get("go")) return ""; const u = location.href; q.delete("go"); q.delete("o"); q.delete("s"); q.delete("c"); q.delete("b"); q.delete("m"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash); return u; } catch (_) { return ""; } })();
 function pushClick(t){
   if (t.hasAttribute("data-pushon")) { enablePush(); return true; }
   if (t.hasAttribute("data-pushoff")) { disablePush(); return true; }
@@ -135,6 +136,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 168, date: "2026-12-24", icon: "🔥", t: "Choose your tour date alerts", d: "Bucket list bands alert you right away. Bands you follow and bands you've seen come in one summary on Sunday. Change any of them in Settings → Phone notifications." },
   { b: 165, date: "2026-12-23", icon: "🤘", t: "Band logos", d: "Bands with a logo now show it on lists, on their page and on shows without a tour poster. Posters still come first.", go: "stats" },
   { b: 163, date: "2026-12-23", icon: "🎶", t: "Every band, venue and song", d: "Stats now opens full lists of every band you've seen, every venue you've been to and every song you've heard live. Band photos throughout. Tap a song for the nights you heard it. Band pages link to the songs you've heard them play.", go: "stats" },
   { b: 162, date: "2026-12-22", icon: "🎸", t: "See who else is playing", d: "Tap the i on any show in Just announced or Discover for the full bill. Tap a band to open its page.", go: "home" },

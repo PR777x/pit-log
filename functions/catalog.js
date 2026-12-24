@@ -92,7 +92,7 @@ function windows(todayISO, months){
 }
 
 async function fetchAll({ apiKey, today, states = STATES, fetchImpl = fetch, pause = ms => new Promise(r => setTimeout(r, ms)), log = () => {} }){
-  const found = []; let calls = 0;
+  const found = []; let calls = 0, failed = 0;
   for (const st of states) for (const [from, to] of windows(today, MONTHS_AHEAD)) {
     for (let page = 0; page < 5; page++) {
       const q = new URLSearchParams({ apikey: apiKey, countryCode: "US", stateCode: st, classificationName: GENRES, segmentName: "Music",
@@ -103,7 +103,7 @@ async function fetchAll({ apiKey, today, states = STATES, fetchImpl = fetch, pau
         if (res.status === 429) { await pause(1500 * (attempt + 1)); continue; }
         break;
       }
-      if (!res.ok) { log(`ticketmaster ${st} ${from.slice(0, 7)} page ${page}: HTTP ${res.status}`); if (res.status === 401) throw new Error("Ticketmaster rejected the API key (401)"); break; }
+      if (!res.ok) { failed++; log(`ticketmaster ${st} ${from.slice(0, 7)} page ${page}: HTTP ${res.status}`); if (res.status === 401) throw new Error("Ticketmaster rejected the API key (401)"); break; }
       body = await res.json();
       for (const ev of (body._embedded && body._embedded.events) || []) { const s = fromTM(ev); if (s) found.push(s); }
       await pause(260); // stay under 5 requests/second
@@ -111,7 +111,7 @@ async function fetchAll({ apiKey, today, states = STATES, fetchImpl = fetch, pau
       if (!pg.totalPages || page + 1 >= pg.totalPages || (page + 1) * 200 >= 1000) break;
     }
   }
-  return { shows: mergeShows(found), calls };
+  return { shows: mergeShows(found), calls, failed };
 }
 
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);

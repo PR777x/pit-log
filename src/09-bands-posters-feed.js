@@ -28,7 +28,7 @@ function recentBody(name){
 }
 document.addEventListener("toggle", e => { const d = e.target; if (!d || !d.dataset || d.dataset.brecent === undefined) return; const name = d.dataset.brecent, k = normBand(name);
   if (d.open) { RECENT.open.add(k); const box = d.querySelector(".brecent"); if (box && !box.innerHTML.trim()) box.innerHTML = recentBody(name); } else RECENT.open.delete(k); }, true);
-/* Following a band: new tour dates near you as a phone alert. Bands you rate 4+ skulls are followed unless you unfollow them. */
+/* Following a band: new tour dates near you as a phone alert, weekly unless they change it in Settings. */
 function bandAvg(name){ const k = normBand(name); const r = S.shows.filter(s => !isUpcoming(s)).map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean); return r.length ? r.reduce((a, b) => a + b, 0) / r.length : 0; }
 // Followed = you chose to follow them (a high rating no longer follows a band on its own).
 function follows(name){ const k = normBand(name); if ((PROFILE.followOff || []).includes(k)) return false; return (PROFILE.follow || []).some(b => normBand(b) === k); }
@@ -50,7 +50,7 @@ function trackBtns(name, v){
     <button type="button" class="btn sm tkb${f ? " on" : ""}" data-trk="follow" aria-pressed="${f}" aria-label="${fa}">${f ? "★ Following" : "☆ Follow"}</button>
     <button type="button" class="btn sm tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${ba}">${b ? "✓ Bucket list" : "+ Bucket list"}</button></span>`;
 }
-const TRACK_HELP = "Following: new tour dates near you. Bucket list: a step up, with the same alerts plus the top of every list and the On sale now tracker.";
+const TRACK_HELP = "Following: new tour dates near you, once a week. Bucket list: a step up. You hear right away, and they go to the top of every list and the On sale now tracker.";
 async function setTrack(name, next, quiet){
   const k = normBand(name), old = { bucket: bucketOf(PROFILE).slice(), follow: (PROFILE.follow || []).slice(), followOff: (PROFILE.followOff || []).slice() };
   const was = trackOf(name);
@@ -62,7 +62,7 @@ async function setTrack(name, next, quiet){
     try { await updateDoc(doc(fdb, "users", ME.uid), val); } catch (e) { handleWriteErr(e); } };
   await put(v);
   if (quiet) return;
-  const where = alertsOn() ? "New tour dates near you go to your phone" : "New dates show in Discover and your Sunday recap";
+  const where = dateWhere(next === "bucket" ? "bucket" : "follow");
   const msg = next === "bucket" ? (was === "follow" ? `${name} moved up to your bucket list` : `${name} is on your bucket list. ${where}.`)
     : next === "follow" ? (was === "bucket" ? `${name} moved from your bucket list to Following` : `Following ${name}. ${where}.`)
     : was === "bucket" ? `${name} is off your bucket list` : `Not following ${name}`;

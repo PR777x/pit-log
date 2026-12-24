@@ -42,5 +42,7 @@ let bad = 0; const until = async (label, fn, secs = 40) => { for (let i = 0; i <
   const mk = await get("catalogMeta/cancelled"); console.log(`RESULT cancelled job last ran: ${mk ? new Date(mk.at).toISOString() + ", " + Object.keys(mk.ids).length + " listings tracked" : "not yet"}`);
   let marked = 0; for (const u of (await db.collection("users").get()).docs) for (const d of (await u.ref.collection("shows").where("date", ">=", today).get()).docs) if (d.data().cancelled) marked++; console.log("RESULT real shows marked off: " + marked);
   console.log("RESULT cancelled dry run: " + JSON.stringify(await F.N.runCancelled(undefined, { dry: true })));
+  // New tour date alerts: how much the daytime check covers, and Ticketmaster calls so far today.
+  const cl = await get("catalogMeta/calls"), mo = await get("catalogMeta/months"), al = (await db.collection("mail").get()).docs.filter(d => d.data().dates).length; console.log(`RESULT tour dates: ${(await F.dateStates()).length} states checked through the day, ${cl && cl.day === today ? cl.n : 0} Ticketmaster calls counted today, ${Object.values((mo || {}).runs || {}).filter(x => x === today).length} states loaded today, ${al} people being watched for`);
   if (bad) process.exit(1);
 })();

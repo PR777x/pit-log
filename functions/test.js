@@ -919,12 +919,34 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     const r2 = await F.runFirstShowNudges(now, { mail: false }); assert.strictEqual(r2.sent, 0, "sent once");
     for (const k of ["users/nz1", "users/nz2", "users/nz2/shows/s1", "users/nz3", "users/nz1/activity/firstShows"]) store.delete(k); }
 
-  // 53. Alert bands: bucket + follow only (a 4+ rating doesn't follow a band), minus unfollowed.
-  { store.set("users/ab1/shows/x1", { date: "2025-01-01", lineup: ["Polaris", "Currents"], bandRatings: { Polaris: 4.5, Currents: 3 } });
-    store.set("users/ab1/shows/x2", { date: "2025-02-01", lineup: ["Thornhill"], bandRatings: { Thornhill: 5 } });
-    const w = await F.alertBands("ab1", { bucket: ["Gojira"], follow: ["Spiritbox"], followOff: ["thornhill"] });
-    assert.deepStrictEqual([...w].sort(), ["gojira", "spiritbox"]);
-    store.delete("users/ab1/shows/x1"); store.delete("users/ab1/shows/x2"); }
+  // 53. Tour date alerts: bucket list right away (daytime, once, not for old news), followed and seen bands on Sunday.
+  { const TD = require("./tourdates"), keep = store.get("catalogMeta/recent"), P = () => PUSHES.splice(0).map(x => x.data), thu = new Date("2026-12-24T17:00:00Z"), at = (d, h) => new Date(`${d}T${String(h + 5).padStart(2, "0")}:00:00Z`);
+    assert.deepStrictEqual(TD.modes({}), { bucket: "now", follow: "week", seen: "week" }); assert.deepStrictEqual(TD.modes({ pushAnnounce: "off", datesSeen: "week" }), { bucket: "off", follow: "off", seen: "week" }, "turned off before: stays off");
+    const others = [...store.keys()].filter(k => /^users\/[^/]+$/.test(k) && store.get(k).pushOn).map(k => [k, store.get(k)]); for (const [k, v] of others) store.set(k, { ...v, pushOn: false });
+    const row = (i, f, d, l, v, y = "Philadelphia, PA", x = {}) => ({ i, f, d, l, c: 0, v, y, t: "", u: "https://t", ...x }), setR = rows => store.set("catalogMeta/recent", { data: JSON.stringify(rows) });
+    store.set("users/td1", { name: "T", handle: "td1", pushOn: true, bucket: ["Gojira"], follow: ["Spiritbox", "Thornhill"], followOff: ["thornhill"], settings: { tz: "America/New_York" } }); store.set("users/td1/push/p", { token: "tok-td1" });
+    store.set("users/td1/shows/a", { date: "2025-01-01", lineup: ["Insomnium"], venue: "Reverb" }); store.set("users/td1/shows/b", { date: "2027-05-01", lineup: ["Polaris"], venue: "TLA" });
+    const old = row("0", "2026-12-24", "2027-02-01", ["Gojira"], "Old Hall"); setR([old]); PUSHES.length = 0;
+    await F.runDateAlerts(thu); assert.deepStrictEqual(P(), [], "first run only takes stock");
+    const g1 = row("1", "2026-12-24", "2027-03-01", ["Gojira", "Opener"], "The Met"), g2 = row("2", "2026-12-24", "2027-03-02", ["Gojira"], "The Fillmore"), far = row("3", "2026-12-24", "2027-03-04", ["Gojira"], "Forum", "Los Angeles, CA");
+    const sp = row("4", "2026-12-24", "2027-03-05", ["Spiritbox"], "Franklin"), ins = row("5", "2026-12-25", "2027-03-06", ["Someone", "Insomnium"], "Reverb"), pol = row("6", "2026-12-25", "2027-05-03", ["Polaris"], "Elsewhere"), thn = row("7", "2026-12-25", "2027-05-04", ["Thornhill"], "Elsewhere"), all = [old, g1, g2, far, sp, ins, pol, thn];
+    setR(all); await F.runDateAlerts(at("2026-12-25", 5)); assert.deepStrictEqual(P(), [], "nobody is woken up");
+    await F.runDateAlerts(at("2026-12-25", 8)); let p = P(); assert.strictEqual(p.length, 1, JSON.stringify(p)); assert.ok(/New Gojira dates/.test(p[0].title) && /The Met/.test(p[0].body) && /\+1 more/.test(p[0].body) && /b=Gojira/.test(p[0].url), JSON.stringify(p));
+    await F.runDateAlerts(at("2026-12-25", 9)); assert.deepStrictEqual(P(), [], "once");
+    store.set("users/td1", { ...store.get("users/td1"), bucket: ["Gojira", "Varials"] }); setR([...all, row("8", "2026-12-25", "2027-04-01", ["Varials"], "TLA")]); await F.runDateAlerts(at("2026-12-25", 11)); assert.deepStrictEqual(P(), [], "a band just added: old news stays quiet");
+    setR([...all, row("8", "2026-12-25", "2027-04-01", ["Varials"], "TLA"), row("9", "2026-12-26", "2027-04-02", ["Varials"], "Reverb")]); await F.runDateAlerts(at("2026-12-26", 12)); p = P(); assert.ok(p.length === 1 && /New Varials date\b/.test(p[0].title) && !/more/.test(p[0].body));
+    await F.runDateAlerts(at("2026-12-27", 10)); p = P(); assert.strictEqual(p.length, 1); assert.strictEqual(p[0].body, "2 new dates from bands you follow or have seen: Spiritbox and Insomnium.", JSON.stringify(p));
+    await F.runDateAlerts(at("2026-12-27", 11)); assert.deepStrictEqual(P(), [], "one summary a week"); await F.runDateAlerts(at("2027-01-03", 10)); assert.deepStrictEqual(P(), [], "nothing new next week");
+    // settings: seen bands right away, bucket off
+    store.set("users/td1", { ...store.get("users/td1"), settings: { tz: "America/New_York", datesSeen: "now", datesBucket: "off", datesFollow: "off" } }); await F.runDateAlerts(at("2027-01-03", 12)); P();
+    setR([row("10", "2027-01-03", "2027-06-01", ["Insomnium"], "Reverb"), row("11", "2027-01-03", "2027-06-02", ["Gojira"], "TLA"), row("12", "2027-01-03", "2027-06-03", ["Spiritbox"], "TLA")]); await F.runDateAlerts(at("2027-01-03", 13)); p = P(); assert.ok(p.length === 1 && /Insomnium/.test(p[0].title), JSON.stringify(p));
+    // the daytime check covers their area, counts calls, and stops at the limit; a failed page leaves the state alone
+    store.set("users/td1/prefs/home", { state: "OH", radius: 25 }); const hit = new Set(); const okF = async url => { hit.add(new URL(url).searchParams.get("stateCode")); return { ok: true, status: 200, json: async () => ({ page: { totalPages: 1 } }) }; };
+    const ohIdx = store.get("catalogIdx/OH"); store.delete("catalogMeta/calls"); await F.runDatePass({ apiKey: "k", fetchImpl: okF, pause: async () => {} }); assert.deepStrictEqual([...hit], ["OH"]); assert.ok(store.get("catalogMeta/calls").n >= 15);
+    store.set("catalogMeta/calls", { day: L.todayET(), n: 3500 }); assert.ok((await F.runDatePass({ apiKey: "k", fetchImpl: okF })).skipped); store.delete("catalogMeta/calls");
+    store.set("catalogIdx/OH", { data: JSON.stringify({ z: { h: "1", f: "", d: "2027-09-09" } }) }); let nth = 0; const bad = async url => (++nth === 4 ? { ok: false, status: 500 } : { ok: true, status: 200, json: async () => ({ _embedded: { events: [ev("z" + nth, "2027-08-0" + (nth % 9 + 1), "X", ["X"], "Y", "Columbus", "OH")] }, page: { totalPages: 1 } }) });
+    assert.ok((await F.runCatalog({ apiKey: "k", states: ["OH"], fetchImpl: bad, pause: async () => {} })).aborted); assert.ok(/"z"/.test(store.get("catalogIdx/OH").data), "nothing dropped when a page fails");
+    if (ohIdx) store.set("catalogIdx/OH", ohIdx); for (const k of ["users/td1", "users/td1/push/p", "users/td1/shows/a", "users/td1/shows/b", "users/td1/prefs/home", "mail/td1"]) store.delete(k); if (keep) store.set("catalogMeta/recent", keep); for (const [k, v] of others) store.set(k, v); }
 
   // 54. Tour names filled from saved tour history (no setlist.fm calls); shows with a tour keep theirs.
   { store.set("bandTours/polaris", { at: 1, deep: true, data: JSON.stringify({ tours: [{ name: "Fatalism Tour", first: "2024-03-01", last: "2024-04-30" }, { name: "Long Run", first: "2024-01-01", last: "2024-12-31" }], partners: [] }) });

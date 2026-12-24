@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=167";
-const APP_V = "167"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=168";
+const APP_V = "168"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -554,7 +554,7 @@ const PRIVATE_BY_DEFAULT = { ticketCost: "crew", merchCost: "crew", notes: "crew
 const SETTING_DEFAULTS = { ...Object.fromEntries(PRIVACY.map(([k]) => [k, PRIVATE_BY_DEFAULT[k] || "public"])),
   textSize: "1", yearScroll: "off", defaultView: "list", defaultSort: "newest", crewDefault: "off", weekStart: "sun", currency: "$", distance: "mi",
   emailRequests: "on", emailTags: "on", emailDigest: "daily", emailReminders: "on", emailWeekly: "on",
-  pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushAnnounce: "on", pushPlans: "on", pushChat: "on", pushTickets: "on", pushAfter: "on", pushCancelled: "on", pushMemories: "on", pushPosters: "on" };
+  pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushPlans: "on", pushChat: "on", pushTickets: "on", pushAfter: "on", pushCancelled: "on", pushMemories: "on", pushPosters: "on" };
 const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) || {}) });
 const MY = () => settingsOf(PROFILE);
 /* Text size (Settings → Display). Pinch-zoom is off for screens, so this is how to make everything bigger. Kept on this
@@ -2904,7 +2904,7 @@ function recentBody(name){
 }
 document.addEventListener("toggle", e => { const d = e.target; if (!d || !d.dataset || d.dataset.brecent === undefined) return; const name = d.dataset.brecent, k = normBand(name);
   if (d.open) { RECENT.open.add(k); const box = d.querySelector(".brecent"); if (box && !box.innerHTML.trim()) box.innerHTML = recentBody(name); } else RECENT.open.delete(k); }, true);
-/* Following a band: new tour dates near you as a phone alert. Bands you rate 4+ skulls are followed unless you unfollow them. */
+/* Following a band: new tour dates near you as a phone alert, weekly unless they change it in Settings. */
 function bandAvg(name){ const k = normBand(name); const r = S.shows.filter(s => !isUpcoming(s)).map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean); return r.length ? r.reduce((a, b) => a + b, 0) / r.length : 0; }
 // Followed = you chose to follow them (a high rating no longer follows a band on its own).
 function follows(name){ const k = normBand(name); if ((PROFILE.followOff || []).includes(k)) return false; return (PROFILE.follow || []).some(b => normBand(b) === k); }
@@ -2926,7 +2926,7 @@ function trackBtns(name, v){
     <button type="button" class="btn sm tkb${f ? " on" : ""}" data-trk="follow" aria-pressed="${f}" aria-label="${fa}">${f ? "★ Following" : "☆ Follow"}</button>
     <button type="button" class="btn sm tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${ba}">${b ? "✓ Bucket list" : "+ Bucket list"}</button></span>`;
 }
-const TRACK_HELP = "Following: new tour dates near you. Bucket list: a step up, with the same alerts plus the top of every list and the On sale now tracker.";
+const TRACK_HELP = "Following: new tour dates near you, once a week. Bucket list: a step up. You hear right away, and they go to the top of every list and the On sale now tracker.";
 async function setTrack(name, next, quiet){
   const k = normBand(name), old = { bucket: bucketOf(PROFILE).slice(), follow: (PROFILE.follow || []).slice(), followOff: (PROFILE.followOff || []).slice() };
   const was = trackOf(name);
@@ -2938,7 +2938,7 @@ async function setTrack(name, next, quiet){
     try { await updateDoc(doc(fdb, "users", ME.uid), val); } catch (e) { handleWriteErr(e); } };
   await put(v);
   if (quiet) return;
-  const where = alertsOn() ? "New tour dates near you go to your phone" : "New dates show in Discover and your Sunday recap";
+  const where = dateWhere(next === "bucket" ? "bucket" : "follow");
   const msg = next === "bucket" ? (was === "follow" ? `${name} moved up to your bucket list` : `${name} is on your bucket list. ${where}.`)
     : next === "follow" ? (was === "bucket" ? `${name} moved from your bucket list to Following` : `Following ${name}. ${where}.`)
     : was === "bucket" ? `${name} is off your bucket list` : `Not following ${name}`;
@@ -4777,16 +4777,18 @@ function renderMe(){
 }
 /* ---------- Bucket list: bands you want to see. New dates for them show up in Just announced and the Sunday recap. ---------- */
 const bucketOf = p => (p && Array.isArray(p.bucket) ? p.bucket.filter(Boolean) : []);
-/* Bands you follow by hand (from You might like or a band page): tour alerts only, no bucket list. Bands rated 4+
-   are followed automatically for phone alerts, but only these show in Discover, Just announced and Following. */
+/* Bands you follow by hand (from You might like or a band page): tour alerts only, no bucket list. */
 const followOf = p => { if (!p || !Array.isArray(p.follow)) return []; const off = new Set(p.followOff || []), bk = new Set(bucketOf(p).map(normBand));
   return p.follow.filter(b => b && !off.has(normBand(b)) && !bk.has(normBand(b))); };
 const alertsOn = () => !!(PROFILE && PROFILE.pushOn) || (typeof pushOnHere === "function" && pushOnHere());
+// How new tour dates reach their phone: "now", "week" or "off" for each kind of band (functions/tourdates.js has the same defaults).
+const DATE_OPTS = [["now", "Right away"], ["week", "Weekly"], ["off", "Off"]];
+const dateMode = kind => { const s = (PROFILE && PROFILE.settings) || {}, v = s[{ bucket: "datesBucket", follow: "datesFollow", seen: "datesSeen" }[kind]]; return v || (s.pushAnnounce === "off" ? "off" : kind === "bucket" ? "now" : "week"); };
+const dateWhere = kind => { const m = alertsOn() ? dateMode(kind) : "off"; return m === "now" ? "New tour dates near you go to your phone right away" : m === "week" ? "New tour dates near you come to your phone every Sunday" : "New tour dates near you show in Discover and your Sunday recap"; };
 function followBlock(){
   const list = followOf(PROFILE); if (!list.length) return "";
-  const where = alertsOn() ? "New tour dates near you go to your phone, and show up in Discover and your Sunday recap." : "New tour dates near you show up in Discover and your Sunday recap.";
   return `<section class="sect follow"><h3>Following <span class="lbl">${list.length}</span></h3>
-    <div class="ro" style="margin:-4px 0 10px">Bands you want to keep an eye on without putting them on your bucket list. ${where}</div>
+    <div class="ro" style="margin:-4px 0 10px">Bands you want to keep an eye on without putting them on your bucket list. ${dateWhere("follow")}.</div>
     ${alertsOn() || typeof pushSupported !== "function" || !pushSupported() ? "" : `<div class="tagrow" style="margin-bottom:10px"><button class="btn sm" data-pushon>Get them on your phone too</button></div>`}
     <div class="fol-list">${list.map(b => `<div class="folrow"><button type="button" class="linkbtn folname" data-bandp="${esc(b)}">${esc(b)}</button>${trackBtns(b, "mini")}</div>`).join("")}</div><div id="folshows" data-async></div></section>`;
 }
@@ -4794,7 +4796,7 @@ function bucketBlock(){
   const list = bucketOf(PROFILE);
   const seen = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(normBand)), going = new Set(S.shows.filter(isUpcoming).flatMap(lineup).map(normBand));
   return `<section class="sect bucket"><h3>Bucket list <span class="lbl">${list.length}</span></h3>
-    <div class="ro" style="margin:-4px 0 10px">The bands you most want to see: a step up from Following. Their new dates near you go to the top of every list.</div>
+    <div class="ro" style="margin:-4px 0 10px">The bands you most want to see: a step up from Following. ${dateWhere("bucket")}, and they go to the top of every list.</div>
     <div class="bkadd acwrap"><input id="bk-in" data-ac="band" autocomplete="off" maxlength="60" placeholder="Ex: Gojira" aria-label="Add a bucket list band"><div class="acbox" hidden></div><button class="btn red" data-bkadd>Add</button></div>
     ${list.length ? `<div class="fol-list bklist">${list.map(b => { const k = normBand(b), st = going.has(k) ? "going" : seen.has(k) ? "seen" : "";
       return `<div class="folrow"><span class="folname"><button type="button" class="linkbtn" data-bandp="${esc(b)}">${esc(b)}</button>${st ? ` <span class="chip ${st === "going" ? "up" : ""}">${st === "going" ? "Got tickets" : "Seen"}</span>` : ""}</span>${trackBtns(b, "mini")}</div>`; }).join("")}</div>`
@@ -4893,7 +4895,7 @@ const textSizeRow = val => { const cur = TEXT_SIZES.includes(String(val)) ? Stri
     <div class="tsprev ro">Preview: <b class="bone">Polaris</b> w/ Thornhill · Union Transfer · Dec 20</div></div>`; };
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-textsize]"); if (!b) return; saveSetting("textSize", b.dataset.textsize).then(() => rerenderSettingsish()); });
 // Settings live on their own screen: a short menu, and one section at a time.
-const SET_SECS = [["privacy", "Privacy", "Who sees each part of your log"], ["push", "Phone notifications", "Tags, comments, show day and more"], ["notify", "Email", "Daily digest and Sunday recap"],
+const SET_SECS = [["privacy", "Privacy", "Who sees each part of your log"], ["push", "Phone notifications", "Tour dates, tags, comments and more"], ["notify", "Email", "Daily digest and Sunday recap"],
   ["display", "Display", "Text size, default views, area, currency, hidden suggestions"], ["crewnames", "Crew names in your log", "Match names you've typed to your crew"], ["names", "Band and venue names", "Merge duplicates and fix spellings"], ["linked", "Linked sites", "MerchBabes"], ["data", "Your data", "Download, import, delete account"], ["help", "Help and legal", "Support, privacy policy, terms"]];
 // Bands hidden from You might like (✕), with a way to bring each one back.
 function hiddenLikes(){
@@ -4916,6 +4918,11 @@ function settingsBody(id){
       ${selectRow("posterCredit", "Show my username on posters I share", "When your poster is offered to people outside your crew who logged the same tour, they see your @username and can open your profile. Off: it says someone who was there shared it. Your crew always sees who shared it. Posters are only offered outside your crew when your Tour poster setting above is Public.", [["hide", "Off"], ["show", "On"]], set.posterCredit || "hide")}
       ${selectRow("posterOffersFrom", "Poster offers for my shows", "Who can offer you a tour poster for a show of yours that doesn't have one.", [["anyone", "Anyone who logged the tour"], ["crew", "Only my crew"]], set.posterOffersFrom || "anyone")}`;
   if (id === "push") return pushBlock() + [
+      `<h3 class="mh" style="margin-top:18px">New tour dates near you</h3><div class="ro" style="margin:0 0 6px">Right away means soon after Ticketmaster lists the show, between 8 AM and 10 PM. Weekly is one alert on Sunday, around 10 AM.</div>`,
+      selectRow("datesBucket", "Bucket list", "", DATE_OPTS, dateMode("bucket")),
+      selectRow("datesFollow", "Bands you follow", "", DATE_OPTS, dateMode("follow")),
+      selectRow("datesSeen", "Bands you've seen", "", DATE_OPTS, dateMode("seen")),
+      `<h3 class="mh" style="margin-top:18px">Everything else</h3>`,
       selectRow("pushRequests", "Crew requests", "Crew requests and Crew Family invites.", [["on", "On"], ["off", "Off"]], set.pushRequests),
       selectRow("pushTags", "Tags", "When someone tags you on a show.", [["on", "On"], ["off", "Off"]], set.pushTags),
       selectRow("pushComments", "Comments", "Comments on your shows, and replies where you've commented.", [["on", "On"], ["off", "Off"]], set.pushComments),
@@ -4927,7 +4934,6 @@ function settingsBody(id){
       selectRow("pushChat", "Show chats", "New messages, once per burst. You can also mute one chat.", [["on", "On"], ["off", "Off"]], set.pushChat),
       selectRow("pushOnsale", "Tickets on sale", "About an hour before tickets go on sale for tours you marked Interested.", [["on", "On"], ["off", "Off"]], set.pushOnsale),
       selectRow("pushNews", "News from Pit Log", "Rare: big new features or planned downtime.", [["on", "On"], ["off", "Off"]], set.pushNews),
-      selectRow("pushAnnounce", "New tour dates", "Around 10 AM when a bucket-list band announces dates near you.", [["on", "On"], ["off", "Off"]], set.pushAnnounce),
       selectRow("pushPosters", "Tour posters", "When someone in your crew adds a poster for a tour you logged without one.", [["on", "On"], ["off", "Off"]], set.pushPosters),
       selectRow("pushPlans", "Who's in?", "When your crew asks who's going to a show, and when people answer yours.", [["on", "On"], ["off", "Off"]], set.pushPlans),
       selectRow("pushMemories", "On this day", "Around 9 AM when you saw a show on this date in an earlier year.", [["on", "On"], ["off", "Off"]], set.pushMemories)].join("");
@@ -5955,6 +5961,7 @@ function goTo(url){
   let q; try { q = new URL(url, location.href).searchParams; } catch (_) { return; }
   const go = q.get("go"); if (!go || !ME || !PROFILE) return;
   if (go === "tags" || go === "inbox") { S.tab = "inbox"; renderTab(); window.scrollTo(0, 0); }
+  else if (go === "disc" && (q.get("b") || q.get("m"))) { S.disc = { ...S.disc, view: "up", mode: q.get("m") === "mine" ? "mine" : "all", q: q.get("b") || "", st: S.home ? "near" : "", g: "", minDates: 1, sort: "listed" }; S.tab = "disc"; renderTab(); window.scrollTo(0, 0); } // a new-tour-dates alert
   else if (go === "crew" || go === "disc") { S.tab = go; renderTab(); }
   else if (go === "chat") { const id = q.get("c"); let n = 0; const open = () => { if (!CHATS.some(c => c.id === id) && n++ < 16) { setTimeout(open, 400); return; } if (CHATS.some(c => c.id === id)) goChat(id); else { S.tab = "inbox"; renderTab(); toast("That chat has cleared, or you left it"); } }; open(); }
   else if (go === "poster") openPosterOffer(q.get("s"));
@@ -5968,7 +5975,7 @@ function goTo(url){
   else if (go === "show") { const o = q.get("o"), id = q.get("s"); if (o === ME.uid && showsToday().some(x => x.id === id)) { S.showDayId = id; S.tab = "showday"; renderTab(); return; } if (o === ME.uid) { if (S.shows.some(x => x.id === id)) { S.tab = "shows"; renderTab(); openSheet(id); } } else { let n = 0; const open = () => { const f = FR[o]; if (f && (f.shows || []).some(x => x.id === id)) openFriendSheet(o, id); else if (n++ < 16) setTimeout(open, 400); else toast("That show isn't available anymore"); }; open(); } }
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.go) goTo(e.data.go); });
-const START_GO = (() => { try { const q = new URLSearchParams(location.search); if (!q.get("go")) return ""; const u = location.href; q.delete("go"); q.delete("o"); q.delete("s"); q.delete("c"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash); return u; } catch (_) { return ""; } })();
+const START_GO = (() => { try { const q = new URLSearchParams(location.search); if (!q.get("go")) return ""; const u = location.href; q.delete("go"); q.delete("o"); q.delete("s"); q.delete("c"); q.delete("b"); q.delete("m"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash); return u; } catch (_) { return ""; } })();
 function pushClick(t){
   if (t.hasAttribute("data-pushon")) { enablePush(); return true; }
   if (t.hasAttribute("data-pushoff")) { disablePush(); return true; }
@@ -5981,6 +5988,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 168, date: "2026-12-24", icon: "🔥", t: "Choose your tour date alerts", d: "Bucket list bands alert you right away. Bands you follow and bands you've seen come in one summary on Sunday. Change any of them in Settings → Phone notifications." },
   { b: 165, date: "2026-12-23", icon: "🤘", t: "Band logos", d: "Bands with a logo now show it on lists, on their page and on shows without a tour poster. Posters still come first.", go: "stats" },
   { b: 163, date: "2026-12-23", icon: "🎶", t: "Every band, venue and song", d: "Stats now opens full lists of every band you've seen, every venue you've been to and every song you've heard live. Band photos throughout. Tap a song for the nights you heard it. Band pages link to the songs you've heard them play.", go: "stats" },
   { b: 162, date: "2026-12-22", icon: "🎸", t: "See who else is playing", d: "Tap the i on any show in Just announced or Discover for the full bill. Tap a band to open its page.", go: "home" },
