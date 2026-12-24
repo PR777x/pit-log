@@ -1833,3 +1833,4 @@ button.hcm{cursor:pointer}
 .abslot .search,.abslot .abfrom{width:100%;max-width:none;box-sizing:border-box;flex:none;min-height:46px;height:auto;font-size:16px;padding:10px 12px}
 .abdown{display:grid;gap:8px;width:100%}.abwarn{color:#e0934f}
 .wimg.lgc:has(img.fg) .wfall{visibility:hidden}.wimg.lgc:not(:has(img.fg)),.stub.cov.lgc.noimg{background:var(--slab)!important}
+.giftnote{margin:0 0 12px;font-size:16px}.giftnote .linkbtn{font-size:16px;display:block;text-align:left;min-height:36px;margin-top:4px}

@@ -53,7 +53,7 @@ const placeLine = s => [prettyDate(s.date), [s.venue, s.city].filter(Boolean).jo
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // One email layout for everything: dark, plain, works in Gmail and Apple Mail.
-function layout({ title, intro, body = "", button, footer }){
+function layout({ title, intro, body = "", button, after = "", footer }){
   // The dark colors live on table bgcolor/background (not just <body>, which Gmail and Outlook strip),
   // and color-scheme tells Apple Mail / Outlook / Gmail this email is already dark, so don't recolor it.
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -68,6 +68,7 @@ function layout({ title, intro, body = "", button, footer }){
 ${intro ? `<p style="margin:0 0 16px;font-size:15px;line-height:1.5;color:#c9bfb3">${intro}</p>` : ""}
 ${body}
 ${button ? `<p style="margin:22px 0 4px"><a href="${esc(button.url)}" style="display:inline-block;background:#c8141e;color:#ece4d4;text-decoration:none;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;font-size:13px;padding:12px 18px">${esc(button.label)}</a></p>` : ""}
+${after}
 </td></tr>
 <tr><td style="padding:14px 22px;border-top:1px solid #3a2f30;font-size:12px;line-height:1.5;color:#8a7f78">${footer || ""}</td></tr>
 </table></td></tr></table></body></html>`;

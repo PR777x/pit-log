@@ -962,20 +962,23 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     await F.top5Social("t5o", "top5-2026", "t5f", "like"); assert.ok(store.get("users/t5o/activity/like_top5-2026_t5f"), "horns on a top 5");
     await F.top5Social("t5o", "top5-2025", "t5f", "comment", "c2", "?"); assert.ok(!store.get("users/t5o/activity/cmt_c2"), "no list that year: nothing sent"); }
 
-  // 58. Top 5 reminder (Dec 26): picked / has shows / no shows each get their own message, once a year; dry run sends nothing.
+  // 58. Gifted tickets (Dec 26): what the crew has coming up, hidden and cancelled shows left out, once a year; dry run sends nothing.
   { const now = new Date("2026-12-26T18:13:00Z");
-    store.set("users/r1", { name: "Picked", handle: "picked", settings: {} }); store.set("users/r1/shows/a", { date: "2026-05-01", lineup: ["Polaris"], venue: "Reverb" }); store.set("users/r1/lists/top5", { y: { "2026": { ids: ["a"], at: 1 } } });
-    store.set("users/r2", { name: "Has shows", handle: "hasshows", settings: {} }); store.set("users/r2/shows/b", { date: "2026-06-01", lineup: ["Thornhill"] }); store.set("users/r2/shows/c", { date: "2026-12-30", lineup: ["Later"] });
-    store.set("users/r3", { name: "Empty", handle: "empty", settings: {} });
-    store.set("friendRequests/r1_r2", { from: "r1", to: "r2", status: "accepted" });
+    store.set("users/r1", { name: "Me", handle: "giftme", settings: {} }); store.set("users/r1/shows/a", { date: "2026-05-01", lineup: ["Polaris"], venue: "Reverb" }); store.set("users/r1/shows/b", { date: "2027-02-01", lineup: ["Thornhill"], venue: "Reverb" });
+    store.set("users/r2", { name: "Crew", handle: "giftcrew", settings: {} }); store.set("users/r3", { name: "Crew 2", handle: "giftcrew2", settings: {} }); store.set("users/r4", { name: "Solo", handle: "giftsolo", settings: {} }); store.set("users/r5", { name: "Quiet", handle: "giftquiet", settings: {} });
+    const cs = (u, id, s) => store.set(`users/${u}/crewShows/${id}`, s); cs("r2", "x", { date: "2027-03-01", lineup: ["Varials"], venue: "Union Transfer" }); cs("r3", "x", { date: "2027-03-01", lineup: ["Varials"], venue: "Union Transfer" }); cs("r2", "mine", { date: "2027-02-01", lineup: ["Thornhill"], venue: "Reverb" });
+    cs("r2", "off", { date: "2027-03-05", lineup: ["Cancelled Band"], venue: "X", cancelled: true }); cs("r2", "old", { date: "2026-01-05", lineup: ["Old Band"], venue: "X" }); store.set("users/r2/shows/hid", { date: "2027-04-01", lineup: ["Hidden Band"], venue: "X" });
+    store.set("friendRequests/r1_r2", { from: "r1", to: "r2", status: "accepted" }); store.set("friendRequests/r3_r1", { from: "r3", to: "r1", status: "accepted" }); store.set("friendRequests/r1_r5", { from: "r1", to: "r5", status: "accepted" });
     const before = JSON.stringify([...store.keys()].filter(k => k.startsWith("mail/r")));
-    const dry = await F.runTop5Reminder(now, { dry: true }); assert.ok(dry.picked >= 1 && dry.pick >= 1 && dry.empty >= 1, "dry run counts each kind: " + JSON.stringify(dry));
+    const dry = await F.runGiftReminder(now, { dry: true }); assert.ok(dry.going >= 1 && dry.quiet >= 1 && dry.solo >= 1 && !dry.push && !dry.email, "dry run counts each kind: " + JSON.stringify(dry));
     assert.strictEqual(JSON.stringify([...store.keys()].filter(k => k.startsWith("mail/r"))), before, "dry run records nothing");
-    const m2 = F.top5Message({ kind: "pick", shows: 1, picks: [], crew: 1, crewPicked: 1 }, "2026"); assert.ok(/Rank your 1 show\b/.test(m2.push.body) && /1 of your crew has picked/.test(m2.push.body) && /pick=1/.test(m2.push.url), m2.push.body);
-    const m1 = F.top5Message({ kind: "picked", shows: 1, picks: [{ lineup: ["Polaris"], venue: "Reverb" }], crew: 1, crewPicked: 0 }, "2026"); assert.ok(/Polaris at #1/.test(m1.push.body) && /<b>Polaris<\/b> · Reverb/.test(m1.mail.body));
-    const m3 = F.top5Message({ kind: "empty", shows: 0, picks: [], crew: 0, crewPicked: 0 }, "2026"); assert.ok(/go=backfill/.test(m3.push.url));
-    await F.runTop5Reminder(now); assert.strictEqual(store.get("mail/r1").t5Remind, "2026"); assert.strictEqual(store.get("mail/r3").t5Remind, "2026");
-    const again = await F.runTop5Reminder(now); assert.ok(again.skipped >= 3 && !again.people, "never sent twice in a year"); }
+    const p = await F.giftPlan("r1", "2026", "2026-12-26"), m = F.giftMessage(p, "2026"); assert.ok(p.kind === "going" && p.crew === 3 && p.going === 2 && p.nights.length === 1, JSON.stringify(p));
+    assert.ok(/2 of them have shows coming up/.test(m.push.body) && /go=gift/.test(m.push.url) && m.push.body.length < 130, m.push.body);
+    assert.ok(/Varials/.test(m.mail.body) && /@giftcrew and @giftcrew2 are going/.test(m.mail.body) && !/Hidden Band|Cancelled Band|Old Band|Thornhill/.test(m.mail.body) && /top 5 shows of the year/.test(m.mail.after), m.mail.body);
+    const solo = F.giftMessage(await F.giftPlan("r4", "2026", "2026-12-26"), "2026"); assert.ok(/add your crew/.test(solo.push.body) && !/headed/.test(solo.mail.body) && /go=backfill/.test(solo.mail.after));
+    assert.ok(!/top 5/.test(F.giftMessage({ ...p, picked: true }, "2026").mail.after), "already picked: no top 5 line");
+    await F.runGiftReminder(now); assert.strictEqual(store.get("mail/r1").giftRemind, "2026"); assert.strictEqual(store.get("mail/r4").giftRemind, "2026");
+    const again = await F.runGiftReminder(now); assert.ok(again.skipped >= 5 && !again.people, "never sent twice in a year"); }
 
   // 59. What crew can read: trimmed copies follow the privacy settings, for shows and when the settings change.
   { const uw = (uid, b, a) => { store.set("users/" + uid, clone(a)); return F.onUserWrite({ params: { uid }, data: { before: snap(!!b, b), after: snap(!!a, a) } }); };

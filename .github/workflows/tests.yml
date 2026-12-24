@@ -45,6 +45,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/bandart.js
+      - name: Links from alerts and emails
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: node tests/browser/links.js
       - name: Crew Family test
         env:
           OUT: ${{ runner.temp }}/shots

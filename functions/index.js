@@ -183,7 +183,7 @@ module.exports.suggestPeople = suggestPeople;
 
 /* ---------- sending ---------- */
 const KIND_PREF = { requests: "emailRequests", tags: "emailTags", digest: "emailDigest", weekly: "emailWeekly", news: "emailNews", cancelled: "emailReminders" };
-async function send(uid, kind, { subject, title, intro, body, button }){
+async function send(uid, kind, { subject, title, intro, body, button, after }){
   const user = await userDoc(uid); if (!user) return false;
   const p = L.prefs(user);
   if (kind !== "digest" && p[KIND_PREF[kind]] === "off") return false;
@@ -191,7 +191,7 @@ async function send(uid, kind, { subject, title, intro, body, button }){
   const token = await unsubToken(uid);
   const unsub = k => `${L.SITE}/u?u=${encodeURIComponent(uid)}&t=${encodeURIComponent(token)}&k=${k}`;
   const footer = `You're getting this because of your Pit Log notification settings. <a href="${L.SITE}" style="color:#a2958d">Change them in the app</a> (Profile → Settings → Notifications) or <a href="${unsub(kind)}" style="color:#a2958d">stop these emails</a> · <a href="${unsub("all")}" style="color:#a2958d">stop all emails</a>.<br>Questions? <a href="mailto:support@thepitlog.com" style="color:#a2958d">support@thepitlog.com</a>`;
-  const html = L.layout({ title, intro, body, button, footer });
+  const html = L.layout({ title, intro, body, button, after, footer });
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${RESEND_API_KEY.value()}`, "Content-Type": "application/json" },
@@ -802,11 +802,11 @@ exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.gi
   if (action === "traffic") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await trafficReport()); }
   if (action === "admin") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); await rememberAdmin(uid); return res.json(await adminOverview()); }
   if (action === "adminSetlist") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminSetlistNight(SETLISTFM_API_KEY.value(), String((req.body || {}).id || ""), !!(req.body || {}).recheck)); }
-  if (/^admin(Announce|Broadcast|Merge|Export|Nudge|Handle|TourDeep|TourList|Spell|Top5)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
+  if (/^admin(Announce|Broadcast|Merge|Export|Nudge|Handle|TourDeep|TourList|Spell|Gift)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
     const b = req.body || {};
     if (action === "adminAnnounce") return res.json(await adminAnnounce(b));
     if (action === "adminBroadcast") return res.json(await adminBroadcast(b, uid));
-    if (action === "adminTop5") return res.json(await runTop5Reminder(new Date(), b.preview ? { test: uid } : { dry: true }));
+    if (action === "adminGift") return res.json(await runGiftReminder(new Date(), b.preview ? { test: uid } : { dry: true }));
     if (action === "adminMerge") return res.json(await adminMerge(b));
     if (action === "adminExport") return res.json(await adminExport());
     if (action === "adminNudge") return res.json(await adminNudge(b));
@@ -1119,72 +1119,68 @@ async function runFirstShowNudges(now = new Date(), { mail = true } = {}){
   return { sent };
 }
 module.exports.runFirstShowNudges = runFirstShowNudges;
-/* ---------- Top 5 reminder: December 26 ----------
+/* ---------- Gifted tickets: December 26 ----------
    Once a year, to every member: a phone alert (News setting) and an email (News setting; every email can be
-   unsubscribed). What it says depends on where they stand for the year:
-     picked     → see how your crew's top 5s compare
-     has shows  → pick your top 5 (rank them, if fewer than five)
-     no shows   → log this year's shows, then pick
-   Recorded per person in mail/{uid}.t5Remind = year, so a rerun never sends twice. test: only the admin, all three
+   unsubscribed). Got tickets as a gift? Log the show and see who from your crew will be there too. The email lists
+   the crew's next nights that aren't in this person's log yet, and ends with one line about the top 5 of the year.
+     going    → someone in their crew has shows coming up
+     quiet    → has a crew, nothing coming up (or it's hidden)
+     solo     → no crew yet
+   Recorded per person in mail/{uid}.giftRemind = year, so a rerun never sends twice. test: only the admin, all three
    emails labelled [Preview], and nothing recorded. dry: counts only, nothing sent. */
-async function top5Plan(uid, u, yr, today){
-  const ss = await db.collection(`users/${uid}/shows`).get();
-  const shows = ss.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => typeof x.date === "string" && x.date.startsWith(yr) && x.date <= today && (!L.isFest(x) || L.counted(x).length));
-  const lst = await db.doc(`users/${uid}/lists/top5`).get(), ids = ((((lst.exists && lst.data().y) || {})[yr]) || {}).ids || [];
-  const picks = ids.map(id => shows.find(x => x.id === id)).filter(Boolean);
+async function giftPlan(uid, yr, today){
+  const mine = (await db.collection(`users/${uid}/shows`).get()).docs.map(d => d.data()), top = await db.doc(`users/${uid}/lists/top5`).get();
   const [a, b] = await Promise.all([db.collection("friendRequests").where("from", "==", uid).get(), db.collection("friendRequests").where("to", "==", uid).get()]);
-  const crew = [...a.docs.map(d => d.data()).filter(r => r.status === "accepted").map(r => r.to), ...b.docs.map(d => d.data()).filter(r => r.status === "accepted").map(r => r.from)];
-  let crewPicked = 0;
-  for (const c of [...new Set(crew)]) { const l = await db.doc(`users/${c}/lists/top5`).get(); if ((((((l.exists && l.data().y) || {})[yr]) || {}).ids || []).length) crewPicked++; }
-  return { kind: picks.length ? "picked" : shows.length ? "pick" : "empty", shows: shows.length, picks, crew: new Set(crew).size, crewPicked };
-}
-function top5Message(plan, yr){
-  const crewLine = plan.crewPicked ? `${plan.crewPicked} of your crew ${plan.crewPicked > 1 ? "have" : "has"} picked theirs.` : plan.crew ? "Nobody in your crew has picked yet. Be the first." : "";
-  if (plan.kind === "picked") {
-    const one = L.lineup(plan.picks[0])[0] || "your #1";
-    return { push: { title: `Your top 5 of ${yr} 🏆`, body: plan.crewPicked ? `${crewLine} See how your lists line up.` : `${one} at #1. Your crew sees your list when they pick theirs.`, url: `./?go=top5&y=${yr}` },
-      mail: { subject: plan.crewPicked ? `How your top 5 of ${yr} stacks up` : `Your top 5 of ${yr}`, title: `Your top 5 of ${yr}`,
-        intro: plan.crewPicked ? `${crewLine} Compare lists to see the nights you both picked, the bands in both, and your match score.` : "Your list is in. When your crew picks theirs, you'll see how they line up: nights you both picked, bands in both, and a match score.",
-        body: `<ol style="margin:0 0 14px;padding-left:22px;line-height:1.6">${plan.picks.map(x => `<li><b>${L.esc(L.lineup(x)[0] || "")}</b>${x.venue ? ` · ${L.esc(x.venue)}` : ""}</li>`).join("")}</ol>`,
-        button: { label: plan.crewPicked ? "Compare with your crew" : "See your top 5", url: `${L.SITE}/?go=top5&y=${yr}` } } };
+  const crew = [...new Set([...a.docs.map(d => d.data()).filter(r => r.status === "accepted").map(r => r.to), ...b.docs.map(d => d.data()).filter(r => r.status === "accepted").map(r => r.from)])];
+  const nights = []; let people = 0, going = 0;
+  for (const c of crew) {
+    const cu = await userDoc(c); if (!cu || cu.suspended || !cu.handle) continue; people++;
+    // crewShows is the copy the crew is allowed to see, so hidden upcoming shows are never in it.
+    const up = (await db.collection(`users/${c}/crewShows`).get()).docs.map(d => d.data()).filter(s => typeof s.date === "string" && s.date > today && !s.cancelled && L.lineup(s).length);
+    if (up.length) going++;
+    for (const s of up) { if (mine.some(m => L.sameShow(m, s))) continue; const had = nights.find(n => L.sameShow(n.s, s)); if (!had) nights.push({ s, who: [cu.handle] }); else if (!had.who.includes(cu.handle)) had.who.push(cu.handle); }
   }
-  if (plan.kind === "pick") {
-    const n = plan.shows, what = n >= 5 ? `the five best of your ${n} shows` : `your ${n} show${n > 1 ? "s" : ""}`;
-    return { push: { title: `Pick your top 5 of ${yr} 🏆`, body: `Rank ${what}.${crewLine ? " " + crewLine : ""}`, url: `./?go=top5&y=${yr}&pick=1` },
-      mail: { subject: `Pick your top 5 of ${yr}`, title: `Your top 5 of ${yr}`,
-        intro: `You logged ${n} show${n > 1 ? "s" : ""} in ${yr}. Rank ${n >= 5 ? "the five best" : n > 1 ? "them" : "it"}, best first. Your crew sees your picks in their feed, and you can compare lists.${crewLine ? " " + crewLine : ""}`,
-        body: "", button: { label: "Pick my top 5", url: `${L.SITE}/?go=top5&y=${yr}&pick=1` } } };
-  }
-  return { push: { title: `Your ${yr} in shows`, body: `Add the shows you saw this year, then pick your top 5.${plan.crewPicked ? " " + crewLine : ""}`, url: "./?go=backfill" },
-    mail: { subject: `Log your ${yr} shows and pick your top 5`, title: `Your top 5 of ${yr}`,
-      intro: `Pick a band you saw this year, tick the nights you were there, and Pit Log adds them with the full bill and setlists. Then rank your top 5 and compare with your crew.${crewLine ? " " + crewLine : ""}`,
-      body: "", button: { label: `Add my ${yr} shows`, url: `${L.SITE}/?go=backfill` } } };
+  nights.sort((x, y) => x.s.date.localeCompare(y.s.date));
+  return { kind: going ? "going" : people ? "quiet" : "solo", crew: people, going, nights, shows: mine.filter(s => typeof s.date === "string" && s.date.startsWith(yr) && s.date <= today).length,
+    picked: !!((((((top.exists && top.data().y) || {})[yr]) || {}).ids || []).length) };
 }
-async function runTop5Reminder(now = new Date(), { test = "", dry = false } = {}){
-  const today = L.todayET(now), yr = today.slice(0, 4), counts = { people: 0, picked: 0, pick: 0, empty: 0, push: 0, email: 0, skipped: 0 };
+function giftMessage(plan, yr){
+  const who = w => { const n = w.map(h => "@" + h); return (n.length > 3 ? `${n.slice(0, 2).join(", ")} and ${n.length - 2} more` : n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}` : n[0]) + (n.length > 1 ? " are going" : " is going"); };
+  const link = (url, t) => `<a href="${L.SITE}/${url}" style="color:#e0313a">${t}</a>`, solo = plan.kind === "solo";
+  const top = plan.picked ? "" : `<p style="margin:16px 0 0;font-size:14px;line-height:1.5;color:#a2958d">${plan.shows ? `One more for ${yr}: ${link(`?go=top5&y=${yr}&pick=1`, "pick your top 5 shows of the year")}.` : `Went to any shows in ${yr}? ${link("?go=backfill", "Add them")}, then pick your top 5.`}</p>`;
+  const list = plan.nights.slice(0, 5), more = plan.nights.length - list.length;
+  return { push: { title: "Gifted tix? 🎟️", body: solo ? "Log them today, then add your crew to see who else will be there." : `Log them today and see who from your crew will be there too.${plan.going ? ` ${plan.going} of them ${plan.going > 1 ? "have" : "has"} shows coming up.` : ""}`, url: "./?go=gift" },
+    mail: { subject: solo ? "Gifted tix? Log them today" : "Gifted tix? See who from your crew will be there", title: "Gifted tix?",
+      intro: `Got concert tickets as a gift? Log the show today: search the band, find your date and tap Add to my shows.${solo ? " Then add your crew to see who else will be there." : " Then see who from your crew will be there too."}`,
+      body: (list.length ? `<p style="margin:0 0 8px;font-size:15px;font-weight:bold;color:#ece4d4">Where your crew's headed</p>${list.map(n => L.showCard(n.s, who(n.who))).join("")}${more > 0 ? `<p style="margin:4px 0 0;font-size:13px;color:#a2958d">And ${more} more in the app.</p>` : ""}` : ""), after: top,
+      button: { label: "Log my tickets", url: `${L.SITE}/?go=gift` } } };
+}
+async function runGiftReminder(now = new Date(), { test = "", dry = false } = {}){
+  const today = L.todayET(now), yr = today.slice(0, 4), counts = { people: 0, going: 0, quiet: 0, solo: 0, push: 0, email: 0, skipped: 0 };
   const us = test ? [await db.doc(`users/${test}`).get()] : (await db.collection("users").get()).docs;
   for (const d of us) {
     if (d.exists === false) continue; const u = d.data() || {}; if (u.suspended || !u.handle) { counts.skipped++; continue; }
-    const mref = db.doc(`mail/${d.id}`); if (!test && !dry) { const m = await mref.get(); if (m.exists && m.data().t5Remind === yr) { counts.skipped++; continue; } }
-    const plan = await top5Plan(d.id, u, yr, today); counts.people++; counts[plan.kind]++;
+    const mref = db.doc(`mail/${d.id}`); if (!test && !dry) { const m = await mref.get(); if (m.exists && m.data().giftRemind === yr) { counts.skipped++; continue; } }
+    const plan = await giftPlan(d.id, yr, today); counts.people++; counts[plan.kind]++;
     if (dry) continue;
-    const msg = top5Message(plan, yr);
-    counts.push += await pushTo(d.id, "news", { ...msg.push, tag: "top5-" + yr }, u).catch(() => 0) ? 1 : 0;
+    const msg = giftMessage(plan, yr);
+    counts.push += await pushTo(d.id, "news", { ...msg.push, tag: "gift-" + yr }, u).catch(() => 0) ? 1 : 0;
     if (test) { // every version, so all three can be checked
-      const all = [["picked", { ...plan, kind: "picked", picks: plan.picks.length ? plan.picks : [{ lineup: ["Your #1 band"], venue: "The venue" }] }], ["pick", { ...plan, kind: "pick", shows: plan.shows || 7 }], ["empty", { ...plan, kind: "empty" }]];
-      for (const [k, p] of all) { const m = top5Message(p, yr).mail; if (await send(d.id, "news", { ...m, subject: `[Preview: ${k === "picked" ? "already picked" : k === "pick" ? "has shows" : "no shows yet"}] ${m.subject}` }).catch(() => false)) counts.email++; }
+      const eg = [{ s: { date: L.addDays(today, 30), lineup: ["A band your crew likes"], venue: "The venue" }, who: ["yourcrew"] }];
+      for (const [k, p] of [["crew has shows coming up", { ...plan, going: plan.going || 1, kind: "going", nights: plan.nights.length ? plan.nights : eg }], ["crew, nothing coming up", { ...plan, kind: "quiet", going: 0, nights: [] }], ["no crew yet", { ...plan, kind: "solo", going: 0, nights: [], shows: 0, picked: false }]]) { const m = giftMessage(p, yr).mail; if (await send(d.id, "news", { ...m, subject: `[Preview: ${k}] ${m.subject}` }).catch(() => false)) counts.email++; }
     } else {
       if (await send(d.id, "news", msg.mail).catch(() => false)) counts.email++;
-      await mref.set({ t5Remind: yr }, { merge: true });
+      await mref.set({ giftRemind: yr }, { merge: true });
     }
   }
-  logger.info(`top 5 reminder ${test ? "(preview)" : dry ? "(dry run)" : ""}: ${JSON.stringify(counts)}`);
+  logger.info(`gifted tickets ${test ? "(preview)" : dry ? "(dry run)" : ""}: ${JSON.stringify(counts)}`);
   return counts;
 }
-module.exports.runTop5Reminder = runTop5Reminder;
-module.exports.top5Message = top5Message;
-// December 26, 1:13 PM Eastern, every year.
-exports.top5Reminder = onSchedule({ schedule: "13 13 26 12 *", timeZone: "America/New_York", secrets: [RESEND_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, () => runTop5Reminder());
+module.exports.runGiftReminder = runGiftReminder;
+module.exports.giftMessage = giftMessage; module.exports.giftPlan = giftPlan;
+// December 26, 1:13 PM Eastern, every year. Deployed under its first name (it used to be the top 5 reminder), so the
+// new version replaces the old one in place and the two can never both go out.
+exports.top5Reminder = onSchedule({ schedule: "13 13 26 12 *", timeZone: "America/New_York", secrets: [RESEND_API_KEY], timeoutSeconds: 540, memory: "512MiB" }, () => runGiftReminder());
 exports.requestReminders = onSchedule({ schedule: "41 12 * * *", timeZone: "America/New_York", secrets: [RESEND_API_KEY], timeoutSeconds: 300 }, async () => {
   const r = await runRequestReminders(); if (r.sent) logger.info(`crew request reminders sent: ${r.sent}`);
   const n = await runFirstShowNudges().catch(e => { logger.error("first show nudges", e.message); return { sent: 0 }; }); if (n.sent) logger.info(`first-show nudges sent: ${n.sent}`);

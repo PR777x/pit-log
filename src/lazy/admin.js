@@ -218,8 +218,8 @@ function admTools(){
       <label class="field"><span class="lbl">Link (optional)</span><input id="bcLink" placeholder="https://thepitlog.com/… or ./?go=disc"></label>
       <div class="admchecks"><label><input type="checkbox" id="bcAct" checked> Activity (bell)</label><label><input type="checkbox" id="bcPush" checked> Phone alert</label><label><input type="checkbox" id="bcMail"> Email</label></div>
       <div class="tagrow"><button class="btn" data-admbc="test">Send a test to me</button><button class="btn red" data-admbc="all">${ADM.arm === "bc" ? `Tap again to send to all ${ADM.data.totals.users}` : "Send to everyone"}</button></div><div class="ro" id="bcMsg"></div></div>
-    <h3 style="margin-top:22px">Top 5 reminder</h3><div class="ro">Goes out on its own every December 26 at 1:13 PM Eastern to every member: a phone alert and an email (both under News in their notification settings). People who already picked get "see how your crew compares", people with shows get "pick your top 5", people with no shows that year get "log your shows, then pick". Each person gets it once a year.</div>
-    <div class="tagrow" style="margin-top:8px"><button class="btn" data-admt5="dry">Who gets which</button><button class="btn" data-admt5="preview">Send me a preview</button></div><div class="ro" id="t5Msg"></div>
+    <h3 style="margin-top:22px">Gifted tickets, December 26</h3><div class="ro">Goes out on its own every December 26 at 1:13 PM Eastern to every member: a phone alert and an email (both under News in their notification settings). It asks people who got tickets as a gift to log them and see who from their crew will be there. The email lists the crew's next shows and ends with a line about picking a top 5. Each person gets it once a year.</div>
+    <div class="tagrow" style="margin-top:8px"><button class="btn" data-admgift="dry">Who gets which</button><button class="btn" data-admgift="preview">Send me a preview</button></div><div class="ro" id="giftMsg"></div>
     <h3 style="margin-top:22px">Backups</h3><div class="ro">The database is backed up automatically every day (kept 14 days), and can be rolled back to any minute in the last 7 days. Download a copy to keep yourself: every profile, show, crew link and plan as one JSON file (no emails or phone tokens; photos stay in storage).</div>
     <div class="tagrow" style="margin-top:8px"><button class="btn" data-admexport${ADM.busy === "export" ? " disabled" : ""}>${ADM.busy === "export" ? "Preparing…" : "Download everything (JSON)"}</button></div>`;
 }
@@ -241,11 +241,11 @@ async function admBroadcast(mode){
     msg.textContent = `${r.test ? "Test sent" : "Sent"}: ${r.activity} in Activity, ${r.push} phone alert${r.push === 1 ? "" : "s"}, ${r.email} email${r.email === 1 ? "" : "s"}.`; }
   catch (e) { msg.textContent = "Couldn't send: " + (e.message || e); }
 }
-async function admTop5(mode){
-  const msg = $("#t5Msg"); if (msg) msg.textContent = mode === "preview" ? "Sending you the preview…" : "Counting…";
-  try { const r = await callAccount("adminTop5", { preview: mode === "preview" }); if (r.error) throw new Error(r.error);
+async function admGift(mode){
+  const msg = $("#giftMsg"); if (msg) msg.textContent = mode === "preview" ? "Sending you the preview…" : "Counting…";
+  try { const r = await callAccount("adminGift", { preview: mode === "preview" }); if (r.error) throw new Error(r.error);
     if (msg) msg.textContent = mode === "preview" ? `Preview sent: ${r.email} email${r.email === 1 ? "" : "s"} (one for each version) and ${r.push} phone alert${r.push === 1 ? "" : "s"} (your version).`
-      : `${r.people} members: ${r.picked} already picked, ${r.pick} with shows to rank, ${r.empty} with no shows this year${r.skipped ? ` · ${r.skipped} skipped (unfinished or suspended accounts, or already sent)` : ""}.`; }
+      : `${r.people} members: ${r.going} whose crew has shows coming up, ${r.quiet} whose crew has none, ${r.solo} with no crew yet${r.skipped ? ` · ${r.skipped} skipped (unfinished or suspended accounts, or already sent)` : ""}.`; }
   catch (e) { if (msg) msg.textContent = "Couldn't run: " + (e.message || e); }
 }
 async function admAnnounce(clear){
@@ -262,11 +262,11 @@ async function admExport(){
   ADM.busy = ""; if (S.tab === "admin") renderAdmin();
 }
 document.addEventListener("click", async e => {
-  const t = e.target.closest && e.target.closest("[data-admmerge],[data-admnudge],[data-admbc],[data-admt5],[data-admann],[data-admannclear],[data-admexport]"); if (!t || S.tab !== "admin") return;
+  const t = e.target.closest && e.target.closest("[data-admmerge],[data-admnudge],[data-admbc],[data-admgift],[data-admann],[data-admannclear],[data-admexport]"); if (!t || S.tab !== "admin") return;
   if (t.dataset.admmerge) admMerge(t.dataset.admmerge);
   else if (t.dataset.admnudge) { const [uid, date] = t.dataset.admnudge.split("|"); t.disabled = true; try { await callAccount("adminNudge", { uid, date }); ADM.nudged[uid + date] = 1; renderAdmin(); } catch (err) { toast(err.message || "Couldn't send"); t.disabled = false; } }
   else if (t.dataset.admbc) admBroadcast(t.dataset.admbc);
-  else if (t.dataset.admt5) admTop5(t.dataset.admt5);
+  else if (t.dataset.admgift) admGift(t.dataset.admgift);
   else if (t.hasAttribute("data-admann")) admAnnounce(false);
   else if (t.hasAttribute("data-admannclear")) admAnnounce(true);
   else if (t.hasAttribute("data-admexport")) admExport();

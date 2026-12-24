@@ -1,0 +1,9 @@
+// The December 26 alert and email (./?go=gift) land on a search of upcoming shows; adding one takes a tap, and the add form is the way out.
+const assert = require('assert'); process.env.EXTRA_INIT = require('path').join(__dirname, 'links-init.js');
+require('./run.js')(async (p, shot) => {
+  await p.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { go: './?go=gift' } })));
+  await p.waitForSelector('.giftnote'); await p.waitForSelector('.dcard, [data-gkey]', { timeout: 8000 }); await p.waitForTimeout(400);
+  assert.strictEqual(await p.evaluate(() => document.activeElement.id), 'dq', 'ready to type'); assert.strictEqual(await p.getAttribute('[data-dmode="all"]', 'aria-pressed'), 'true', 'searches every tour');
+  assert.ok(!(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)), 'fits'); await shot('go-gift');
+  await p.click('[data-giftadd]'); await p.waitForSelector('#sheetRoot input'); console.log('links ok');
+});

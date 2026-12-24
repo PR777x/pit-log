@@ -276,7 +276,7 @@ async function lbRemove(){
    that only you can read: your crew can read your shows, but never this. Images are kept sharp (barcodes need it);
    HEIC photos become JPEG. Show day opens the ticket full screen. */
 const MAX_TICKET = 10 * 1024 * 1024;
-const TIX_FROM = ["Ticketmaster", "Live Nation", "AXS", "DICE", "Eventbrite", "See Tickets", "Etix", "Ticketweb", "Tixr", "SeatGeek", "StubHub", "Vivid Seats", "Venue box office", "From a friend"];
+const TIX_FROM = ["Ticketmaster", "Live Nation", "AXS", "DICE", "Eventbrite", "See Tickets", "Etix", "Ticketweb", "Tixr", "SeatGeek", "StubHub", "Vivid Seats", "Venue box office", "From a friend", "Gift"];
 const TIXP = new Map();
 // A saved copy is a reminder, not a ticket: venues scan the live ticket in the seller's app.
 const TIX_NOTE = "This is a saved copy to remind you, not your ticket. Most venues only scan the live ticket in the seller's app or site, so use that at the door.";

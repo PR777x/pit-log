@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=165";
-const APP_V = "165"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=166";
+const APP_V = "166"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -1683,7 +1683,7 @@ async function lbRemove(){
    that only you can read: your crew can read your shows, but never this. Images are kept sharp (barcodes need it);
    HEIC photos become JPEG. Show day opens the ticket full screen. */
 const MAX_TICKET = 10 * 1024 * 1024;
-const TIX_FROM = ["Ticketmaster", "Live Nation", "AXS", "DICE", "Eventbrite", "See Tickets", "Etix", "Ticketweb", "Tixr", "SeatGeek", "StubHub", "Vivid Seats", "Venue box office", "From a friend"];
+const TIX_FROM = ["Ticketmaster", "Live Nation", "AXS", "DICE", "Eventbrite", "See Tickets", "Etix", "Ticketweb", "Tixr", "SeatGeek", "StubHub", "Vivid Seats", "Venue box office", "From a friend", "Gift"];
 const TIXP = new Map();
 // A saved copy is a reminder, not a ticket: venues scan the live ticket in the seller's app.
 const TIX_NOTE = "This is a saved copy to remind you, not your ticket. Most venues only scan the live ticket in the seller's app or site, so use that at the door.";
@@ -3645,6 +3645,7 @@ function renderDiscover(){
   // Clean layout: search + Filters on one line, one scrolling row of "which bands", and a one-line summary.
   // Everything else (where, sort, dates, genre, hidden tours) lives in the Filters sheet.
   $("#view").innerHTML = `<div class="disc">${dviewSeg()}
+    ${d.gift ? `<div class="discnote giftnote"><b>Got tickets as a gift?</b> Search the band, find your date and tap <b>+ Add to my shows</b>. <button type="button" class="linkbtn" data-giftadd>Not listed? Type it in</button></div>` : ""}
     <div class="dsearch"><input class="search" id="dq" value="${esc(d.q)}" placeholder="Search band, tour, venue or city" autocapitalize="none" spellcheck="false" aria-label="Search tours">
       <button class="dfbtn${discFilterCount() ? " on" : ""}" data-dfilters aria-label="Filters${discFilterCount() ? `, ${discFilterCount()} on` : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg><span>Filters</span>${discFilterCount() ? `<span class="badge-n">${discFilterCount()}</span>` : ""}</button></div>
     <div class="dchips" role="group" aria-label="Which bands">${DMODES.map(([v, l]) => `<button class="dchip${d.mode === v ? " on" : ""}" data-dmode="${v}" aria-pressed="${d.mode === v}">${l}</button>`).join("")}</div>
@@ -5958,7 +5959,9 @@ function goTo(url){
   else if (go === "chat") { const id = q.get("c"); let n = 0; const open = () => { if (!CHATS.some(c => c.id === id) && n++ < 16) { setTimeout(open, 400); return; } if (CHATS.some(c => c.id === id)) goChat(id); else { S.tab = "inbox"; renderTab(); toast("That chat has cleared, or you left it"); } }; open(); }
   else if (go === "poster") openPosterOffer(q.get("s"));
   else if (go === "backfill") startBackfill();
-  else if (go === "top5") { const y = q.get("y") || String(top5Year() || parse(todayISO).y - 1); let n = 0; // from the Dec 26 alert: wait for shows and picks to load
+  else if (go === "gift") { // the Dec 26 alert: search every upcoming show, one tap to add
+    if (S.open) return; S.disc = { ...S.disc, view: "up", mode: "all", q: "", st: "", g: "", minDates: 1, sameTour: true, gift: true }; S.tab = "disc"; renderTab(); window.scrollTo(0, 0); setTimeout(() => { const i = $("#dq"); if (i) i.focus({ preventScroll: true }); }, 60); }
+  else if (go === "top5") { const y = q.get("y") || String(top5Year() || parse(todayISO).y - 1); let n = 0; // wait for shows and picks to load
     const open = () => { if ((!S.loaded || !TOP5.loaded) && n++ < 20) { setTimeout(open, 500); return; } S.tab = "home"; renderTab(); if (q.get("pick") && !top5Of(ME.uid, y).length) openTop5Pick(y); else openTop5View(q.get("o") && q.get("o") !== ME.uid && FR[q.get("o")] ? q.get("o") : null, y); }; open(); }
   else if (go === "wrapped") { S.tab = "home"; renderTab(); openWrapped(wrapYear() || parse(todayISO).y); }
   else if (go === "showday") { S.tab = "showday"; renderTab(); window.scrollTo(0, 0); }
@@ -6455,6 +6458,7 @@ async function tagOne(id, uid, quiet){
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tagone]"); if (!b) return; e.stopPropagation(); const [id, uid] = b.dataset.tagone.split("|"); b.disabled = true; tagOne(id, uid); }, true);
 
 /* New-show tip: jump to Discover (Tours for upcoming, Past shows for older nights). */
+document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-giftadd]")) openSheet("__new"); });
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-godisc]"); if (!b) return;
   S.disc.view = b.dataset.godisc; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {}
   closeSheet(); S.tab = "disc"; renderTab(); window.scrollTo(0, 0); });

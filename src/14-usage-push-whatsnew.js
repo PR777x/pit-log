@@ -113,7 +113,9 @@ function goTo(url){
   else if (go === "chat") { const id = q.get("c"); let n = 0; const open = () => { if (!CHATS.some(c => c.id === id) && n++ < 16) { setTimeout(open, 400); return; } if (CHATS.some(c => c.id === id)) goChat(id); else { S.tab = "inbox"; renderTab(); toast("That chat has cleared, or you left it"); } }; open(); }
   else if (go === "poster") openPosterOffer(q.get("s"));
   else if (go === "backfill") startBackfill();
-  else if (go === "top5") { const y = q.get("y") || String(top5Year() || parse(todayISO).y - 1); let n = 0; // from the Dec 26 alert: wait for shows and picks to load
+  else if (go === "gift") { // the Dec 26 alert: search every upcoming show, one tap to add
+    if (S.open) return; S.disc = { ...S.disc, view: "up", mode: "all", q: "", st: "", g: "", minDates: 1, sameTour: true, gift: true }; S.tab = "disc"; renderTab(); window.scrollTo(0, 0); setTimeout(() => { const i = $("#dq"); if (i) i.focus({ preventScroll: true }); }, 60); }
+  else if (go === "top5") { const y = q.get("y") || String(top5Year() || parse(todayISO).y - 1); let n = 0; // wait for shows and picks to load
     const open = () => { if ((!S.loaded || !TOP5.loaded) && n++ < 20) { setTimeout(open, 500); return; } S.tab = "home"; renderTab(); if (q.get("pick") && !top5Of(ME.uid, y).length) openTop5Pick(y); else openTop5View(q.get("o") && q.get("o") !== ME.uid && FR[q.get("o")] ? q.get("o") : null, y); }; open(); }
   else if (go === "wrapped") { S.tab = "home"; renderTab(); openWrapped(wrapYear() || parse(todayISO).y); }
   else if (go === "showday") { S.tab = "showday"; renderTab(); window.scrollTo(0, 0); }
