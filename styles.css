@@ -63,11 +63,14 @@ nav.tabs .add:hover{background:var(--blood-hi)}
 
 /* Ticket */
 .list{display:grid;gap:12px}
-.ticket{display:grid;grid-template-columns:78px 1fr;background:var(--crypt);border:1px solid var(--iron);text-align:left;padding:0;width:100%;position:relative;transition:transform .15s,border-color .15s}
-.ticket:hover{border-color:var(--blood);transform:translateY(-1px)}
+/* The notches at each end of the tear line are cut out of the ticket with a mask, so whatever is behind shows through.
+   --stub is the stub's width (where the tear line sits), --edge the outline color, shared by the ticket and its notches. */
+.ticket{--stub:78px;--edge:var(--iron);--cut:#0000 8.5px,#000 9px;-webkit-mask:radial-gradient(circle at var(--stub) 0,var(--cut)) top/100% 51% no-repeat,radial-gradient(circle at var(--stub) 100%,var(--cut)) bottom/100% 51% no-repeat;mask:radial-gradient(circle at var(--stub) 0,var(--cut)) top/100% 51% no-repeat,radial-gradient(circle at var(--stub) 100%,var(--cut)) bottom/100% 51% no-repeat;display:grid;grid-template-columns:var(--stub) 1fr;background:var(--crypt);border:1px solid var(--edge);text-align:left;padding:0;width:100%;position:relative;transition:transform .15s,border-color .15s}
+.ticket:focus-visible{outline-offset:-3px}
+.ticket:hover{--edge:var(--blood);transform:translateY(-1px)}
 .stub{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px 6px;border-right:2px dashed var(--iron);background:var(--slab);position:relative}
-.stub::before,.stub::after{content:"";position:absolute;right:-9px;width:16px;height:16px;border-radius:50%;background:var(--void);border:1px solid var(--iron)}
-.stub::before{top:-9px}.stub::after{bottom:-9px}
+.stub::before,.stub::after{content:"";position:absolute;right:-11px;width:20px;height:20px;box-sizing:border-box;border-radius:50%;border:1px solid var(--edge,var(--iron))}
+.stub::before{top:-11px}.stub::after{bottom:-11px}
 .stub .mo{font-family:var(--f-label);font-weight:700;letter-spacing:.2em;font-size:13px;color:var(--blood-hi)}
 .stub .dd{font-family:var(--f-display);font-size:42px;line-height:.9}
 .stub .dw{font-family:var(--f-label);font-size:11px;letter-spacing:.15em;color:var(--dim);text-transform:uppercase}
@@ -1085,7 +1088,7 @@ nav.tabs .add{transition:transform .2s ease,opacity .2s ease}
 .tslot{display:none}
 
 /* Show covers (Shows list): the poster, chosen photo or headliner photo in place of the date stub */
-.ticket.hascov{grid-template-columns:112px 1fr}
+.ticket.hascov{--stub:112px}
 .stub.cov{padding:0;min-height:156px;overflow:visible;background:#000;justify-content:flex-start;align-items:stretch}
 .chip.tagwait{border-style:dashed;color:var(--ash)}
 .chip.poav{border-color:var(--rust);color:var(--rust)}
