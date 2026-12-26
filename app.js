@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=169";
-const APP_V = "169"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=170";
+const APP_V = "170"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -921,7 +921,7 @@ function renderShowView(fresh){
       ${up && d.date && !d.cancelled ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}${webUrl(d.ticketUrl) ? `<a class="btn" href="${esc(webUrl(d.ticketUrl))}" target="_blank" rel="noopener">Tickets and info ↗</a>` : ""}</div>${!ro && d.id !== "__new" ? `<button type="button" class="linkbtn" data-offmark style="margin-top:8px">Show cancelled?</button>` : ""}` : ""}
     </div>
     ${d.cancelled ? "" : chatSection(d, ro)}
-    ${allSongs ? `<div class="sect" id="vj-setlist"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} song${allSongs === 1 ? "" : "s"} from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
+    ${allSongs ? `<div class="sect" id="vj-setlist"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} song${allSongs === 1 ? "" : "s"} from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(webUrl(d.setlistUrl))}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
       : d.setlist ? `<div class="sect"><h3>Setlist notes</h3><div class="vtext">${esc(d.setlist)}</div></div>` : ""}
     ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
     ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
@@ -1023,7 +1023,7 @@ function slStandIn(d, b){
   const f = (d.slFrom || {})[b]; if (!f) return "";
   const mine = S.shows.some(x => x.id === d.id) && !S.openFriend;
   return `<span class="iwrap"><button type="button" class="ibtn" data-itip aria-expanded="false" aria-label="About this setlist">i</button><span class="ipop" role="tooltip">From another night on the tour:
-    <a href="${esc(f.url || slSearch(b))}" target="_blank" rel="noopener">${esc(fmtDate(f.date))}${f.venue ? ", " + esc(f.venue) : ""}${f.city ? ", " + esc(f.city) : ""}</a>${f.tour ? ` (${esc(f.tour)})` : ""}. Your night may have differed.
+    <a href="${esc(webUrl(f.url) || slSearch(b))}" target="_blank" rel="noopener">${esc(fmtDate(f.date))}${f.venue ? ", " + esc(f.venue) : ""}${f.city ? ", " + esc(f.city) : ""}</a>${f.tour ? ` (${esc(f.tour)})` : ""}. Your night may have differed.
     <span class="ipacts"><a href="${esc(slSearch(b))}" target="_blank" rel="noopener">Add your night on setlist.fm ↗</a>${mine ? `<button type="button" class="linkbtn" data-slnearoff="${esc(b)}">Remove</button>` : ""}</span></span></span>
 `;
 }
@@ -1143,11 +1143,11 @@ function friendShowMenu(d){
   const mine = S.shows.find(o => sameShow(o, d));
   return `<span class="shmenu"><button class="btn shdots" data-shmenu aria-haspopup="true" aria-expanded="${SHOW_MENU}" aria-label="Show options">⋯</button>${SHOW_MENU ? `<div class="shpop" role="menu">
     ${mine ? `<button role="menuitem" data-openmine="${esc(mine.id)}">Already in your log · Open yours</button>` : `<button role="menuitem" data-copyshow>Add to my shows<span class="ro">The night, bill, setlist${d.poster ? " and tour poster" : ""}. Not their ratings, tags or photos.</span></button>`}
-    ${d.setlistUrl ? `<a role="menuitem" href="${esc(d.setlistUrl)}" target="_blank" rel="noopener">Open on setlist.fm</a>` : ""}</div>` : ""}</span>`;
+    ${webUrl(d.setlistUrl) ? `<a role="menuitem" href="${esc(webUrl(d.setlistUrl))}" target="_blank" rel="noopener">Open on setlist.fm</a>` : ""}</div>` : ""}</span>`;
 }
 function copyFriendShow(d, owner){
   SHOW_MENU = false;
-  const keep = { songs: d.songs && Object.keys(d.songs).length ? JSON.parse(JSON.stringify(d.songs)) : {}, ...(d.setlistUrl ? { setlistUrl: d.setlistUrl } : {}),
+  const keep = { songs: d.songs && Object.keys(d.songs).length ? JSON.parse(JSON.stringify(d.songs)) : {}, ...(webUrl(d.setlistUrl) ? { setlistUrl: webUrl(d.setlistUrl) } : {}),
     ...(isFest(d) ? { fest: true, festName: d.festName || "", endDate: d.endDate || "", ...(d.bandDay ? { bandDay: { ...d.bandDay } } : {}) } : {}),
     ...(d.poster && d.poster.url ? { posterFrom: { url: d.poster.url, uid: owner } } : {}) };
   closeSheet(); openSheetFrom(d);
@@ -6180,7 +6180,8 @@ function watchPlans(){
     if (S.tab === "inbox") renderInbox(); else redrawHome();
   }, err => console.warn("plans", err)));
 }
-const activePlans = () => PLANS.filter(p => p.date && p.date >= todayISO && Array.isArray(p.crew)).sort((a, b) => a.date.localeCompare(b.date));
+// Anyone can write an ask with your account on it, so only asks from you or someone in your crew are shown.
+const activePlans = () => PLANS.filter(p => p.date && p.date >= todayISO && Array.isArray(p.crew) && ME && (p.by === ME.uid || FR[p.by])).sort((a, b) => a.date.localeCompare(b.date));
 const plansWaiting = () => ME ? activePlans().filter(p => p.by !== ME.uid && !(p.answers || {})[ME.uid]) : [];
 const planWho = (p, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (uid === p.by && p.byHandle) || "crew");
 function planCard(p){

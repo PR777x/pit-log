@@ -1,6 +1,6 @@
 // Who can read and write what, checked against firestore.rules in the Firestore emulator. Runs before every rules deploy.
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, addDoc, serverTimestamp } = require("firebase/firestore");
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, addDoc, serverTimestamp, writeBatch } = require("firebase/firestore");
 const fs = require("fs"), path = require("path");
 const rules = fs.readFileSync(path.join(__dirname, "../../firestore.rules"), "utf8");
 let n = 0; const bad = [];
@@ -85,6 +85,16 @@ const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { 
   for (const who of ["bob", "fay", "sam"]) { await no(`${who} reads a full show`, getDoc(doc(as(who), S))); await no(`${who} lists full shows`, getDocs(collection(as(who), "users/ann/shows"))); await no(`${who} reads the full index`, getDoc(doc(as(who), "users/ann/meta/showIndex"))); }
   await yes("crew reads the profile doc", getDoc(doc(as("bob"), "users/ann"))); await no("stranger reads the profile doc", getDoc(doc(as("zed"), "users/ann"))); await no("pending request reads the profile doc", getDoc(doc(as("pip"), "users/ann"))); await no("listing all profiles", getDocs(collection(as("bob"), "users")));
   await yes("family can still link a show they can't read", updateDoc(doc(as("fay"), S), { linkId: "L9" }));
+  // Usernames: a profile can only carry the username its account holds
+  await seed(async put => { await put("handles/ann", { uid: "ann" }); await put("handles/spare", { uid: "bob" }); await put("users/old", { name: "Old", handle: "oldname", settings: {} }); });
+  await no("taking someone else's username", updateDoc(doc(as("bob"), "users/bob"), { handle: "ann" })); await no("a username nobody claimed", updateDoc(doc(as("bob"), "users/bob"), { handle: "nobody" }));
+  await yes("switching to one you hold", updateDoc(doc(as("bob"), "users/bob"), { handle: "spare" })); await yes("saving a profile without touching it", updateDoc(doc(as("ann"), "users/ann"), { bio: "hi" })); await yes("an older account without a claim can still save", updateDoc(doc(as("old"), "users/old"), { bio: "hi" }));
+  { const f = as("newb"), b = writeBatch(f); b.set(doc(f, "handles/newb"), { uid: "newb" }); b.set(doc(f, "users/newb"), { name: "New", handle: "newb" }); await yes("signing up (username and profile together)", b.commit()); }
+  { const f = as("fake"), b = writeBatch(f); b.set(doc(f, "users/fake"), { name: "Fake", handle: "ann" }); await no("signing up as someone else", b.commit()); }
+  // Error reports stay small
+  const er = more => ({ msg: "x", where: "", build: "170", ua: "t", at: serverTimestamp(), ...more });
+  await yes("signed-out visitor reports an app error", addDoc(collection(guest, "errors"), er())); await no("a huge field in an error report", addDoc(collection(guest, "errors"), er({ build: "x".repeat(500) }))); await no("a made-up time in one", addDoc(collection(guest, "errors"), er({ at: "x".repeat(500) })));
+  await no("a huge name on a crew request", setDoc(doc(as("sam"), "friendRequests/sam_fay"), req("sam", "fay", { fromName: "x".repeat(400) })));
   await env.cleanup();
   if (bad.length) { console.log(bad.join("\n")); console.log(`${bad.length} of ${n} rules checks failed`); process.exit(1); }
   console.log(`All ${n} rules checks passed.`);

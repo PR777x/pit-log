@@ -1152,5 +1152,21 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     await adm({ action: "adminBandArt", band: "Varials", kind: "bg", op: "takedown" }); assert.strictEqual((await imgs()).imgs.Varials, ""); await adm({ action: "adminBandArt", band: "Varials", kind: "logo", op: "auto" }); await adm({ action: "adminBandArt", band: "Varials", kind: "bg", op: "auto" }); r = await imgs(); assert.ok(/vl\.png/.test(r.logos.Varials.u) && /vs\.jpg/.test(r.imgs.Varials), "automatic again");
     const l = (await adm({ action: "adminBands" })).out.bands; assert.ok(l.length > 5 && l.every((b, i) => !i || l[i - 1].people >= b.people)); }
 
+  // Safety: whole-address origin checks, one-step unsubscribe, clean titles, foldable calendar lines, full account deletion.
+  { const okO = o => F.ORIGINS.some(r => r.test(o));
+    for (const o of ["https://thepitlog.com", "https://www.thepitlog.com", "http://localhost:5000", "https://pr777x.github.io"]) assert.ok(okO(o), "allowed: " + o);
+    for (const o of ["https://evilthepitlog.com", "https://thepitlog.com.evil.com", "https://localhost.evil.com", "http://thepitlog.com"]) assert.ok(!okO(o), "refused: " + o);
+    const un = emails.filter(e => e.headers && e.headers["List-Unsubscribe"]); assert.ok(un.length, "emails carry an unsubscribe header");
+    for (const e of un) { assert.match(e.headers["List-Unsubscribe"], /^<https:\/\/us-central1-pit-log\.cloudfunctions\.net\/unsubscribe\?u=[^&]+&t=[^&]+&k=\w+>$/); assert.strictEqual(e.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click"); }
+    let pg = ""; const r1 = { status: () => ({ send: x => { pg = x; } }) };
+    await F.unsubscribe({ query: { u: "a/b/c", t: "x" } }, r1); assert.match(pg, /isn't complete/); await F.unsubscribe({ query: { u: ["a"], t: "x" } }, r1); assert.match(pg, /isn't complete/);
+    assert.ok(L.layout(L.welcomeEmail({ name: "D'Arcy", handle: "d" })).includes("Welcome to the pit, D&#39;Arcy"), "an apostrophe in a name shows as an apostrophe");
+    assert.ok(!L.layout(L.verifyEmail({ name: "<b>x", link: "https://x" })).includes("<b>x"), "names are still escaped");
+    const long = "SUMMARY:" + "Mötley 🤘 ".repeat(20), f = F.icsFold(long); for (const l of f.split("\r\n")) assert.ok(Buffer.byteLength(l) <= 75, "folded to 75 bytes"); assert.strictEqual(f.replace(/\r\n /g, ""), long, "unfolds to the same text");
+    const PVc = require("./privacy"); assert.strictEqual(PVc.crewCopy({ date: "2020-01-01", lineup: ["A"], setlistUrl: "javascript:alert(1)" }, {}, false, "2026-01-01").setlistUrl, ""); assert.strictEqual(PVc.crewCopy({ date: "2020-01-01", lineup: ["A"], setlistUrl: "https://www.setlist.fm/x" }, {}, false, "2026-01-01").setlistUrl, "https://www.setlist.fm/x");
+    store.set("users/gone1", { handle: "gone1", name: "G" }); store.set("mbLinks/gone1", { mbUser: "z" }); store.set("plans/pg1", { by: "gone1", crew: ["gone1", "stay"], answers: {} }); store.set("plans/pg2", { by: "stay", crew: ["stay", "gone1"], answers: { gone1: "going", stay: "going" } }); store.set("tourRequests/bandx", { band: "X", uids: ["gone1", "stay"] });
+    const n0 = emails.length; await F.deleteAccount("gone1");
+    const call = emails.slice(n0).find(e => /merchbabes\.com\/api\/pitlog\/sync/.test(e.url)); assert.ok(call && call.op === "unlink" && call.pitlog_uid === "gone1", "MerchBabes is told");
+    assert.ok(!store.has("plans/pg1") && !store.has("mbLinks/gone1") && !store.has("users/gone1")); assert.deepStrictEqual(store.get("plans/pg2").crew, ["stay"]); assert.deepStrictEqual(store.get("plans/pg2").answers, { stay: "going" }); assert.deepStrictEqual(store.get("tourRequests/bandx").uids, ["stay"]); }
   console.log("All email function tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

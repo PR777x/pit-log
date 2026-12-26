@@ -53,6 +53,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/family.js
+      - name: Links and asks written by other accounts
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: node tests/browser/safety.js
       - name: Name matching
         run: node tests/names.js
       - name: Extra tickets, chat, cancelled shows, first shows

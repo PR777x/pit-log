@@ -23,6 +23,7 @@ function crewCopy(s, set, fam, today){
   const o = { ...EMPTY }, put = ks => { for (const k of ks) if (s[k] !== undefined) o[k] = s[k]; };
   put(BASE);
   for (const [k, fields] of Object.entries(GROUPS)) if (ok(set, k, fam) || (k === "poster" && fam && s.linkId)) put(fields);
+  if (o.setlistUrl !== undefined && !/^https?:\/\//i.test(String(o.setlistUrl))) o.setlistUrl = ""; // crew tap this link, so web addresses only
   if (fam && s.posterCleared !== undefined) o.posterCleared = s.posterCleared; // so family poster syncing doesn't put back one you removed
   if (!ok(set, "wentWith", fam)) for (const k of ["photos", "merch"]) o[k] = (o[k] || []).map(m => { if (!m || !m.people) return m; const { people, ...rest } = m; return rest; });
   return o;

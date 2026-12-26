@@ -44,6 +44,9 @@ const BUCKET = "pit-log.firebasestorage.app";
 const ART = require("./bandart")({ db, FieldValue, bucket: () => getStorage().bucket(BUCKET), bucketName: BUCKET, logger });
 const FROM = "Pit Log <alerts@thepitlog.com>";
 setGlobalOptions({ region: "us-central1", maxInstances: 3 });
+// Sites whose pages may call these functions (the whole address is matched, so look-alike domains are not).
+const ORIGINS = [/^https:\/\/([a-z0-9-]+\.)?thepitlog\.com$/, /^https?:\/\/localhost(:\d+)?$/, /^https:\/\/pr777x\.github\.io$/];
+module.exports.ORIGINS = ORIGINS;
 
 /* ---------- lookups ---------- */
 async function userDoc(uid){ const d = await db.doc(`users/${uid}`).get(); return d.exists ? d.data() : null; }
@@ -120,7 +123,7 @@ async function recordHit(body, now = new Date()){
     if ((await pref.get()).exists) await pref.set({ scr: Object.fromEntries(Object.entries(tally).map(([k, c]) => [k, inc(c)])) }, { merge: true }); } catch (_) {} }
   return { ok: true };
 }
-exports.hit = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.github\.io$/], timeoutSeconds: 20, memory: "256MiB", maxInstances: 5 }, async (req, res) => {
+exports.hit = onRequest({ cors: ORIGINS, timeoutSeconds: 20, memory: "256MiB", maxInstances: 5 }, async (req, res) => {
   if (req.method !== "POST") return res.status(405).end();
   let body = req.body; if (Buffer.isBuffer(body)) body = body.toString("utf8"); if (typeof body === "string") { try { body = JSON.parse(body); } catch (_) { body = {}; } }
   try { await recordHit(body || {}); } catch (e) { logger.warn("hit", e.message); }
@@ -182,6 +185,7 @@ async function suggestPeople(uid, { now = Date.now(), fresh = false } = {}){
 module.exports.suggestPeople = suggestPeople;
 
 /* ---------- sending ---------- */
+const UNSUB_URL = "https://us-central1-pit-log.cloudfunctions.net/unsubscribe";
 const KIND_PREF = { requests: "emailRequests", tags: "emailTags", digest: "emailDigest", weekly: "emailWeekly", news: "emailNews", cancelled: "emailReminders", dates: "emailDates" };
 async function send(uid, kind, { subject, title, intro, body, button, after }){
   const user = await userDoc(uid); if (!user) return false;
@@ -196,7 +200,8 @@ async function send(uid, kind, { subject, title, intro, body, button, after }){
     method: "POST",
     headers: { Authorization: `Bearer ${RESEND_API_KEY.value()}`, "Content-Type": "application/json" },
     body: JSON.stringify({ from: FROM, to: [to], reply_to: "support@thepitlog.com", subject, html,
-      headers: { "List-Unsubscribe": `<${unsub(kind === "digest" ? "digest" : kind)}>` } })
+      // Straight to the function, so a mail app's own Unsubscribe button works in one step (RFC 8058).
+      headers: { "List-Unsubscribe": `<${UNSUB_URL}${unsub(kind).split("/u")[1]}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } })
   });
   if (!res.ok) { logger.error("resend failed", res.status, await res.text()); return false; }
   return true;
@@ -740,7 +745,13 @@ async function deleteAccount(uid){
   await wipe(db.collection("friendRequests").where("to", "==", uid));
   try { await getStorage().bucket(BUCKET).deleteFiles({ prefix: `users/${uid}/` }); } catch (e) { logger.warn("storage cleanup", e.message); }
   await db.doc(`mail/${uid}`).delete().catch(() => {});
+  // Linked to MerchBabes: tell it to drop the link and the show history it got from here.
+  if ((await db.doc(`mbLinks/${uid}`).get()).exists) await MB.push(MERCHBABES_SYNC_SECRET.value(), { op: "unlink", pitlog_uid: uid });
   await db.doc(`mbLinks/${uid}`).delete().catch(() => {});
+  // Who's in? asks they made, their answers on other people's, and tour history requests.
+  await wipe(db.collection("plans").where("by", "==", uid));
+  for (const d of (await db.collection("plans").where("crew", "array-contains", uid).get()).docs) { const x = d.data(), answers = { ...(x.answers || {}) }; delete answers[uid]; await d.ref.update({ crew: (x.crew || []).filter(u => u !== uid), answers }); }
+  for (const d of (await db.collection("tourRequests").where("uids", "array-contains", uid).get()).docs) await d.ref.update({ uids: (d.data().uids || []).filter(u => u !== uid) });
   await db.doc(`users/${uid}`).delete();
   await getAuth().deleteUser(uid).catch(e => logger.warn("auth delete", e.message));
   logger.info(`deleted account ${uid}`);
@@ -763,7 +774,7 @@ async function cachedPast(key, body){
   await ref.set({ at: Date.now(), rule: TOUR_RULE, data: JSON.stringify(out) });
   return out;
 }
-exports.account = onRequest({ cors: [/thepitlog\.com$/, /localhost/, /pr777x\.github\.io$/], secrets: [RESEND_API_KEY, SETLISTFM_API_KEY, MERCHBABES_SYNC_SECRET, TICKETMASTER_API_KEY], timeoutSeconds: 120, memory: "512MiB" }, async (req, res) => {
+exports.account = onRequest({ cors: ORIGINS, secrets: [RESEND_API_KEY, SETLISTFM_API_KEY, MERCHBABES_SYNC_SECRET, TICKETMASTER_API_KEY], timeoutSeconds: 120, memory: "512MiB" }, async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   const m = String(req.headers.authorization || "").match(/^Bearer (.+)$/); if (!m) return res.status(401).json({ error: "sign in first" });
   let tok; try { tok = await getAuth().verifyIdToken(m[1]); } catch (_) { return res.status(401).json({ error: "sign in again" }); }
@@ -1298,7 +1309,9 @@ module.exports.deleteAccount = deleteAccount;
    It lists upcoming shows and the last year of past ones, all-day on the show date. */
 const CAL_URL = "https://us-central1-pit-log.cloudfunctions.net/cal";
 const icsEsc = t => String(t || "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
-const icsFold = l => { const out = []; let s = l; while (s.length > 74) { out.push(s.slice(0, 74)); s = " " + s.slice(74); } out.push(s); return out.join("\r\n"); };
+// Lines over 75 bytes fold onto the next line (iCalendar spec), never in the middle of a letter or emoji.
+const icsFold = l => { const out = []; let cur = "", n = 0; for (const ch of l) { const b = Buffer.byteLength(ch); if (n + b > 74) { out.push(cur); cur = " "; n = 1; } cur += ch; n += b; } out.push(cur); return out.join("\r\n"); };
+module.exports.icsFold = icsFold;
 function calFeed(shows, now = new Date()){
   const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z"), from = L.addDays(L.todayET(now), -366);
   const day = d => d.replace(/-/g, ""), next = d => L.addDays(d, 1).replace(/-/g, "");
@@ -1314,17 +1327,17 @@ function calFeed(shows, now = new Date()){
 }
 module.exports.calFeed = calFeed;
 exports.cal = onRequest({ cors: false, timeoutSeconds: 30, memory: "256MiB", maxInstances: 5 }, async (req, res) => {
-  const u = String(req.query.u || "").slice(0, 64), t = String(req.query.t || "").slice(0, 64);
-  if (!u || !t) return res.status(400).send("Missing link details");
+  const u = String(req.query.u || "").slice(0, 128), t = String(req.query.t || "").slice(0, 64);
+  if (!/^[A-Za-z0-9_-]+$/.test(u) || !t) return res.status(400).send("Missing link details");
   const m = await db.doc(`mail/${u}`).get(); if (!m.exists || !m.data().calToken || m.data().calToken !== t) return res.status(404).send("This calendar link was turned off. Get a new one in Pit Log: Settings, Your data.");
   const s = await db.collection(`users/${u}/shows`).get();
   res.set("Content-Type", "text/calendar; charset=utf-8"); res.set("Cache-Control", "private, max-age=1800");
   res.status(200).send(calFeed(s.docs.map(d => ({ id: d.id, ...d.data() }))));
 });
 exports.unsubscribe = onRequest({ cors: false }, async (req, res) => {
-  const { u, t, k } = req.query;
+  const q1 = v => typeof v === "string" ? v : "", u = q1(req.query.u), t = q1(req.query.t), k = q1(req.query.k);
   const page = msg => res.status(200).send(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#0e0b0c;color:#ece4d4;font-family:Arial,sans-serif;padding:32px"><h1 style="font-family:Georgia,serif;font-weight:normal">Pit Log</h1><p>${msg}</p><p><a style="color:#e0313a" href="${L.SITE}">Open Pit Log</a></p><p style="color:#a2958d;font-size:14px">Questions? <a style="color:#a2958d" href="mailto:support@thepitlog.com">support@thepitlog.com</a></p></body>`);
-  if (!u || !t) return page("That link isn't complete.");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(u) || !t) return page("That link isn't complete.");
   const d = await db.doc(`mail/${u}`).get();
   if (!d.exists || d.data().token !== t) return page("That link has expired. Change your emails in the app under Profile → Settings → Notifications.");
   const keys = k === "all" ? ["emailRequests", "emailTags", "emailDigest", "emailReminders", "emailWeekly", "emailNews", "emailDates"] : [KIND_PREF[k] || "emailDigest"];

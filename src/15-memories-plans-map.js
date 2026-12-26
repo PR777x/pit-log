@@ -8,7 +8,8 @@ function watchPlans(){
     if (S.tab === "inbox") renderInbox(); else redrawHome();
   }, err => console.warn("plans", err)));
 }
-const activePlans = () => PLANS.filter(p => p.date && p.date >= todayISO && Array.isArray(p.crew)).sort((a, b) => a.date.localeCompare(b.date));
+// Anyone can write an ask with your account on it, so only asks from you or someone in your crew are shown.
+const activePlans = () => PLANS.filter(p => p.date && p.date >= todayISO && Array.isArray(p.crew) && ME && (p.by === ME.uid || FR[p.by])).sort((a, b) => a.date.localeCompare(b.date));
 const plansWaiting = () => ME ? activePlans().filter(p => p.by !== ME.uid && !(p.answers || {})[ME.uid]) : [];
 const planWho = (p, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (uid === p.by && p.byHandle) || "crew");
 function planCard(p){

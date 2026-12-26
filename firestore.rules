@@ -26,12 +26,16 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
+      // A username on a profile has to be the one this account holds in handles/ (written in the same save), so nobody can pose as someone else.
+      function handleOk() { return !('handle' in request.resource.data) || (resource != null && resource.data.get('handle', '') == request.resource.data.handle)
+        || (request.resource.data.handle is string && request.resource.data.handle.matches('^[a-z0-9_]{3,20}$')
+            && getAfter(/databases/$(database)/documents/handles/$(request.resource.data.handle)).data.uid == me()); }
       // Your crew only. Everyone else sees the small card at profiles/{uid}.
       allow read: if signedIn() && (me() == uid || friends(me(), uid));
       // Suspension is set only by the server (moderation); a suspended account can't edit its profile.
-      allow create: if signedIn() && me() == uid && !('suspended' in request.resource.data) && !('suspendedAt' in request.resource.data);
+      allow create: if signedIn() && me() == uid && !('suspended' in request.resource.data) && !('suspendedAt' in request.resource.data) && handleOk();
       allow update: if signedIn() && me() == uid && resource.data.get('suspended', false) != true
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['suspended', 'suspendedAt']);
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['suspended', 'suspendedAt']) && handleOk();
       allow delete: if signedIn() && me() == uid;
 
       // Phones that turned on notifications (one token per phone). Only the owner and the server touch these.
@@ -197,7 +201,8 @@ service cloud.firestore {
       allow create: if request.resource.data.keys().hasOnly(['msg', 'where', 'build', 'ua', 'at', 'uid', 'screen', 'stack'])
         && request.resource.data.msg is string && request.resource.data.msg.size() <= 600
         && request.resource.data.get('where', '').size() <= 300 && request.resource.data.get('ua', '').size() <= 300
-        && request.resource.data.get('screen', '').size() <= 40 && request.resource.data.get('stack', '').size() <= 1200;
+        && request.resource.data.get('screen', '').size() <= 40 && request.resource.data.get('stack', '').size() <= 1200
+        && request.resource.data.get('build', '').size() <= 40 && request.resource.data.get('uid', '').size() <= 128 && request.resource.data.at is timestamp;
     }
 
     match /friendRequests/{id} {
@@ -209,7 +214,10 @@ service cloud.firestore {
         && request.resource.data.to != me()
         && id == request.resource.data.from + '_' + request.resource.data.to
         && request.resource.data.keys().hasOnly(['from', 'to', 'status', 'createdAt', 'fromName', 'fromHandle', 'fromPhoto', 'toName', 'toHandle', 'toPhoto'])
-        && request.resource.data.status == 'pending';
+        && request.resource.data.status == 'pending'
+        && request.resource.data.get('fromName', '').size() <= 300 && request.resource.data.get('toName', '').size() <= 300
+        && request.resource.data.get('fromHandle', '').size() <= 60 && request.resource.data.get('toHandle', '').size() <= 60
+        && request.resource.data.get('fromPhoto', '').size() <= 4000 && request.resource.data.get('toPhoto', '').size() <= 4000;
       allow update: if signedIn() && (
         // accept a friend request
         (me() == resource.data.to && resource.data.status == 'pending'

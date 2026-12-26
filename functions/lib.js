@@ -219,7 +219,7 @@ function buildRecap({ requests, upcoming, crewUpcoming, items, announced = [], b
 // Account emails
 function verifyEmail({ name, link }){
   return { subject: "Confirm your email for Pit Log",
-    title: `${name ? esc(name) + ", one" : "One"} more step`,
+    title: `${name ? name + ", one" : "One"} more step`,
     intro: "Tap the button to confirm this is your email. Then you're in: log shows, rate the pits, and bring the crew.",
     body: `<p style="margin:0 0 8px;font-size:13px;color:#a2958d">The link works for 3 days. If the button doesn't work, copy this into your browser:<br><span style="word-break:break-all;color:#c9bfb3">${esc(link)}</span></p>`,
     button: { label: "Confirm my email", url: link } };
@@ -227,7 +227,7 @@ function verifyEmail({ name, link }){
 function welcomeEmail({ name, handle }){
   const step = (n, h, t) => `<tr><td style="padding:0 0 12px;vertical-align:top;width:40px"><div style="font-family:Georgia,serif;font-size:26px;line-height:1;color:#e0313a">${n}</div></td><td style="padding:0 0 12px"><div style="font-size:15px;font-weight:bold;color:#ece4d4">${h}</div><div style="font-size:14px;line-height:1.5;color:#c9bfb3">${t}</div></td></tr>`;
   return { subject: `Welcome to the pit${name ? ", " + name : ""}`,
-    title: `Welcome to the pit${name ? ", " + esc(name) : ""}`,
+    title: `Welcome to the pit${name ? ", " + name : ""}`,
     intro: `Your log is ready${handle ? ` and your username is <b style="color:#ece4d4">@${esc(handle)}</b>` : ""}. Here's how to make it yours:`,
     body: `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin:6px 0 4px">` +
       step("01", "Log your first show", "Tap + and type a band. Pit Log finds the show and fills in the venue, date and lineup.") +
