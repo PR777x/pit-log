@@ -219,6 +219,8 @@ require('./run.js')(async (p, shot) => {
   await step('hidden suggestions', async () => { await p.click('#acct'); await p.click('[data-msettings]'); await p.waitForTimeout(400); await p.click('[data-setsec="display"]'); await p.waitForTimeout(400);
     await p.click('[data-textsize="1.2"]'); await p.waitForTimeout(300); assert.strictEqual(await p.evaluate(() => document.documentElement.style.zoom), '1.2', 'text size applies');
     assert.strictEqual(await p.getAttribute('[data-textsize="1.2"]', 'aria-checked'), 'true'); await p.evaluate(() => document.querySelector('.tsrow').scrollIntoView()); await shot('text-size');
+    await p.click('[data-textsize="0.8"]'); await p.waitForTimeout(300); assert.strictEqual(await p.evaluate(() => document.documentElement.style.zoom), '0.8', 'smaller sizes too');
+    { const z = await p.evaluate(() => { const px = q => parseFloat(getComputedStyle(document.querySelector(q)).fontSize); return { nav: px('nav.tabs button span, nav.tabs button'), wide: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 }; }); assert.ok(z.wide, 'no sideways scroll at 80%'); }
     await p.click('[data-textsize="1"]'); await p.waitForTimeout(300);
     assert.ok(await has('[data-likeun="Band 9"]'), 'hidden band listed'); await p.click('[data-likeun="Band 9"]'); await p.waitForTimeout(400);
     assert.ok(!(await p.evaluate(() => window.__STORE['users/me'].likeNo.includes('Band 9'))), 'brought back'); assert.ok(!(await has('[data-likeun="Band 9"]')), 'list updated'); await p.click('[data-setsec=""]').catch(() => {}); });

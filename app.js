@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=177";
-const APP_V = "177"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=178";
+const APP_V = "178"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -576,9 +576,10 @@ const SETTING_DEFAULTS = { ...Object.fromEntries(PRIVACY.map(([k]) => [k, PRIVAT
   pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushPlans: "on", pushChat: "on", pushTickets: "on", pushAfter: "on", pushCancelled: "on", pushMemories: "on", pushPosters: "on" };
 const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) || {}) });
 const MY = () => settingsOf(PROFILE);
-/* Text size (Settings → Display). Pinch-zoom is off for screens, so this is how to make everything bigger. Kept on this
+/* Text size (Settings → Display). Pinch-zoom is off for screens, so this is how to make everything bigger or
+   smaller. --z lets styles.css keep small labels readable and full-height areas full height at any size. Kept on this
    device too, so the app opens at the right size before your profile loads. */
-function applyTextSize(v){ const z = ["1", "1.1", "1.2", "1.3", "1.4"].includes(String(v)) ? String(v) : "1"; document.documentElement.style.zoom = z === "1" ? "" : z;
+function applyTextSize(v){ const z = ["0.8", "0.9", "1", "1.1", "1.2", "1.3", "1.4"].includes(String(v)) ? String(v) : "1", r = document.documentElement.style; r.zoom = z === "1" ? "" : z; z === "1" ? r.removeProperty("--z") : r.setProperty("--z", z);
   try { localStorage.setItem("pitlog.textSize", z); } catch (_) {} }
 try { applyTextSize(localStorage.getItem("pitlog.textSize") || "1"); } catch (_) {}
 // Family sees what's "family" and up; the rest of the crew sees "crew" and up.
@@ -4806,10 +4807,10 @@ document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id
 const selectRow = (key, label, help, opts, val) => `<label class="setrow"><span class="st"><b>${esc(label)}</b>${help ? `<span class="ro">${esc(help)}</span>` : ""}</span>
   <select data-setting="${key}" aria-label="${esc(label)}">${opts.map(([v, l]) => `<option value="${v}" ${val === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
 // Text size: the usual phone pattern, a row of A's from small to big with the percentage, and a live preview.
-const TEXT_SIZES = ["1", "1.1", "1.2", "1.3", "1.4"];
+const TEXT_SIZES = ["0.8", "0.9", "1", "1.1", "1.2", "1.3", "1.4"];
 const textSizeRow = val => { const cur = TEXT_SIZES.includes(String(val)) ? String(val) : "1";
   return `<div class="setrow tsrow"><span class="st"><b>Text size</b><span class="ro">Scales text and buttons across Pit Log. Saved to your account, so it follows you to your other devices.</span></span>
-    <div class="tsseg" role="radiogroup" aria-label="Text size">${TEXT_SIZES.map((v, i) => `<button type="button" role="radio" aria-checked="${v === cur}" data-textsize="${v}" aria-label="${Math.round(v * 100)}%${i === 0 ? ", standard" : ""}"><span class="tsa" style="font-size:${14 + i * 3}px">A</span><span class="tsp">${Math.round(v * 100)}%</span></button>`).join("")}</div>
+    <div class="tsseg" role="radiogroup" aria-label="Text size">${TEXT_SIZES.map((v, i) => `<button type="button" role="radio" aria-checked="${v === cur}" data-textsize="${v}" aria-label="${Math.round(v * 100)}%${v === "1" ? ", standard" : ""}"><span class="tsa" style="font-size:${13 + i * 2}px">A</span><span class="tsp">${Math.round(v * 100)}%</span></button>`).join("")}</div>
     <div class="tsprev ro">Preview: <b class="bone">Polaris</b> w/ Thornhill · Union Transfer · Dec 20</div></div>`; };
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-textsize]"); if (!b) return; saveSetting("textSize", b.dataset.textsize).then(() => rerenderSettingsish()); });
 // Settings live on their own screen: a short menu, and one section at a time.

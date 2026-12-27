@@ -249,9 +249,10 @@ const SETTING_DEFAULTS = { ...Object.fromEntries(PRIVACY.map(([k]) => [k, PRIVAT
   pushRequests: "on", pushTags: "on", pushComments: "on", pushLikes: "off", pushReminders: "on", pushOnsale: "on", pushPlans: "on", pushChat: "on", pushTickets: "on", pushAfter: "on", pushCancelled: "on", pushMemories: "on", pushPosters: "on" };
 const settingsOf = prof => ({ ...SETTING_DEFAULTS, ...((prof && prof.settings) || {}) });
 const MY = () => settingsOf(PROFILE);
-/* Text size (Settings → Display). Pinch-zoom is off for screens, so this is how to make everything bigger. Kept on this
+/* Text size (Settings → Display). Pinch-zoom is off for screens, so this is how to make everything bigger or
+   smaller. --z lets styles.css keep small labels readable and full-height areas full height at any size. Kept on this
    device too, so the app opens at the right size before your profile loads. */
-function applyTextSize(v){ const z = ["1", "1.1", "1.2", "1.3", "1.4"].includes(String(v)) ? String(v) : "1"; document.documentElement.style.zoom = z === "1" ? "" : z;
+function applyTextSize(v){ const z = ["0.8", "0.9", "1", "1.1", "1.2", "1.3", "1.4"].includes(String(v)) ? String(v) : "1", r = document.documentElement.style; r.zoom = z === "1" ? "" : z; z === "1" ? r.removeProperty("--z") : r.setProperty("--z", z);
   try { localStorage.setItem("pitlog.textSize", z); } catch (_) {} }
 try { applyTextSize(localStorage.getItem("pitlog.textSize") || "1"); } catch (_) {}
 // Family sees what's "family" and up; the rest of the crew sees "crew" and up.
