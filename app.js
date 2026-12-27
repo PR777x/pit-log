@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=176";
-const APP_V = "176"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=177";
+const APP_V = "177"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -1512,11 +1512,17 @@ function fullPhoto(u){
   f.ready = new Promise((res, rej) => { im.onload = res; im.onerror = rej; }).then(() => im.decode ? im.decode().catch(() => {}) : 0).then(() => { f.ok = true; }, e => { FULL.delete(u); throw e; }); f.ready.catch(() => {});
   FULL.set(u, f); while (FULL.size > 6) FULL.delete(FULL.keys().next().value); return f;
 }
+// Puts the loaded photo itself on screen (not a second <img> with the same address, which can blink), keeping any zoom.
+let LBTOUCH = false;
+function lbSwap(old, im, keep){
+  const z = keep && ZOOM.get(old); ZOOM.delete(im); if (z) ZOOM.set(im, z); im.style.cssText = keep ? old.style.cssText : ""; im.className = keep && old.classList.contains("zoomed") ? "zoomed" : ""; im.alt = ""; im.dataset.zoom = ""; old.replaceWith(im);
+}
 const isPhoto = e => !!(e && e.it && e.it.type !== "video" && e.it.id);
 function lbFull(){
-  const e = LB && LB.list[LB.i]; if (!isPhoto(e)) return; const u = src(e.it.id), near = () => { if (LB && LB.list[LB.i] === e) for (const x of [LB.list[LB.i + 1], LB.list[LB.i - 1]]) if (isPhoto(x)) fullPhoto(src(x.it.id)); }, f = fullPhoto(u); if (f.ok) return near();
+  const e = LB && LB.list[LB.i]; if (!isPhoto(e)) return; const u = src(e.it.id), near = () => { if (LB && LB.list[LB.i] === e) for (const x of [LB.list[LB.i + 1], LB.list[LB.i - 1]]) if (isPhoto(x)) fullPhoto(src(x.it.id)); }, f = fullPhoto(u); if (f.ok) { const i = $("#lbRoot .lbimg img"); if (i) lbSwap(i, f.im); return near(); }
   const here = () => { const i = $("#lbRoot .lbimg img"); return i && i.dataset.full === u ? i : null; }, slow = setTimeout(() => { const i = here(); if (i) i.parentNode.classList.add("wait"); }, 350);
-  f.ready.then(() => { clearTimeout(slow); const i = here(); if (i) { i.src = u; i.classList.remove("lq"); i.parentNode.classList.remove("wait"); } near(); },
+  const swap = () => { const i = here(); if (!i) return; if (LBTOUCH) return setTimeout(swap, 120); i.parentNode.classList.remove("wait"); lbSwap(i, f.im, true); }; // never under a finger mid-pinch
+  f.ready.then(() => { clearTimeout(slow); swap(); near(); },
     () => { clearTimeout(slow); const i = here(); if (i) { i.parentNode.classList.remove("wait"); toast("Couldn't load the full photo. Check your connection and try again.", 4000); } });
 }
 document.addEventListener("pointerdown", e => { const t = e.target.closest && e.target.closest("[data-lbi]"); if (!t) return; const x = (S.open ? SHEET_LIST : VIEW_LIST)[Number(t.dataset.lbi)]; if (isPhoto(x)) fullPhoto(src(x.it.id)); }, { passive: true });
@@ -1769,6 +1775,7 @@ let ZG = null, ZTAP = { t: 0, x: 0, y: 0 };
 const zMid = t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 }), zDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
 const ZROOTS = ["#lbRoot", "#modalRoot"].map(q => document.querySelector(q)).filter(Boolean);
 const onZoomRoots = (type, fn, opts) => ZROOTS.forEach(r => r.addEventListener(type, fn, opts));
+for (const k of ["touchstart", "touchend", "touchcancel"]) onZoomRoots(k, e => { LBTOUCH = e.touches.length > 0; }, { passive: true });
 onZoomRoots("touchstart", e => {
   const el = e.target.closest && e.target.closest("[data-zoom]"); if (!el) { ZG = null; return; }
   const z = zoomOf(el), r = el.getBoundingClientRect(), c = { x: r.left + r.width / 2 - z.x, y: r.top + r.height / 2 - z.y };
