@@ -154,7 +154,7 @@ require('./run.js')(async (p, shot) => {
     assert.strictEqual(n, '12', 'bands from regular shows (incl. the two nights added from Past shows) plus the two festival bands ticked');
   });
   await step('ticket wallet', async () => {
-    await p.click('#tab-shows'); await p.waitForTimeout(300); await p.click('.ticket.upcoming >> nth=0'); await p.waitForSelector('[data-tixfile]');
+    await p.click('#tab-shows'); await p.waitForTimeout(300); await p.click('.ticket.upcoming >> nth=0'); await p.click('#vj-tix > summary'); await p.waitForSelector('[data-tixfile]');
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     await p.setInputFiles('[data-tixfile]', { name: 'ticket.png', mimeType: 'image/png', buffer: png });
     await p.waitForSelector('[data-tixopen]', { timeout: 8000 }); assert.ok(/Copy 1/.test(await p.textContent('.tixstrip')) && /not your ticket/.test(await p.textContent('#vj-tix')), 'saved copy with the reminder note');
@@ -166,7 +166,7 @@ require('./run.js')(async (p, shot) => {
   });
   await step('venue page', async () => {
     await p.click('#tab-shows'); await p.waitForTimeout(300); await p.click('.ticket >> nth=1'); await p.waitForSelector('[data-venuep]');
-    await p.click('.psub [data-venuep]'); await p.waitForSelector('.venuep'); const txt = await p.textContent('.venuep');
+    await p.click('.svp [data-venuep]'); await p.waitForSelector('.venuep'); const txt = await p.textContent('.venuep');
     assert.ok(/Nights here/.test(txt) && /Directions/.test(txt), txt.slice(0, 200)); await shot('venue-view'); await p.click('[data-venueback]');
   });
   await step('lazy share + year in review', async () => {

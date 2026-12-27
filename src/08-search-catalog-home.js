@@ -266,45 +266,13 @@ $("#navR")?.addEventListener("click", () => { const sc = $("#tabScroll"); sc.scr
   prev.disabled = true;
 })();
 
-/* ---------- Show day mode: everything for tonight on one screen ---------- */
+/* ---------- Show day: the pieces (the screen itself is renderShowDay in 21-show-page.js) ---------- */
 const showsToday = () => S.shows.filter(x => !x.cancelled).filter(x => x.date === todayISO || (x.endDate && x.date <= todayISO && x.endDate >= todayISO)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
 function catalogFor(x){
   const vk = venueKey(x.venue), lk = normBand(lineup(x)[0]);
   return discRows("").find(r => r.d === x.date && (venueKey(r.v) === vk || (r.l || []).some(b => normBand(b) === lk))) || null;
 }
 const SD_LOADED = new Set();
-function renderShowDay(){
-  const list = showsToday(), x = list.find(y => y.id === S.showDayId) || list[0];
-  if (!x) { $("#view").innerHTML = `<div class="crew"><button class="backlink" data-hback>‹ Home</button><div class="empty"><h3>No show today</h3><div>Show day mode opens on the day of a show in your log.</div></div></div>`; return; }
-  S.showDayId = x.id;
-  const cat = catalogFor(x), time = x.time || (cat && cat.h) || "", url = webUrl(x.ticketUrl) || (cat && cat.u) || "";
-  if (!cat && !SD_LOADED.has(x.date)) { SD_LOADED.add(x.date); loadDiscover("").then(() => { if (S.tab === "showday" && catalogFor(x)) renderShowDay(); }); }
-  let when = "";
-  if (time) { const [h, m] = time.split(":").map(Number), start = new Date(); start.setHours(h, m || 0, 0, 0); const mins = Math.round((start - Date.now()) / 60000);
-    when = mins > 0 ? `Starts ${fmtTime(time)} · in ${mins >= 60 ? Math.floor(mins / 60) + "h " : ""}${mins % 60}m` : mins > -240 ? `Started ${fmtTime(time)}. You should be in there 🤘` : `Started ${fmtTime(time)}`; }
-  const crew = togetherWith(x), tags = tagsOf(x).filter(tg => !crew.some(f => f.uid === tg.uid));
-  const today = isFest(x) && x.bandDay ? lineup(x).filter(b => x.bandDay[b] === todayISO) : [];
-  const order = (today.length ? today : lineup(x)).slice().reverse(), br = x.bandRatings || {}, rating = Number(x.rating) || 0, pit = Number(x.pit) || 0;
-  const skulls = (attr, val, n) => `<span class="picker sm" role="group">${[1, 2, 3, 4, 5].map(i => `<button data-${attr}="${n !== undefined ? esc(n) + "|" : ""}${i}" aria-pressed="${val >= i - 0.5}" aria-label="${i} skull${i > 1 ? "s" : ""}">${SKULLV(val, i)}</button>`).join("")}</span>`;
-  const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.venue, x.city].filter(Boolean).join(", "))}`;
-  $("#view").innerHTML = `<div class="showday">
-    ${list.length > 1 ? `<div class="seg" role="group" aria-label="Today's shows">${list.map(y => `<button data-sdpick="${esc(y.id)}" aria-pressed="${y.id === x.id}">${esc(headline(y))}</button>`).join("")}</div>` : ""}
-    <div class="sdhero"><span class="lbl">Tonight</span><h2>${esc(headline(x))}</h2>${support(x).length ? `<div class="sdsup">w/ ${esc(support(x).join(" · "))}</div>` : ""}
-      <div class="ro">${esc([x.venue, x.city].filter(Boolean).join(" · "))}${x.tour ? ` · ${esc(x.tour)}` : ""}</div>
-      ${when ? `<div class="sdwhen">${esc(when)}</div>` : `<div class="ro sdwhen">Start time not listed. Check your ticket.</div>`}${wxLine(x)}</div>
-    <div class="sdbtns">${tixVendorBtn(x, "btn red")}<a class="btn${tixVendorBtn(x) ? "" : " red"}" href="${esc(maps)}" target="_blank" rel="noopener">Directions</a>${hasTickets(x) ? `<button class="btn" data-tixopen="${esc(x.id)}:0">Saved ticket info</button>` : ""}${url && !tixVendorBtn(x) ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Tickets</a>` : ""}<button class="btn" data-sdphotos>Add photos</button><button class="btn" data-sdshare>Share</button></div>
-    <section class="sect"><h3>Your tickets</h3>${ticketStrip(x, { edit: true })}<div class="ro">Private: only you can see this.</div></section>
-    ${crew.length || tags.length ? `<section class="sect"><h3>Your crew tonight</h3><div class="chips">${crew.map(f => `<span class="chip tog">@${esc(f.handle)}</span>`).join("")}${tags.map(tg => `<span class="chip">${esc(personLabel(tg.uid, tg.name))}</span>`).join("")}</div></section>` : ""}
-    <section class="sect"><h3>The lineup</h3><div class="ro">Rate each band when their set ends. It saves right away.</div>
-      <div class="sdlu">${order.map((b, i) => `<div class="sdband"><div><span class="sdpos lbl">${i === order.length - 1 ? "Headliner" : i === 0 ? "Opener" : "&nbsp;"}</span><button class="n bandlink" data-bandp="${esc(b)}">${esc(b)}</button></div>${skulls("sdband", Number(br[b]) || 0, b)}</div>`).join("")}</div></section>
-    ${liveSetlist(x)}
-    <section class="sect"><h3>The night</h3>
-      <div class="sdrate"><span class="lbl">Overall</span>${skulls("sdall", rating)}</div>
-      <div class="sdrate"><span class="lbl">Pit</span><span class="picker sm meter" role="group">${[1, 2, 3, 4, 5].map(i => `<button data-sdpit="${i}" aria-pressed="${pit >= i - 0.5}" aria-label="Pit ${i}"><i style="background:${pit >= i ? "var(--blood)" : pit >= i - 0.5 ? "linear-gradient(90deg,var(--blood) 50%,var(--slab) 50%)" : "var(--slab)"}"></i></button>`).join("")}</span></div>
-      <label class="field"><span class="lbl">Moment to remember</span><input id="sdHigh" value="${esc(x.highlight || "")}" placeholder="Ex: Wall of death during the last song"></label>
-      <button class="btn ghost" data-open="${esc(x.id)}">Open the full show</button></section>
-  </div>`;
-}
 async function sdSave(patch, quiet){
   const x = S.shows.find(y => y.id === S.showDayId); if (!x) return;
   if (Object.entries(patch).every(([k, v]) => JSON.stringify(x[k]) === JSON.stringify(v))) return;
@@ -324,7 +292,7 @@ function showDayClick(t){
   if (t.dataset.sdslundo !== undefined) { sdSong("", Number(t.dataset.sdslundo)); return true; }
   if (t.dataset.sdall) { const nv = stepRating(Number(x.rating) || 0, Number(t.dataset.sdall)); sdSave({ rating: nv, ...(nv ? { ratedAt: Date.now() } : {}) }); return true; }
   if (t.dataset.sdpit) { sdSave({ pit: stepRating(Number(x.pit) || 0, Number(t.dataset.sdpit)) }); return true; }
-  if (t.hasAttribute("data-sdphotos")) { openSheet(x.id); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); return true; }
+  if (t.hasAttribute("data-sdphotos")) { openSheet(x.id); svAdd(); return true; }
   if (t.hasAttribute("data-sdshare")) { shareShow(x); return true; }
   return false;
 }
@@ -435,12 +403,12 @@ function liveSetlist(x){
   if (r === undefined) { RECENT.data.set(k, null); callAccount("recentSetlists", { band }).then(j => RECENT.data.set(k, j.recent || false)).catch(() => RECENT.data.set(k, false)).finally(() => { if (S.tab === "showday") renderShowDay(); }); }
   const cand = r && r.last ? [...new Set([...(r.last.songs || []), ...((r.top || []).map(t => t[0]))])] : [];
   const rest = cand.filter(t => !have.has(t.toLowerCase()));
-  return `<section class="sect livesl"><h3>Setlist as it happens</h3>
+  return `<div class="livesl">
     ${lu.length > 1 ? `<div class="seg" role="group" aria-label="Band">${lu.slice().reverse().map(b => `<button data-sdslband="${esc(b)}" aria-pressed="${b === band}">${esc(b)}</button>`).join("")}</div>` : ""}
     <div class="ro">Tap each song when ${esc(band)} plays it. ${played.length ? `${played.length} so far.` : ""}</div>
     ${played.length ? `<ol class="slplayed">${played.map((t, i) => `<li><span>${esc(t)}</span><button class="tixdel" data-sdslundo="${i}" aria-label="Remove ${esc(t)}">×</button></li>`).join("")}</ol>` : ""}
     <div class="slcand">${r === null || r === undefined ? `<span class="ro">Loading their recent songs…</span>` : rest.map(t => `<button class="chip" data-sdsong="${esc(t)}">${esc(t)}</button>`).join("") || `<span class="ro">${cand.length ? "Every suggested song is in." : "No recent setlists to suggest from."}</span>`}</div>
-    <form class="bkadd sdslform" autocomplete="off"><input id="sdslIn" placeholder="Another song" maxlength="120" aria-label="Add a song"><button class="btn">Add</button></form></section>`;
+    <form class="bkadd sdslform" autocomplete="off"><input id="sdslIn" placeholder="Another song" maxlength="120" aria-label="Add a song"><button class="btn">Add</button></form></div>`;
 }
 function sdSong(title, undoIndex){
   const x = S.shows.find(y => y.id === S.showDayId); if (!x) return;

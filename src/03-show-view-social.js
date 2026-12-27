@@ -1,4 +1,4 @@
-/* ---------- Show view (read-only; Edit button for your own) ---------- */
+/* ---------- Show page helpers (the page itself is in 21-show-page.js) ---------- */
 const daysBetweenIso = (a, b) => Math.round((parse(b).dt - parse(a).dt) / 864e5);
 const spotifyUrl = b => SPOT.get(normBand(b)) || `https://open.spotify.com/search/${encodeURIComponent(b)}`;
 // Real artist pages: the server looks each band up (MusicBrainz → Spotify link) and caches it.
@@ -16,71 +16,6 @@ const webUrl = u => { try { const x = new URL(String(u || "").trim()); return /^
 const dateRange = d => { const a = parse(d.date), fmt = x => new Date(x.dt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
   if (!d.endDate || d.endDate <= d.date) return d.date ? fmt(a) : ""; const b = parse(d.endDate);
   return `${new Date(a.dt).toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${fmt(b)}`; };
-function renderShowView(fresh){
-  const d = draft, ro = !S.canWrite || !!S.openFriend, up = isUpcoming(d), owner = S.openFriend || (ME && ME.uid);
-  const scroll = $("#sheetRoot .sheet")?.scrollTop || 0;
-  SHEET_LIST = [];
-  if (d.poster) SHEET_LIST.push({ it: { id: pid(d.poster), url: pid(d.poster), path: d.poster.path, type: "image", bands: [] }, show: d, kind: "poster" });
-  const media = gallery("photos", "Show photos") + gallery("merch", "Merch haul") + (ro ? "" : crewGallery(d));
-  const r = Number(d.rating) || 0, pv = Number(d.pit) || 0, br = d.bandRatings || {}, lu = lineup(d), songs = d.songs || {};
-  const skulls = v => `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(v, i)).join("")}</span>`;
-  const bars = v => `<span class="vbars">${[1,2,3,4,5].map(i => `<i class="${v >= i ? "on" : v >= i - 0.5 ? "half" : ""}"></i>`).join("")}</span>`;
-  const tg = tagsOf(d), tgNames = new Set(tg.map(t => String(t.name).trim().toLowerCase()));
-  const people = [...crew(d).filter(n => !tgNames.has(n.trim().toLowerCase())).map(n => ({ n })), ...tg.filter(t => !tagDeclined(d, t.uid, owner)).map(t => ({ n: personLabel(t.uid, t.name), wait: owner === ME.uid && !tagConfirmedBy(d, t.uid) }))];
-  const money = [perTicket(d) != null ? `${money2(perTicket(d))} a ticket${Number(d.ticketQty) > 1 ? ` (${d.ticketQty} tickets, ${money2(Number(d.ticketTotal))})` : ""}` : "", Number(d.merchSpend) ? `${money2(Number(d.merchSpend))} on merch` : "", Number(d.miles) ? `${Math.round(dist(Number(d.miles)))} ${distLbl()} round trip` : ""].filter(Boolean);
-  const pending = !ro && familyPending(d);
-  const allSongs = Object.values(songs).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
-  const fw = isFest(d), wset = new Set((d.watched || []).map(normBand));
-  // Jump links for long show pages: only the sections this show has.
-  const jl = [["bill", "Bill"], allSongs && ["setlist", "Setlist"], media && ["media", "Photos"], people.length && ["crew", up ? "Going" : "Crew"], up && !ro && d.id !== "__new" && ["tix", "Tickets"], d.id !== "__new" && ["cmts", "Comments"]].filter(Boolean);
-  const vjump = jl.length > 2 ? `<nav class="vjump" aria-label="Jump to">${jl.map(([k, l]) => `<button type="button" data-vjump="${k}">${l}</button>`).join("")}</nav>` : "";
-  $("#sheetRoot").innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Show details"><div class="panel sview">
-    <div class="ptop"><button class="backlink" data-close>‹ Back</button>
-      <span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend]?.name || "Friend") + "'s show")}</span>` : ""}${S.openFriend && ME && S.openFriend !== ME.uid ? friendShowMenu(d) : `<button class="btn" data-share aria-label="Share this show">Share</button>`}${ro ? "" : `<button class="btn red" data-editmode>Edit</button>`}</span></div>
-    ${pending ? `<div class="fampend">Added from @${esc(FR[d.addedBy]?.handle || "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(d.id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(d.id)}">Not mine, remove it</button></span></div>` : ""}
-    <div class="vhero${d.poster ? " hasposter" : ""}">
-      ${d.poster ? `<button class="vposter" data-lbi="0" aria-label="View poster"><img src="${src(pid(d.poster))}" alt="Tour poster"></button>` : ""}
-      <div class="vhead">
-        <div class="ptitle">${esc(headline(d) || "Show")}</div>
-        ${support(d).length ? `<div class="vsup">w/ ${esc(support(d).join(" · "))}</div>` : ""}
-        <div class="psub">${esc(dateRange(d))}</div>
-        <div class="psub">${d.venue && d.id !== "__new" ? `<button class="bandlink vlink" data-venuep="${esc(d.venue)}" data-vcity="${esc(d.city || "")}">${esc(d.venue)}</button>${d.city ? ` · ${esc(d.city)}` : ""}` : esc([d.venue, d.city].filter(Boolean).join(" · ") || "Venue unknown")}</div>
-        ${d.tour ? `<div class="vtour">${esc(d.tour)}</div>` : ""}
-        <div class="tagrow">${d.cancelled ? `<span class="chip off">${offWord(d.cancelled)}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
-      </div>
-    </div>
-    ${offBox(d, ro)}${ro ? extraBox(d, owner) : ""}
-    ${ro || d.id === "__new" || d.cancelled ? "" : showNudges(d) + sameDayNote(d) + (up ? "" : dupOffer(d))}
-    ${!up && (r || pv || d.highlight) ? `<div class="sect vnight">
-      <div class="vstat">${r ? `<div><span class="lbl">The show</span>${skulls(r)} <b>${fmtRating(r)}</b></div>` : ""}${pv ? `<div><span class="lbl">The pit</span>${bars(pv)} <b>${fmtRating(pv)}</b></div>` : ""}</div>
-      ${d.highlight ? `<blockquote class="vquote">${esc(d.highlight)}</blockquote>` : ""}
-    </div>` : ""}
-    ${vjump}${festBox(d, ro, up)}<div class="sect" id="vj-bill"><h3>${fw ? (up ? "The lineup" : ro ? "Who they saw" : "Who you saw") : "The bill"}${fw && !up ? ` <span class="lbl">${counted(d).length} of ${lu.length}</span>` : ""}</h3>${fw && !up && !ro && d.id !== "__new" ? `<div class="tagrow fwtools"><button type="button" class="linkbtn" data-fwall="1">I saw them all</button>${(d.watched || []).length ? `<button type="button" class="linkbtn" data-fwall="0">Clear</button>` : ""}</div>` : ""}<div class="vbands">${festDays(d, fw && ro && !up ? counted(d) : lu, ro).map(([day, list]) => `${day ? `<div class="fday lbl">${esc(day)}</div>` : ""}${list.map(b => `<div class="vband${fw && !up && !wset.has(normBand(b)) ? " fwoff" : ""}">${fw && !up && !ro && d.id !== "__new" ? `<button type="button" class="psel${wset.has(normBand(b)) ? " on" : ""}" data-fwatch="${esc(b)}" role="checkbox" aria-checked="${wset.has(normBand(b))}" aria-label="I saw ${esc(b)}">${wset.has(normBand(b)) ? "✓" : ""}</button>` : ""}<span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}<span class="bchev" aria-hidden="true">›</span></button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}${fw && !ro && d.endDate && d.endDate > d.date && d.id !== "__new" ? festDaySel(d, b) : ""}${!up && !ro && d.date && (!fw || wset.has(normBand(b))) ? (p => p ? `<span class="seenb">Last saw them ${esc(fmtDate(p))}</span>` : `<span class="seenb first">First time seeing them</span>`)(prevSighting(b, d)) : ""}</span>
-      <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify" title="Listen on Spotify"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg></a></span></div>`).join("")}`).join("")}</div>
-      ${up && d.date && d.id !== "__new" && !d.cancelled ? wxLine(d) : ""}
-      ${up && d.date && !d.cancelled ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}${webUrl(d.ticketUrl) ? `<a class="btn" href="${esc(webUrl(d.ticketUrl))}" target="_blank" rel="noopener">Tickets and info ↗</a>` : ""}</div>${!ro && d.id !== "__new" ? `<button type="button" class="linkbtn" data-offmark style="margin-top:8px">Show cancelled?</button>` : ""}` : ""}
-    </div>
-    ${d.cancelled ? "" : chatSection(d, ro)}
-    ${allSongs ? `<div class="sect" id="vj-setlist"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} song${allSongs === 1 ? "" : "s"} from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(webUrl(d.setlistUrl))}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
-      : d.setlist ? `<div class="sect"><h3>Setlist notes</h3><div class="vtext">${esc(d.setlist)}</div></div>` : ""}
-    ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
-    ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
-    ${people.length ? `<div class="sect" id="vj-crew"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div></div>` : ""}
-    ${!ro && d.id !== "__new" && ME ? `<div class="sect" id="vj-tix"><h3>Your tickets</h3>${ticketStrip(d, { edit: true })}<div class="ro">Private: only you can see this, not your crew. Note where you bought them${up ? " and save a copy for reference, so you know where to find them on show day" : ""}.</div>${extraBox(d, owner)}</div>` : ""}
-    ${!up && d.id !== "__new" ? `<div id="rcmp"></div>` : ""}
-    ${money.length ? `<div class="sect"><h3>The damage</h3><div class="ro vmoney">${money.map(esc).join(" · ")}</div></div>` : ""}
-    ${!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
-    ${!d.poster && !ro ? `<div class="sect"><h3>Tour poster</h3><label class="btn">Upload poster<input class="vh" type="file" data-upkind="poster" accept="image/*,.heic,.heif" aria-label="Upload poster"></label></div>` : ""}
-    ${media ? `<div id="vj-media">${media}</div>` : ""}
-    <div class="sect" id="vj-cmts"><h3>Comments</h3>${d.id !== "__new" ? `<div class="socrow" data-soc="${esc(owner + "__" + d.id)}">${hornsBtn(owner + "__" + d.id, SOC.get(owner + "__" + d.id))}<span class="likers ro"></span></div>` : ""}<div id="cmts"><div class="ro">Loading…</div></div>
-      <div class="cform"><input id="cin" maxlength="500" placeholder="${owner === (ME && ME.uid) ? "Add a note for your crew…" : "Say something…"}" aria-label="Write a comment"><button class="btn red" data-cpost>Post</button></div></div>
-  </div></div>`;
-  const sh = $("#sheetRoot .sheet"); if (sh && !fresh) sh.scrollTop = scroll;
-  loadComments(); resolveSpotify(lu);
-  if (!up && d.id !== "__new") fillRatingCompare(d, owner);
-  if (!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) && d.id !== "__new") posterCandidates(d).then(list => { const box = $("#poOffer"); if (!box || !list.length || draft !== d) return;
-    box.innerHTML = `<button class="pobanner" data-poopen><img src="${esc(src(list[0].url))}" alt=""><span><b>Tour poster available</b><br><span class="ro">From @${esc(list[0].who.handle || "someone")}${list.length > 1 ? ` +${list.length - 1} more` : ""}. Tap to preview.</span></span></button>`; });
-}
 /* ---------- 🤘 likes + comments (show view and Crew feed) ----------
    Likes: showLikes/{owner__showId}/u/{uid}. Comments: showComments/{owner__showId}/c. Cached per show here. */
 const SOC = new Map();
@@ -107,7 +42,7 @@ async function toggleLike(key){
 function commentHTML(key, c, mine){
   const owner = key.split("__")[0];
   const list = c.comments.filter(x => !BLK.mine.has(x.uid));
-  return list.length ? list.map(x => `<div class="cmt"><b>${esc(personLabel(x.uid, "@" + (x.handle || x.name || "someone")))}</b> ${esc(x.text)}${x.uid === ME.uid || owner === ME.uid ? ` <button class="linkbtn" data-cdel2="${esc(key)}|${esc(x.id)}" aria-label="Delete comment">×</button>` : ""}${x.uid !== ME.uid ? ` <button class="linkbtn crep" data-crep="${esc(key)}|${esc(x.id)}" aria-label="Report this comment">Report</button>` : ""}</div>`).join("")
+  return list.length ? list.map(x => `<div class="cmt"><b>${esc(personLabel(x.uid, "@" + (x.handle || x.name || "someone")))}</b> ${esc(x.text)}<span class="cmenu"><button type="button" class="cmore" data-cmore aria-haspopup="true" aria-expanded="false" aria-label="Comment options">•••</button><span class="cmpop" hidden>${x.uid === ME.uid || owner === ME.uid ? `<button type="button" data-cdel2="${esc(key)}|${esc(x.id)}">Delete</button>` : ""}${x.uid !== ME.uid ? `<button type="button" data-crep="${esc(key)}|${esc(x.id)}">Report</button>` : ""}</span></span></div>`).join("")
     : `<div class="ro">No comments yet. Start the conversation.</div>`;
 }
 // Redraw every like button / comment count / open thread for this show that's on screen.
@@ -119,7 +54,7 @@ function paintSocial(key){
     const nm = row.querySelector(".likers"); if (nm) nm.textContent = c.likes.length ? "🤘 " + likeNames(c) : "";
   });
   document.querySelectorAll(`[data-thread="${CSS.escape(key)}"] .cmlist`).forEach(el => { el.innerHTML = commentHTML(key, c); });
-  if (draft && cKey && $("#cmts") && cKey() === key) $("#cmts").innerHTML = commentHTML(key, c);
+  if (draft && cKey && $("#cmts") && cKey() === key) { $("#cmts").innerHTML = c.comments.length ? commentHTML(key, c) : ""; svQuiet(c); }
 }
 async function postComment2(key, inp){
   const text = (inp && inp.value || "").trim(); if (!text) return;
@@ -138,7 +73,7 @@ async function loadComments(){
   const key = cKey(), c = await loadSocial(key, true);
   if (!$("#cmts") || cKey() !== key) return;
   if (c.err) { $("#cmts").innerHTML = `<div class="ro">Comments are only for you and your crew.</div>`; return; }
-  $("#cmts").innerHTML = commentHTML(key, c); paintSocial(key);
+  paintSocial(key);
 }
 const postComment = () => postComment2(cKey(), $("#cin"));
 const deleteComment = id => deleteComment2(cKey(), id);

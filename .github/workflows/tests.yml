@@ -49,6 +49,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/links.js
+      - name: Show page before, on the day and after
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: node tests/browser/showpage.js
       - name: Crew Family test
         env:
           OUT: ${{ runner.temp }}/shots

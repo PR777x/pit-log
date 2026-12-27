@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=171";
-const APP_V = "171"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=172";
+const APP_V = "172"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -858,7 +858,7 @@ async function canvasImg(url){
 // Share images and Year in review load the first time someone uses them.
 function shareShow(d){ if (S.openFriend && ME && S.openFriend !== ME.uid) return; return lazy("share").then(m => m.shareShowNow(d)).catch(lazyFail); }
 function openWrapped(y){ return lazy("share").then(m => m.openWrappedNow(y)).catch(lazyFail); }
-/* ---------- Show view (read-only; Edit button for your own) ---------- */
+/* ---------- Show page helpers (the page itself is in 21-show-page.js) ---------- */
 const daysBetweenIso = (a, b) => Math.round((parse(b).dt - parse(a).dt) / 864e5);
 const spotifyUrl = b => SPOT.get(normBand(b)) || `https://open.spotify.com/search/${encodeURIComponent(b)}`;
 // Real artist pages: the server looks each band up (MusicBrainz → Spotify link) and caches it.
@@ -876,71 +876,6 @@ const webUrl = u => { try { const x = new URL(String(u || "").trim()); return /^
 const dateRange = d => { const a = parse(d.date), fmt = x => new Date(x.dt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
   if (!d.endDate || d.endDate <= d.date) return d.date ? fmt(a) : ""; const b = parse(d.endDate);
   return `${new Date(a.dt).toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${fmt(b)}`; };
-function renderShowView(fresh){
-  const d = draft, ro = !S.canWrite || !!S.openFriend, up = isUpcoming(d), owner = S.openFriend || (ME && ME.uid);
-  const scroll = $("#sheetRoot .sheet")?.scrollTop || 0;
-  SHEET_LIST = [];
-  if (d.poster) SHEET_LIST.push({ it: { id: pid(d.poster), url: pid(d.poster), path: d.poster.path, type: "image", bands: [] }, show: d, kind: "poster" });
-  const media = gallery("photos", "Show photos") + gallery("merch", "Merch haul") + (ro ? "" : crewGallery(d));
-  const r = Number(d.rating) || 0, pv = Number(d.pit) || 0, br = d.bandRatings || {}, lu = lineup(d), songs = d.songs || {};
-  const skulls = v => `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(v, i)).join("")}</span>`;
-  const bars = v => `<span class="vbars">${[1,2,3,4,5].map(i => `<i class="${v >= i ? "on" : v >= i - 0.5 ? "half" : ""}"></i>`).join("")}</span>`;
-  const tg = tagsOf(d), tgNames = new Set(tg.map(t => String(t.name).trim().toLowerCase()));
-  const people = [...crew(d).filter(n => !tgNames.has(n.trim().toLowerCase())).map(n => ({ n })), ...tg.filter(t => !tagDeclined(d, t.uid, owner)).map(t => ({ n: personLabel(t.uid, t.name), wait: owner === ME.uid && !tagConfirmedBy(d, t.uid) }))];
-  const money = [perTicket(d) != null ? `${money2(perTicket(d))} a ticket${Number(d.ticketQty) > 1 ? ` (${d.ticketQty} tickets, ${money2(Number(d.ticketTotal))})` : ""}` : "", Number(d.merchSpend) ? `${money2(Number(d.merchSpend))} on merch` : "", Number(d.miles) ? `${Math.round(dist(Number(d.miles)))} ${distLbl()} round trip` : ""].filter(Boolean);
-  const pending = !ro && familyPending(d);
-  const allSongs = Object.values(songs).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
-  const fw = isFest(d), wset = new Set((d.watched || []).map(normBand));
-  // Jump links for long show pages: only the sections this show has.
-  const jl = [["bill", "Bill"], allSongs && ["setlist", "Setlist"], media && ["media", "Photos"], people.length && ["crew", up ? "Going" : "Crew"], up && !ro && d.id !== "__new" && ["tix", "Tickets"], d.id !== "__new" && ["cmts", "Comments"]].filter(Boolean);
-  const vjump = jl.length > 2 ? `<nav class="vjump" aria-label="Jump to">${jl.map(([k, l]) => `<button type="button" data-vjump="${k}">${l}</button>`).join("")}</nav>` : "";
-  $("#sheetRoot").innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Show details"><div class="panel sview">
-    <div class="ptop"><button class="backlink" data-close>‹ Back</button>
-      <span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend]?.name || "Friend") + "'s show")}</span>` : ""}${S.openFriend && ME && S.openFriend !== ME.uid ? friendShowMenu(d) : `<button class="btn" data-share aria-label="Share this show">Share</button>`}${ro ? "" : `<button class="btn red" data-editmode>Edit</button>`}</span></div>
-    ${pending ? `<div class="fampend">Added from @${esc(FR[d.addedBy]?.handle || "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(d.id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(d.id)}">Not mine, remove it</button></span></div>` : ""}
-    <div class="vhero${d.poster ? " hasposter" : ""}">
-      ${d.poster ? `<button class="vposter" data-lbi="0" aria-label="View poster"><img src="${src(pid(d.poster))}" alt="Tour poster"></button>` : ""}
-      <div class="vhead">
-        <div class="ptitle">${esc(headline(d) || "Show")}</div>
-        ${support(d).length ? `<div class="vsup">w/ ${esc(support(d).join(" · "))}</div>` : ""}
-        <div class="psub">${esc(dateRange(d))}</div>
-        <div class="psub">${d.venue && d.id !== "__new" ? `<button class="bandlink vlink" data-venuep="${esc(d.venue)}" data-vcity="${esc(d.city || "")}">${esc(d.venue)}</button>${d.city ? ` · ${esc(d.city)}` : ""}` : esc([d.venue, d.city].filter(Boolean).join(" · ") || "Venue unknown")}</div>
-        ${d.tour ? `<div class="vtour">${esc(d.tour)}</div>` : ""}
-        <div class="tagrow">${d.cancelled ? `<span class="chip off">${offWord(d.cancelled)}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot ? `<span class="chip">${esc(d.spot)}</span>` : ""}</div>
-      </div>
-    </div>
-    ${offBox(d, ro)}${ro ? extraBox(d, owner) : ""}
-    ${ro || d.id === "__new" || d.cancelled ? "" : showNudges(d) + sameDayNote(d) + (up ? "" : dupOffer(d))}
-    ${!up && (r || pv || d.highlight) ? `<div class="sect vnight">
-      <div class="vstat">${r ? `<div><span class="lbl">The show</span>${skulls(r)} <b>${fmtRating(r)}</b></div>` : ""}${pv ? `<div><span class="lbl">The pit</span>${bars(pv)} <b>${fmtRating(pv)}</b></div>` : ""}</div>
-      ${d.highlight ? `<blockquote class="vquote">${esc(d.highlight)}</blockquote>` : ""}
-    </div>` : ""}
-    ${vjump}${festBox(d, ro, up)}<div class="sect" id="vj-bill"><h3>${fw ? (up ? "The lineup" : ro ? "Who they saw" : "Who you saw") : "The bill"}${fw && !up ? ` <span class="lbl">${counted(d).length} of ${lu.length}</span>` : ""}</h3>${fw && !up && !ro && d.id !== "__new" ? `<div class="tagrow fwtools"><button type="button" class="linkbtn" data-fwall="1">I saw them all</button>${(d.watched || []).length ? `<button type="button" class="linkbtn" data-fwall="0">Clear</button>` : ""}</div>` : ""}<div class="vbands">${festDays(d, fw && ro && !up ? counted(d) : lu, ro).map(([day, list]) => `${day ? `<div class="fday lbl">${esc(day)}</div>` : ""}${list.map(b => `<div class="vband${fw && !up && !wset.has(normBand(b)) ? " fwoff" : ""}">${fw && !up && !ro && d.id !== "__new" ? `<button type="button" class="psel${wset.has(normBand(b)) ? " on" : ""}" data-fwatch="${esc(b)}" role="checkbox" aria-checked="${wset.has(normBand(b))}" aria-label="I saw ${esc(b)}">${wset.has(normBand(b)) ? "✓" : ""}</button>` : ""}<span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}<span class="bchev" aria-hidden="true">›</span></button>${d.best === b ? `<span class="bestn">★ Best of the night</span>` : ""}${fw && !ro && d.endDate && d.endDate > d.date && d.id !== "__new" ? festDaySel(d, b) : ""}${!up && !ro && d.date && (!fw || wset.has(normBand(b))) ? (p => p ? `<span class="seenb">Last saw them ${esc(fmtDate(p))}</span>` : `<span class="seenb first">First time seeing them</span>`)(prevSighting(b, d)) : ""}</span>
-      <span class="tagrow vright">${Number(br[b]) ? skulls(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify" title="Listen on Spotify"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg></a></span></div>`).join("")}`).join("")}</div>
-      ${up && d.date && d.id !== "__new" && !d.cancelled ? wxLine(d) : ""}
-      ${up && d.date && !d.cancelled ? `<div class="tagrow" style="margin-top:10px"><a class="btn" href="${esc(googleCalUrl(d))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-ics1>Apple / other (.ics)</button>${!ro && d.id !== "__new" && friendList().length ? `<button class="btn red" data-whoshow>Who's in?</button>` : ""}${webUrl(d.ticketUrl) ? `<a class="btn" href="${esc(webUrl(d.ticketUrl))}" target="_blank" rel="noopener">Tickets and info ↗</a>` : ""}</div>${!ro && d.id !== "__new" ? `<button type="button" class="linkbtn" data-offmark style="margin-top:8px">Show cancelled?</button>` : ""}` : ""}
-    </div>
-    ${d.cancelled ? "" : chatSection(d, ro)}
-    ${allSongs ? `<div class="sect" id="vj-setlist"><details class="spoil slwrap" data-slopen="${esc(d.id)}" ${SL_OPEN.has(d.id) ? "open" : ""}><summary><span class="fst"><h3>Setlist</h3><span class="ro">${allSongs} song${allSongs === 1 ? "" : "s"} from ${Object.keys(songs).length} band${Object.keys(songs).length > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(webUrl(d.setlistUrl))}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}</details></div>`
-      : d.setlist ? `<div class="sect"><h3>Setlist notes</h3><div class="vtext">${esc(d.setlist)}</div></div>` : ""}
-    ${!ro && !up && d.date && !allSongs ? (FEAT.setlist ? `<div class="sect"><button class="btn" data-getsetlist>Get the setlist from setlist.fm</button><div class="ro" id="slmsg"></div></div>` : `<div class="sect">${SOON_SETLIST}</div>`) : ""}
-    ${d.notes ? `<div class="sect"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></div>` : ""}
-    ${people.length ? `<div class="sect" id="vj-crew"><h3>${up ? "Going with" : "Went with"}</h3><div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div></div>` : ""}
-    ${!ro && d.id !== "__new" && ME ? `<div class="sect" id="vj-tix"><h3>Your tickets</h3>${ticketStrip(d, { edit: true })}<div class="ro">Private: only you can see this, not your crew. Note where you bought them${up ? " and save a copy for reference, so you know where to find them on show day" : ""}.</div>${extraBox(d, owner)}</div>` : ""}
-    ${!up && d.id !== "__new" ? `<div id="rcmp"></div>` : ""}
-    ${money.length ? `<div class="sect"><h3>The damage</h3><div class="ro vmoney">${money.map(esc).join(" · ")}</div></div>` : ""}
-    ${!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
-    ${!d.poster && !ro ? `<div class="sect"><h3>Tour poster</h3><label class="btn">Upload poster<input class="vh" type="file" data-upkind="poster" accept="image/*,.heic,.heif" aria-label="Upload poster"></label></div>` : ""}
-    ${media ? `<div id="vj-media">${media}</div>` : ""}
-    <div class="sect" id="vj-cmts"><h3>Comments</h3>${d.id !== "__new" ? `<div class="socrow" data-soc="${esc(owner + "__" + d.id)}">${hornsBtn(owner + "__" + d.id, SOC.get(owner + "__" + d.id))}<span class="likers ro"></span></div>` : ""}<div id="cmts"><div class="ro">Loading…</div></div>
-      <div class="cform"><input id="cin" maxlength="500" placeholder="${owner === (ME && ME.uid) ? "Add a note for your crew…" : "Say something…"}" aria-label="Write a comment"><button class="btn red" data-cpost>Post</button></div></div>
-  </div></div>`;
-  const sh = $("#sheetRoot .sheet"); if (sh && !fresh) sh.scrollTop = scroll;
-  loadComments(); resolveSpotify(lu);
-  if (!up && d.id !== "__new") fillRatingCompare(d, owner);
-  if (!d.poster && !ro && (!d.posterSkip || posterOffersOf(d).length) && d.id !== "__new") posterCandidates(d).then(list => { const box = $("#poOffer"); if (!box || !list.length || draft !== d) return;
-    box.innerHTML = `<button class="pobanner" data-poopen><img src="${esc(src(list[0].url))}" alt=""><span><b>Tour poster available</b><br><span class="ro">From @${esc(list[0].who.handle || "someone")}${list.length > 1 ? ` +${list.length - 1} more` : ""}. Tap to preview.</span></span></button>`; });
-}
 /* ---------- 🤘 likes + comments (show view and Crew feed) ----------
    Likes: showLikes/{owner__showId}/u/{uid}. Comments: showComments/{owner__showId}/c. Cached per show here. */
 const SOC = new Map();
@@ -967,7 +902,7 @@ async function toggleLike(key){
 function commentHTML(key, c, mine){
   const owner = key.split("__")[0];
   const list = c.comments.filter(x => !BLK.mine.has(x.uid));
-  return list.length ? list.map(x => `<div class="cmt"><b>${esc(personLabel(x.uid, "@" + (x.handle || x.name || "someone")))}</b> ${esc(x.text)}${x.uid === ME.uid || owner === ME.uid ? ` <button class="linkbtn" data-cdel2="${esc(key)}|${esc(x.id)}" aria-label="Delete comment">×</button>` : ""}${x.uid !== ME.uid ? ` <button class="linkbtn crep" data-crep="${esc(key)}|${esc(x.id)}" aria-label="Report this comment">Report</button>` : ""}</div>`).join("")
+  return list.length ? list.map(x => `<div class="cmt"><b>${esc(personLabel(x.uid, "@" + (x.handle || x.name || "someone")))}</b> ${esc(x.text)}<span class="cmenu"><button type="button" class="cmore" data-cmore aria-haspopup="true" aria-expanded="false" aria-label="Comment options">•••</button><span class="cmpop" hidden>${x.uid === ME.uid || owner === ME.uid ? `<button type="button" data-cdel2="${esc(key)}|${esc(x.id)}">Delete</button>` : ""}${x.uid !== ME.uid ? `<button type="button" data-crep="${esc(key)}|${esc(x.id)}">Report</button>` : ""}</span></span></div>`).join("")
     : `<div class="ro">No comments yet. Start the conversation.</div>`;
 }
 // Redraw every like button / comment count / open thread for this show that's on screen.
@@ -979,7 +914,7 @@ function paintSocial(key){
     const nm = row.querySelector(".likers"); if (nm) nm.textContent = c.likes.length ? "🤘 " + likeNames(c) : "";
   });
   document.querySelectorAll(`[data-thread="${CSS.escape(key)}"] .cmlist`).forEach(el => { el.innerHTML = commentHTML(key, c); });
-  if (draft && cKey && $("#cmts") && cKey() === key) $("#cmts").innerHTML = commentHTML(key, c);
+  if (draft && cKey && $("#cmts") && cKey() === key) { $("#cmts").innerHTML = c.comments.length ? commentHTML(key, c) : ""; svQuiet(c); }
 }
 async function postComment2(key, inp){
   const text = (inp && inp.value || "").trim(); if (!text) return;
@@ -998,7 +933,7 @@ async function loadComments(){
   const key = cKey(), c = await loadSocial(key, true);
   if (!$("#cmts") || cKey() !== key) return;
   if (c.err) { $("#cmts").innerHTML = `<div class="ro">Comments are only for you and your crew.</div>`; return; }
-  $("#cmts").innerHTML = commentHTML(key, c); paintSocial(key);
+  paintSocial(key);
 }
 const postComment = () => postComment2(cKey(), $("#cin"));
 const deleteComment = id => deleteComment2(cKey(), id);
@@ -1179,45 +1114,10 @@ function openSheet(id){
 function closeSheet(){ S.open = null; S.openFriend = null; draft = null; $("#sheetRoot").innerHTML = ""; document.body.style.overflow = ""; renderTab(); }
 
 // Photos/videos your crew tagged you in and you accepted, shown on your own copy of the show.
-function crewGallery(d){
-  const list = crewMediaFor(d); if (!list.length) return "";
-  const base = SHEET_LIST.length; SHEET_LIST.push(...list);
-  return `<div class="sect"><h3>Crew photos of you <span class="lbl">${list.length}</span></h3><div class="gal">${list.map((e, i) => tile(e.it, { i: base + i, tag: FR[e.owner] ? "@" + FR[e.owner].handle : "" })).join("")}</div></div>`;
-}
-// Gentle prompts on your own shows: share it when it's close (or just happened), rate it for a week after.
+// A gentle prompt on your own shows when they're close: let your crew know.
 function showNudges(d){
-  if (!d.date) return "";
-  const days = Math.round((parse(d.date).dt - parse(todayISO).dt) / 864e5), r = Number(d.rating) || 0, out = [];
-  if (days < 0 && days >= -7 && !r) out.push(`<div class="nudge"><span><b>How was it?</b> Rate the night while it's fresh.</span><button class="btn red sm" data-editmode>Rate it</button></div>`);
-  if ((days >= 0 && days <= 14) || (days < 0 && days >= -3)) out.push(`<div class="nudge"><span><b>${days > 0 ? `${days === 1 ? "Tomorrow" : `${days} days out`}.` : days === 0 ? "It's tonight." : "Just happened."}</b> ${days >= 0 ? "Let your crew know you're going." : "Show off the night."}</span><button class="btn sm" data-share>Share it</button></div>`);
-  return out.length ? `<div class="nudges">${out.join("")}</div>` : "";
-}
-// Your rating next to everyone else who logged the same show: crew one by one, plus the overall average.
-async function fillRatingCompare(d, owner){
-  const box = $("#rcmp"); if (!box) return;
-  const mineShow = owner === ME.uid ? d : S.shows.find(o => sameShow(o, d));
-  const me = mineShow ? Number(mineShow.rating) || 0 : 0;
-  const rows = new Map();
-  if (owner !== ME.uid && Number(d.rating) > 0) rows.set(owner, { uid: owner, n: Number(d.rating), crew: true });
-  for (const f of friendList()) { if (f.uid === owner) continue; const o = (f.shows || []).find(x => sameShow(x, d)); if (o && Number(o.rating) > 0) rows.set(f.uid, { uid: f.uid, n: Number(o.rating), crew: true }); }
-  const draw = () => {
-    if (!$("#rcmp") || draft !== d) return;
-    const all = [...rows.values()], crewR = all.filter(x => x.crew);
-    if (!all.length || (!me && all.length < 2)) { $("#rcmp").innerHTML = ""; return; }
-    const avg = all.reduce((a, x) => a + x.n, 0) / all.length;
-    const sk = v => `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(v, i)).join("")}</span>`;
-    const diff = me ? me - avg : 0;
-    $("#rcmp").innerHTML = `<div class="sect rcmp"><h3>How it rates</h3>
-      ${me ? `<div class="rrow you"><span>You</span>${sk(me)}<b>${fmtRating(me)}</b></div>` : ""}
-      <div class="rrow"><span>Everyone else <span class="ro">(${all.length})</span></span>${sk(avg)}<b>${(Math.round(avg * 10) / 10).toFixed(1)}</b></div>
-      ${crewR.map(x => `<div class="rrow crew"><span>${esc(personLabel(x.uid, FR[x.uid] ? "@" + FR[x.uid].handle : "Crew"))}</span>${sk(x.n)}<b>${fmtRating(x.n)}</b></div>`).join("")}
-      ${me && all.length ? `<div class="ro" style="margin-top:6px">${Math.abs(diff) < 0.25 ? "You're right in line with everyone else." : diff > 0 ? `You liked it more than most (+${(Math.round(diff * 10) / 10).toFixed(1)}).` : `Tougher crowd than most (${(Math.round(diff * 10) / 10).toFixed(1)}).`}</div>` : ""}</div>`;
-  };
-  draw();
-  // Public ratings from people outside your crew.
-  const head = normBand(lineup(d)[0] || ""); if (!head) return;
-  try { await fetchPublicBand(head); for (const o of (MATCH.pub.get("bandKeys:" + head) || [])) if (o.ownerUid !== ME.uid && o.ownerUid !== owner && !rows.has(o.ownerUid) && Number(o.rating) > 0 && sameShow(o, d)) rows.set(o.ownerUid, { uid: o.ownerUid, n: Number(o.rating) }); } catch (_) {}
-  draw();
+  const days = d.date ? Math.round((parse(d.date).dt - parse(todayISO).dt) / 864e5) : -1; if (days < 0 || days > 14) return "";
+  return `<div class="nudges"><div class="nudge"><span><b>${days > 1 ? `${days} days out.` : days === 1 ? "It's tomorrow." : "It's tonight."}</b> Let your crew know you're going.</span><button class="btn sm" data-share>Share it</button></div></div>`;
 }
 function gallery(kind, label, hint){
   const its = items(draft, kind);
@@ -1689,8 +1589,8 @@ const TIXP = new Map();
 const TIX_NOTE = "This is a saved copy to remind you, not your ticket. Most venues only scan the live ticket in the seller's app or site, so use that at the door.";
 const TIX_URL = { "Ticketmaster": "https://www.ticketmaster.com/user/orders", "Live Nation": "https://www.livenation.com", "AXS": "https://www.axs.com", "DICE": "https://dice.fm", "Eventbrite": "https://www.eventbrite.com/mytickets", "See Tickets": "https://www.seetickets.us", "Etix": "https://www.etix.com", "Ticketweb": "https://www.ticketweb.com", "Tixr": "https://www.tixr.com", "SeatGeek": "https://seatgeek.com", "StubHub": "https://www.stubhub.com", "Vivid Seats": "https://www.vividseats.com" };
 // "Open AXS for your tickets" when you've noted where you bought them.
-function tixVendorBtn(s, cls){ const v = tixOf(s.id), f = v && (v.from || "").trim(); if (!f) return ""; const u = TIX_URL[f];
-  return u ? `<a class="${cls || "btn"}" href="${u}" target="_blank" rel="noopener">Open ${esc(f)} for your tickets</a>` : `<span class="ro">Your tickets: ${esc(f)}</span>`; }
+function tixVendorBtn(s, cls, short){ const v = tixOf(s.id), f = v && (v.from || "").trim(); if (!f) return ""; const u = TIX_URL[f];
+  return u ? `<a class="${cls || "btn"}" href="${u}" target="_blank" rel="noopener">Open ${esc(f)}${short ? "" : " for your tickets"}</a>` : `<span class="ro">Your tickets: ${esc(f)}</span>`; }
 const tixRef = id => doc(fdb, "users", ME.uid, "private", "tix_" + id);
 function tixOf(id){
   if (TIXP.has(id)) { const v = TIXP.get(id); return v === "loading" ? null : v; }
@@ -1749,7 +1649,7 @@ function ticketStrip(s, opts = {}){
   return `<label class="field tixfrom"><span class="lbl">Bought from</span><select data-tixfrom="${esc(s.id)}" aria-label="Where you bought the tickets"><option value="">Not set</option>${TIX_FROM.map(x => `<option${x === from ? " selected" : ""}>${esc(x)}</option>`).join("")}<option value="__other"${!known ? " selected" : ""}>Somewhere else…</option></select></label>
     ${!known ? `<input class="tixother" data-tixother="${esc(s.id)}" value="${esc(from)}" maxlength="60" placeholder="Where?" aria-label="Where you bought the tickets">` : ""}
     ${up || list.length ? `<div class="tixstrip">${list.map((t, i) => `<span class="tixitem"><button class="chip tixopen" data-tixopen="${esc(s.id)}:${i}">${t.type === "pdf" ? "PDF" : "Copy"} ${i + 1}</button>${opts.edit ? `<button class="tixdel" data-tixdel="${esc(s.id)}:${i}" aria-label="Remove ticket ${i + 1}">×</button>` : ""}</span>`).join("")}
-      ${tixVendorBtn(s, "chip blink")}${up ? `<label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : "Save a copy for reference"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Save a ticket screenshot or PDF for reference"></label>` : ""}</div>` : ""}
+      ${tixVendorBtn(s, opts.page ? "btn red" : "chip blink", opts.page)}${up ? `<label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : opts.page ? "Save a copy" : "Save a copy for reference"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Save a ticket screenshot or PDF for reference"></label>` : ""}</div>` : ""}
     ${list.length ? `<div class="tixwarn">${esc(TIX_NOTE)}</div>` : ""}`;
 }
 document.addEventListener("change", e => { const t = e.target, ds = t.dataset || {};
@@ -1916,7 +1816,7 @@ document.addEventListener("click", e => {
   else if (t.dataset.vsel) { S.vault.sel = t.dataset.vsel; S.vault.type = "all"; renderVault(); scrollToContent(); }
   else if (t.hasAttribute("data-vback")) { S.vault.sel = null; renderVault(); }
   else if (t.dataset.vtype) { S.vault.type = t.dataset.vtype; renderVault(); }
-  else if (t.dataset.open) openSheet(t.dataset.open);
+  else if (t.dataset.open) { const o = S.shows.find(x => x.id === t.dataset.open); if (o && S.tab !== "showday" && !S.open && !familyPending(o)) openNext(o.id); else openSheet(t.dataset.open); } // on the day itself, your show opens in Show day
   else if (t.dataset.fopen) { const [u, id] = t.dataset.fopen.split("|"); openFriendSheet(u, id); }
   else if (t.id === "tab-crew") { if (S.tab === "crew") S.crewSel = null; S.tab = "crew"; renderTab(); }
   else if (t.id === "acct") accountMenu();
@@ -1960,7 +1860,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-famreview")) familyReview();
   else if (t.hasAttribute("data-wrapped")) openWrapped(S.year);
   else if (t.dataset.famyes || t.dataset.famno) { familyAnswer(t.dataset.famyes || t.dataset.famno, !!t.dataset.famyes).then(() => { if (S.open && draft && draft.id === (t.dataset.famyes)) { draft.familyOk = true; renderSheet(); } }); }
-  else if (t.hasAttribute("data-editmode")) { S.editing = true; renderSheet(true); }
+  else if (t.hasAttribute("data-editmode")) editAt(t.dataset.editmode);
   else if (t.hasAttribute("data-viewmode")) { const s0 = S.shows.find(x => x.id === draft.id); if (s0) draft = JSON.parse(JSON.stringify(s0)); S.editing = false; S.multiOpen = false; renderSheet(true); }
   else if (t.dataset.brate) { readForm(); const [b, i] = [t.dataset.brate.slice(0, t.dataset.brate.lastIndexOf("|")), Number(t.dataset.brate.split("|").pop())]; draft.bandRatings = { ...(draft.bandRatings || {}) }; const nv = stepRating(Number(draft.bandRatings[b]) || 0, i); if (nv) draft.bandRatings[b] = nv; else delete draft.bandRatings[b]; renderSheet(); }
   else if (t.hasAttribute("data-share")) { if (!(S.openFriend && ME && S.openFriend !== ME.uid)) shareShow(draft); } // share cards: your own shows only
@@ -2690,45 +2590,13 @@ $("#navR")?.addEventListener("click", () => { const sc = $("#tabScroll"); sc.scr
   prev.disabled = true;
 })();
 
-/* ---------- Show day mode: everything for tonight on one screen ---------- */
+/* ---------- Show day: the pieces (the screen itself is renderShowDay in 21-show-page.js) ---------- */
 const showsToday = () => S.shows.filter(x => !x.cancelled).filter(x => x.date === todayISO || (x.endDate && x.date <= todayISO && x.endDate >= todayISO)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
 function catalogFor(x){
   const vk = venueKey(x.venue), lk = normBand(lineup(x)[0]);
   return discRows("").find(r => r.d === x.date && (venueKey(r.v) === vk || (r.l || []).some(b => normBand(b) === lk))) || null;
 }
 const SD_LOADED = new Set();
-function renderShowDay(){
-  const list = showsToday(), x = list.find(y => y.id === S.showDayId) || list[0];
-  if (!x) { $("#view").innerHTML = `<div class="crew"><button class="backlink" data-hback>‹ Home</button><div class="empty"><h3>No show today</h3><div>Show day mode opens on the day of a show in your log.</div></div></div>`; return; }
-  S.showDayId = x.id;
-  const cat = catalogFor(x), time = x.time || (cat && cat.h) || "", url = webUrl(x.ticketUrl) || (cat && cat.u) || "";
-  if (!cat && !SD_LOADED.has(x.date)) { SD_LOADED.add(x.date); loadDiscover("").then(() => { if (S.tab === "showday" && catalogFor(x)) renderShowDay(); }); }
-  let when = "";
-  if (time) { const [h, m] = time.split(":").map(Number), start = new Date(); start.setHours(h, m || 0, 0, 0); const mins = Math.round((start - Date.now()) / 60000);
-    when = mins > 0 ? `Starts ${fmtTime(time)} · in ${mins >= 60 ? Math.floor(mins / 60) + "h " : ""}${mins % 60}m` : mins > -240 ? `Started ${fmtTime(time)}. You should be in there 🤘` : `Started ${fmtTime(time)}`; }
-  const crew = togetherWith(x), tags = tagsOf(x).filter(tg => !crew.some(f => f.uid === tg.uid));
-  const today = isFest(x) && x.bandDay ? lineup(x).filter(b => x.bandDay[b] === todayISO) : [];
-  const order = (today.length ? today : lineup(x)).slice().reverse(), br = x.bandRatings || {}, rating = Number(x.rating) || 0, pit = Number(x.pit) || 0;
-  const skulls = (attr, val, n) => `<span class="picker sm" role="group">${[1, 2, 3, 4, 5].map(i => `<button data-${attr}="${n !== undefined ? esc(n) + "|" : ""}${i}" aria-pressed="${val >= i - 0.5}" aria-label="${i} skull${i > 1 ? "s" : ""}">${SKULLV(val, i)}</button>`).join("")}</span>`;
-  const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.venue, x.city].filter(Boolean).join(", "))}`;
-  $("#view").innerHTML = `<div class="showday">
-    ${list.length > 1 ? `<div class="seg" role="group" aria-label="Today's shows">${list.map(y => `<button data-sdpick="${esc(y.id)}" aria-pressed="${y.id === x.id}">${esc(headline(y))}</button>`).join("")}</div>` : ""}
-    <div class="sdhero"><span class="lbl">Tonight</span><h2>${esc(headline(x))}</h2>${support(x).length ? `<div class="sdsup">w/ ${esc(support(x).join(" · "))}</div>` : ""}
-      <div class="ro">${esc([x.venue, x.city].filter(Boolean).join(" · "))}${x.tour ? ` · ${esc(x.tour)}` : ""}</div>
-      ${when ? `<div class="sdwhen">${esc(when)}</div>` : `<div class="ro sdwhen">Start time not listed. Check your ticket.</div>`}${wxLine(x)}</div>
-    <div class="sdbtns">${tixVendorBtn(x, "btn red")}<a class="btn${tixVendorBtn(x) ? "" : " red"}" href="${esc(maps)}" target="_blank" rel="noopener">Directions</a>${hasTickets(x) ? `<button class="btn" data-tixopen="${esc(x.id)}:0">Saved ticket info</button>` : ""}${url && !tixVendorBtn(x) ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Tickets</a>` : ""}<button class="btn" data-sdphotos>Add photos</button><button class="btn" data-sdshare>Share</button></div>
-    <section class="sect"><h3>Your tickets</h3>${ticketStrip(x, { edit: true })}<div class="ro">Private: only you can see this.</div></section>
-    ${crew.length || tags.length ? `<section class="sect"><h3>Your crew tonight</h3><div class="chips">${crew.map(f => `<span class="chip tog">@${esc(f.handle)}</span>`).join("")}${tags.map(tg => `<span class="chip">${esc(personLabel(tg.uid, tg.name))}</span>`).join("")}</div></section>` : ""}
-    <section class="sect"><h3>The lineup</h3><div class="ro">Rate each band when their set ends. It saves right away.</div>
-      <div class="sdlu">${order.map((b, i) => `<div class="sdband"><div><span class="sdpos lbl">${i === order.length - 1 ? "Headliner" : i === 0 ? "Opener" : "&nbsp;"}</span><button class="n bandlink" data-bandp="${esc(b)}">${esc(b)}</button></div>${skulls("sdband", Number(br[b]) || 0, b)}</div>`).join("")}</div></section>
-    ${liveSetlist(x)}
-    <section class="sect"><h3>The night</h3>
-      <div class="sdrate"><span class="lbl">Overall</span>${skulls("sdall", rating)}</div>
-      <div class="sdrate"><span class="lbl">Pit</span><span class="picker sm meter" role="group">${[1, 2, 3, 4, 5].map(i => `<button data-sdpit="${i}" aria-pressed="${pit >= i - 0.5}" aria-label="Pit ${i}"><i style="background:${pit >= i ? "var(--blood)" : pit >= i - 0.5 ? "linear-gradient(90deg,var(--blood) 50%,var(--slab) 50%)" : "var(--slab)"}"></i></button>`).join("")}</span></div>
-      <label class="field"><span class="lbl">Moment to remember</span><input id="sdHigh" value="${esc(x.highlight || "")}" placeholder="Ex: Wall of death during the last song"></label>
-      <button class="btn ghost" data-open="${esc(x.id)}">Open the full show</button></section>
-  </div>`;
-}
 async function sdSave(patch, quiet){
   const x = S.shows.find(y => y.id === S.showDayId); if (!x) return;
   if (Object.entries(patch).every(([k, v]) => JSON.stringify(x[k]) === JSON.stringify(v))) return;
@@ -2748,7 +2616,7 @@ function showDayClick(t){
   if (t.dataset.sdslundo !== undefined) { sdSong("", Number(t.dataset.sdslundo)); return true; }
   if (t.dataset.sdall) { const nv = stepRating(Number(x.rating) || 0, Number(t.dataset.sdall)); sdSave({ rating: nv, ...(nv ? { ratedAt: Date.now() } : {}) }); return true; }
   if (t.dataset.sdpit) { sdSave({ pit: stepRating(Number(x.pit) || 0, Number(t.dataset.sdpit)) }); return true; }
-  if (t.hasAttribute("data-sdphotos")) { openSheet(x.id); S.editing = true; renderSheet(true); setTimeout(() => { const g = document.querySelector('#sheetRoot input[data-upkind="photos"]'); if (g) g.closest(".sect")?.scrollIntoView({ block: "start" }); }, 80); return true; }
+  if (t.hasAttribute("data-sdphotos")) { openSheet(x.id); svAdd(); return true; }
   if (t.hasAttribute("data-sdshare")) { shareShow(x); return true; }
   return false;
 }
@@ -2859,12 +2727,12 @@ function liveSetlist(x){
   if (r === undefined) { RECENT.data.set(k, null); callAccount("recentSetlists", { band }).then(j => RECENT.data.set(k, j.recent || false)).catch(() => RECENT.data.set(k, false)).finally(() => { if (S.tab === "showday") renderShowDay(); }); }
   const cand = r && r.last ? [...new Set([...(r.last.songs || []), ...((r.top || []).map(t => t[0]))])] : [];
   const rest = cand.filter(t => !have.has(t.toLowerCase()));
-  return `<section class="sect livesl"><h3>Setlist as it happens</h3>
+  return `<div class="livesl">
     ${lu.length > 1 ? `<div class="seg" role="group" aria-label="Band">${lu.slice().reverse().map(b => `<button data-sdslband="${esc(b)}" aria-pressed="${b === band}">${esc(b)}</button>`).join("")}</div>` : ""}
     <div class="ro">Tap each song when ${esc(band)} plays it. ${played.length ? `${played.length} so far.` : ""}</div>
     ${played.length ? `<ol class="slplayed">${played.map((t, i) => `<li><span>${esc(t)}</span><button class="tixdel" data-sdslundo="${i}" aria-label="Remove ${esc(t)}">×</button></li>`).join("")}</ol>` : ""}
     <div class="slcand">${r === null || r === undefined ? `<span class="ro">Loading their recent songs…</span>` : rest.map(t => `<button class="chip" data-sdsong="${esc(t)}">${esc(t)}</button>`).join("") || `<span class="ro">${cand.length ? "Every suggested song is in." : "No recent setlists to suggest from."}</span>`}</div>
-    <form class="bkadd sdslform" autocomplete="off"><input id="sdslIn" placeholder="Another song" maxlength="120" aria-label="Add a song"><button class="btn">Add</button></form></section>`;
+    <form class="bkadd sdslform" autocomplete="off"><input id="sdslIn" placeholder="Another song" maxlength="120" aria-label="Add a song"><button class="btn">Add</button></form></div>`;
 }
 function sdSong(title, undoIndex){
   const x = S.shows.find(y => y.id === S.showDayId); if (!x) return;
@@ -5990,6 +5858,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 172, date: "2026-12-27", icon: "🎟️", t: "Show pages, before and after", d: "Redone around when you open them. Before a show: your plan, tickets and crew chat up top. On the day: getting in, the lineup and quick ratings. After: ratings, photos and the setlist first, so it's easier to look back on what you logged.", go: "shows" },
   { b: 169, date: "2026-12-24", icon: "✉️", t: "Bucket list dates by email", d: "No phone alerts? When a bucket list band lists a date near you, you'll get an email right away. Turn it off in Settings → Email." },
   { b: 168, date: "2026-12-24", icon: "🔥", t: "Choose your tour date alerts", d: "Bucket list bands alert you right away. Bands you follow and bands you've seen come in one summary on Sunday. Change any of them in Settings → Phone notifications." },
   { b: 165, date: "2026-12-23", icon: "🤘", t: "Band logos", d: "Bands with a logo now show it on lists, on their page and on shows without a tour poster. Posters still come first.", go: "stats" },
@@ -6884,7 +6753,7 @@ document.addEventListener("click", async e => {
     if (t.hasAttribute("data-offkeep")) { const st = d.cancelled && (d.cancelled.status === "moved" ? "moved " + d.cancelled.to : d.cancelled.status); await updateDoc(myShow(d.id), { cancelled: null, stillOn: st || "cancelled" }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) { o.cancelled = null; o.stillOn = st; } renderSheet(); toast("Got it. It's back on your calendar."); return; }
     if (t.hasAttribute("data-offmark")) {
       if (!t.classList.contains("arm")) { t.classList.add("arm"); t.textContent = "Tap again: it's cancelled"; setTimeout(() => { if (t.isConnected) { t.classList.remove("arm"); t.textContent = "Show cancelled?"; } }, 4000); return; }
-      const cancelled = { status: "cancelled", at: Date.now(), src: "me" }; await updateDoc(myShow(d.id), { cancelled }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) o.cancelled = cancelled; renderSheet(); toast("Marked cancelled. Crew with this show will be told.", 3500);
+      const cancelled = { status: "cancelled", at: Date.now(), src: "me" }; await updateDoc(myShow(d.id), { cancelled }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) o.cancelled = cancelled; SHOW_MENU = false; renderSheet(); toast("Marked cancelled. Crew with this show will be told.", 3500);
     }
   } catch (err) { t.disabled = false; handleWriteErr(err); }
 });
@@ -6919,10 +6788,6 @@ const liveChats = () => CHATS.filter(c => lastDayOf(c) >= dayAfter(todayISO, -2)
 const chatsWaiting = () => (ME ? CHATS.filter(c => chatUnread(c) && !CHATP.mute[c.id]) : []);
 const chatFor = d => CHATS.find(c => sameShow(c, d));
 const chatName = (c, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (c.names || {})[uid] || "someone");
-function chatSection(d, ro){
-  if (ro || !d || d.id === "__new" || !friendList().length || lastDayOf(d) < dayAfter(todayISO, -2)) return ""; const c = chatFor(d);
-  return `<div class="sect" id="vj-chat"><h3>Show chat</h3>${c ? chatRow(c) : `<button type="button" class="btn red" data-chatopen="${esc(d.id)}">Open the show chat</button><div class="ro">One thread for everyone going: rides, doors, where to meet. If your crew already started one for this night, you'll land in it.</div>`}</div>`;
-}
 function chatRow(c){
   const un = chatUnread(c), l = c.last && !BLK.mine.has(c.last.uid) ? c.last : null, n = (c.members || []).length;
   return `<button type="button" class="chatrow${un ? " unread" : ""}" data-chatgo="${esc(c.id)}"><span class="ct1"><b>${esc(headline(c) || "Show chat")}</b><span class="ro">${esc(fmtDate(c.date))} · ${n} ${n === 1 ? "person" : "people"}</span></span>
@@ -7216,7 +7081,7 @@ function drawHomePage(html){
 }
 const HSOC = new Set();
 
-const HIC = { note: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", star: "M12 4l2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z", clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2", check: "M5 12.5l4.5 4.5L19 7.5", chat: "M4 5h16v11H11l-4 4v-4H4z",
+const HIC = { cal: "M4 6h16v14H4zM4 10.5h16M8 3v4M16 3v4", cam: "M4 7.5h4L9.5 5h5L16 7.5h4V19H4zM12 16.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z", note: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", star: "M12 4l2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z", clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2", check: "M5 12.5l4.5 4.5L19 7.5", chat: "M4 5h16v11H11l-4 4v-4H4z",
   ticket: "M3 7a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4zM14 5v14", near: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15.5 8.5l-2 5-5 2 2-5z", stats: "M4 20V10M10 20V4M16 20v-7M22 20H2",
   crew: "M9 4.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4zM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M17 6.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2zM15.5 14.2A5 5 0 0 1 21 19", plus: "M12 5v14M5 12h14", back: "M15 5l-7 7 7 7", fwd: "M9 5l7 7-7 7", phone: "M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM10.5 18.5h3" };
 const hic = (n, s = 20, w = 1.9) => `<svg class="hic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${HIC[n]}"/></svg>`;
@@ -7676,6 +7541,232 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("input", e => { if (e.target.id === "slq") { SL.q = e.target.value; SL.n = 80; drawStatList(); } });
 document.addEventListener("change", e => { if (e.target.id === "slsort") { SL.sort[S.statList] = e.target.value; SL.n = 80; drawStatList(); } });
+/* ---------- The show page (Build 172) ----------
+   One page before and after a show, for your own shows and your crew's. Before: what to do next (chat, who's in,
+   calendar), your plan, the bill. After: ratings, photos and merch, the bill with the setlist, the details. Anything
+   that isn't filled in yet is a button near the top that goes away once it's done, never an empty section.
+   Rows that open are <details>; SL_OPEN remembers which ones are open while the app is open (the setlist's key is the
+   show's id, the rest are "<id>:<row>"). The edit form is renderSheet in 04-show-sheet.js. */
+const svOpen = (k, def) => SL_OPEN.has(k) || (!!def && !SL_OPEN.has("no:" + k)) ? " open" : "";
+document.addEventListener("toggle", e => { const k = e.target && e.target.dataset && e.target.dataset.slopen; if (k) e.target.open ? SL_OPEN.delete("no:" + k) : SL_OPEN.add("no:" + k); }, true);
+// A row in a box: opens (body), does something (attr), or just says something.
+function svRow({ k, ic, t, s, body, attr, def, cls = "", id = "" }){
+  const inner = `<span class="hri">${hic(ic)}</span><span class="svt"><b>${t}</b>${s ? `<span class="s">${s}</span>` : ""}</span>`, go = `<span class="svch" aria-hidden="true">›</span>`;
+  if (body) return `<details class="svd ${cls}"${id ? ` id="${id}"` : ""} data-slopen="${esc(k)}"${svOpen(k, def)}><summary class="hr">${inner}${go}</summary><div class="svbody">${body}</div></details>`;
+  return attr ? `<button type="button" class="hr" ${attr}>${inner}${go}</button>` : `<div class="hr svs">${inner}</div>`;
+}
+const firstWord = n => String(n || "").trim().split(/\s+/)[0];
+// Nights you share with someone, for listing your regulars first.
+const nightsWith = p => { const f = p.uid && FR[p.uid]; const own = new Set(S.shows.map(s => s.date)); return Math.max(f ? (f.shows || []).filter(x => own.has(x.date) && S.shows.some(s => s.date === x.date && sameShow(s, x))).length : 0, S.shows.filter(s => crew(s).some(n => n.trim().toLowerCase() === String(p.n || "").trim().toLowerCase())).length); };
+const regularsFirst = list => list.map(p => [p, nightsWith(p)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+// Up to four names in full; more than that is three first names and a count.
+const shortNames = list => list.length <= 4 ? list.map(p => esc(p.n) + (p.wait ? " (waiting)" : "")).join(", ") : `${regularsFirst(list).slice(0, 3).map(p => esc(firstWord(p.n))).join(", ")} +${list.length - 3}`;
+const oneSkull = v => `<span class="svone" role="img" aria-label="${fmtRating(v)} of 5">${SKULL(true)}<b>${fmtRating(v)}</b></span>`;
+const svSkulls = v => `<span class="skulls" aria-hidden="true">${[1,2,3,4,5].map(i => SKULLV(v, i)).join("")}</span>`;
+const svMoney = n => money2(Number(n)).replace(/\.00$/, "");
+
+/* Ratings from everyone else, as one row whatever the size of the group:
+   1 → "Carly gave it"; 2 to 4 → the average with everyone named under it; 5+ → three names and "+N more", tap for all.
+   "Everyone on Pit Log" is inside that list, once two people outside the crew have rated the night too. */
+function crewRatings(d, owner){
+  const rows = [], mine = owner === ME.uid ? null : S.shows.find(o => sameShow(o, d));
+  if (mine && Number(mine.rating) > 0) rows.push({ uid: ME.uid, n: Number(mine.rating), crew: true, me: true });
+  for (const f of friendList()) { if (f.uid === owner) continue; const o = (f.shows || []).find(x => sameShow(x, d)); if (o && Number(o.rating) > 0) rows.push({ uid: f.uid, n: Number(o.rating), crew: true }); }
+  const head = normBand(lineup(d)[0] || "");
+  for (const o of (head && MATCH.pub.get("bandKeys:" + head)) || []) if (o.ownerUid !== ME.uid && o.ownerUid !== owner && !rows.some(r => r.uid === o.ownerUid) && Number(o.rating) > 0 && sameShow(o, d)) rows.push({ uid: o.ownerUid, n: Number(o.rating) });
+  return rows;
+}
+function crewRatingRow(d, owner){
+  const all = crewRatings(d, owner), avg = l => l.reduce((a, x) => a + x.n, 0) / l.length, one = v => (Math.round(v * 10) / 10).toString(), sk = v => svSkulls(Math.round(v * 2) / 2);
+  const name = r => r.me ? "You" : personLabel(r.uid, FR[r.uid] ? "@" + FR[r.uid].handle : "Crew"), cr = all.filter(x => x.crew).map(r => ({ ...r, name: name(r), n0: r.me ? 1e6 : nightsWith({ uid: r.uid, n: name(r) }) })).sort((a, b) => b.n0 - a.n0);
+  const dup = w => cr.filter(x => firstWord(x.name) === w).length > 1, short = r => esc(dup(firstWord(r.name)) ? r.name : firstWord(r.name)), every = all.length - cr.length >= 2;
+  const line = (label, v, cls = "") => `<div class="svrate ${cls}"><span class="n q">${label}</span>${sk(v)}<b class="v">${one(v)}</b></div>`;
+  if (!cr.length) return every ? line(`Everyone on Pit Log (${all.length})`, avg(all)) : "";
+  const top = cr.length === 1 ? line(`${short(cr[0])} gave it`, cr[0].n) : line("Crew average", avg(cr), "two");
+  const some = cr.length < 2 ? "" : `<div class="svnames">${(cr.length <= 4 ? cr : cr.slice(0, 3)).map(r => `${short(r)} <b>${one(r.n)}</b>`).join(" · ")}${cr.length > 4 ? ` <u>+${cr.length - 3} more ›</u>` : ""}</div>`;
+  if (cr.length <= 4 && !every) return top + some;
+  return `<details class="svcrew" data-slopen="${esc(d.id)}:rate"${svOpen(d.id + ":rate")}><summary aria-label="${cr.length > 1 ? `Crew average ${one(avg(cr))}` : `${short(cr[0])} gave it ${one(cr[0].n)}`}. Show every rating">${top}${some || `<div class="svnames"><u>Everyone's ratings ›</u></div>`}</summary>
+    <div class="svall">${cr.map(r => `<span>${short(r)}<b>${one(r.n)}</b></span>`).join("")}</div>${every ? `<div class="svevery"><span>Everyone on Pit Log (${all.length})</span><b>${one(avg(all))}</b></div>` : ""}</details>`;
+}
+async function fillCrewRatings(d, owner){
+  const draw = () => { const box = $("#rcmp"); if (box && draft === d) { const h = crewRatingRow(d, owner); if (box.innerHTML !== h) box.innerHTML = h; } };
+  const head = normBand(lineup(d)[0] || ""); if (!head) return;
+  try { await fetchPublicBand(head); } catch (_) {} draw(); // public ratings from people outside the crew
+}
+
+// Poster (or the band's picture), then what, when and where. Shared by the show page and Show day.
+function svHero(d, own, chips, more, still){
+  const cov = d.poster ? null : coverInfo(d), upPoster = own && !d.poster && !still ? `<label class="svadp"><span>+ Tour poster</span><input class="vh" type="file" data-upkind="poster" accept="image/*,.heic,.heif" aria-label="Upload the tour poster"></label>` : "";
+  const pic = d.poster ? (still ? `<div class="vposter still"><img src="${src(pid(d.poster))}" alt="Tour poster"></div>` : `<button class="vposter" data-lbi="0" aria-label="View poster"><img src="${src(pid(d.poster))}" alt="Tour poster"></button>`)
+    : cov && cov.u ? `<div class="svpic${cov.logo ? " lgc" + picCls(cov) : ""}"><img src="${esc(cov.u)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">${upPoster}</div>` : upPoster ? `<div class="svpic none">${upPoster}</div>` : "";
+  const sup = support(d), many = isFest(d) && sup.length > 6;
+  return `<div class="vhero${pic ? " hasposter" : ""}">${pic}<div class="vhead">
+      <div class="ptitle">${esc(headline(d) || "Show")}</div>
+      ${sup.length ? `<div class="vsup">w/ ${esc(many ? sup.slice(0, 6).join(" · ") + ` + ${sup.length - 6} more` : sup.join(" · "))}</div>` : ""}
+      <div class="svl svl1">${esc(dateRange(d))}</div>
+      <div class="svl">${d.venue ? `<button class="bandlink vlink" data-venuep="${esc(d.venue)}" data-vcity="${esc(d.city || "")}">${esc(d.venue)}</button>${d.city ? ` · ${esc(d.city)}` : ""}` : esc(d.city || "Venue unknown")}</div>
+      ${d.tour ? `<div class="vtour">${esc(d.tour)}</div>` : ""}${chips ? `<div class="tagrow svchips">${chips}</div>` : ""}${more || ""}</div></div>`;
+}
+const svAct = (ic, label, attr, cls = "", dot) => `<button type="button" class="svact ${cls}" ${attr}>${hic(ic, 24)}<span>${label}</span>${dot ? `<i class="ctdot" aria-label="New messages"></i>` : ""}</button>`;
+const svActs = list => { const l = list.filter(Boolean); return l.length ? `<div class="svacts n${l.length}">${l.join("")}</div>` : ""; };
+// The chat for this night: open it, or start it. Yours only, until two days after.
+function svChat(d, cls){ if (d.cancelled || !friendList().length || lastDayOf(d) < dayAfter(todayISO, -2)) return ""; const c = chatFor(d); return svAct("chat", "Show chat", c ? `data-chatgo="${esc(c.id)}"` : `data-chatopen="${esc(d.id)}"`, cls, c && chatUnread(c)); }
+
+function renderShowView(fresh){
+  const d = draft, ro = !S.canWrite || !!S.openFriend, up = isUpcoming(d), owner = S.openFriend || (ME && ME.uid), own = !ro, id = d.id, fw = isFest(d);
+  const scroll = $("#sheetRoot .sheet")?.scrollTop || 0, sheet = $("#sheetRoot .sheet"), strips = [...document.querySelectorAll("#sheetRoot .svstrip")].map(x => x.scrollLeft);
+  SHEET_LIST = [];
+  if (d.poster) SHEET_LIST.push({ it: { id: pid(d.poster), url: pid(d.poster), path: d.poster.path, type: "image", bands: [] }, show: d, kind: "poster" });
+  const r = Number(d.rating) || 0, pv = Number(d.pit) || 0, br = d.bandRatings || {}, lu = lineup(d), songs = d.songs || {}, gone = !!d.cancelled;
+  const tg = tagsOf(d), tgNames = new Set(tg.map(t => String(t.name).trim().toLowerCase()));
+  const people = [...crew(d).filter(n => !tgNames.has(n.trim().toLowerCase())).map(n => ({ n })), ...tg.filter(t => !tagDeclined(d, t.uid, owner)).map(t => ({ n: personLabel(t.uid, t.name), uid: t.uid, wait: owner === ME.uid && !tagConfirmedBy(d, t.uid) }))];
+  const allSongs = Object.values(songs).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0), nSongBands = Object.keys(songs).length;
+
+  // ----- Top: poster (or the band's picture), then what, when, where
+  const days = d.date ? daysBetweenIso(todayISO, d.date) : 0, tonight = !up && !gone && upOrToday(d), pre = up || tonight; // tonight: the day itself, which reads like "before"
+  const when = !gone && up ? `<span class="chip up">${days === 1 ? "Tomorrow" : `${days} days to go`}</span>` : !gone && upOrToday(d) ? `<span class="chip up">${d.date === todayISO ? "Tonight" : "On now"}</span>` : "";
+  const chips = `${gone ? `<span class="chip off">${offWord(d.cancelled)}</span>` : when}${d.unsure ? `<span class="chip">Maybe</span>` : ""}${d.endDate ? `<span class="chip">Festival</span>` : ""}${d.spot && !people.length ? `<span class="chip">${esc(d.spot)}</span>` : ""}`;
+  const hero = svHero(d, own, chips);
+
+  // ----- Next things to do. Before: plan it. After: only what's still missing.
+  const tix = webUrl(d.ticketUrl), nMedia = items(d, "photos").length + items(d, "merch").length;
+  const actRow = gone || !d.date ? "" : up ? svActs([own ? svChat(d, "red") : "", own && friendList().length ? svAct("crew", "Who's in?", "data-whoshow") : "", svAct("cal", "Calendar", "data-svcal"), ro && tix ? `<a class="svact" href="${esc(tix)}" target="_blank" rel="noopener">${hic("ticket", 24)}<span>Tickets</span></a>` : ""])
+    : tonight ? (own ? svActs([svAct("star", "Show day", `data-svday="${esc(id)}"`, "red"), svChat(d), nMedia ? "" : svAct("cam", "Add photos", "data-svadd")]) : "")
+    : own ? svActs([r ? "" : svAct("star", "Rate it", `data-editmode="rate"`, "red"), nMedia ? "" : svAct("cam", "Add photos", "data-svadd"), allSongs || !FEAT.setlist ? "" : svAct("note", "Get setlist", "data-getsetlist"), svChat(d)]) + (allSongs ? "" : `<div class="ro svmsg" id="slmsg"></div>`) : "";
+
+  // ----- Ratings
+  const bars = `<span class="vbars" aria-hidden="true">${[1,2,3,4,5].map(i => `<i class="${pv >= i ? "on" : pv >= i - 0.5 ? "half" : ""}"></i>`).join("")}</span>`;
+  const rates = up || gone ? "" : `<div class="hbox svrates">${r ? `<div class="svrate"><span class="n">The show</span>${svSkulls(r)}<b class="v">${fmtRating(r)}</b></div>` : ""}${pv ? `<div class="svrate"><span class="n">The pit</span>${bars}<b class="v">${fmtRating(pv)}</b></div>` : ""}<div id="rcmp">${crewRatingRow(d, owner)}</div></div>${d.highlight ? `<blockquote class="vquote">${esc(d.highlight)}</blockquote>` : ""}`;
+
+  // ----- Photos and merch: one strip you swipe
+  const strip = (list, extra) => `<div class="svstrip">${list}${extra || ""}</div>`;
+  const tiles = kind => { const base = SHEET_LIST.length, its = items(d, kind); for (const it of its) SHEET_LIST.push({ it, show: d, kind }); return its.map((it, i) => tile(it, { i: base + i, tag: (it.bands || []).join(", "), kind: kind === "merch" ? "Merch" : "" })).join(""); };
+  const media = nMedia ? `<section class="svsec" id="vj-media"><h3>${items(d, "merch").length || own ? "Photos and merch" : "Photos"}</h3>${strip(tiles("photos") + tiles("merch"), own && assets ? `<button type="button" class="svmore" data-svadd aria-label="Add photos or merch">+ Add</button>` : "")}</section>` : "";
+  const cm = ro ? [] : crewMediaFor(d), cbase = SHEET_LIST.length; SHEET_LIST.push(...cm);
+  const crewPics = cm.length ? `<section class="svsec"><h3>Crew photos of you</h3>${strip(cm.map((e, i) => tile(e.it, { i: cbase + i, tag: FR[e.owner] ? "@" + FR[e.owner].handle : "" })).join(""))}</section>` : "";
+
+  // ----- The bill, with the setlist as its last row
+  const wset = new Set((d.watched || []).map(normBand)), my = d2 => new Date(parse(d2).dt).toLocaleDateString(undefined, { month: "short", year: "numeric" });
+  const band = b => { const saw = wset.has(normBand(b)), pick = fw && !up && own, prev = !up && own && d.date && (!fw || saw) ? prevSighting(b, d) : null;
+    const sub = d.best === b ? `<span class="bestn">★ Best of the night</span>` : prev === null ? "" : prev ? `<span class="seenb">Last saw ${esc(my(prev))}</span>` : `<span class="seenb first">First time</span>`;
+    return `<div class="vband${fw && !up && !saw ? " fwoff" : ""}">${pick ? `<button type="button" class="psel${saw ? " on" : ""}" data-fwatch="${esc(b)}" role="checkbox" aria-checked="${saw}" aria-label="I saw ${esc(b)}">${saw ? "✓" : ""}</button>` : ""}<span class="bn"><button class="bandlink" data-bandp="${esc(b)}">${esc(b)}<span class="bchev" aria-hidden="true">›</span></button>${sub}${fw && own && d.endDate && d.endDate > d.date ? festDaySel(d, b) : ""}</span>
+      <span class="vright">${Number(br[b]) ? oneSkull(Number(br[b])) : ""}<a class="chip spot" data-band="${esc(b)}" href="${spotifyUrl(b)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(b)} on Spotify" title="Listen on Spotify"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg></a></span></div>`; };
+  const setBody = () => `${Object.entries(songs).map(([b, list]) => `<div class="vset"><div class="lbl">${esc(b)}${(d.slFrom || {})[b] ? ` · ${esc(fmtDate(d.slFrom[b].date))}${slStandIn(d, b)}` : ""}</div><ol>${(list || []).map(x => /\(tape\)$/i.test(x) ? `<li>${esc(x)}</li>` : `<li><a class="song" href="${esc(songUrl(b, x))}" target="_blank" rel="noopener">${esc(x)}</a></li>`).join("")}</ol></div>`).join("")}<div class="slplay"><button type="button" class="btn sm" data-copyset>Copy the setlist</button><span class="ro">Tap a song to play it on Spotify.</span></div>${slMissing(d, songs)}${d.setlistUrl ? `<div class="ro">From <a href="${esc(webUrl(d.setlistUrl))}" target="_blank" rel="noopener">setlist.fm</a></div>` : ""}`;
+  const set = allSongs ? svRow({ k: id, ic: "note", t: "Setlist", s: `${allSongs} song${allSongs === 1 ? "" : "s"} from ${nSongBands} band${nSongBands > 1 ? "s" : ""}${Object.keys(d.slFrom || {}).length ? " (some from other nights)" : ""}`, body: setBody(), cls: "slwrap", id: "vj-setlist" })
+    : d.setlist ? svRow({ k: id + ":sln", ic: "note", t: "Setlist notes", s: "", body: `<div class="vtext">${esc(d.setlist)}</div>` }) : "";
+  const bill = `<section class="svsec" id="vj-bill"><h3>${fw ? (up ? "The lineup" : ro ? "Who they saw" : "Who you saw") : "The bill"}${fw && !up ? ` <span class="lbl">${counted(d).length} of ${lu.length}</span>` : ""}</h3>${fw && !up && own ? `<div class="tagrow fwtools"><button type="button" class="linkbtn" data-fwall="1">I saw them all</button>${(d.watched || []).length ? `<button type="button" class="linkbtn" data-fwall="0">Clear</button>` : ""}</div>` : ""}
+    <div class="hbox vbands">${festDays(d, fw && ro && !up ? counted(d) : lu, ro).map(([day, list]) => `${day ? `<div class="fday lbl">${esc(day)}</div>` : ""}${list.map(band).join("")}`).join("")}${set}</div></section>`;
+
+  // ----- Your plan / The details: who, then tickets (and travel)
+  const rows = [], wx = pre && d.date && !gone ? wxLine(d) : "", spot = d.spot ? ` · ${esc(d.spot)}` : "", withT = pre ? "Going with" : "Went with";
+  if (people.length) rows.push(svRow({ k: id + ":who", ic: "crew", t: withT, s: shortNames(people) + spot, body: own || people.length > 4 ? `<div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div>${own ? `<button type="button" class="btn sm" data-editmode="crew">Change who ${pre ? "you're going with" : "you went with"}</button>` : ""}` : "" }));
+  else if (own) rows.push(svRow({ ic: "crew", t: withT, s: `Add who you${pre ? "'re going" : " went"} with`, attr: `data-editmode="crew"` }));
+  const per = perTicket(d), qty = Number(d.ticketQty) || 0, tot = Number(d.ticketTotal) || 0, miles = Number(d.miles) ? `${Math.round(dist(Number(d.miles)))} ${distLbl()} round trip` : "", merch = Number(d.merchSpend) || 0;
+  const tv = own && ME ? tixOf(id) : null, from = tv ? (tv.from || "").trim() : "", copies = tv ? (tv.tickets || []).length : 0, ex = own && upOrToday(d) ? extraOf(d) : null;
+  const paid = per == null ? "" : pre ? svMoney(qty > 1 ? tot || per * qty : per) : `${svMoney(qty > 1 ? tot || per * qty : per)} for ${qty > 1 ? `${qty} tickets` : "a ticket"}`;
+  const bits = [pre && qty ? `${qty} ticket${qty > 1 ? "s" : ""}` : "", paid, pre ? esc(from) : "", merch ? `${svMoney(merch)} merch` : "", miles, copies ? "copy saved" : "", ex && ex.n > 0 ? extraText(ex.n) + " offered" : ""].filter(Boolean).join(" · ");
+  const lines = [per == null ? null : ["Paid", qty > 1 ? `${svMoney(per)} each, ${svMoney(tot || per * qty)} total` : svMoney(per)], merch ? ["Merch", svMoney(merch)] : null, miles ? ["Travel", miles] : null].filter(Boolean);
+  const showStrip = own && (pre || from || copies);
+  if (own) rows.push(svRow({ k: id + ":tix", id: "vj-tix", ic: "ticket", def: !!ex, t: pre ? "Your tickets" : "Tickets and travel", s: bits || (pre ? "Add where you bought them" : "Add what you spent"), body: `${lines.map(([a, b]) => `<div class="svline"><span>${a}</span><b>${esc(b)}</b></div>`).join("")}${showStrip ? ticketStrip(d, { edit: true, page: true }) : ""}<div class="tagrow">${pre && tix ? `<a class="btn sm" href="${esc(tix)}" target="_blank" rel="noopener">Tickets and info ↗</a>` : ""}<button type="button" class="btn sm" data-editmode="spend">${lines.length ? "Change what you spent" : "Add what you spent"}</button></div>${showStrip ? `<div class="ro">Only you can see where you bought them and your saved copies.</div>` : ""}${extraBox(d, owner)}` }));
+  else if (bits) rows.push(svRow({ ic: "ticket", t: "Tickets and travel", s: bits }));
+  const details = rows.length || wx ? `<section class="svsec" id="vj-crew"><h3>${pre ? (ro ? "The plan" : "Your plan") : "The details"}</h3><div class="hbox">${wx ? `<div class="svwx">${wx}</div>` : ""}${rows.join("")}</div></section>` : "";
+  const notes = d.notes ? `<section class="svsec"><h3>Notes</h3><div class="vtext">${esc(d.notes)}</div></section>` : "";
+
+  // A long festival still gets jump buttons: the bill alone can run to several screens.
+  const jl = fw && lu.length > 12 ? [["bill", up ? "Lineup" : "Bands"], details && ["crew", up ? "Plan" : "Details"], media && ["media", "Photos"], ["cmts", "Comments"]].filter(Boolean) : [];
+  const jump = jl.length ? `<nav class="vjump" aria-label="Jump to">${jl.map(([k, l]) => `<button type="button" data-vjump="${k}">${l}</button>`).join("")}</nav>` : "";
+  const menu = `<span class="shmenu"><button class="btn shdots" data-shmenu aria-haspopup="true" aria-expanded="${SHOW_MENU}" aria-label="Show options">⋯</button>${SHOW_MENU ? `<div class="shpop" role="menu"><button role="menuitem" data-share>Share this show</button>${gone ? "" : `<button role="menuitem" data-offmark>Show cancelled?</button>`}</div>` : ""}</span>`;
+  const top = `<div class="ptop"><button class="backlink" data-close>‹ Back</button><span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend]?.name || "Friend") + "'s show")}</span>` : `<button class="btn" data-editmode>Edit</button>`}${S.openFriend && ME && S.openFriend !== ME.uid ? friendShowMenu(d) : own && pre ? menu : own ? `<button class="btn" data-share aria-label="Share this show">Share</button>` : ""}</span></div>`;
+  const fam = own && familyPending(d) ? `<div class="fampend">Added from @${esc(FR[d.addedBy]?.handle || "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(id)}">Not mine, remove it</button></span></div>` : "";
+  const key = owner + "__" + id;
+  const body = pre ? details + jump + festBox(d, ro, up) + bill + notes + media + crewPics : jump + media + crewPics + festBox(d, ro, up) + bill + details + notes;
+
+  const html = `<div class="panel sview svp">${top}${fam}${hero}${offBox(d, ro)}${ro ? extraBox(d, owner) : ""}${r && !pre ? rates + actRow : actRow + rates}
+    ${own && !gone ? showNudges(d) + sameDayNote(d) + (pre ? "" : dupOffer(d)) : ""}${own && !d.poster && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
+    ${body}
+    <section class="svsec svcm quiet" id="vj-cmts"><h3>Comments</h3><div class="svc"><div class="socrow" data-soc="${esc(key)}">${hornsBtn(key, SOC.get(key))}<span class="likers ro"></span></div><div id="cmts"></div>
+      <div class="cform"><input id="cin" maxlength="500" placeholder="${own ? "Add a note for your crew…" : "Say something…"}" aria-label="Write a comment"><button class="btn red" data-cpost>Post</button></div></div></section></div>`;
+  const typed = sheet && $("#cin") ? $("#cin").value : "";
+  $("#sheetRoot").innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Show details">${html}</div>`;
+  const sh = $("#sheetRoot .sheet"); if (sh && !fresh) { sh.scrollTop = scroll; document.querySelectorAll("#sheetRoot .svstrip").forEach((x, i) => { x.scrollLeft = strips[i] || 0; }); if (typed) $("#cin").value = typed; }
+  if (SOC.has(key)) paintSocial(key); // what we already have, so the page doesn't jump while it checks for more
+  loadComments(); resolveSpotify(lu);
+  if (!up && !gone) fillCrewRatings(d, owner);
+  if ($("#poOffer")) posterCandidates(d).then(list => { const box = $("#poOffer"); if (!box || !list.length || draft !== d) return;
+    box.innerHTML = `<button class="pobanner" data-poopen><img src="${esc(src(list[0].url))}" alt=""><span><b>Tour poster available</b><br><span class="ro">From @${esc(list[0].who.handle || "someone")}${list.length > 1 ? ` +${list.length - 1} more` : ""}. Tap to preview.</span></span></button>`; });
+}
+// Horns and the comment box share one line until someone has said something.
+function svQuiet(c){ const el = $("#vj-cmts"); if (el) el.classList.toggle("quiet", !c || (!c.likes.length && !c.comments.length)); }
+// Edit, opened at the part you tapped.
+function editAt(at){
+  S.editing = true; renderSheet(true); const q = { rate: "[data-rate]", crew: "#f-crew", spend: "#f-ticketQty" }[at], el = q && $("#sheetRoot " + q); if (!el) return;
+  for (let p = el.parentElement; p; p = p.parentElement) if (p.tagName === "DETAILS") p.open = true;
+  requestAnimationFrame(() => el.scrollIntoView({ block: "center" }));
+}
+function svModal(title, body){ const root = $("#modalRoot"), close = () => { root.innerHTML = ""; root.onclick = null; };
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="mbox svm"><h3>${title}</h3>${body}<div class="mbtns"><button type="button" class="btn ghost" data-svx>Close</button></div></div></div>`;
+  root.onclick = e => { if (e.target.closest("[data-svx]") || e.target.classList.contains("modal")) close(); }; return close; }
+function svAdd(){
+  if (!assets || !draft) return; const up = (k, l, acc) => `<label class="btn">${l}<input class="vh" type="file" multiple data-upkind="${k}" accept="${acc}" aria-label="${l}"></label>`;
+  const close = svModal("What are you adding?", up("photos", "Photos or videos", ACCEPT_MEDIA) + up("merch", "Merch", "image/*")); $("#modalRoot").addEventListener("change", () => setTimeout(close, 0), { once: true });
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("[data-svcal],[data-svadd],[data-cmore],[data-svics],[data-svday]");
+  document.querySelectorAll(".cmpop:not([hidden])").forEach(p => { if (!t || p.previousElementSibling !== t) { p.hidden = true; p.previousElementSibling.setAttribute("aria-expanded", "false"); } });
+  if (!t) return; const ds = t.dataset;
+  if ("cmore" in ds) { const p = t.nextElementSibling; p.hidden = !p.hidden; t.setAttribute("aria-expanded", String(!p.hidden)); return; }
+  if (!draft) return;
+  if (ds.svday) { closeSheet(); openNext(ds.svday); }
+  else if ("svcal" in ds) svModal("Add to your calendar", `<a class="btn" href="${esc(googleCalUrl(draft))}" target="_blank" rel="noopener" data-svx>Google Calendar</a><button type="button" class="btn" data-svics data-svx>Apple or other (.ics file)</button>`);
+  else if ("svics" in ds) deliverIcs([draft], `${slug(draft)}-${draft.date}.ics`);
+  else if ("svadd" in ds) svAdd();
+});
+
+/* ---------- Show day: tonight on one screen, in the order you need it ----------
+   Getting in (tickets, directions, chat, weather), the lineup, the setlist as it happens, then the night. Each band is
+   one line: tap it to rate. Everything saves as you tap. Opening today's show anywhere in your log lands here. */
+function svRate(k, label, val, picker, small = "", bar = ""){
+  return `<details class="svd svrt" data-slopen="${esc(k)}"${svOpen(k)}><summary class="hr"><span class="svt"><b>${label}</b>${small ? `<span class="s">${small}</span>` : ""}</span>${val ? bar || oneSkull(val) : `<span class="svgo">Rate</span>`}<span class="svch" aria-hidden="true">›</span></summary><div class="svbody">${picker}</div></details>`;
+}
+function renderShowDay(){
+  const list = showsToday(), x = list.find(y => y.id === S.showDayId) || list[0];
+  if (!x) { $("#view").innerHTML = `<div class="crew"><button class="backlink" data-hback>‹ Home</button><div class="empty"><h3>No show today</h3><div>Show day mode opens on the day of a show in your log.</div></div></div>`; return; }
+  S.showDayId = x.id; const id = x.id;
+  const cat = catalogFor(x), time = x.time || (cat && cat.h) || "", url = webUrl(x.ticketUrl) || (cat && cat.u) || "";
+  if (!cat && !SD_LOADED.has(x.date)) { SD_LOADED.add(x.date); loadDiscover("").then(() => { if (S.tab === "showday" && catalogFor(x)) renderShowDay(); }); }
+  let when = "Check your ticket for the start time";
+  if (time) { const [h, m] = time.split(":").map(Number), start = new Date(); start.setHours(h, m || 0, 0, 0); const mins = Math.round((start - Date.now()) / 60000);
+    when = mins > 0 ? `Starts ${fmtTime(time)}, in ${mins >= 60 ? Math.floor(mins / 60) + "h " : ""}${mins % 60}m` : mins > -240 ? `Started ${fmtTime(time)}. You should be in there 🤘` : `Started ${fmtTime(time)}`; }
+  const tg = tagsOf(x).filter(t => !tagDeclined(x, t.uid, ME.uid)), tn = new Set(tg.map(t => String(t.name).trim().toLowerCase())), fam = togetherWith(x).filter(f => !tg.some(t => t.uid === f.uid));
+  const people = [...crew(x).filter(n => !tn.has(n.trim().toLowerCase())).map(n => ({ n })), ...tg.map(t => ({ n: personLabel(t.uid, t.name), uid: t.uid, wait: !tagConfirmedBy(x, t.uid) })), ...fam.map(f => ({ n: personLabel(f.uid, "@" + f.handle), uid: f.uid }))].filter((p, i, a) => a.findIndex(q => q.n.toLowerCase() === p.n.toLowerCase()) === i);
+  const today = isFest(x) && x.bandDay ? lineup(x).filter(b => x.bandDay[b] === todayISO) : [], order = (today.length ? today : lineup(x)).slice().reverse(), br = x.bandRatings || {}, rating = Number(x.rating) || 0, pit = Number(x.pit) || 0;
+  const skulls = (attr, val, n) => `<span class="picker svpk" role="group">${[1, 2, 3, 4, 5].map(i => `<button data-${attr}="${n !== undefined ? esc(n) + "|" : ""}${i}" aria-pressed="${val >= i - 0.5}" aria-label="${i} skull${i > 1 ? "s" : ""}">${SKULLV(val, i)}</button>`).join("")}</span><span class="ro">Tap again for a half, a third time to clear.</span>`;
+  const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.venue, x.city].filter(Boolean).join(", "))}`, link = (ic, label, u, cls = "") => `<a class="svact ${cls}" href="${esc(u)}" target="_blank" rel="noopener">${hic(ic, 24)}<span>${label}</span></a>`;
+  const tv = tixOf(id), from = tv ? (tv.from || "").trim() : "", copies = tv ? (tv.tickets || []).length : 0, vurl = from && TIX_URL[from], qty = Number(x.ticketQty) || 0;
+  const tixTile = vurl ? link("ticket", `Open ${esc(from)}`, vurl, "red") : copies ? svAct("ticket", "Saved copy", `data-tixopen="${esc(id)}:0"`, "red") : url ? link("ticket", "Tickets", url, "red") : "";
+  const wx = wxLine(x), bars = `<span class="vbars" aria-hidden="true">${[1,2,3,4,5].map(i => `<i class="${pit >= i ? "on" : pit >= i - 0.5 ? "half" : ""}"></i>`).join("")}</span>`, nPics = items(x, "photos").length + items(x, "merch").length;
+  const songs = Object.values(x.songs || {}).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0), live = liveSetlist(x);
+  const y = window.scrollY, typed = $("#sdslIn") ? $("#sdslIn").value : "";
+  $("#view").innerHTML = `<div class="showday svp">
+    <div class="ptop"><button class="backlink" data-hback>‹ ${HOME_TABS.has(prevTab()) && prevTab() === "home" ? "Home" : "Back"}</button><span class="tagrow"><button class="btn" data-sdshare>Share</button></span></div>
+    ${list.length > 1 ? `<div class="seg" role="group" aria-label="Today's shows" style="margin-top:12px">${list.map(z => `<button data-sdpick="${esc(z.id)}" aria-pressed="${z.id === x.id}">${esc(headline(z))}</button>`).join("")}</div>` : ""}
+    ${svHero(x, true, `<span class="chip up">${x.date === todayISO ? "Tonight" : "On now"}</span>`, "", true)}
+    <div class="sdnow"><b>${esc(when)}</b>${wx}</div>
+    ${svActs([tixTile, link("near", "Directions", maps, tixTile ? "" : "red"), svChat(x)])}
+    <section class="svsec"><h3>Your plan</h3><div class="hbox">
+      ${people.length ? svRow({ k: id + ":who", ic: "crew", t: "Going with", s: shortNames(people), body: people.length > 4 ? `<div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}">${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div>` : "" }) : ""}
+      ${svRow({ k: id + ":tix", id: "vj-tix", ic: "ticket", t: "Your tickets", s: [qty ? `${qty} ticket${qty > 1 ? "s" : ""}` : "", esc(from), copies ? "copy saved" : ""].filter(Boolean).join(" · ") || "Add where you bought them", body: `${ticketStrip(x, { edit: true, page: true })}<div class="ro">Only you can see this.</div>` })}</div></section>
+    <section class="svsec"><h3>The lineup</h3><div class="hbox sdlu">${order.map((b, i) => svRate(`${id}:b:${normBand(b)}`, esc(b), Number(br[b]) || 0, `${skulls("sdband", Number(br[b]) || 0, b)}<button type="button" class="linkbtn" data-bandp="${esc(b)}">Band page</button>`, order.length > 1 ? (i === order.length - 1 ? "Headliner" : i === 0 ? "Opener" : "") : "")).join("")}
+      ${live ? svRow({ k: id + ":live", ic: "note", t: "Setlist as it happens", s: songs ? `${songs} song${songs === 1 ? "" : "s"} so far` : "Tap songs as they're played", body: live }) : ""}</div></section>
+    <section class="svsec"><h3>The night</h3><div class="hbox">
+      ${svRate(id + ":all", "The show", rating, skulls("sdall", rating))}
+      ${svRate(id + ":pit", "The pit", pit, `<span class="picker meter svpk" role="group">${[1, 2, 3, 4, 5].map(i => `<button data-sdpit="${i}" aria-pressed="${pit >= i - 0.5}" aria-label="Pit ${i}"><i style="background:${pit >= i ? "var(--blood)" : pit >= i - 0.5 ? "linear-gradient(90deg,var(--blood) 50%,var(--slab) 50%)" : "var(--slab)"}"></i></button>`).join("")}</span>`, "", bars)}
+      ${svRow({ ic: "cam", t: "Add photos", s: nPics ? `${nPics} so far` : "", attr: "data-sdphotos" })}</div>
+      <label class="field sdmo"><span class="lbl">Moment to remember</span><input id="sdHigh" value="${esc(x.highlight || "")}" placeholder="Ex: Wall of death during the last song"></label></section>
+    <button class="btn ghost sdfull" data-open="${esc(id)}">Full show page: comments, notes and edits</button>
+  </div>`;
+  if (typed && $("#sdslIn")) $("#sdslIn").value = typed; if (window.scrollY !== y) window.scrollTo(0, y);
+}
 
 // Used by the lazy chunks (tools/split.js)
 export { $, ADM, ANNOUNCE, BANDIMG, BANDINFO, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, avatarSource, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, cropAvatar, dist, distLbl, drawAnnounce, esc, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, parse, personLabel, pid, renderAdmin, renderTab, rid, rowPic, saveTours, setAnnounce, shortDate, slug, src, sref, storage, strip, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx, uploadBytes };

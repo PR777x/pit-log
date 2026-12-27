@@ -74,7 +74,7 @@ document.addEventListener("click", async e => {
     if (t.hasAttribute("data-offkeep")) { const st = d.cancelled && (d.cancelled.status === "moved" ? "moved " + d.cancelled.to : d.cancelled.status); await updateDoc(myShow(d.id), { cancelled: null, stillOn: st || "cancelled" }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) { o.cancelled = null; o.stillOn = st; } renderSheet(); toast("Got it. It's back on your calendar."); return; }
     if (t.hasAttribute("data-offmark")) {
       if (!t.classList.contains("arm")) { t.classList.add("arm"); t.textContent = "Tap again: it's cancelled"; setTimeout(() => { if (t.isConnected) { t.classList.remove("arm"); t.textContent = "Show cancelled?"; } }, 4000); return; }
-      const cancelled = { status: "cancelled", at: Date.now(), src: "me" }; await updateDoc(myShow(d.id), { cancelled }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) o.cancelled = cancelled; renderSheet(); toast("Marked cancelled. Crew with this show will be told.", 3500);
+      const cancelled = { status: "cancelled", at: Date.now(), src: "me" }; await updateDoc(myShow(d.id), { cancelled }); const s = S.shows.find(x => x.id === d.id); for (const o of [s, draft]) if (o) o.cancelled = cancelled; SHOW_MENU = false; renderSheet(); toast("Marked cancelled. Crew with this show will be told.", 3500);
     }
   } catch (err) { t.disabled = false; handleWriteErr(err); }
 });
@@ -109,10 +109,6 @@ const liveChats = () => CHATS.filter(c => lastDayOf(c) >= dayAfter(todayISO, -2)
 const chatsWaiting = () => (ME ? CHATS.filter(c => chatUnread(c) && !CHATP.mute[c.id]) : []);
 const chatFor = d => CHATS.find(c => sameShow(c, d));
 const chatName = (c, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (c.names || {})[uid] || "someone");
-function chatSection(d, ro){
-  if (ro || !d || d.id === "__new" || !friendList().length || lastDayOf(d) < dayAfter(todayISO, -2)) return ""; const c = chatFor(d);
-  return `<div class="sect" id="vj-chat"><h3>Show chat</h3>${c ? chatRow(c) : `<button type="button" class="btn red" data-chatopen="${esc(d.id)}">Open the show chat</button><div class="ro">One thread for everyone going: rides, doors, where to meet. If your crew already started one for this night, you'll land in it.</div>`}</div>`;
-}
 function chatRow(c){
   const un = chatUnread(c), l = c.last && !BLK.mine.has(c.last.uid) ? c.last : null, n = (c.members || []).length;
   return `<button type="button" class="chatrow${un ? " unread" : ""}" data-chatgo="${esc(c.id)}"><span class="ct1"><b>${esc(headline(c) || "Show chat")}</b><span class="ro">${esc(fmtDate(c.date))} · ${n} ${n === 1 ? "person" : "people"}</span></span>

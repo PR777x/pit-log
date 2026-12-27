@@ -15,45 +15,10 @@ function openSheet(id){
 function closeSheet(){ S.open = null; S.openFriend = null; draft = null; $("#sheetRoot").innerHTML = ""; document.body.style.overflow = ""; renderTab(); }
 
 // Photos/videos your crew tagged you in and you accepted, shown on your own copy of the show.
-function crewGallery(d){
-  const list = crewMediaFor(d); if (!list.length) return "";
-  const base = SHEET_LIST.length; SHEET_LIST.push(...list);
-  return `<div class="sect"><h3>Crew photos of you <span class="lbl">${list.length}</span></h3><div class="gal">${list.map((e, i) => tile(e.it, { i: base + i, tag: FR[e.owner] ? "@" + FR[e.owner].handle : "" })).join("")}</div></div>`;
-}
-// Gentle prompts on your own shows: share it when it's close (or just happened), rate it for a week after.
+// A gentle prompt on your own shows when they're close: let your crew know.
 function showNudges(d){
-  if (!d.date) return "";
-  const days = Math.round((parse(d.date).dt - parse(todayISO).dt) / 864e5), r = Number(d.rating) || 0, out = [];
-  if (days < 0 && days >= -7 && !r) out.push(`<div class="nudge"><span><b>How was it?</b> Rate the night while it's fresh.</span><button class="btn red sm" data-editmode>Rate it</button></div>`);
-  if ((days >= 0 && days <= 14) || (days < 0 && days >= -3)) out.push(`<div class="nudge"><span><b>${days > 0 ? `${days === 1 ? "Tomorrow" : `${days} days out`}.` : days === 0 ? "It's tonight." : "Just happened."}</b> ${days >= 0 ? "Let your crew know you're going." : "Show off the night."}</span><button class="btn sm" data-share>Share it</button></div>`);
-  return out.length ? `<div class="nudges">${out.join("")}</div>` : "";
-}
-// Your rating next to everyone else who logged the same show: crew one by one, plus the overall average.
-async function fillRatingCompare(d, owner){
-  const box = $("#rcmp"); if (!box) return;
-  const mineShow = owner === ME.uid ? d : S.shows.find(o => sameShow(o, d));
-  const me = mineShow ? Number(mineShow.rating) || 0 : 0;
-  const rows = new Map();
-  if (owner !== ME.uid && Number(d.rating) > 0) rows.set(owner, { uid: owner, n: Number(d.rating), crew: true });
-  for (const f of friendList()) { if (f.uid === owner) continue; const o = (f.shows || []).find(x => sameShow(x, d)); if (o && Number(o.rating) > 0) rows.set(f.uid, { uid: f.uid, n: Number(o.rating), crew: true }); }
-  const draw = () => {
-    if (!$("#rcmp") || draft !== d) return;
-    const all = [...rows.values()], crewR = all.filter(x => x.crew);
-    if (!all.length || (!me && all.length < 2)) { $("#rcmp").innerHTML = ""; return; }
-    const avg = all.reduce((a, x) => a + x.n, 0) / all.length;
-    const sk = v => `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(v, i)).join("")}</span>`;
-    const diff = me ? me - avg : 0;
-    $("#rcmp").innerHTML = `<div class="sect rcmp"><h3>How it rates</h3>
-      ${me ? `<div class="rrow you"><span>You</span>${sk(me)}<b>${fmtRating(me)}</b></div>` : ""}
-      <div class="rrow"><span>Everyone else <span class="ro">(${all.length})</span></span>${sk(avg)}<b>${(Math.round(avg * 10) / 10).toFixed(1)}</b></div>
-      ${crewR.map(x => `<div class="rrow crew"><span>${esc(personLabel(x.uid, FR[x.uid] ? "@" + FR[x.uid].handle : "Crew"))}</span>${sk(x.n)}<b>${fmtRating(x.n)}</b></div>`).join("")}
-      ${me && all.length ? `<div class="ro" style="margin-top:6px">${Math.abs(diff) < 0.25 ? "You're right in line with everyone else." : diff > 0 ? `You liked it more than most (+${(Math.round(diff * 10) / 10).toFixed(1)}).` : `Tougher crowd than most (${(Math.round(diff * 10) / 10).toFixed(1)}).`}</div>` : ""}</div>`;
-  };
-  draw();
-  // Public ratings from people outside your crew.
-  const head = normBand(lineup(d)[0] || ""); if (!head) return;
-  try { await fetchPublicBand(head); for (const o of (MATCH.pub.get("bandKeys:" + head) || [])) if (o.ownerUid !== ME.uid && o.ownerUid !== owner && !rows.has(o.ownerUid) && Number(o.rating) > 0 && sameShow(o, d)) rows.set(o.ownerUid, { uid: o.ownerUid, n: Number(o.rating) }); } catch (_) {}
-  draw();
+  const days = d.date ? Math.round((parse(d.date).dt - parse(todayISO).dt) / 864e5) : -1; if (days < 0 || days > 14) return "";
+  return `<div class="nudges"><div class="nudge"><span><b>${days > 1 ? `${days} days out.` : days === 1 ? "It's tomorrow." : "It's tonight."}</b> Let your crew know you're going.</span><button class="btn sm" data-share>Share it</button></div></div>`;
 }
 function gallery(kind, label, hint){
   const its = items(draft, kind);

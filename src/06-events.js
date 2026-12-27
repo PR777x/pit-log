@@ -57,7 +57,7 @@ document.addEventListener("click", e => {
   else if (t.dataset.vsel) { S.vault.sel = t.dataset.vsel; S.vault.type = "all"; renderVault(); scrollToContent(); }
   else if (t.hasAttribute("data-vback")) { S.vault.sel = null; renderVault(); }
   else if (t.dataset.vtype) { S.vault.type = t.dataset.vtype; renderVault(); }
-  else if (t.dataset.open) openSheet(t.dataset.open);
+  else if (t.dataset.open) { const o = S.shows.find(x => x.id === t.dataset.open); if (o && S.tab !== "showday" && !S.open && !familyPending(o)) openNext(o.id); else openSheet(t.dataset.open); } // on the day itself, your show opens in Show day
   else if (t.dataset.fopen) { const [u, id] = t.dataset.fopen.split("|"); openFriendSheet(u, id); }
   else if (t.id === "tab-crew") { if (S.tab === "crew") S.crewSel = null; S.tab = "crew"; renderTab(); }
   else if (t.id === "acct") accountMenu();
@@ -101,7 +101,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-famreview")) familyReview();
   else if (t.hasAttribute("data-wrapped")) openWrapped(S.year);
   else if (t.dataset.famyes || t.dataset.famno) { familyAnswer(t.dataset.famyes || t.dataset.famno, !!t.dataset.famyes).then(() => { if (S.open && draft && draft.id === (t.dataset.famyes)) { draft.familyOk = true; renderSheet(); } }); }
-  else if (t.hasAttribute("data-editmode")) { S.editing = true; renderSheet(true); }
+  else if (t.hasAttribute("data-editmode")) editAt(t.dataset.editmode);
   else if (t.hasAttribute("data-viewmode")) { const s0 = S.shows.find(x => x.id === draft.id); if (s0) draft = JSON.parse(JSON.stringify(s0)); S.editing = false; S.multiOpen = false; renderSheet(true); }
   else if (t.dataset.brate) { readForm(); const [b, i] = [t.dataset.brate.slice(0, t.dataset.brate.lastIndexOf("|")), Number(t.dataset.brate.split("|").pop())]; draft.bandRatings = { ...(draft.bandRatings || {}) }; const nv = stepRating(Number(draft.bandRatings[b]) || 0, i); if (nv) draft.bandRatings[b] = nv; else delete draft.bandRatings[b]; renderSheet(); }
   else if (t.hasAttribute("data-share")) { if (!(S.openFriend && ME && S.openFriend !== ME.uid)) shareShow(draft); } // share cards: your own shows only

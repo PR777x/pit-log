@@ -282,8 +282,8 @@ const TIXP = new Map();
 const TIX_NOTE = "This is a saved copy to remind you, not your ticket. Most venues only scan the live ticket in the seller's app or site, so use that at the door.";
 const TIX_URL = { "Ticketmaster": "https://www.ticketmaster.com/user/orders", "Live Nation": "https://www.livenation.com", "AXS": "https://www.axs.com", "DICE": "https://dice.fm", "Eventbrite": "https://www.eventbrite.com/mytickets", "See Tickets": "https://www.seetickets.us", "Etix": "https://www.etix.com", "Ticketweb": "https://www.ticketweb.com", "Tixr": "https://www.tixr.com", "SeatGeek": "https://seatgeek.com", "StubHub": "https://www.stubhub.com", "Vivid Seats": "https://www.vividseats.com" };
 // "Open AXS for your tickets" when you've noted where you bought them.
-function tixVendorBtn(s, cls){ const v = tixOf(s.id), f = v && (v.from || "").trim(); if (!f) return ""; const u = TIX_URL[f];
-  return u ? `<a class="${cls || "btn"}" href="${u}" target="_blank" rel="noopener">Open ${esc(f)} for your tickets</a>` : `<span class="ro">Your tickets: ${esc(f)}</span>`; }
+function tixVendorBtn(s, cls, short){ const v = tixOf(s.id), f = v && (v.from || "").trim(); if (!f) return ""; const u = TIX_URL[f];
+  return u ? `<a class="${cls || "btn"}" href="${u}" target="_blank" rel="noopener">Open ${esc(f)}${short ? "" : " for your tickets"}</a>` : `<span class="ro">Your tickets: ${esc(f)}</span>`; }
 const tixRef = id => doc(fdb, "users", ME.uid, "private", "tix_" + id);
 function tixOf(id){
   if (TIXP.has(id)) { const v = TIXP.get(id); return v === "loading" ? null : v; }
@@ -342,7 +342,7 @@ function ticketStrip(s, opts = {}){
   return `<label class="field tixfrom"><span class="lbl">Bought from</span><select data-tixfrom="${esc(s.id)}" aria-label="Where you bought the tickets"><option value="">Not set</option>${TIX_FROM.map(x => `<option${x === from ? " selected" : ""}>${esc(x)}</option>`).join("")}<option value="__other"${!known ? " selected" : ""}>Somewhere else…</option></select></label>
     ${!known ? `<input class="tixother" data-tixother="${esc(s.id)}" value="${esc(from)}" maxlength="60" placeholder="Where?" aria-label="Where you bought the tickets">` : ""}
     ${up || list.length ? `<div class="tixstrip">${list.map((t, i) => `<span class="tixitem"><button class="chip tixopen" data-tixopen="${esc(s.id)}:${i}">${t.type === "pdf" ? "PDF" : "Copy"} ${i + 1}</button>${opts.edit ? `<button class="tixdel" data-tixdel="${esc(s.id)}:${i}" aria-label="Remove ticket ${i + 1}">×</button>` : ""}</span>`).join("")}
-      ${tixVendorBtn(s, "chip blink")}${up ? `<label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : "Save a copy for reference"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Save a ticket screenshot or PDF for reference"></label>` : ""}</div>` : ""}
+      ${tixVendorBtn(s, opts.page ? "btn red" : "chip blink", opts.page)}${up ? `<label class="btn${list.length ? " sm" : ""}">${list.length ? "+ Another" : opts.page ? "Save a copy" : "Save a copy for reference"}<input class="vh" type="file" data-tixfile="${esc(s.id)}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple aria-label="Save a ticket screenshot or PDF for reference"></label>` : ""}</div>` : ""}
     ${list.length ? `<div class="tixwarn">${esc(TIX_NOTE)}</div>` : ""}`;
 }
 document.addEventListener("change", e => { const t = e.target, ds = t.dataset || {};
