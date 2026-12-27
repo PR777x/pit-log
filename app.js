@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=174";
-const APP_V = "174"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=175";
+const APP_V = "175"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -1502,6 +1502,23 @@ async function doUpload(kind, files, tags){
 
 /* ---------- Lightbox ---------- */
 let LB = null; // { list, i, confirm }
+/* The small copy from the grid shows at once and the full photo replaces it when it's ready. The full one starts loading
+   as your finger goes down, and the photos either side load once the current one is in. FULL keeps the last few ready. */
+const FULL = new Map();
+function fullPhoto(u){
+  let f = FULL.get(u); if (f) { FULL.delete(u); FULL.set(u, f); return f; }
+  const im = new Image(); im.decoding = "async"; f = { im, ok: false }; im.src = u;
+  f.ready = new Promise((res, rej) => { im.onload = res; im.onerror = rej; }).then(() => im.decode ? im.decode().catch(() => {}) : 0).then(() => { f.ok = true; }, e => { FULL.delete(u); throw e; }); f.ready.catch(() => {});
+  FULL.set(u, f); while (FULL.size > 6) FULL.delete(FULL.keys().next().value); return f;
+}
+const isPhoto = e => !!(e && e.it && e.it.type !== "video" && e.it.id);
+function lbFull(){
+  const e = LB && LB.list[LB.i]; if (!isPhoto(e)) return; const u = src(e.it.id), near = () => { if (LB && LB.list[LB.i] === e) for (const x of [LB.list[LB.i + 1], LB.list[LB.i - 1]]) if (isPhoto(x)) fullPhoto(src(x.it.id)); }, f = fullPhoto(u); if (f.ok) return near();
+  const here = () => { const i = $("#lbRoot .lbimg img"); return i && i.dataset.full === u ? i : null; }, slow = setTimeout(() => { const i = here(); if (i) i.parentNode.classList.add("wait"); }, 350);
+  f.ready.then(() => { clearTimeout(slow); const i = here(); if (i) { i.src = u; i.classList.remove("lq"); i.parentNode.classList.remove("wait"); } near(); },
+    () => { clearTimeout(slow); const i = here(); if (i) { i.parentNode.classList.remove("wait"); toast("Couldn't load the full photo. Check your connection and try again.", 4000); } });
+}
+document.addEventListener("pointerdown", e => { const t = e.target.closest && e.target.closest("[data-lbi]"); if (!t) return; const x = (S.open ? SHEET_LIST : VIEW_LIST)[Number(t.dataset.lbi)]; if (isPhoto(x)) fullPhoto(src(x.it.id)); }, { passive: true });
 function closeLightbox(){ LB = null; $("#lbRoot").innerHTML = ""; }
 function openLightbox(list, i){ if (!list[i]) return; LB = { list, i, confirm: false }; drawLB(); }
 
@@ -1515,7 +1532,7 @@ function drawLB(){
   const rot = Number(e.it.rot) || 0, rs = rot ? ` style="transform:rotate(${rot}deg)" class="rot${rot}"` : "";
   const media = e.it.type === "video"
     ? `<video src="${src(e.it.id)}" data-zoom controls playsinline preload="metadata"${e.it.thumb ? ` poster="${esc(src(e.it.thumb))}"` : ""}${rs}></video>`
-    : `<img src="${src(e.it.id)}" alt="" data-zoom>`;
+    : (u => FULL.get(u) && FULL.get(u).ok ? `<img src="${esc(u)}" alt="" data-zoom>` : `<img${e.it.thumb ? ` src="${esc(src(e.it.thumb))}"` : ""} class="lq" data-full="${esc(u)}" alt="" data-zoom>`)(src(e.it.id));
   const pplShown = ppl.filter(p => !mediaDeclined(p.uid, owner, s.id));
   const crewRow = tagEditable ? mediaCrew(s) : [];
   $("#lbRoot").innerHTML = `<div class="lightbox" role="dialog" aria-modal="true" aria-label="Media viewer">
@@ -1534,6 +1551,7 @@ function drawLB(){
       ${tagEditable && lu.length ? `<div class="tagrow"><span class="lbl">Tag:</span>${lu.map(b=>`<button class="tagbtn" data-lbtag="${esc(b)}" aria-pressed="${bands.some(x=>ieq(x,b))}">${esc(b)}</button>`).join("")}</div>` : ""}
       ${tagEditable && crewRow.length ? `<div class="tagrow"><span class="lbl">Crew:</span>${crewRow.map(f => `<button class="tagbtn ptag${mediaDeclined(f.uid, owner, s.id) && ppl.some(p => p.uid === f.uid) ? " tagno" : ""}" data-lbppl="${esc(f.uid)}" aria-pressed="${ppl.some(p => p.uid === f.uid)}">@ ${esc(personLabel(f.uid, "@" + f.handle))}</button>`).join("")}</div>` : ""}
     </div></div>`;
+  lbFull();
 }
 
 async function retag(band){

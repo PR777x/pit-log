@@ -53,6 +53,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/showpage.js
+      - name: Photos open right away
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: node tests/browser/photo.js
       - name: How people are named
         env:
           OUT: ${{ runner.temp }}/shots
