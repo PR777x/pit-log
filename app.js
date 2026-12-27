@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=172";
-const APP_V = "172"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=173";
+const APP_V = "173"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -5858,6 +5858,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 173, date: "2026-12-27", icon: "💬", t: "Show chats stay open", d: "Chats no longer close or clear after the show. Keep talking about the night, or start a chat for a show you've already been to.", go: "shows" },
   { b: 172, date: "2026-12-27", icon: "🎟️", t: "Show pages, before and after", d: "Redone around when you open them. Before a show: your plan, tickets and crew chat up top. On the day: getting in, the lineup and quick ratings. After: ratings, photos and the setlist first, so it's easier to look back on what you logged.", go: "shows" },
   { b: 169, date: "2026-12-24", icon: "✉️", t: "Bucket list dates by email", d: "No phone alerts? When a bucket list band lists a date near you, you'll get an email right away. Turn it off in Settings → Email." },
   { b: 168, date: "2026-12-24", icon: "🔥", t: "Choose your tour date alerts", d: "Bucket list bands alert you right away. Bands you follow and bands you've seen come in one summary on Sunday. Change any of them in Settings → Phone notifications." },
@@ -5867,7 +5868,7 @@ const WHATS_NEW = [
   { b: 161, date: "2026-12-22", icon: "🏠", t: "A new Home", d: "Swipe through your crew's top 5s of the year and add your own. Below that: shows to rate, tags to answer, spare tickets and chats, what your crew's been up to, and shows just announced near you. Your recap has its own page now, and going back returns you to where you were.", go: "home" },
   { b: 159, date: "2026-12-22", icon: "🔎", t: "Match the crew you already have", d: "Typed your friends' names before they joined? Settings → Crew names in your log finds the likely matches and goes through them with you.", go: "me:crewnames" },
   { b: 158, date: "2026-12-22", icon: "🏷️", t: "Is that Bob in your log?", d: "When someone new joins your crew, you'll be asked if they're one of the names you've already typed, with the most likely at the top (Bob, Bobby and Rob can all be Robert). Tick them and every one of those shows gets tagged." },
-  { b: 155, date: "2026-12-22", icon: "💬", t: "Show chat", d: "One thread per night for everyone going. Open it from any upcoming show: sort out rides and doors, pin the plan at the top, and mute or leave whenever. Chats clear 30 days after the show." },
+  { b: 155, date: "2026-12-22", icon: "💬", t: "Show chat", d: "One thread per night for everyone going. Open it from any upcoming show: sort out rides and doors, pin the plan at the top, and mute or leave whenever." },
   { b: 155, date: "2026-12-22", icon: "🎟️", t: "Got an extra ticket?", d: "Open an upcoming show and tap \"I have an extra ticket\". Your crew gets an alert, anyone can say they want it, and you pick who it goes to." },
   { b: 155, date: "2026-12-22", icon: "🚫", t: "Know when a show's cancelled or moved", d: "If a show in your log is cancelled, postponed or moved on Ticketmaster, you'll get an alert that day. Cancelled nights don't count in your stats, and a new date is one tap to update. You can mark one cancelled yourself too, and crew with the same show are told." },
   { b: 155, date: "2026-12-22", icon: "🏚️", t: "Shows that aren't on Ticketmaster", d: "Add a basement show or small-room gig with its ticket link and it shows up in your crew's Discover too, marked with who added it." },
@@ -6784,7 +6785,11 @@ function watchChats(){
   UNSUBS.push(() => { if (CHAT.unsub) CHAT.unsub(); CHAT = { id: "", msgs: [], unsub: null, act: "", loaded: false }; });
 }
 const chatUnread = c => !!(c && c.last && c.last.uid !== ME.uid && Number(c.last.at) > (Number(CHATP.seen[c.id]) || 0) && !BLK.mine.has(c.last.uid));
-const liveChats = () => CHATS.filter(c => lastDayOf(c) >= dayAfter(todayISO, -2)).sort((a, b) => a.date.localeCompare(b.date));
+// Chats stay after the show. Up front: nights still to come (soonest first), then past ones people are talking in.
+const lastAt = c => Number(c.last && c.last.at) || Number(c.at) || 0, chatAhead = c => lastDayOf(c) >= dayAfter(todayISO, -2);
+const aheadChats = () => CHATS.filter(chatAhead).sort((a, b) => a.date.localeCompare(b.date));
+const pastChats = () => CHATS.filter(c => !chatAhead(c)).sort((a, b) => lastAt(b) - lastAt(a));
+const liveChats = () => [...aheadChats(), ...pastChats().filter(c => chatUnread(c) || lastAt(c) > Date.now() - 14 * 864e5)];
 const chatsWaiting = () => (ME ? CHATS.filter(c => chatUnread(c) && !CHATP.mute[c.id]) : []);
 const chatFor = d => CHATS.find(c => sameShow(c, d));
 const chatName = (c, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (c.names || {})[uid] || "someone");
@@ -6793,11 +6798,11 @@ function chatRow(c){
   return `<button type="button" class="chatrow${un ? " unread" : ""}" data-chatgo="${esc(c.id)}"><span class="ct1"><b>${esc(headline(c) || "Show chat")}</b><span class="ro">${esc(fmtDate(c.date))} · ${n} ${n === 1 ? "person" : "people"}</span></span>
     <span class="ro ct2">${l ? `${esc(chatName(c, l.uid))}: ${esc(l.text)}` : "No messages yet"}</span>${un ? `<span class="ctdot" aria-label="New messages"></span>` : ""}</button>`;
 }
-const chatsBlock = () => { const l = liveChats(); return l.length ? `<section class="sect"><h3>Show chats <span class="lbl">${l.length}</span></h3>${l.slice(0, 20).map(chatRow).join("")}</section>` : ""; };
+const chatsBlock = () => { const l = liveChats(), old = pastChats().filter(c => !l.includes(c)); return l.length || old.length ? `<section class="sect"><h3>Show chats <span class="lbl">${l.length + old.length}</span></h3>${l.slice(0, 20).map(chatRow).join("")}${old.length ? `<details class="spoil choldd" data-slopen="chats:old"${SL_OPEN.has("chats:old") ? " open" : ""}><summary><span class="fst"><b>Earlier nights</b><span class="ro">${old.length} chat${old.length > 1 ? "s" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${old.map(chatRow).join("")}</details>` : ""}</section>` : ""; };
 async function openChatFor(arg, btn){
-  if (btn) { btn.disabled = true; btn.textContent = "Opening…"; }
+  const was = btn && btn.innerHTML; if (btn) { btn.disabled = true; (btn.querySelector(".s") || btn.querySelector("svg ~ span") || btn).textContent = "Opening…"; }
   let r; try { r = await callAccount("chatOpen", arg); } catch (e) { r = { error: e.message }; }
-  if (r.error || !r.id) { if (btn) { btn.disabled = false; btn.textContent = "Open the show chat"; } toast(r.error || "Couldn't open the chat. Try again.", 4000); return; }
+  if (r.error || !r.id) { if (btn) { btn.disabled = false; btn.innerHTML = was; } toast(r.error || "Couldn't open the chat. Try again.", 4000); return; }
   goChat(r.id, r.created);
 }
 // Back from a chat goes where you came from.
@@ -6819,12 +6824,12 @@ function renderChat(){
 }
 function drawChatTop(){
   const box = $("#chtop"); if (!box) return; const c = CHATS.find(x => x.id === CHAT.id);
-  if (!c) { box.innerHTML = `${chatBack()}${Date.now() - CHAT.since < 6000 ? `<div class="ro" role="status">Opening the chat…</div>` : CHATS.loaded ? `<div class="empty"><h3>Not available</h3><div>This chat has cleared, or you left it.</div></div>` : ""}`; if (Date.now() - CHAT.since < 6000) setTimeout(() => { if (S.tab === "chat") drawChatTop(); }, 6100); return; }
+  if (!c) { box.innerHTML = `${chatBack()}${Date.now() - CHAT.since < 6000 ? `<div class="ro" role="status">Opening the chat…</div>` : CHATS.loaded ? `<div class="empty"><h3>Not available</h3><div>You left this chat, or everyone did.</div></div>` : ""}`; if (Date.now() - CHAT.since < 6000) setTimeout(() => { if (S.tab === "chat") drawChatTop(); }, 6100); return; }
   const mine = S.shows.find(s => sameShow(s, c)), who = (c.members || []).map(u => chatName(c, u)), pin = c.pin && c.pin.text;
   box.innerHTML = `<div class="chhead">${chatBack()}<span class="tagrow"><button type="button" class="btn sm" data-chpeople>People</button><button type="button" class="btn sm ghost" data-chmute aria-pressed="${!!CHATP.mute[c.id]}">${CHATP.mute[c.id] ? "Unmute" : "Mute"}</button></span></div>
     <h2 class="chtitle">${mine ? `<button class="bandlink" data-open="${esc(mine.id)}">${esc(headline(c) || "Show chat")}</button>` : esc(headline(c) || "Show chat")}</h2>
     <div class="ro">${esc([fmtDate(c.date), c.venue, c.city].filter(Boolean).join(" · "))}</div><div class="ro chwho">${esc(who.slice(0, 6).join(", "))}${who.length > 6 ? ` +${who.length - 6}` : ""}</div>
-    <button type="button" class="chpin${pin ? " on" : ""}" data-chpin><span class="lbl">The plan</span>${pin ? `<span>${esc(c.pin.text)}</span>` : `<span class="ro">Pin where and when you're meeting</span>`}<span class="linkbtn">${pin ? "Edit" : "Add"}</span></button>`;
+    ${!pin && !chatAhead(c) ? "" : `<button type="button" class="chpin${pin ? " on" : ""}" data-chpin><span class="lbl">The plan</span>${pin ? `<span>${esc(c.pin.text)}</span>` : `<span class="ro">Pin where and when you're meeting</span>`}<span class="linkbtn">${pin ? "Edit" : "Add"}</span></button>`}`;
 }
 function drawChatMsgs(first){
   const box = $("#chmsgs"), c = CHATS.find(x => x.id === CHAT.id) || {}; if (!box) return;
@@ -6835,7 +6840,7 @@ function drawChatMsgs(first){
     const me = m.uid === ME.uid, head = m.uid !== last || sep; last = m.uid;
     return `${sep}<div class="chm${me ? " me" : ""}">${head && !me ? `<span class="chn">${esc(chatName(c, m.uid))}</span>` : ""}<span class="chline"><span class="chb" data-chact="${esc(m.id)}">${linkify(m.text)}</span><button type="button" class="chdots" data-chact="${esc(m.id)}" aria-expanded="${CHAT.act === m.id}" aria-label="Message options">⋯</button></span>
       ${CHAT.act === m.id ? `<span class="chacts"><span class="ro">${esc(dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</span>${me ? `<button type="button" class="linkbtn" data-chdel="${esc(m.id)}">Delete</button>` : `<button type="button" class="linkbtn" data-chrep="${esc(m.id)}">Report</button>`}</span>` : ""}</div>`; }).join("")
-    : `<div class="ro chempty">Nothing here yet. Say when you're getting there.</div>`;
+    : `<div class="ro chempty">${c.date && lastDayOf(c) < todayISO ? "Nothing here yet. How was it?" : "Nothing here yet. Say when you're getting there."}</div>`;
   markChatSeen(CHAT.id);
   const near = document.documentElement.scrollHeight - window.innerHeight - window.scrollY < 260; if (first || near || CHAT.sent) { CHAT.sent = false; requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight)); }
 }
@@ -6867,10 +6872,10 @@ function chatPin(){
 function chatPeople(fresh){
   const c = CHATS.find(x => x.id === CHAT.id), root = $("#modalRoot"), id = CHAT.id; if (!c) { if (fresh && !CHATS.some(x => x.id === id)) setTimeout(() => { if (S.tab === "chat" && CHAT.id === id && CHATS.some(x => x.id === id)) chatPeople(true); }, 900); return; }
   const inn = new Set(c.members || []), going = f => sameAny(c, f.shows || []) || PLANS.some(p => sameShow(p, c) && (p.answers || {})[f.uid] === "going"), rest = friendList().filter(f => !inn.has(f.uid)).sort((a, b) => going(b) - going(a));
-  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="People in this chat"><div class="mbox"><h3>${fresh ? "Who's coming?" : "People"}</h3>
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="People in this chat"><div class="mbox"><h3>${fresh ? (lastDayOf(c) < todayISO ? "Who was there?" : "Who's coming?") : "People"}</h3>
     ${fresh ? `<div class="ro">Add the crew you want in this chat. They get an alert.</div>` : `<div class="ro">In the chat: ${esc((c.members || []).map(u => chatName(c, u)).join(", "))}. People can be your crew's crew too.</div>`}
-    ${rest.length ? `<div class="lbl" style="margin-top:10px">Add from your crew</div><div class="wlist">${rest.map(f => `<label class="wcheck"><input type="checkbox" value="${esc(f.uid)}" ${fresh && going(f) ? "checked" : ""}>${avatar(f.photo, f.name, "sm")}<span>${esc(f.name || f.handle)} <span class="ro">@${esc(f.handle)}${going(f) ? " · going" : ""}</span></span></label>`).join("")}</div>` : `<div class="ro" style="margin-top:8px">Everyone in your crew is already here.</div>`}
-    <div class="ro">Chats clear 30 days after the show.</div>
+    ${rest.length ? `<div class="lbl" style="margin-top:10px">Add from your crew</div><div class="wlist">${rest.map(f => `<label class="wcheck"><input type="checkbox" value="${esc(f.uid)}" ${fresh && going(f) ? "checked" : ""}>${avatar(f.photo, f.name, "sm")}<span>${esc(f.name || f.handle)} <span class="ro">@${esc(f.handle)}${going(f) ? (lastDayOf(c) < todayISO ? " · was there" : " · going") : ""}</span></span></label>`).join("")}</div>` : `<div class="ro" style="margin-top:8px">Everyone in your crew is already here.</div>`}
+    <div class="ro">The chat stays after the show, so you can talk about it.</div>
     <div class="mbtns">${fresh ? "" : `<button type="button" class="btn warn" data-chleave>Leave chat</button>`}<button type="button" class="btn ghost" data-cpx>${fresh ? "Skip" : "Close"}</button>${rest.length ? `<button type="button" class="btn red" data-cpgo>Add</button>` : ""}</div></div></div>`;
   root.onclick = async e => { const b = e.target.closest("button"); if (!b) return; const close = () => { root.innerHTML = ""; root.onclick = null; };
     if (b.hasAttribute("data-cpx")) return close();
@@ -7119,7 +7124,7 @@ function homeCards(){
   const nw = homeNew(), near = nw.area && !nw.area.philly ? "Near you" : "Around Philly";
   if (nw.area && nw.n) add({ k: "new", ic: "near", top: near, big: `${nw.n} new show${nw.n > 1 ? "s" : ""}`, act: "Take a look", attr: `data-hp="newshows"`, rt: `${nw.n} new show${nw.n > 1 ? "s" : ""} ${nw.area.philly ? "around Philly" : "near you"}`, rs: nw.list.slice(0, 2).map(r => headline(r.sh)).join(", ") + (nw.n > 2 ? " and more" : ""), g: "look" });
   for (const { f, s, x } of extraList().slice(0, 2)) { const yours = (x.to || []).includes(ME.uid); add({ k: "ex:" + s.id, f, top: yours ? "It's yours" : `${firstName(f)} has a spare`, big: headline(s) || "A show", act: yours ? `From ${firstName(f)}` : "Ask for it", attr: `data-fopen="${esc(f.uid)}|${esc(s.id)}"`, rt: yours ? `${firstName(f)}'s ${headline(s)} ticket is yours` : `${firstName(f)} has a spare ${headline(s)} ticket`, rs: [shortDate(s.date), x.note ? `“${x.note}”` : s.venue].filter(Boolean).join(" · "), g: "you", warm: true }); }
-  for (const c of liveChats().filter(c => chatUnread(c) || c.date <= dayAfter(todayISO, 7)).sort((a, b) => chatUnread(b) - chatUnread(a)).slice(0, 2)) { const un = chatUnread(c), l = c.last && !BLK.mine.has(c.last.uid) ? c.last : null;
+  for (const c of liveChats().filter(c => chatAhead(c) ? chatUnread(c) || c.date <= dayAfter(todayISO, 7) : chatUnread(c) && !CHATP.mute[c.id]).sort((a, b) => chatUnread(b) - chatUnread(a)).slice(0, 2)) { const un = chatUnread(c), l = c.last && !BLK.mine.has(c.last.uid) ? c.last : null;
     add({ k: "chat:" + c.id, ic: "chat", top: "Show chat", big: headline(c) || "Tonight", act: un ? "New messages" : c.date === todayISO ? "Tonight" : "Open the chat", attr: `data-chatgo="${esc(c.id)}"`, rt: `${headline(c) || "Show"} chat`, rs: l ? `${chatName(c, l.uid)}: ${l.text}` : `${(c.members || []).length} going`, dot: un, g: "you" }); }
   for (const p of plansWaiting().slice(0, 2)) { const f = FR[p.by], going = (p.answers || {})[p.by] === "going", nm = f ? firstName(f) : "@" + (p.byHandle || "crew");
     add({ k: "plan:" + p.id, f: f || { name: p.byName || p.byHandle }, top: going ? `${nm}'s going` : `${nm} asked`, big: headline(p) || "A show", act: "You in?", attr: `data-hplan="${esc(p.id)}"`, rt: `${headline(p) || "A show"}: you in?`, rs: [going ? `${nm}'s going` : `${nm} asked`, shortDate(p.date), p.venue].filter(Boolean).join(" · "), g: "you" }); }
@@ -7550,8 +7555,8 @@ document.addEventListener("change", e => { if (e.target.id === "slsort") { SL.so
 const svOpen = (k, def) => SL_OPEN.has(k) || (!!def && !SL_OPEN.has("no:" + k)) ? " open" : "";
 document.addEventListener("toggle", e => { const k = e.target && e.target.dataset && e.target.dataset.slopen; if (k) e.target.open ? SL_OPEN.delete("no:" + k) : SL_OPEN.add("no:" + k); }, true);
 // A row in a box: opens (body), does something (attr), or just says something.
-function svRow({ k, ic, t, s, body, attr, def, cls = "", id = "" }){
-  const inner = `<span class="hri">${hic(ic)}</span><span class="svt"><b>${t}</b>${s ? `<span class="s">${s}</span>` : ""}</span>`, go = `<span class="svch" aria-hidden="true">›</span>`;
+function svRow({ k, ic, t, s, body, attr, def, dot, cls = "", id = "" }){
+  const inner = `<span class="hri">${hic(ic)}</span><span class="svt"><b>${t}</b>${s ? `<span class="s">${s}</span>` : ""}</span>`, go = `${dot ? `<i class="svdot" role="img" aria-label="New messages"></i>` : ""}<span class="svch" aria-hidden="true">›</span>`;
   if (body) return `<details class="svd ${cls}"${id ? ` id="${id}"` : ""} data-slopen="${esc(k)}"${svOpen(k, def)}><summary class="hr">${inner}${go}</summary><div class="svbody">${body}</div></details>`;
   return attr ? `<button type="button" class="hr" ${attr}>${inner}${go}</button>` : `<div class="hr svs">${inner}</div>`;
 }
@@ -7609,8 +7614,14 @@ function svHero(d, own, chips, more, still){
 }
 const svAct = (ic, label, attr, cls = "", dot) => `<button type="button" class="svact ${cls}" ${attr}>${hic(ic, 24)}<span>${label}</span>${dot ? `<i class="ctdot" aria-label="New messages"></i>` : ""}</button>`;
 const svActs = list => { const l = list.filter(Boolean); return l.length ? `<div class="svacts n${l.length}">${l.join("")}</div>` : ""; };
-// The chat for this night: open it, or start it. Yours only, until two days after.
+// The chat for this night: open it, or start it. Yours only. A button until two days after, then a row in The details.
 function svChat(d, cls){ if (d.cancelled || !friendList().length || lastDayOf(d) < dayAfter(todayISO, -2)) return ""; const c = chatFor(d); return svAct("chat", "Show chat", c ? `data-chatgo="${esc(c.id)}"` : `data-chatopen="${esc(d.id)}"`, cls, c && chatUnread(c)); }
+
+function svChatRow(d, people){
+  if (d.cancelled || !friendList().length || !(lastDayOf(d) < dayAfter(todayISO, -2))) return ""; const c = chatFor(d), l = c && c.last && !BLK.mine.has(c.last.uid) ? c.last : null;
+  if (!c && !people.some(p => p.uid) && !crewRatings(d, ME.uid).some(r => r.crew)) return ""; // nobody from your crew was there
+  return svRow({ ic: "chat", t: "Show chat", s: l ? `${esc(chatName(c, l.uid))}: ${esc(l.text.length > 70 ? l.text.slice(0, 68) + "…" : l.text)}` : c ? "No messages yet. How was it?" : "Talk about the night with everyone who went", attr: c ? `data-chatgo="${esc(c.id)}"` : `data-chatopen="${esc(d.id)}"`, dot: c && chatUnread(c) });
+}
 
 function renderShowView(fresh){
   const d = draft, ro = !S.canWrite || !!S.openFriend, up = isUpcoming(d), owner = S.openFriend || (ME && ME.uid), own = !ro, id = d.id, fw = isFest(d);
@@ -7661,6 +7672,7 @@ function renderShowView(fresh){
   const rows = [], wx = pre && d.date && !gone ? wxLine(d) : "", spot = d.spot ? ` · ${esc(d.spot)}` : "", withT = pre ? "Going with" : "Went with";
   if (people.length) rows.push(svRow({ k: id + ":who", ic: "crew", t: withT, s: shortNames(people) + spot, body: own || people.length > 4 ? `<div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div>${own ? `<button type="button" class="btn sm" data-editmode="crew">Change who ${pre ? "you're going with" : "you went with"}</button>` : ""}` : "" }));
   else if (own) rows.push(svRow({ ic: "crew", t: withT, s: `Add who you${pre ? "'re going" : " went"} with`, attr: `data-editmode="crew"` }));
+  if (own && !up) rows.push(svChatRow(d, people));
   const per = perTicket(d), qty = Number(d.ticketQty) || 0, tot = Number(d.ticketTotal) || 0, miles = Number(d.miles) ? `${Math.round(dist(Number(d.miles)))} ${distLbl()} round trip` : "", merch = Number(d.merchSpend) || 0;
   const tv = own && ME ? tixOf(id) : null, from = tv ? (tv.from || "").trim() : "", copies = tv ? (tv.tickets || []).length : 0, ex = own && upOrToday(d) ? extraOf(d) : null;
   const paid = per == null ? "" : pre ? svMoney(qty > 1 ? tot || per * qty : per) : `${svMoney(qty > 1 ? tot || per * qty : per)} for ${qty > 1 ? `${qty} tickets` : "a ticket"}`;

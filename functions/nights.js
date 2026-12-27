@@ -4,7 +4,7 @@ const L = require("./lib"), C = require("./catalog"), PV = require("./privacy");
 const nb = C.normBand;
 const vk = v => String(v || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
 const sameVenue = (a, b) => { const x = vk(a), y = vk(b); return !!x && !!y && (x === y || (x.length >= 5 && y.length >= 5 && (x.includes(y) || y.includes(x)))); };
-const CHAT_KEEP_DAYS = 30, CHAT_ALERT_DAYS = 2, CHAT_MAX = 30;
+const CHAT_MAX = 30;
 
 module.exports = d => {
   const { db, FieldValue, CC, logger, userDoc, friendsOf, relation, activity, pushTo, queue, cooldownOk, handleOf, nameOf, underCap, send } = d;
@@ -63,19 +63,18 @@ module.exports = d => {
   }
 
   /* ---------- Show chat ----------
-     chats/{id}: one thread per night for the people going. Only the server changes who's in it. You can open one for an
-     upcoming show in your log (or one you were asked about); if someone in your crew already started the chat for that
-     night you land in theirs. Clears 30 days after the show. */
+     chats/{id}: one thread per night for the people going. Only the server changes who's in it. You can open one for any
+     show in your log, before or after (or one you were asked about); if someone in your crew already started the chat for
+     that night you land in theirs. Chats stay after the show; one is deleted when the last person leaves it. */
   const day = s => (s && s.endDate && s.endDate > s.date ? s.endDate : (s && s.date) || "");
   const nightOf = s => ({ date: String(s.date || "").slice(0, 10), ...(s.endDate ? { endDate: String(s.endDate).slice(0, 10) } : {}), venue: String(s.venue || "").slice(0, 120), city: String(s.city || "").slice(0, 80), tour: String(s.tour || "").slice(0, 120), lineup: L.lineup(s).slice(0, 12).map(b => String(b).slice(0, 80)), coHead: !!s.coHead });
   const sys = (id, text) => db.collection(`chats/${id}/m`).add({ uid: "", sys: true, text: String(text).slice(0, 300), at: FieldValue.serverTimestamp() });
   const okWith = async (uid, members) => { for (const m of members) if (m !== uid && await CC.blockedEither(uid, m)) return false; return true; };
-  async function chatOpen(uid, { show, plan } = {}, today = L.todayET()){
+  async function chatOpen(uid, { show, plan } = {}){
     let s = null;
     if (plan) { const p = await db.doc(`plans/${String(plan)}`).get(); if (p.exists && (p.data().crew || []).includes(uid)) s = p.data(); }
     else if (show) { const x = await db.doc(`users/${uid}/shows/${String(show)}`).get(); if (x.exists) s = x.data(); }
     if (!s || !s.date) return { error: "Add the show to your log first" };
-    if (day(s) < L.addDays(today, -CHAT_ALERT_DAYS)) return { error: "That show's over" };
     const me = await userDoc(uid), same = (await db.collection("chats").where("date", "==", s.date).get()).docs.filter(c => L.sameShow(c.data(), s));
     const mine = same.find(c => (c.data().members || []).includes(uid)); if (mine) return { id: mine.id };
     const crew = new Set((await friendsOf(uid)).map(f => f.uid)); let best = null, n = 0;
@@ -113,7 +112,6 @@ module.exports = d => {
     if (!m || m.sys || !m.uid) return 0;
     const ref = db.doc(`chats/${id}`), c = await ref.get(); if (!c.exists) return 0; const x = c.data(), text = String(m.text || "").slice(0, 200);
     await ref.update({ last: { uid: m.uid, h: m.handle || "", text: text.slice(0, 120), at: now } });
-    if (day(x) < L.addDays(L.todayET(new Date(now)), -CHAT_ALERT_DAYS)) return 0;
     const show = { ...L.showSummary(x, ""), id: "" }, by = await userDoc(m.uid); let n = 0;
     for (const u of x.members || []) {
       if (u === m.uid || await CC.blockedEither(u, m.uid)) continue;
@@ -130,7 +128,6 @@ module.exports = d => {
   }
   // Digest: leave out chats they've read since.
   async function unreadChats(uid, items){ if (!items.some(i => i.type === "chat")) return items; const p = await db.doc(`users/${uid}/prefs/chat`).get(), seen = (p.exists && p.data().seen) || {}; return items.filter(i => i.type !== "chat" || !(Number(seen[i.chat]) >= Number(i.ms || 0))); }
-  async function clearOldChats(now = new Date()){ const old = await db.collection("chats").where("date", "<", L.todayET(new Date(now.getTime() - CHAT_KEEP_DAYS * 864e5))).limit(100).get(); for (const c of old.docs) await wipeChat(c.id); return old.docs.length; }
   async function dropPerson(uid){ // account deleted
     for (const c of (await db.collection("chats").get()).docs) { const x = c.data(); const theirs = await db.collection(`chats/${c.id}/m`).where("uid", "==", uid).limit(400).get(); if (theirs.docs.length) { const b = db.batch(); theirs.docs.forEach(m => b.delete(m.ref)); await b.commit(); } if ((x.members || []).includes(uid)) await chatLeave(uid, { id: c.id }); }
   }
@@ -231,6 +228,6 @@ module.exports = d => {
     for (const c of (await db.collection("chats").where("date", "==", after.date).get()).docs) if ((c.data().members || []).includes(uid) && match(after, c.data())) await sys(c.id, `@${h} marked this show as cancelled.`);
     return n;
   }
-  return { threadReplies, onExtra, onAsk, chatOpen, chatAdd, chatLeave, onChatMsg, unreadChats, clearOldChats, dropPerson, lastNight, runDayAfter, runCancelled, onMarkedOff };
+  return { threadReplies, onExtra, onAsk, chatOpen, chatAdd, chatLeave, onChatMsg, unreadChats, dropPerson, lastNight, runDayAfter, runCancelled, onMarkedOff };
 };
 Object.assign(module.exports, { sameVenue });

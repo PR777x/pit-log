@@ -10,4 +10,6 @@
   add('bare', { date: d(-20), lineup: ['Thornhill', 'Polaris'], venue: 'TLA', city: 'Philadelphia, PA' });
   [2, 3, 4, 8].forEach((n, k) => add('c' + n, { date: d(-100 - k), lineup: ['Crew Band ' + n], venue: 'Hall ' + n, city: 'Reading, PA', rating: 4, wentWith: names.slice(0, n).map(x => x + ' R.') }));
   add('fest', { date: d(-200), endDate: d(-199), fest: true, festName: 'Big Fest', lineup: Array.from({ length: 16 }, (_, i) => 'Fest Act ' + (i + 1)), watched: ['Fest Act 1'], venue: 'Field', city: 'Columbus, OH', rating: 3 });
+  S['chats/old8'] = { date: d(-103), lineup: ['Crew Band 8'], venue: 'Hall 8', city: 'Reading, PA', members: ['sp1', 'me'], names: { sp1: 'carly', me: 'pat' }, by: 'sp1', at: 1, last: { uid: 'sp1', h: 'carly', text: 'Still thinking about that breakdown', at: Date.now() - 1000 } };
+  S['chats/old2'] = { date: d(-100), lineup: ['Crew Band 2'], venue: 'Hall 2', city: 'Reading, PA', members: ['sp1', 'me'], names: { sp1: 'carly', me: 'pat' }, by: 'sp1', at: 1, last: null };
   names.forEach((n, i) => { const u = 'sp' + (i + 1), put = (id, base) => { S[`users/${u}/shows/${id}`] = { ...S['users/me/shows/' + base], photos: [], merch: [], rating: score[i], wentWith: [], notes: '' }; }; if (!i) put('full', 'full'); [2, 3, 4, 8].forEach(c => { if (i < c) put('c' + c, 'c' + c); }); }); }

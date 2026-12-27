@@ -1877,3 +1877,4 @@ button.hcm{cursor:pointer}
 @media(max-width:370px){.svpk button{width:46px;height:46px}}
 .svpic.none{aspect-ratio:1}.svrt .linkbtn{justify-self:start;padding-left:0;margin-left:0;text-align:left}
 .showday.svp{max-width:760px;margin-inline:auto}
+.svdot{width:10px;height:10px;border-radius:50%;background:var(--blood-hi);flex:none}.choldd>summary{padding:10px 0;min-height:48px;box-sizing:border-box}.choldd>summary b{font-family:var(--f-label);font-size:17px;color:var(--bone)}.choldd[open]>summary{margin-bottom:4px}

@@ -105,7 +105,11 @@ function watchChats(){
   UNSUBS.push(() => { if (CHAT.unsub) CHAT.unsub(); CHAT = { id: "", msgs: [], unsub: null, act: "", loaded: false }; });
 }
 const chatUnread = c => !!(c && c.last && c.last.uid !== ME.uid && Number(c.last.at) > (Number(CHATP.seen[c.id]) || 0) && !BLK.mine.has(c.last.uid));
-const liveChats = () => CHATS.filter(c => lastDayOf(c) >= dayAfter(todayISO, -2)).sort((a, b) => a.date.localeCompare(b.date));
+// Chats stay after the show. Up front: nights still to come (soonest first), then past ones people are talking in.
+const lastAt = c => Number(c.last && c.last.at) || Number(c.at) || 0, chatAhead = c => lastDayOf(c) >= dayAfter(todayISO, -2);
+const aheadChats = () => CHATS.filter(chatAhead).sort((a, b) => a.date.localeCompare(b.date));
+const pastChats = () => CHATS.filter(c => !chatAhead(c)).sort((a, b) => lastAt(b) - lastAt(a));
+const liveChats = () => [...aheadChats(), ...pastChats().filter(c => chatUnread(c) || lastAt(c) > Date.now() - 14 * 864e5)];
 const chatsWaiting = () => (ME ? CHATS.filter(c => chatUnread(c) && !CHATP.mute[c.id]) : []);
 const chatFor = d => CHATS.find(c => sameShow(c, d));
 const chatName = (c, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (c.names || {})[uid] || "someone");
@@ -114,11 +118,11 @@ function chatRow(c){
   return `<button type="button" class="chatrow${un ? " unread" : ""}" data-chatgo="${esc(c.id)}"><span class="ct1"><b>${esc(headline(c) || "Show chat")}</b><span class="ro">${esc(fmtDate(c.date))} · ${n} ${n === 1 ? "person" : "people"}</span></span>
     <span class="ro ct2">${l ? `${esc(chatName(c, l.uid))}: ${esc(l.text)}` : "No messages yet"}</span>${un ? `<span class="ctdot" aria-label="New messages"></span>` : ""}</button>`;
 }
-const chatsBlock = () => { const l = liveChats(); return l.length ? `<section class="sect"><h3>Show chats <span class="lbl">${l.length}</span></h3>${l.slice(0, 20).map(chatRow).join("")}</section>` : ""; };
+const chatsBlock = () => { const l = liveChats(), old = pastChats().filter(c => !l.includes(c)); return l.length || old.length ? `<section class="sect"><h3>Show chats <span class="lbl">${l.length + old.length}</span></h3>${l.slice(0, 20).map(chatRow).join("")}${old.length ? `<details class="spoil choldd" data-slopen="chats:old"${SL_OPEN.has("chats:old") ? " open" : ""}><summary><span class="fst"><b>Earlier nights</b><span class="ro">${old.length} chat${old.length > 1 ? "s" : ""}</span></span><span class="chev" aria-hidden="true">›</span></summary>${old.map(chatRow).join("")}</details>` : ""}</section>` : ""; };
 async function openChatFor(arg, btn){
-  if (btn) { btn.disabled = true; btn.textContent = "Opening…"; }
+  const was = btn && btn.innerHTML; if (btn) { btn.disabled = true; (btn.querySelector(".s") || btn.querySelector("svg ~ span") || btn).textContent = "Opening…"; }
   let r; try { r = await callAccount("chatOpen", arg); } catch (e) { r = { error: e.message }; }
-  if (r.error || !r.id) { if (btn) { btn.disabled = false; btn.textContent = "Open the show chat"; } toast(r.error || "Couldn't open the chat. Try again.", 4000); return; }
+  if (r.error || !r.id) { if (btn) { btn.disabled = false; btn.innerHTML = was; } toast(r.error || "Couldn't open the chat. Try again.", 4000); return; }
   goChat(r.id, r.created);
 }
 // Back from a chat goes where you came from.
@@ -140,12 +144,12 @@ function renderChat(){
 }
 function drawChatTop(){
   const box = $("#chtop"); if (!box) return; const c = CHATS.find(x => x.id === CHAT.id);
-  if (!c) { box.innerHTML = `${chatBack()}${Date.now() - CHAT.since < 6000 ? `<div class="ro" role="status">Opening the chat…</div>` : CHATS.loaded ? `<div class="empty"><h3>Not available</h3><div>This chat has cleared, or you left it.</div></div>` : ""}`; if (Date.now() - CHAT.since < 6000) setTimeout(() => { if (S.tab === "chat") drawChatTop(); }, 6100); return; }
+  if (!c) { box.innerHTML = `${chatBack()}${Date.now() - CHAT.since < 6000 ? `<div class="ro" role="status">Opening the chat…</div>` : CHATS.loaded ? `<div class="empty"><h3>Not available</h3><div>You left this chat, or everyone did.</div></div>` : ""}`; if (Date.now() - CHAT.since < 6000) setTimeout(() => { if (S.tab === "chat") drawChatTop(); }, 6100); return; }
   const mine = S.shows.find(s => sameShow(s, c)), who = (c.members || []).map(u => chatName(c, u)), pin = c.pin && c.pin.text;
   box.innerHTML = `<div class="chhead">${chatBack()}<span class="tagrow"><button type="button" class="btn sm" data-chpeople>People</button><button type="button" class="btn sm ghost" data-chmute aria-pressed="${!!CHATP.mute[c.id]}">${CHATP.mute[c.id] ? "Unmute" : "Mute"}</button></span></div>
     <h2 class="chtitle">${mine ? `<button class="bandlink" data-open="${esc(mine.id)}">${esc(headline(c) || "Show chat")}</button>` : esc(headline(c) || "Show chat")}</h2>
     <div class="ro">${esc([fmtDate(c.date), c.venue, c.city].filter(Boolean).join(" · "))}</div><div class="ro chwho">${esc(who.slice(0, 6).join(", "))}${who.length > 6 ? ` +${who.length - 6}` : ""}</div>
-    <button type="button" class="chpin${pin ? " on" : ""}" data-chpin><span class="lbl">The plan</span>${pin ? `<span>${esc(c.pin.text)}</span>` : `<span class="ro">Pin where and when you're meeting</span>`}<span class="linkbtn">${pin ? "Edit" : "Add"}</span></button>`;
+    ${!pin && !chatAhead(c) ? "" : `<button type="button" class="chpin${pin ? " on" : ""}" data-chpin><span class="lbl">The plan</span>${pin ? `<span>${esc(c.pin.text)}</span>` : `<span class="ro">Pin where and when you're meeting</span>`}<span class="linkbtn">${pin ? "Edit" : "Add"}</span></button>`}`;
 }
 function drawChatMsgs(first){
   const box = $("#chmsgs"), c = CHATS.find(x => x.id === CHAT.id) || {}; if (!box) return;
@@ -156,7 +160,7 @@ function drawChatMsgs(first){
     const me = m.uid === ME.uid, head = m.uid !== last || sep; last = m.uid;
     return `${sep}<div class="chm${me ? " me" : ""}">${head && !me ? `<span class="chn">${esc(chatName(c, m.uid))}</span>` : ""}<span class="chline"><span class="chb" data-chact="${esc(m.id)}">${linkify(m.text)}</span><button type="button" class="chdots" data-chact="${esc(m.id)}" aria-expanded="${CHAT.act === m.id}" aria-label="Message options">⋯</button></span>
       ${CHAT.act === m.id ? `<span class="chacts"><span class="ro">${esc(dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</span>${me ? `<button type="button" class="linkbtn" data-chdel="${esc(m.id)}">Delete</button>` : `<button type="button" class="linkbtn" data-chrep="${esc(m.id)}">Report</button>`}</span>` : ""}</div>`; }).join("")
-    : `<div class="ro chempty">Nothing here yet. Say when you're getting there.</div>`;
+    : `<div class="ro chempty">${c.date && lastDayOf(c) < todayISO ? "Nothing here yet. How was it?" : "Nothing here yet. Say when you're getting there."}</div>`;
   markChatSeen(CHAT.id);
   const near = document.documentElement.scrollHeight - window.innerHeight - window.scrollY < 260; if (first || near || CHAT.sent) { CHAT.sent = false; requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight)); }
 }
@@ -188,10 +192,10 @@ function chatPin(){
 function chatPeople(fresh){
   const c = CHATS.find(x => x.id === CHAT.id), root = $("#modalRoot"), id = CHAT.id; if (!c) { if (fresh && !CHATS.some(x => x.id === id)) setTimeout(() => { if (S.tab === "chat" && CHAT.id === id && CHATS.some(x => x.id === id)) chatPeople(true); }, 900); return; }
   const inn = new Set(c.members || []), going = f => sameAny(c, f.shows || []) || PLANS.some(p => sameShow(p, c) && (p.answers || {})[f.uid] === "going"), rest = friendList().filter(f => !inn.has(f.uid)).sort((a, b) => going(b) - going(a));
-  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="People in this chat"><div class="mbox"><h3>${fresh ? "Who's coming?" : "People"}</h3>
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="People in this chat"><div class="mbox"><h3>${fresh ? (lastDayOf(c) < todayISO ? "Who was there?" : "Who's coming?") : "People"}</h3>
     ${fresh ? `<div class="ro">Add the crew you want in this chat. They get an alert.</div>` : `<div class="ro">In the chat: ${esc((c.members || []).map(u => chatName(c, u)).join(", "))}. People can be your crew's crew too.</div>`}
-    ${rest.length ? `<div class="lbl" style="margin-top:10px">Add from your crew</div><div class="wlist">${rest.map(f => `<label class="wcheck"><input type="checkbox" value="${esc(f.uid)}" ${fresh && going(f) ? "checked" : ""}>${avatar(f.photo, f.name, "sm")}<span>${esc(f.name || f.handle)} <span class="ro">@${esc(f.handle)}${going(f) ? " · going" : ""}</span></span></label>`).join("")}</div>` : `<div class="ro" style="margin-top:8px">Everyone in your crew is already here.</div>`}
-    <div class="ro">Chats clear 30 days after the show.</div>
+    ${rest.length ? `<div class="lbl" style="margin-top:10px">Add from your crew</div><div class="wlist">${rest.map(f => `<label class="wcheck"><input type="checkbox" value="${esc(f.uid)}" ${fresh && going(f) ? "checked" : ""}>${avatar(f.photo, f.name, "sm")}<span>${esc(f.name || f.handle)} <span class="ro">@${esc(f.handle)}${going(f) ? (lastDayOf(c) < todayISO ? " · was there" : " · going") : ""}</span></span></label>`).join("")}</div>` : `<div class="ro" style="margin-top:8px">Everyone in your crew is already here.</div>`}
+    <div class="ro">The chat stays after the show, so you can talk about it.</div>
     <div class="mbtns">${fresh ? "" : `<button type="button" class="btn warn" data-chleave>Leave chat</button>`}<button type="button" class="btn ghost" data-cpx>${fresh ? "Skip" : "Close"}</button>${rest.length ? `<button type="button" class="btn red" data-cpgo>Add</button>` : ""}</div></div></div>`;
   root.onclick = async e => { const b = e.target.closest("button"); if (!b) return; const close = () => { root.innerHTML = ""; root.onclick = null; };
     if (b.hasAttribute("data-cpx")) return close();

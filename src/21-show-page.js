@@ -7,8 +7,8 @@
 const svOpen = (k, def) => SL_OPEN.has(k) || (!!def && !SL_OPEN.has("no:" + k)) ? " open" : "";
 document.addEventListener("toggle", e => { const k = e.target && e.target.dataset && e.target.dataset.slopen; if (k) e.target.open ? SL_OPEN.delete("no:" + k) : SL_OPEN.add("no:" + k); }, true);
 // A row in a box: opens (body), does something (attr), or just says something.
-function svRow({ k, ic, t, s, body, attr, def, cls = "", id = "" }){
-  const inner = `<span class="hri">${hic(ic)}</span><span class="svt"><b>${t}</b>${s ? `<span class="s">${s}</span>` : ""}</span>`, go = `<span class="svch" aria-hidden="true">›</span>`;
+function svRow({ k, ic, t, s, body, attr, def, dot, cls = "", id = "" }){
+  const inner = `<span class="hri">${hic(ic)}</span><span class="svt"><b>${t}</b>${s ? `<span class="s">${s}</span>` : ""}</span>`, go = `${dot ? `<i class="svdot" role="img" aria-label="New messages"></i>` : ""}<span class="svch" aria-hidden="true">›</span>`;
   if (body) return `<details class="svd ${cls}"${id ? ` id="${id}"` : ""} data-slopen="${esc(k)}"${svOpen(k, def)}><summary class="hr">${inner}${go}</summary><div class="svbody">${body}</div></details>`;
   return attr ? `<button type="button" class="hr" ${attr}>${inner}${go}</button>` : `<div class="hr svs">${inner}</div>`;
 }
@@ -66,8 +66,14 @@ function svHero(d, own, chips, more, still){
 }
 const svAct = (ic, label, attr, cls = "", dot) => `<button type="button" class="svact ${cls}" ${attr}>${hic(ic, 24)}<span>${label}</span>${dot ? `<i class="ctdot" aria-label="New messages"></i>` : ""}</button>`;
 const svActs = list => { const l = list.filter(Boolean); return l.length ? `<div class="svacts n${l.length}">${l.join("")}</div>` : ""; };
-// The chat for this night: open it, or start it. Yours only, until two days after.
+// The chat for this night: open it, or start it. Yours only. A button until two days after, then a row in The details.
 function svChat(d, cls){ if (d.cancelled || !friendList().length || lastDayOf(d) < dayAfter(todayISO, -2)) return ""; const c = chatFor(d); return svAct("chat", "Show chat", c ? `data-chatgo="${esc(c.id)}"` : `data-chatopen="${esc(d.id)}"`, cls, c && chatUnread(c)); }
+
+function svChatRow(d, people){
+  if (d.cancelled || !friendList().length || !(lastDayOf(d) < dayAfter(todayISO, -2))) return ""; const c = chatFor(d), l = c && c.last && !BLK.mine.has(c.last.uid) ? c.last : null;
+  if (!c && !people.some(p => p.uid) && !crewRatings(d, ME.uid).some(r => r.crew)) return ""; // nobody from your crew was there
+  return svRow({ ic: "chat", t: "Show chat", s: l ? `${esc(chatName(c, l.uid))}: ${esc(l.text.length > 70 ? l.text.slice(0, 68) + "…" : l.text)}` : c ? "No messages yet. How was it?" : "Talk about the night with everyone who went", attr: c ? `data-chatgo="${esc(c.id)}"` : `data-chatopen="${esc(d.id)}"`, dot: c && chatUnread(c) });
+}
 
 function renderShowView(fresh){
   const d = draft, ro = !S.canWrite || !!S.openFriend, up = isUpcoming(d), owner = S.openFriend || (ME && ME.uid), own = !ro, id = d.id, fw = isFest(d);
@@ -118,6 +124,7 @@ function renderShowView(fresh){
   const rows = [], wx = pre && d.date && !gone ? wxLine(d) : "", spot = d.spot ? ` · ${esc(d.spot)}` : "", withT = pre ? "Going with" : "Went with";
   if (people.length) rows.push(svRow({ k: id + ":who", ic: "crew", t: withT, s: shortNames(people) + spot, body: own || people.length > 4 ? `<div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div>${own ? `<button type="button" class="btn sm" data-editmode="crew">Change who ${pre ? "you're going with" : "you went with"}</button>` : ""}` : "" }));
   else if (own) rows.push(svRow({ ic: "crew", t: withT, s: `Add who you${pre ? "'re going" : " went"} with`, attr: `data-editmode="crew"` }));
+  if (own && !up) rows.push(svChatRow(d, people));
   const per = perTicket(d), qty = Number(d.ticketQty) || 0, tot = Number(d.ticketTotal) || 0, miles = Number(d.miles) ? `${Math.round(dist(Number(d.miles)))} ${distLbl()} round trip` : "", merch = Number(d.merchSpend) || 0;
   const tv = own && ME ? tixOf(id) : null, from = tv ? (tv.from || "").trim() : "", copies = tv ? (tv.tickets || []).length : 0, ex = own && upOrToday(d) ? extraOf(d) : null;
   const paid = per == null ? "" : pre ? svMoney(qty > 1 ? tot || per * qty : per) : `${svMoney(qty > 1 ? tot || per * qty : per)} for ${qty > 1 ? `${qty} tickets` : "a ticket"}`;

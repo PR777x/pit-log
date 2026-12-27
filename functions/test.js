@@ -1106,7 +1106,11 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     put("users/cB/prefs/chat", { seen: { [a.id]: t0 + 2000 }, mute: {} }); put("users/cC/prefs/chat", { mute: { [a.id]: true } }); PUSHES.length = 0; await msg("cA", "see you there", t0 + 5000); assert.deepStrictEqual(PUSHES.map(m => m.token), ["t-cB"], "again after reading; muted people aren't buzzed");
     assert.strictEqual((await N.unreadChats("cB", [{ type: "chat", chat: a.id, ms: t0 + 1000 }, { type: "tagged" }])).length, 1, "read chats leave the digest");
     await N.chatLeave("cC", { id: a.id }); assert.ok(!store.get("chats/" + a.id).members.includes("cC")); assert.strictEqual((await N.chatAdd("cB", { id: a.id, uids: ["cC"] })).added, 0, "nobody can pull you back in"); assert.ok((await N.chatOpen("cC", { show: "s" })).joined, "but you can rejoin");
-    assert.ok((await N.chatOpen("cA", { show: "nope" })).error); await N.clearOldChats(new Date(Date.now() + 60 * 864e5)); assert.ok(!store.get("chats/" + a.id) && ![...store.keys()].some(k => k.startsWith(`chats/${a.id}/`)), "cleared 30 days after"); }
+    assert.ok((await N.chatOpen("cA", { show: "nope" })).error); 
+    // After the show the chat stays: it can be started for a past night, crew land in it, and messages still alert.
+    { store.set("users/cA/shows/pastc", { date: "2024-03-02", lineup: ["Polaris"], venue: "Reverb" }); store.set("users/cB/shows/pastc", { date: "2024-03-02", lineup: ["Polaris"], venue: "Reverb" });
+      const o = await N.chatOpen("cA", { show: "pastc" }); assert.ok(o.created, JSON.stringify(o)); const o2 = await N.chatOpen("cB", { show: "pastc" }); assert.ok(o2.id === o.id && o2.joined, "same chat for the night");
+      assert.strictEqual(await N.onChatMsg(o.id, { uid: "cA", handle: "a", text: "What a night" }), 1, "still alerts years later"); await N.chatLeave("cA", { id: o.id }); assert.ok(store.get("chats/" + o.id)); await N.chatLeave("cB", { id: o.id }); assert.ok(!store.get("chats/" + o.id), "gone when the last person leaves"); } }
 
   // 63. The morning after: 11 AM their time, once; not for maybes, cancelled or finished nights.
   { const now = new Date("2026-09-15T15:11:00Z"), put = (k, v) => store.set(k, v); // 11:11 in New York

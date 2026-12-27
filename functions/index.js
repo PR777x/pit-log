@@ -1096,7 +1096,6 @@ async function runRequestReminders(now = new Date()){
   // Who's in? asks for shows more than two weeks gone are cleaned up.
   const old = await db.collection("plans").where("date", "<", L.todayET(new Date(now.getTime() - 14 * 864e5))).limit(300).get();
   if (old.docs.length) { const b = db.batch(); old.docs.forEach(x => b.delete(x.ref)); await b.commit(); }
-  await N.clearOldChats(now); // show chats clear 30 days after the night
   const lim = await db.collection("limits").where("day", "<", L.todayET(new Date(now.getTime() - 3 * 864e5))).limit(400).get();
   if (lim.docs.length) { const b = db.batch(); lim.docs.forEach(x => b.delete(x.ref)); await b.commit(); }
   return { sent, plansCleared: old.docs.length };
