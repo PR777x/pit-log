@@ -801,6 +801,20 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.deepStrictEqual(store.get("users/adm2/shows/a2").songs["Wage War"], ["Magnetic", "Low"]);
     const r2 = await F.adminOverview(); assert.ok(!r2.setlists.todo.some(n => n.id === night.id), "filled night leaves the queue"); }
 
+  // 41b. A band with no setlist takes the closest other night's: the real night wins, owners' own choices are left alone.
+  { const K = require("./setlists").normKey, day = L.addDays(L.todayET(), -50), at = Date.now(), c = (b, v) => store.set(`setlistCache/${day}__${K(b)}`, { setlist: v, at }), base = { date: day, lineup: ["Gap Head", "Gap Two", "Gap/Three"], venue: "Gap Hall" };
+    store.set("users/adm1/shows/g1", { ...base }); store.set("users/adm2/shows/g2", { ...base, songs: { "Gap Two": ["Mine"] }, slFrom: { "Gap Two": { date: "2020-01-01" } }, slNo: ["Gap/Three"] }); store.set("users/adm2/shows/gc", { ...base, venue: "Other", cancelled: true });
+    c("Gap Head", { songs: ["Real"], url: "" }); c("Gap Two", null); c("Gap/Three", null);
+    const pk = (n, tour, s) => ({ date: L.addDays(day, n), venue: "V" + n, city: "C", tour, songs: [s], url: "https://www.setlist.fm/" + n }); store.set(`setlistCache/near2__${day}__${K("Gap Two")}`, { at, data: { picks: [pk(-9, "T", "Far"), pk(2, "Other", "Near")] } }); store.set(`setlistCache/near2__${day}__${K("Gap/Three")}`, { at, data: null });
+    let r = await F.adminOverview(), n = r.setlists.todo.find(x => x.venue === "Gap Hall"); assert.ok(n && !r.setlists.gaps.some(g => g.venue === "Gap Hall"), "the night itself comes first");
+    const g0 = await F.adminSetlistNight("key", n.id); assert.deepStrictEqual(g0.gaps.map(g => g.band).sort(), ["Gap Two", "Gap/Three"]);
+    r = await F.adminOverview(); const gap = b => r.setlists.gaps.find(g => g.band === b && g.venue === "Gap Hall"); assert.ok(gap("Gap Two").copies === 1 && gap("Gap/Three").copies === 1); assert.ok(!r.setlists.gaps.some(g => g.venue === "Other"), "not cancelled shows"); assert.strictEqual(gap("Gap Head").copies, 1, "a copy with some songs can still miss a band");
+    const id = gap("Gap Two").id, two = () => store.get("users/adm1/shows/g1"); const look = await F.adminNear("key", { id, look: true }); assert.deepStrictEqual(look.picks.map(p => p.gap), [2, -9], "closest first"); assert.ok(!two().songs["Gap Two"], "looking changes nothing");
+    let u = await F.adminNear("key", { id }); assert.ok(u.from.gap === 2 && u.updated === 1, JSON.stringify(u)); assert.deepStrictEqual(two().songs, { "Gap Head": ["Real"], "Gap Two": ["Near"] }); assert.ok(two().slFrom["Gap Two"].auto); assert.deepStrictEqual(store.get("users/adm2/shows/g2").songs["Gap Two"], ["Mine"], "their own pick stays");
+    u = await F.adminNear("key", { id, date: L.addDays(day, -9) }); assert.deepStrictEqual(two().songs["Gap Two"], ["Far"], "changed"); u = await F.adminNear("key", { id, off: true }); assert.ok(u.removed === 1 && !two().songs["Gap Two"] && !two().slFrom["Gap Two"] && two().songs["Gap Head"], "taken back");
+    c("Gap Two", { songs: ["Truth"], url: "" }); u = await F.adminNear("key", { id }); assert.ok(u.original && two().songs["Gap Two"][0] === "Truth" && !two().slFrom["Gap Two"], "the real one wins");
+    const id3 = gap("Gap/Three").id; assert.ok((await F.adminNear("key", { id: id3 })).none); r = await F.adminOverview(); assert.ok(r.setlists.noNear.some(g => g.id === id3) && !r.setlists.gaps.some(g => g.id === id3), "set aside for 30 days"); }
+
   // 42. Admin tools: merge spellings everywhere, flag same-day duplicates (not maybes), banner, test broadcast.
   { store.set("users/adm1/shows/m1", { date: "2025-01-02", lineup: ["WageWar", "Orthodox"], venue: "TLA", bandRatings: { WageWar: 4 }, songs: { WageWar: ["Low"] } });
     store.set("users/adm1/shows/m2", { date: "2025-01-02", lineup: ["Wage War"], venue: "Theatre of Living Arts" });

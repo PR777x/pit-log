@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=175";
-const APP_V = "175"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=176";
+const APP_V = "176"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -1012,7 +1012,8 @@ async function slNearPick(b){
 async function slNearRemove(b){
   const cur = S.shows.find(s => s.id === (draft && draft.id)); if (!cur) return;
   const songs = { ...(cur.songs || {}) }, slFrom = { ...(cur.slFrom || {}) }; delete songs[b]; delete slFrom[b];
-  try { await updateDoc(myShow(cur.id), { songs, slFrom }); Object.assign(draft, { songs, slFrom }); renderSheet(); toast(`Removed ${b}'s stand-in setlist`); } catch (e) { handleWriteErr(e); }
+  try { await updateDoc(myShow(cur.id), { songs, slFrom, slNo: arrayUnion(b) }); // slNo: don't put one back from the Admin page
+    Object.assign(draft, { songs, slFrom }); renderSheet(); toast(`Removed ${b}'s stand-in setlist`); } catch (e) { handleWriteErr(e); }
 }
 // Someone else already pulled this night's setlist? Opening your copy of the show adds it right away
 // (from the shared cache only, so it never spends setlist.fm lookups).
@@ -7838,4 +7839,4 @@ function renderShowDay(){
 }
 
 // Used by the lazy chunks (tools/split.js)
-export { $, ADM, ANNOUNCE, BANDIMG, BANDINFO, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, avatarSource, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, cropAvatar, dist, distLbl, drawAnnounce, esc, firstWordOf, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, outsideLabel, outsideName, parse, person, pid, renderAdmin, renderTab, rid, rowPic, saveTours, setAnnounce, shortDate, slug, src, sref, storage, strip, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx, uploadBytes };
+export { $, ADM, ANNOUNCE, BANDIMG, BANDINFO, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, avatarSource, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, cropAvatar, dist, distLbl, drawAnnounce, esc, firstWordOf, fmtDate, fmtRating, friendList, headline, isUpcoming, items, limit, lineup, loadImg, money, nameMatches, normBand, orderSpend, outsideLabel, outsideName, parse, person, pid, renderAdmin, renderTab, rid, rowPic, saveTours, setAnnounce, shortDate, slug, src, sref, storage, strip, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx, uploadBytes };

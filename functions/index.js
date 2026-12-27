@@ -822,6 +822,7 @@ exports.account = onRequest({ cors: ORIGINS, secrets: [RESEND_API_KEY, SETLISTFM
     return res.json({ setlist: !!k && k !== "none", admin: adm, artRev: await ART.rev(), ...(pulse ? { pulse } : {}) }); }
   if (action === "traffic") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await trafficReport()); }
   if (action === "admin") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); await rememberAdmin(uid); return res.json(await adminOverview()); }
+  if (action === "adminNear") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminNear(SETLISTFM_API_KEY.value(), req.body || {})); }
   if (action === "adminSetlist") { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" }); return res.json(await adminSetlistNight(SETLISTFM_API_KEY.value(), String((req.body || {}).id || ""), !!(req.body || {}).recheck)); }
   if (/^admin(Announce|Broadcast|Merge|Export|Nudge|Handle|TourDeep|TourList|Spell|Gift|Top5)$/.test(action)) { if (!isAdmin(au)) return res.status(403).json({ error: "not allowed" });
     const b = req.body || {};
@@ -1266,7 +1267,7 @@ async function runFillSetlists({ key, now = new Date(), budget = 250, fetchImpl,
   const all = await db.collectionGroup("shows").get();
   let filled = 0, calls = 0;
   for (const d of all.docs) {
-    const x = d.data(); if (!x.date || x.date < from || x.date >= today || (x.songs && Object.keys(x.songs).length)) continue;
+    const x = d.data(); if (!x.date || x.date < from || x.date >= today || realSongs(x)) continue;
     if (!/^users\/[^/]+\/shows\//.test(d.ref.path || "")) continue;
     const songs = {}; let url = "";
     for (const band of L.lineup(x).slice(0, 6)) {
@@ -1274,7 +1275,7 @@ async function runFillSetlists({ key, now = new Date(), budget = 250, fetchImpl,
       if (c && !c.cached && !c.unknown) calls++;
       if (c && c.setlist && c.setlist.songs && c.setlist.songs.length) { songs[band] = c.setlist.songs; url = url || c.setlist.url || ""; }
     }
-    if (Object.keys(songs).length) { await d.ref.update({ songs, setlistUrl: url, setlistAuto: true }); filled++; }
+    if (Object.keys(songs).length) { let all = x.songs || {}, from = x.slFrom || {}; for (const [b, l] of Object.entries(songs)) [all, from] = withBand(x, b, l, null, all, from); await d.ref.update({ songs: all, setlistUrl: url, setlistAuto: true, ...(x.slFrom ? { slFrom: from } : {}) }); filled++; }
   }
   return { filled, calls };
 }
@@ -1679,6 +1680,19 @@ async function rememberAdmin(uid){ try { await db.doc("admin/meta").set({ uids: 
 const ukOf = uid => crypto.createHash("sha256").update("pitlog-u|" + uid).digest("hex").slice(0, 24);
 const nightId = x => crypto.createHash("sha256").update([x.date, nb(L.lineup(x)[0]), vKey(x.venue)].join("|")).digest("hex").slice(0, 20);
 const hasSongs = x => x.songs && typeof x.songs === "object" && Object.values(x.songs).some(a => Array.isArray(a) && a.length);
+/* Stand-ins: a band's setlist from another night, kept in slFrom[band]. auto = put there from the Admin page (those can be
+   changed or taken back there); one the owner picked, or removed (slNo), is theirs and is left alone. */
+const keyIn = (o, b) => Object.keys(o || {}).find(k => nb(k) === nb(b));
+const bandSongs = (x, b) => { const k = keyIn(x.songs, b); return k && Array.isArray(x.songs[k]) && x.songs[k].length ? x.songs[k] : null; };
+const ownSongs = x => Object.keys(x.songs || {}).some(b => bandSongs(x, b) && !keyIn(x.slFrom, b)); // from the night itself, not a stand-in
+const autoFrom = (x, b) => { const k = keyIn(x.slFrom, b); return !!(k && x.slFrom[k] && x.slFrom[k].auto); };
+const wantsBand = (x, b) => L.lineup(x).slice(0, 6).some(l => nb(l) === nb(b)) && !(x.slNo || []).some(n => nb(n) === nb(b)) && !bandSongs(x, b);
+// Any songs from the night itself (auto stand-ins don't count, so the daily job still looks for the real ones)?
+const realSongs = x => Object.entries(x.songs || {}).some(([b, l]) => !autoFrom(x, b) && Array.isArray(l) && l.length);
+function withBand(x, b, list, from, songs0 = x.songs || {}, from0 = x.slFrom || {}){
+  const songs = { ...songs0 }, slFrom = { ...from0 }; for (const o of [songs, slFrom]) { const k = keyIn(o, b); if (k) delete o[k]; }
+  const name = L.lineup(x).find(l => nb(l) === nb(b)) || b; if (list) songs[name] = list; if (from) slFrom[name] = from; return [songs, slFrom];
+}
 async function allUserShows(){
   const all = await db.collectionGroup("shows").get(), by = new Map();
   for (const d of all.docs) { const m = /^users\/([^/]+)\/shows\//.exec(d.ref.path || ""); if (!m) continue; (by.get(m[1]) || by.set(m[1], []).get(m[1])).push({ id: d.id, path: d.ref.path, x: d.data() }); }
@@ -1696,7 +1710,7 @@ async function setlistQueue(byUser, users){
   for (const [uid, list] of byUser) for (const { path, x } of list) {
     if (!x.date || x.date >= today || !L.lineup(x).length) continue;
     const id = nightId(x), n = nights.get(id) || { id, date: x.date, bands: [], venue: x.venue || "", city: x.city || "", paths: [], people: [], has: false };
-    if (hasSongs(x)) n.has = true; else { n.paths.push(path); if (!n.people.includes(uid)) n.people.push(uid); }
+    if (ownSongs(x)) n.has = true; if (!hasSongs(x)) { n.paths.push(path); if (!n.people.includes(uid)) n.people.push(uid); }
     for (const b of L.lineup(x)) if (!n.bands.some(o => nb(o) === nb(b))) n.bands.push(b);
     nights.set(id, n);
   }
@@ -1711,15 +1725,52 @@ async function setlistQueue(byUser, users){
   // Paths are kept server-side for the Get setlist button (the browser only sends the night's id).
   const keep = {}; for (const n of nights.values()) if (n.paths.length) keep[n.id] = { date: n.date, bands: n.bands.slice(0, 6), paths: n.paths.slice(0, 60), from: n.has };
   await db.doc("admin/setlistQueue").set({ at: Date.now(), nights: keep });
-  return { todo, none };
+  // Single bands still without a setlist, on nights that have been checked (or have one for the rest of the bill).
+  const waiting = new Set(todo.map(n => n.id)), gm = new Map();
+  for (const [uid, list] of byUser) for (const { path, x } of list) {
+    if (!x.date || x.date >= today || x.cancelled || x.unsure || L.isFest(x) || !L.lineup(x).length) continue; const nid = nightId(x); if (waiting.has(nid)) continue;
+    for (const b of L.lineup(x).slice(0, 6)) { const id = `${nid}_${nb(b) || "x"}`.slice(0, 120), g = gm.get(id) || { id, date: x.date, band: b, venue: x.venue || "", city: x.city || "", paths: [], people: [], real: "" };
+      if (wantsBand(x, b)) { g.paths.push(path); if (!g.people.includes(uid)) g.people.push(uid); } else if (bandSongs(x, b) && !keyIn(x.slFrom, b)) g.real = path; gm.set(id, g); }
+  }
+  const open = [...gm.values()].filter(g => g.paths.length).sort((a, b) => b.date.localeCompare(a.date)), gaps = [], noNear = [], keepG = {};
+  for (const g of open.slice(0, 1500)) { keepG[g.id] = { date: g.date, band: g.band, paths: g.paths.slice(0, 40), real: g.real };
+    const c = checked.get("near_" + g.id), row = { id: g.id, date: g.date, band: g.band, venue: g.venue, city: g.city, copies: g.paths.length, who: g.people.slice(0, 6).map(u => handleOf(users.get(u))) };
+    (c && c.status === "none" && Date.now() - (c.at || 0) < 30 * 864e5 ? noNear : gaps).push(row); }
+  await db.doc("admin/setlistGaps").set({ at: Date.now(), gaps: keepG });
+  return { todo, none, gaps, noNear };
 }
+/* One band's missing setlist, from another night. Checks the night itself first; only when that isn't on setlist.fm does
+   it use another one: the closest date, or `date` when one was picked. look = just list the choices. off = take it back. */
+async function adminNear(key, { id, date, look, off } = {}){
+  const doc0 = await db.doc("admin/setlistGaps").get(), g = doc0.exists && (doc0.data().gaps || {})[String(id || "")];
+  if (!g) return { error: "That one isn't in the list anymore. Refresh the page." };
+  const put = async (list, from) => { let n = 0; for (const p of g.paths) { const ref = db.doc(p), d = await ref.get(); if (!d.exists) continue; const x = d.data(); if (!(list ? wantsBand(x, g.band) || autoFrom(x, g.band) : autoFrom(x, g.band))) continue;
+    const [songs, slFrom] = withBand(x, g.band, list, from); await ref.update({ songs, slFrom }); n++; } return n; };
+  if (off) return { removed: await put(null, null) };
+  if (!key || key === "none") return { error: "setlist.fm key isn't set" };
+  const used = await slfmToday(); if (used.out || used.n >= SL_DEEP_CAP) return { error: `Stopped at ${used.n} setlist.fm calls today, so setlists and band pages keep working. Pick it up again after 7 PM Eastern.`, limit: true };
+  try {
+    if (!look && !date) {
+      let list = null; if (g.real) { const r = await db.doc(g.real).get(); list = r.exists && !keyIn(r.data().slFrom, g.band) ? bandSongs(r.data(), g.band) : null; }
+      if (!list) { const c = await S.cachedSetlist(db, key, g.band, g.date); list = c.setlist && c.setlist.songs && c.setlist.songs.length ? c.setlist.songs : null; }
+      if (list) return { original: true, songs: list.length, updated: await put(list, null) };
+    }
+    const near = await S.nearbySetlists(db, key, g.band, g.date), gap = x => L.daysBetween(g.date, x.date), picks = ((near && near.picks) || []).slice().sort((a, b) => Math.abs(gap(a)) - Math.abs(gap(b)));
+    if (!picks.length) { await db.doc(`adminSetlist/near_${id}`).set({ status: "none", at: Date.now() }); return { none: true }; }
+    if (look) return { picks: picks.map(x => ({ date: x.date, venue: x.venue || "", city: x.city || "", tour: x.tour || "", n: x.songs.length, songs: x.songs.slice(0, 40), gap: gap(x) })) };
+    const x = date ? picks.find(p => p.date === date) : picks[0]; if (!x) return { error: "That night isn't one of the choices anymore." };
+    const updated = await put(x.songs, { date: x.date, venue: x.venue || "", city: x.city || "", tour: x.tour || "", url: x.url || "", auto: true });
+    return { from: { date: x.date, venue: x.venue || "", city: x.city || "", tour: x.tour || "", gap: gap(x) }, songs: x.songs.length, updated };
+  } catch (e) { logger.warn("adminNear", e.message); return { error: e.message || "Couldn't reach setlist.fm", limit: !!e.daily }; }
+}
+module.exports.adminNear = adminNear;
 async function adminSetlistNight(key, id, recheck){
   if (!key || key === "none") return { error: "setlist.fm key isn't set" };
   const q = await db.doc("admin/setlistQueue").get(), n = q.exists && (q.data().nights || {})[id];
   if (!n) return { error: "That night isn't in the queue anymore. Refresh the page." };
   const songs = {}; let url = "", calls = 0;
   // Someone already has this night's setlist: copy theirs instead of asking setlist.fm.
-  if (n.from) { const any = await allUserShows(); for (const list of any.values()) for (const { x } of list) if (x.date === n.date && hasSongs(x) && nightId(x) === id) { Object.assign(songs, x.songs); url = x.setlistUrl || ""; } }
+  if (n.from) { const any = await allUserShows(); for (const list of any.values()) for (const { x } of list) if (x.date === n.date && ownSongs(x) && nightId(x) === id) { for (const [b, l] of Object.entries(x.songs)) if (!keyIn(x.slFrom, b) && Array.isArray(l) && l.length) songs[b] = l; url = x.setlistUrl || ""; } }
   if (!Object.keys(songs).length) for (const band of n.bands) {
     const c = await S.cachedSetlist(db, key, band, n.date).catch(() => ({})); // "not found" answers are only cached 12 hours, so a re-check asks again
     if (c && !c.cached) calls++;
@@ -1728,7 +1779,12 @@ async function adminSetlistNight(key, id, recheck){
   let updated = 0;
   if (Object.keys(songs).length) for (const p of n.paths) { const ref = db.doc(p), d = await ref.get(); if (d.exists && !hasSongs(d.data())) { await ref.update({ songs, setlistUrl: url, setlistAuto: true }); updated++; } }
   await db.doc(`adminSetlist/${id}`).set({ status: Object.keys(songs).length ? "found" : "none", at: Date.now(), bands: Object.keys(songs).length, updated });
-  return { found: Object.keys(songs).length, songs: Object.values(songs).reduce((a, x) => a + x.length, 0), updated, calls };
+  // Bands on the bill that still have nothing can take another night's setlist (adminNear).
+  const gaps = [], add = {};
+  for (const p of n.paths) { const d = await db.doc(p).get(), x = d.exists && d.data(); if (!x || x.cancelled || x.unsure || L.isFest(x)) continue;
+    for (const b of L.lineup(x).slice(0, 6)) if (wantsBand(x, b)) { const gid = `${id}_${nb(b) || "x"}`.slice(0, 120); if (!add[gid]) { add[gid] = { date: n.date, band: b, paths: [], real: "" }; gaps.push({ id: gid, band: b }); } add[gid].paths.push(p); } }
+  if (gaps.length) await db.doc("admin/setlistGaps").set({ gaps: add }, { merge: true });
+  return { found: Object.keys(songs).length, songs: Object.values(songs).reduce((a, x) => a + x.length, 0), updated, calls, gaps: gaps.map(g => ({ ...g, copies: add[g.id].paths.length })) };
 }
 async function adminOverview(){
   const [usersSnap, byUser] = await Promise.all([db.collection("users").get(), allUserShows()]);
@@ -1793,7 +1849,7 @@ async function adminOverview(){
     const key = `spell:${kind}:` + crypto.createHash("sha256").update(sp.map(([x]) => x).sort().join("\u0001")).digest("hex").slice(0, 16);
     return { key, handled: !!handledMap[key], ...(kind === "venue" && e.city ? { city: e.city } : {}), spellings: sp.map(([s, n], i) => ({ s, n, why: i ? why(s, sp[0][0]) : "" })), hits: hitsOut(e.hits) }; });
   let noLogo = 0, bandsAll = 0; try { const bl = await ART.list(await bandNames(byUser)); bandsAll = bl.length; noLogo = bl.filter(b => !b.logo && !b.hideLogo).length; } catch (e) { logger.warn("admin bands", e.message); }
-  const { todo, none } = await setlistQueue(byUser, users);
+  const { todo, none, gaps, noNear } = await setlistQueue(byUser, users);
   // Items marked "handled" on the admin page stay out of the counts (they're still listed, folded away).
   const handled = handledMap;
   const dupShows = dupListings(byUser, users).map(x => ({ ...x, key: "dup:" + x.uid + ":" + x.shows.map(e => e.id).sort().join("+") })).map(x => ({ ...x, handled: !!handled[x.key] }));
@@ -1820,7 +1876,7 @@ async function adminOverview(){
     topBands: top(allBands, 25), topVenues: top(allVenues, 25), topSongs: [...allSongs.values()].sort((a, b) => b.n - a.n || b.people.size - a.people.size).slice(0, 25).map(e => ({ s: e.name, band: e.band, n: e.n, people: e.people.size, hits: hitsOut(e.hits) })),
     bandDupes: dupes(allBands, "band"), venueDupes: dupes(allVenues, "venue"), dupShows,
     noLogo, bandsAll,
-    setlists: { todo: todo.slice(0, 400), todoCount: todo.length, none: none.slice(0, 200), noneCount: none.length },
+    setlists: { todo: todo.slice(0, 400), todoCount: todo.length, none: none.slice(0, 200), noneCount: none.length, gaps: gaps.slice(0, 400), gapCount: gaps.length, noNear: noNear.slice(0, 200), noNearCount: noNear.length },
     health: { appCheck: ac, caps, errors: errOpen.length, errors7: errs7.length, errorGroups,
       catalog: months.exists ? months.data().updated : "", catalogFresh: months.exists && months.data().updated === today,
       catalogStates: months.exists ? Object.values(months.data().runs || {}).filter(d => d === today).length : 0, catalogTotal: C.ALL_STATES.length, openReports, suspended: people.filter(p => p.suspended).length },

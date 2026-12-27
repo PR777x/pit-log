@@ -1214,6 +1214,7 @@ nav.tabs .add{transition:transform .2s ease,opacity .2s ease}
 .admsllist{display:grid;border-top:1px solid var(--iron)}
 .admsl{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 2px;border-bottom:1px solid var(--iron)}
 .admsl.ok{border-left:3px solid #7f9a5a;padding-left:8px}.admsl.miss{opacity:.65}
+.admgb{display:grid;gap:6px}.annight{padding:10px 0;border-bottom:1px solid var(--iron)}.annight details{margin:4px 0 0 30px}.annight summary{min-height:32px;cursor:pointer}
 .admsld{display:grid;text-align:center;font-family:var(--f-label);line-height:1.1}
 .admslt{display:grid;gap:2px;min-width:0}.admslr{font-size:13px;color:var(--rust)}
 @media (max-width:520px){.admprow{grid-template-columns:36px minmax(0,1fr) auto auto}.admprow .admpn.days{display:none}.admpd{padding-left:4px}.admkv{grid-template-columns:auto 1fr}}

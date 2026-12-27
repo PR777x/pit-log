@@ -133,7 +133,8 @@ async function slNearPick(b){
 async function slNearRemove(b){
   const cur = S.shows.find(s => s.id === (draft && draft.id)); if (!cur) return;
   const songs = { ...(cur.songs || {}) }, slFrom = { ...(cur.slFrom || {}) }; delete songs[b]; delete slFrom[b];
-  try { await updateDoc(myShow(cur.id), { songs, slFrom }); Object.assign(draft, { songs, slFrom }); renderSheet(); toast(`Removed ${b}'s stand-in setlist`); } catch (e) { handleWriteErr(e); }
+  try { await updateDoc(myShow(cur.id), { songs, slFrom, slNo: arrayUnion(b) }); // slNo: don't put one back from the Admin page
+    Object.assign(draft, { songs, slFrom }); renderSheet(); toast(`Removed ${b}'s stand-in setlist`); } catch (e) { handleWriteErr(e); }
 }
 // Someone else already pulled this night's setlist? Opening your copy of the show adds it right away
 // (from the shared cache only, so it never spends setlist.fm lookups).

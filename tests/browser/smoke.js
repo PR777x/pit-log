@@ -111,6 +111,10 @@ require('./run.js')(async (p, shot) => {
     for (const t of ['overview', 'people', 'content', 'setlists', 'health']) { await p.click(`[data-admtab="${t}"]`); await p.waitForTimeout(200); }
     await p.click('[data-admtab="setlists"]'); await p.click('[data-admsl="n1"]'); await p.waitForSelector('.admsl.ok', { timeout: 5000 });
     assert.ok(/24 songs/.test(await p.textContent('.admsl.ok')));
+    // Bands a pull missed: closest night in bulk, then a different one, then taken back.
+    const gp = () => p.textContent('.admgap'); assert.ok(/Gap Band/.test(await gp())); await p.click('[data-admnearbulk="25"]'); await p.waitForSelector('.admgap.ok', { timeout: 5000 }); assert.ok(/12 songs from .*2 days after · Near Hall/.test(await gp()), await gp());
+    await p.click('[data-admnearpick]'); await p.waitForSelector('#modalRoot input[name=annight]'); assert.ok(await p.isChecked('#modalRoot input[value="2026-11-20"]')); await shot('admin-near'); await p.check('#modalRoot input[value="2026-11-09"]'); await p.click('#modalRoot [data-ango]'); await p.waitForFunction(() => /9 days before/.test(document.querySelector('.admgap').textContent));
+    await p.evaluate(() => document.querySelector('.admgap').scrollIntoView({ block: 'center' })); await shot('admin-gaps'); await p.click('[data-admnearpick]'); await p.click('#modalRoot [data-anoff]'); await p.waitForFunction(() => /Taken back/.test(document.querySelector('.admgap').textContent));
     await p.click('[data-admtab="tools"]'); await p.fill('#anText', 'Maintenance tonight'); await p.click('[data-admann]'); await p.waitForSelector('#annBar'); assert.ok(/Maintenance tonight/.test(await p.textContent('#annBar')));
     await p.fill('#bcTitle', 'Hi'); await p.fill('#bcBody', 'Test'); await p.click('[data-admbc="test"]'); await p.waitForFunction(() => /Test sent/.test(document.querySelector('#bcMsg').textContent));
     await p.click('[data-anngone]'); assert.ok(!(await has('#annBar')), 'banner hides');
