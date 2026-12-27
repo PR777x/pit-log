@@ -22,7 +22,7 @@ function agoText(ms){
   const d = Math.round(h / 24); if (d < 7) return d + "d"; const dt = new Date(ms); return MONTHS[dt.getMonth()] + " " + dt.getDate();
 }
 function actLine(a){
-  const who = a.anon ? `<b>Someone who was there</b>` : `<b>@${esc(a.fromHandle || "someone")}</b>`, sh = a.show ? ` <span class="ro">${esc((a.show.lineup || [])[0] || a.show.headline || "a show")}${a.show.date ? " · " + esc(fmtDate(a.show.date)) : ""}</span>` : "";
+  const who = a.anon ? `<b>Someone who was there</b>` : `<b>${esc(FR[a.from] ? crewLabel(FR[a.from]) : "@" + (a.fromHandle || "someone"))}</b>`, sh = a.show ? ` <span class="ro">${esc((a.show.lineup || [])[0] || a.show.headline || "a show")}${a.show.date ? " · " + esc(fmtDate(a.show.date)) : ""}</span>` : "";
   switch (a.type) {
     case "request": return ["👋", `${who} wants you in their crew`];
     case "requestReminder": return ["⏳", `${who} is still waiting on your crew request`];
@@ -42,7 +42,7 @@ function actLine(a){
     case "tourReady": return ["🚌", `Full tour history for <b>${esc(a.band || "that band")}</b> is ready${a.partners ? `: ${a.partners} bands they've toured with` : ""}. Tap to see it`];
     case "admin": return ["🛠️", `Admin: ${esc(a.text || "something needs a look")}`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
-    case "reply": return ["💬", `${who} replied on ${a.owner === a.from ? "their show" : a.ownerHandle ? `@${esc(a.ownerHandle)}'s show` : "a show"}${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
+    case "reply": return ["💬", `${who} replied on ${a.owner === a.from ? "their show" : a.ownerHandle ? `${esc(handleLabel(a.ownerHandle))}'s show` : "a show"}${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
     case "extra": return ["🎟️", `${who} has ${extraText(a.n || 1)} for${sh}${a.text ? `<span class="actq">"${esc(a.text)}"</span>` : ""}`];
     case "extraAsk": return ["🎟️", `${who} wants your extra ticket for${sh}. Tap to answer`];
     case "extraYours": return ["🎟️", `${who}'s extra ticket is yours:${sh}`];
@@ -189,7 +189,8 @@ async function dismissTag(key){
 const PEOPLE = {};
 function person(uid, name, handle, photo){
   const p = PEOPLE[uid];
-  if (!p) { PEOPLE[uid] = { name, handle, photo, loading: true }; getDoc(doc(fdb, "profiles", uid)).then(d => { if (d.exists()) { const x = d.data(); PEOPLE[uid] = { name: x.name || name, handle: x.handle || handle, photo: x.photoURL || photo }; rerenderSoft(); } }).catch(() => {}); }
+  if (!p) { const q = PEOPLE[uid] = { name, handle, photo, loading: true }, done = x => { Object.assign(q, x, { loading: false }); rerenderSoft(); if (S.open && !S.editing && $("#sheetRoot .svp")) renderShowView(); };
+    q.ready = getDoc(doc(fdb, "profiles", uid)).then(d => { const x = d.exists() ? d.data() : null; done(x ? { name: x.handle ? x.name || "" : x.name || name, handle: x.handle || handle, photo: x.photoURL || photo } : {}); }).catch(() => done({})); }
   return PEOPLE[uid];
 }
 
@@ -527,7 +528,7 @@ function settingsBody(id){
       selectRow("distance", "Distance", "", [["mi", "Miles"], ["km", "Kilometers"]], set.distance)].join("")
       + `<div class="setrow"><span class="st"><b>Discover area</b><span class="ro">${S.home ? esc(S.home.zip ? `${S.home.place || S.home.zip}, ${S.home.state} · within ${radiusLabel(S.home.radius)}` : `${S.home.state}`) : "Not set. Discover shows every state we cover."}</span></span><button class="btn sm" data-homearea2>${S.home ? "Change" : "Set"}</button></div>`
       + hiddenLikes()
-      + `<div class="ro" style="margin-top:12px">How your name shows on tags is under <button class="linkbtn" data-editprofile>Edit profile</button>.</div>`;
+      + `<div class="ro" style="margin-top:12px">How your name shows outside your crew is under <button class="linkbtn" data-editprofile>Edit profile</button>.</div>`;
   if (id === "data") return `<div class="ro" style="margin:4px 0 10px">Download a backup of every show you've logged.</div>
       <div class="tagrow"><button class="btn" data-backup>Download my data</button><button class="btn" data-csv>Download as a spreadsheet (CSV)</button></div>
       <div class="ro" style="margin-top:6px">The spreadsheet opens in Excel, Numbers or Google Sheets: one row per show.</div>
@@ -734,7 +735,7 @@ function drawEdit(){
     <label class="field"><span class="lbl">Name</span><input id="pf-name" maxlength="40" value="${esc(e.name)}" placeholder="Ex: Sam Rivera"></label>
     <label class="field"><span class="lbl">Bio <span id="pf-count">${(e.bio||"").length}/140</span></span><textarea id="pf-bio" maxlength="140" placeholder="Ex: Doom, deathcore and barricade spots.">${esc(e.bio)}</textarea></label>
     <div class="field"><span class="lbl">Top 5 bands</span><div class="top5edit">${e.favBands.map((b, i) => `<label><span class="num">${i + 1}</span><input id="pf-fav${i}" maxlength="40" list="dl-bands" value="${esc(b)}" placeholder="${i ? "" : "Ex: Katatonia"}" aria-label="Favorite band ${i + 1}"></label>`).join("")}</div></div>
-    <label class="field"><span class="lbl">Show me in tags as</span><select id="pf-tagshow">${[["name", `First name + last initial (${esc(initialName(e.name) || "Sam R.")})`], ["handle", `Username (@${esc(e.handle || "username")})`]].map(([v, l]) => `<option value="${v}" ${(e.tagShow || "name") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="field"><span class="lbl">Outside your crew, show me as</span><select id="pf-tagshow">${[["name", `First name + last initial (${esc(initialName(e.name) || "Sam R.")})`], ["handle", `Username (@${esc(e.handle || "username")})`]].map(([v, l]) => `<option value="${v}" ${(e.tagShow || "name") === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="ro">For your public profile and images people share. With username, people can only find you by @username. Your crew sees your first name, plus your last initial if two of you share it.</span></label>
     <label class="field"><span class="lbl">Favorite venue</span><input id="pf-venue" maxlength="60" list="dl-venues" value="${esc(e.favVenue)}" placeholder="Ex: Union Transfer"></label>
     <datalist id="dl-bands">${counts(S.shows.flatMap(lineup)).slice(0, 200).map(b => `<option value="${esc(b.name)}">`).join("")}</datalist>
     <datalist id="dl-venues">${[...new Set([...counts(S.shows.map(x => x.venue || "")).filter(v => v.name).map(v => v.name), ...VENUES.map(v => v.name)])].map(v => `<option value="${esc(v)}">`).join("")}</datalist>
@@ -862,7 +863,7 @@ function handleLock(){
 async function saveProfileEdit(){
   const e = PEDIT, name = (e.name || "").trim();
   if (!name) { toast("Add your name"); return; }
-  const patch = { tagShow: e.tagShow === "handle" ? "handle" : "name", name, bio: (e.bio || "").trim().slice(0, 140), favBands: ((seen) => e.favBands.map(b => String(b || "").trim().slice(0, 40)).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase())))(new Set()).slice(0, 5), favVenue: (e.favVenue || "").trim().slice(0, 60), photoURL: e.photoURL || "", photoPath: e.photoPath || "", coverURL: e.coverURL || "", coverPath: e.coverPath || "" };
+  const patch = { tagShow: e.tagShow === "handle" ? "handle" : "name", nameNote: Date.now(), name, bio: (e.bio || "").trim().slice(0, 140), favBands: ((seen) => e.favBands.map(b => String(b || "").trim().slice(0, 40)).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase())))(new Set()).slice(0, 5), favVenue: (e.favVenue || "").trim().slice(0, 60), photoURL: e.photoURL || "", photoPath: e.photoPath || "", coverURL: e.coverURL || "", coverPath: e.coverPath || "" };
   const h = String(e.handle || "").trim().replace(/^@/, "").toLowerCase(), oldH = PROFILE.handle;
   const changing = h && h !== oldH;
   if (changing && handleLock()) { toast(`You can change your username again on ${handleLock()}`, 4000); return; }

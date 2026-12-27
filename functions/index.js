@@ -176,7 +176,7 @@ async function suggestPeople(uid, { now = Date.now(), fresh = false } = {}){
     if (((u.settings || {}).suggestMe === "off") || await CC.blockedEither(uid, o)) continue;
     const mutualNames = [];
     for (const m of [...c.mutual].slice(0, 2)) { const mu = await userDoc(m); if (mu) mutualNames.push("@" + handleOf(mu)); }
-    list.push({ uid: o, handle: u.handle, name: u.name || "", photo: u.photoURL || "", mutual: c.mutual.size, mutualNames, shows: c.shows });
+    list.push({ uid: o, handle: u.handle, name: outsideOf(u), photo: u.photoURL || "", mutual: c.mutual.size, mutualNames, shows: c.shows });
     if (list.length >= 8) break;
   }
   await cref.set({ at: now, list });
@@ -233,6 +233,7 @@ async function pushTo(uid, kind, { title, body, url = "./", tag = "" }, u){
   return n;
 }
 module.exports._setMessaging = m => { messaging = m; };
+const outsideOf = PV.outside;
 const nameOf = u => (u && (u.name || u.handle)) || "Someone";
 // Activity inbox (the bell in the app). One doc per event; the id keeps repeats from piling up.
 async function activity(uid, id, item){
@@ -258,11 +259,11 @@ async function queue(uid, kind, item){
    (seenBuild changes), which also fills in links made before these copies existed. */
 async function syncCrewCopies(uid, u){
   if (!u || !u.handle) return 0;
-  const want = { Name: u.name || "", Handle: u.handle, Photo: u.photoURL || "" };
+  const base = { Handle: u.handle, Photo: u.photoURL || "" };
   const [a, b] = await Promise.all([db.collection("friendRequests").where("from", "==", uid).get(), db.collection("friendRequests").where("to", "==", uid).get()]);
   let n = 0;
   for (const [docs, side] of [[a.docs, "from"], [b.docs, "to"]]) for (const d of docs) {
-    const x = d.data(), patch = {};
+    const x = d.data(), patch = {}, want = { Name: x.status === "accepted" ? u.name || "" : outsideOf(u), ...base }; // full name for crew only
     for (const [k, v] of Object.entries(want)) if ((x[side + k] || "") !== v) patch[side + k] = v;
     if (Object.keys(patch).length) { await d.ref.update(patch); n++; }
   }
@@ -271,7 +272,7 @@ async function syncCrewCopies(uid, u){
 module.exports.syncCrewCopies = syncCrewCopies;
 exports.onProfileChange = onDocumentUpdated({ document: "users/{uid}", database: DB_ID }, async event => {
   const b = event.data.before.data() || {}, a = event.data.after.data() || {};
-  if (b.name === a.name && b.handle === a.handle && b.photoURL === a.photoURL && b.seenBuild === a.seenBuild) return;
+  if (b.name === a.name && b.tagShow === a.tagShow && b.handle === a.handle && b.photoURL === a.photoURL && b.seenBuild === a.seenBuild) return;
   const n = await syncCrewCopies(event.params.uid, a);
   if (n) logger.info(`crew copies refreshed on ${n} link(s)`);
 });
@@ -279,11 +280,11 @@ exports.onProfileChange = onDocumentUpdated({ document: "users/{uid}", database:
 exports.onCrewRequest = onDocumentCreated({ document: "friendRequests/{id}", database: DB_ID }, async event => {
   const r = event.data && event.data.data(); if (!r || r.status !== "pending") return;
   if (!(await underCap(r.from, "requests"))) return event.data.ref.delete();
-  { const fu = await userDoc(r.from); await activity(r.to, `req_${r.from}`, { type: "request", from: r.from, fromHandle: handleOf(fu), fromName: nameOf(fu) }); }
+  { const fu = await userDoc(r.from); await activity(r.to, `req_${r.from}`, { type: "request", from: r.from, fromHandle: handleOf(fu), fromName: outsideOf(fu) || handleOf(fu) }); }
   if (!(await cooldownOk(r.to, `req_${r.from}`, 24 * 60))) return; // re-sent/cancelled requests only count once a day
   const from = await userDoc(r.from);
-  await queue(r.to, "requests", { type: "request", from: r.from, fromHandle: handleOf(from), fromName: nameOf(from) });
-  await pushTo(r.to, "requests", { title: "Crew request", body: `${nameOf(from)} (@${handleOf(from)}) wants you in their crew`, url: "./?go=crew", tag: "req-" + r.from });
+  await queue(r.to, "requests", { type: "request", from: r.from, fromHandle: handleOf(from), fromName: outsideOf(from) || handleOf(from) });
+  await pushTo(r.to, "requests", { title: "Crew request", body: `${outsideOf(from) ? `${outsideOf(from)} (@${handleOf(from)})` : "@" + handleOf(from)} wants you in their crew`, url: "./?go=crew", tag: "req-" + r.from });
 });
 
 exports.onCrewRequestChange = onDocumentUpdated({ document: "friendRequests/{id}", database: DB_ID }, async event => {

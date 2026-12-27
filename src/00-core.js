@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=173";
-const APP_V = "173"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=174";
+const APP_V = "174"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -177,7 +177,7 @@ function familyReview(){
 function companions(s){
   const out = new Map(), fl = friendList();
   const add = (key, label) => { if (!out.has(key)) out.set(key, label); };
-  const asFriend = f => add("u:" + f.uid, personLabel(f.uid, f.name || "@" + f.handle));
+  const asFriend = f => add("u:" + f.uid, crewLabel(f));
   const no = tagsOf(s).filter(t => tagDeclined(s, t.uid, ME.uid)), noNames = new Set(no.map(t => String(t.name).trim().toLowerCase())), noUids = new Set(no.map(t => t.uid));
   for (const n of crew(s)) { if (noNames.has(n.trim().toLowerCase())) continue; const f = fl.find(x => nameMatches(x, n)); if (f) { if (!noUids.has(f.uid)) asFriend(f); } else add("n:" + n.trim().toLowerCase(), n.trim()); }
   for (const t of tagsOf(s)) { if (noUids.has(t.uid)) continue; const f = fl.find(x => x.uid === t.uid); if (f) asFriend(f); else add("n:" + String(t.name).trim().toLowerCase(), t.name); }
@@ -194,14 +194,33 @@ function companions(s){
 const tagsOf = s => Array.isArray(s && s.tagged) ? s.tagged.filter(t => t && t.uid && t.name) : [];
 const tagFor = (s, name) => tagsOf(s).find(t => String(t.name).toLowerCase() === String(name).toLowerCase());
 const firstName = f => String((f && (f.name || f.handle)) || "").trim().split(/\s+/)[0];
-// How someone appears in tags: their choice on their profile, "First L." (default) or "@username".
 const initialName = n => { const p = String(n || "").trim().split(/\s+/).filter(Boolean); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0].toUpperCase()}.` : (p[0] || ""); };
-function personLabel(uid, fallback){
-  const pr = ME && uid === ME.uid ? PROFILE : FR[uid];
-  if (!pr) return fallback || "";
-  const h = pr.handle ? "@" + pr.handle : "";
-  return pr.tagShow === "handle" ? (h || initialName(pr.name) || fallback) : (initialName(pr.name) || h || fallback);
+/* How people are named (Build 174). Inside your crew: first name, plus a last initial when two share it, or @username
+   with no name on their profile. Someone who had picked "username" keeps it until they've been told (nameNote).
+   Outside someone's crew (share images, public copies, people you're not connected to): what they picked under
+   Edit profile, "First L." or @username. */
+const namedToCrew = f => !!(f && firstWordOf(f.name)) && !(f.tagShow === "handle" && !f.nameNote);
+const firstWordOf = n => String(n || "").trim().split(/\s+/)[0] || "";
+function crewLabel(f){
+  const h = f.handle ? "@" + f.handle : ""; if (!namedToCrew(f)) return h || firstWordOf(f.name);
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase(), others = friendList().filter(x => x.uid !== f.uid && namedToCrew(x)), first = firstWordOf(f.name), twins = others.filter(x => same(firstWordOf(x.name), first));
+  if (!twins.length) return first; const ini = initialName(f.name);
+  return ini === first || twins.some(x => same(initialName(x.name), ini)) ? (h ? `${first} (${h})` : ini) : ini;
 }
+const outsideName = p => (p.tagShow === "handle" && p.handle ? "@" + p.handle : initialName(p.name) || (p.handle ? "@" + p.handle : ""));
+// Someone outside your crew: their public card, read once. "…" while it loads, so a typed name never flashes first.
+function cardLabel(uid, fallback){
+  if (!uid || String(fallback || "")[0] === "@") return fallback || "";
+  const q = person(uid, "", "", ""); return q.loading ? "…" : q.name || (q.handle ? "@" + q.handle : "") || fallback || "";
+}
+function personLabel(uid, fallback){
+  if (ME && uid === ME.uid) return "You"; const f = FR[uid];
+  return f ? crewLabel(f) || fallback || "" : cardLabel(uid, fallback);
+}
+function outsideLabel(uid, fallback){
+  const p = ME && uid === ME.uid ? PROFILE : FR[uid]; return p ? outsideName(p) || fallback || "" : cardLabel(uid, fallback);
+}
+const handleLabel = h => { const f = friendList().find(x => x.handle === h); return f ? crewLabel(f) : "@" + h; };
 // Someone said "Not me" to being tagged in photos/videos on this show (owner = whose show).
 const mediaDeclined = (uid, owner, showId) => { const pr = ME && uid === ME.uid ? PROFILE : FR[uid]; return !!(pr && Array.isArray(pr.mediaNo) && pr.mediaNo.includes(owner + "|" + showId)); };
 // Someone said "Not me" to a tag on this show (owner = whose log the show is in).

@@ -11,7 +11,7 @@ function watchPlans(){
 // Anyone can write an ask with your account on it, so only asks from you or someone in your crew are shown.
 const activePlans = () => PLANS.filter(p => p.date && p.date >= todayISO && Array.isArray(p.crew) && ME && (p.by === ME.uid || FR[p.by])).sort((a, b) => a.date.localeCompare(b.date));
 const plansWaiting = () => ME ? activePlans().filter(p => p.by !== ME.uid && !(p.answers || {})[ME.uid]) : [];
-const planWho = (p, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (uid === p.by && p.byHandle) || "crew");
+const planWho = (p, uid) => uid === ME.uid ? "You" : FR[uid] ? crewLabel(FR[uid]) : "@" + ((uid === p.by && p.byHandle) || "crew");
 function planCard(p){
   const a = p.answers || {}, mine = a[ME.uid], inLog = sameAny(p, S.shows);
   const grp = k => p.crew.filter(u => a[u] === k), wait = p.crew.filter(u => !a[u] && u !== ME.uid);
@@ -75,11 +75,11 @@ function sameNightCrew(d){
     return !!showsOn(f.shows || [], d.date).find(x => sameShow(d, x));
   });
 }
-const dupNames = fl => { const n = fl.map(f => "@" + f.handle); return n.length > 2 ? `${n[0]}, ${n[1]} +${n.length - 2}` : n.join(" and "); };
+const dupNames = fl => { const n = fl.map(crewLabel); return n.length > 2 ? `${n[0]}, ${n[1]} +${n.length - 2}` : n.join(" and "); };
 function dupOffer(d){
   const fl = sameNightCrew(d); if (!fl.length) return "";
   return `<div class="sect dupoffer"><div><b>${esc(dupNames(fl))} logged this night too.</b><div class="ro">${fl.every(f => (showsOn(f.shows || [], d.date).find(x => sameShow(d, x)) || {}).taggedUids?.includes?.(ME.uid)) ? "They tagged you. Tag them back so it shows on both." : "Tag them so it shows you went together."}</div></div>
-    <div class="tagrow"><button type="button" class="btn sm red" data-duptag="${esc(d.id)}">Tag ${fl.length > 1 ? "them" : esc("@" + fl[0].handle)}</button><button type="button" class="btn sm ghost" data-dupno="${esc(d.id)}">Not together</button></div></div>`;
+    <div class="tagrow"><button type="button" class="btn sm red" data-duptag="${esc(d.id)}">Tag ${fl.length > 1 ? "them" : esc(crewLabel(fl[0]))}</button><button type="button" class="btn sm ghost" data-dupno="${esc(d.id)}">Not together</button></div></div>`;
 }
 function dupList(){
   const since = parse(todayISO).y - 3;
@@ -281,7 +281,7 @@ document.addEventListener("click", e => {
 const tagsMe = o => Array.isArray(o.taggedUids) && o.taggedUids.includes(ME.uid);
 function togetherTagRow(theirs, f){
   const mine = showsOn(S.shows, theirs.date).find(x => sameShow(x, theirs)); if (!mine) return "";
-  const iTag = Array.isArray(mine.taggedUids) && mine.taggedUids.includes(f.uid), theyTag = tagsMe(theirs), who = "@" + esc(f.handle);
+  const iTag = Array.isArray(mine.taggedUids) && mine.taggedUids.includes(f.uid), theyTag = tagsMe(theirs), who = esc(crewLabel(f));
   const msg = iTag && theyTag ? `<span class="ttok">✓ Tagged each other</span>`
     : iTag ? `<span class="ro">You tagged ${who}. Waiting on them to tag you back.</span>`
     : `<span class="ro">${theyTag ? `${who} tagged you.` : "Not tagged yet."}</span><button type="button" class="btn sm red" data-tagone="${esc(mine.id)}|${esc(f.uid)}">${theyTag ? "Tag them back" : `Tag ${who}`}</button>`;
@@ -292,7 +292,7 @@ async function tagOne(id, uid, quiet){
   const tagged = tagsOf(s).slice(), ww = crew(s).slice();
   if (!tagged.some(t => t.uid === uid)) { const nm = typedNameFor(f, ww, tagged) || firstName(f); tagged.push({ name: nm, uid }); if (!ww.some(x => ieq(x, nm))) ww.push(nm); }
   const patch = { tagged, taggedUids: [...new Set(tagged.map(t => t.uid))], wentWith: ww };
-  try { await updateDoc(myShow(id), patch); Object.assign(s, patch); if (!quiet) toast(`Tagged @${f.handle}`); if (S.tab === "crew") renderCrew(); }
+  try { await updateDoc(myShow(id), patch); Object.assign(s, patch); if (!quiet) toast(`Tagged ${crewLabel(f)}`); if (S.tab === "crew") renderCrew(); }
   catch (e) { handleWriteErr(e); }
 }
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tagone]"); if (!b) return; e.stopPropagation(); const [id, uid] = b.dataset.tagone.split("|"); b.disabled = true; tagOne(id, uid); }, true);

@@ -169,7 +169,7 @@ function readForm(){
 function famShare(d){
   const fam = friendList().filter(f => f.family); if (!fam.length) return "";
   const skip = d.familySkip || [];
-  return `<div class="field famshare"><span class="lbl">Crew Family</span>${fam.map(f => `<label class="fcheck"><input type="checkbox" data-famshare="${esc(f.uid)}" ${skip.includes(f.uid) ? "" : "checked"}> <span>Add to @${esc(f.handle)}'s log too</span></label>`).join("")}<div class="ro">Untick anyone who wasn't there. They won't get a copy.</div></div>`;
+  return `<div class="field famshare"><span class="lbl">Crew Family</span>${fam.map(f => `<label class="fcheck"><input type="checkbox" data-famshare="${esc(f.uid)}" ${skip.includes(f.uid) ? "" : "checked"}> <span>Add to ${esc(crewLabel(f))}'s log too</span></label>`).join("")}<div class="ro">Untick anyone who wasn't there. They won't get a copy.</div></div>`;
 }
 
 async function save(){

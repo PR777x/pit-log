@@ -223,9 +223,9 @@ async function offerPoster(s, afterSave){
   const root = $("#modalRoot");
   const draw = () => { root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Tour poster available"><div class="mbox posteroffer">
     <h3>Tour poster available</h3>
-    <div class="ro">${list.length > 1 ? `${list.length} people logged this tour with a poster. Pick one for` : `${list[0].who.handle ? "@" + esc(list[0].who.handle) : "Someone who was there"} logged this tour with a poster. Use it for`} <b class="bone">${esc(headline(s))}</b> on ${esc(fmtDate(s.date))}?</div>
-    <div class="poprev"><img src="${esc(src(list[pick].url))}" alt="Tour poster${list[pick].who.handle ? " from @" + esc(list[pick].who.handle) : ""}" onerror="this.alt='Preview unavailable'"></div>
-    <div class="ro" style="text-align:center">From ${list[pick].who.handle ? "@" + esc(list[pick].who.handle) + "'s" : "a"} ${esc(fmtDate(list[pick].show.date))} show${list[pick].show.venue ? " at " + esc(list[pick].show.venue) : ""}</div>
+    <div class="ro">${list.length > 1 ? `${list.length} people logged this tour with a poster. Pick one for` : `${list[0].who.handle ? esc(handleLabel(list[0].who.handle)) : "Someone who was there"} logged this tour with a poster. Use it for`} <b class="bone">${esc(headline(s))}</b> on ${esc(fmtDate(s.date))}?</div>
+    <div class="poprev"><img src="${esc(src(list[pick].url))}" alt="Tour poster${list[pick].who.handle ? " from " + esc(handleLabel(list[pick].who.handle)) : ""}" onerror="this.alt='Preview unavailable'"></div>
+    <div class="ro" style="text-align:center">From ${list[pick].who.handle ? esc(handleLabel(list[pick].who.handle)) + "'s" : "a"} ${esc(fmtDate(list[pick].show.date))} show${list[pick].show.venue ? " at " + esc(list[pick].show.venue) : ""}</div>
     ${list.length > 1 ? `<div class="pothumbs">${list.map((c, i) => `<button class="pothumb${i === pick ? " on" : ""}" data-popick="${i}" aria-label="Poster ${i + 1}"><img src="${esc(src(c.url))}" alt=""></button>`).join("")}</div>` : ""}
     <div class="mbtns"><button class="btn ghost" data-pono>No thanks</button><button class="btn red" data-poyes>Use this poster</button></div></div></div>`; };
   draw();

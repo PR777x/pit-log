@@ -29,11 +29,13 @@ function crewCopy(s, set, fam, today){
   return o;
 }
 const PUBLIC_SETTINGS = ["searchable", "stats", "publicShows"];
+// How someone appears outside their crew: "First L.", or "" when they picked username (then @username is used).
+const outside = u => { if (!u || u.tagShow === "handle") return ""; const p = String(u.name || "").trim().split(/\s+/).filter(Boolean); return p.length > 1 ? `${p[0]} ${[...p[p.length - 1]][0].toUpperCase()}.` : p[0] || ""; };
 function card(u){
   if (!u || !u.handle) return null;
-  const o = { name: u.name || "", handle: u.handle, photoURL: u.photoURL || "", coverURL: u.coverURL || "", bio: u.bio || "", favBand: u.favBand || "", favBands: u.favBands || [], favVenue: u.favVenue || "", settings: {} };
+  const o = { name: outside(u), handle: u.handle, photoURL: u.photoURL || "", coverURL: u.coverURL || "", bio: u.bio || "", favBand: u.favBand || "", favBands: u.favBands || [], favVenue: u.favVenue || "", settings: {} };
   for (const k of PUBLIC_SETTINGS) if ((u.settings || {})[k]) o.settings[k] = u.settings[k];
-  if (((u.settings || {}).searchable || "public") === "public" && !u.suspended) { o.qHandle = String(u.handle).toLowerCase(); o.qName = String(u.name || "").trim().toLowerCase(); }
+  if (((u.settings || {}).searchable || "public") === "public" && !u.suspended) { o.qHandle = String(u.handle).toLowerCase(); o.qName = u.tagShow === "handle" ? "" : String(u.name || "").trim().toLowerCase(); }
   return o;
 }
 const same = (a, b) => stable(a) === stable(b);
@@ -116,4 +118,4 @@ module.exports = (db, FieldValue, entry) => {
   }
   return { rebuild, onShow, saveCard, moveBlocks, blocksOf, blockedEither, backfill, check };
 };
-Object.assign(module.exports, { crewCopy, card, levels, hidesUpcoming, ok, DEFAULTS });
+Object.assign(module.exports, { crewCopy, card, outside, levels, hidesUpcoming, ok, DEFAULTS });

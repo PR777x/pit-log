@@ -1034,6 +1034,8 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
       photos: [{ id: "p1", url: "u", people: [{ uid: "cvF" }] }], merch: [], poster: { url: "pp" }, linkId: "L1", spot: "Rail", miles: 12, posterOffers: [{ url: "x" }], familySynced: ["cvF"], somethingNew: "later field" };
     let u = { name: "Cover", handle: "cover", settings: {}, interested: ["a"], blocked: ["bad1"] }; await uw("cv", null, u);
     assert.ok(store.get("users/cv/blocks/bad1") && !store.get("users/cv").blocked, "old block list moved off the profile doc");
+    // Outside your crew: "First L.", or no name at all (and no finding you by it) when you picked username.
+    { const { card } = require("./privacy"), u = { name: "Carly Ann Rosen", handle: "carly" }; assert.deepStrictEqual([card(u).name, card(u).qName], ["Carly R.", "carly ann rosen"]); assert.deepStrictEqual([card({ ...u, tagShow: "handle" }).name, card({ ...u, tagShow: "handle" }).qName, card({ ...u, tagShow: "handle" }).qHandle], ["", "", "carly"]); }
     const pc = store.get("profiles/cv"); assert.ok(pc.handle === "cover" && pc.qHandle === "cover" && !("interested" in pc) && !("blocked" in pc) && !pc.settings.tz, "card has public fields only");
     await write("users/cv/shows/s1", null, full); await write("users/cv/shows/s2", null, { ...full, date: next, linkId: "L2", poster: null, extra: { n: 1 } });
     let c = store.get("users/cv/crewShows/s1"); assert.ok(c.notes === "secret note" && c.rating === 4 && c.ticketTotal === 88, "defaults: crew sees it all");

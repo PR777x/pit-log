@@ -14,10 +14,12 @@ function svRow({ k, ic, t, s, body, attr, def, dot, cls = "", id = "" }){
 }
 const firstWord = n => String(n || "").trim().split(/\s+/)[0];
 // Nights you share with someone, for listing your regulars first.
-const nightsWith = p => { const f = p.uid && FR[p.uid]; const own = new Set(S.shows.map(s => s.date)); return Math.max(f ? (f.shows || []).filter(x => own.has(x.date) && S.shows.some(s => s.date === x.date && sameShow(s, x))).length : 0, S.shows.filter(s => crew(s).some(n => n.trim().toLowerCase() === String(p.n || "").trim().toLowerCase())).length); };
+const nightsWith = p => { const f = p.uid && FR[p.uid]; const own = new Set(S.shows.map(s => s.date)); return Math.max(f ? (f.shows || []).filter(x => own.has(x.date) && S.shows.some(s => s.date === x.date && sameShow(s, x))).length : 0, S.shows.filter(s => (p.uid && tagsOf(s).some(t => t.uid === p.uid)) || crew(s).some(n => n.trim().toLowerCase() === String(p.n || "").trim().toLowerCase())).length); };
 const regularsFirst = list => list.map(p => [p, nightsWith(p)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
-// Up to four names in full; more than that is three first names and a count.
-const shortNames = list => list.length <= 4 ? list.map(p => esc(p.n) + (p.wait ? " (waiting)" : "")).join(", ") : `${regularsFirst(list).slice(0, 3).map(p => esc(firstWord(p.n))).join(", ")} +${list.length - 3}`;
+// Up to four names; more than that is three and a count. Crew are already first names; typed names are cut to the first word unless that would look like someone else.
+const shortNames = list => list.length <= 4 ? list.map(p => esc(p.n) + (p.wait ? " (waiting)" : "")).join(", ") : `${regularsFirst(list).slice(0, 3).map(p => esc(p.uid || list.some(q => q !== p && firstWord(q.n) === firstWord(p.n)) ? p.n : firstWord(p.n))).join(", ")} +${list.length - 3}`;
+// Everyone, one by one. People on Pit Log open their profile; names typed in without an account are plain.
+const svPeople = people => `<div class="tagrow svwho">${people.map(p => { const t = esc(p.n) + (p.wait ? " · waiting" : ""), c = p.wait ? " tagwait" : ""; return p.uid ? `<button type="button" class="chip svpn${c}" data-crewp="${esc(p.uid)}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${t} <span aria-hidden="true">›</span></button>` : `<span class="chip${c}">${t}</span>`; }).join("")}</div>`;
 const oneSkull = v => `<span class="svone" role="img" aria-label="${fmtRating(v)} of 5">${SKULL(true)}<b>${fmtRating(v)}</b></span>`;
 const svSkulls = v => `<span class="skulls" aria-hidden="true">${[1,2,3,4,5].map(i => SKULLV(v, i)).join("")}</span>`;
 const svMoney = n => money2(Number(n)).replace(/\.00$/, "");
@@ -36,7 +38,7 @@ function crewRatings(d, owner){
 function crewRatingRow(d, owner){
   const all = crewRatings(d, owner), avg = l => l.reduce((a, x) => a + x.n, 0) / l.length, one = v => (Math.round(v * 10) / 10).toString(), sk = v => svSkulls(Math.round(v * 2) / 2);
   const name = r => r.me ? "You" : personLabel(r.uid, FR[r.uid] ? "@" + FR[r.uid].handle : "Crew"), cr = all.filter(x => x.crew).map(r => ({ ...r, name: name(r), n0: r.me ? 1e6 : nightsWith({ uid: r.uid, n: name(r) }) })).sort((a, b) => b.n0 - a.n0);
-  const dup = w => cr.filter(x => firstWord(x.name) === w).length > 1, short = r => esc(dup(firstWord(r.name)) ? r.name : firstWord(r.name)), every = all.length - cr.length >= 2;
+  const short = r => esc(r.name), every = all.length - cr.length >= 2;
   const line = (label, v, cls = "") => `<div class="svrate ${cls}"><span class="n q">${label}</span>${sk(v)}<b class="v">${one(v)}</b></div>`;
   if (!cr.length) return every ? line(`Everyone on Pit Log (${all.length})`, avg(all)) : "";
   const top = cr.length === 1 ? line(`${short(cr[0])} gave it`, cr[0].n) : line("Crew average", avg(cr), "two");
@@ -106,7 +108,7 @@ function renderShowView(fresh){
   const tiles = kind => { const base = SHEET_LIST.length, its = items(d, kind); for (const it of its) SHEET_LIST.push({ it, show: d, kind }); return its.map((it, i) => tile(it, { i: base + i, tag: (it.bands || []).join(", "), kind: kind === "merch" ? "Merch" : "" })).join(""); };
   const media = nMedia ? `<section class="svsec" id="vj-media"><h3>${items(d, "merch").length || own ? "Photos and merch" : "Photos"}</h3>${strip(tiles("photos") + tiles("merch"), own && assets ? `<button type="button" class="svmore" data-svadd aria-label="Add photos or merch">+ Add</button>` : "")}</section>` : "";
   const cm = ro ? [] : crewMediaFor(d), cbase = SHEET_LIST.length; SHEET_LIST.push(...cm);
-  const crewPics = cm.length ? `<section class="svsec"><h3>Crew photos of you</h3>${strip(cm.map((e, i) => tile(e.it, { i: cbase + i, tag: FR[e.owner] ? "@" + FR[e.owner].handle : "" })).join(""))}</section>` : "";
+  const crewPics = cm.length ? `<section class="svsec"><h3>Crew photos of you</h3>${strip(cm.map((e, i) => tile(e.it, { i: cbase + i, tag: FR[e.owner] ? crewLabel(FR[e.owner]) : "" })).join(""))}</section>` : "";
 
   // ----- The bill, with the setlist as its last row
   const wset = new Set((d.watched || []).map(normBand)), my = d2 => new Date(parse(d2).dt).toLocaleDateString(undefined, { month: "short", year: "numeric" });
@@ -122,7 +124,7 @@ function renderShowView(fresh){
 
   // ----- Your plan / The details: who, then tickets (and travel)
   const rows = [], wx = pre && d.date && !gone ? wxLine(d) : "", spot = d.spot ? ` · ${esc(d.spot)}` : "", withT = pre ? "Going with" : "Went with";
-  if (people.length) rows.push(svRow({ k: id + ":who", ic: "crew", t: withT, s: shortNames(people) + spot, body: own || people.length > 4 ? `<div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div>${own ? `<button type="button" class="btn sm" data-editmode="crew">Change who ${pre ? "you're going with" : "you went with"}</button>` : ""}` : "" }));
+  if (people.length) rows.push(svRow({ k: id + ":who", ic: "crew", t: withT, s: shortNames(people) + spot, body: own || people.length > 4 || people.some(p => p.uid) ? `${svPeople(people)}${own ? `<button type="button" class="btn sm" data-editmode="crew">Change who ${pre ? "you're going with" : "you went with"}</button>` : ""}` : "" }));
   else if (own) rows.push(svRow({ ic: "crew", t: withT, s: `Add who you${pre ? "'re going" : " went"} with`, attr: `data-editmode="crew"` }));
   if (own && !up) rows.push(svChatRow(d, people));
   const per = perTicket(d), qty = Number(d.ticketQty) || 0, tot = Number(d.ticketTotal) || 0, miles = Number(d.miles) ? `${Math.round(dist(Number(d.miles)))} ${distLbl()} round trip` : "", merch = Number(d.merchSpend) || 0;
@@ -140,8 +142,8 @@ function renderShowView(fresh){
   const jl = fw && lu.length > 12 ? [["bill", up ? "Lineup" : "Bands"], details && ["crew", up ? "Plan" : "Details"], media && ["media", "Photos"], ["cmts", "Comments"]].filter(Boolean) : [];
   const jump = jl.length ? `<nav class="vjump" aria-label="Jump to">${jl.map(([k, l]) => `<button type="button" data-vjump="${k}">${l}</button>`).join("")}</nav>` : "";
   const menu = `<span class="shmenu"><button class="btn shdots" data-shmenu aria-haspopup="true" aria-expanded="${SHOW_MENU}" aria-label="Show options">⋯</button>${SHOW_MENU ? `<div class="shpop" role="menu"><button role="menuitem" data-share>Share this show</button>${gone ? "" : `<button role="menuitem" data-offmark>Show cancelled?</button>`}</div>` : ""}</span>`;
-  const top = `<div class="ptop"><button class="backlink" data-close>‹ Back</button><span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend]?.name || "Friend") + "'s show")}</span>` : `<button class="btn" data-editmode>Edit</button>`}${S.openFriend && ME && S.openFriend !== ME.uid ? friendShowMenu(d) : own && pre ? menu : own ? `<button class="btn" data-share aria-label="Share this show">Share</button>` : ""}</span></div>`;
-  const fam = own && familyPending(d) ? `<div class="fampend">Added from @${esc(FR[d.addedBy]?.handle || "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(id)}">Not mine, remove it</button></span></div>` : "";
+  const top = `<div class="ptop"><button class="backlink" data-close>‹ Back</button><span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend] ? crewLabel(FR[S.openFriend]) : "Friend") + "'s show")}</span>` : `<button class="btn" data-editmode>Edit</button>`}${S.openFriend && ME && S.openFriend !== ME.uid ? friendShowMenu(d) : own && pre ? menu : own ? `<button class="btn" data-share aria-label="Share this show">Share</button>` : ""}</span></div>`;
+  const fam = own && familyPending(d) ? `<div class="fampend">Added from ${esc(FR[d.addedBy] ? crewLabel(FR[d.addedBy]) : "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(id)}">Not mine, remove it</button></span></div>` : "";
   const key = owner + "__" + id;
   const body = pre ? details + jump + festBox(d, ro, up) + bill + notes + media + crewPics : jump + media + crewPics + festBox(d, ro, up) + bill + details + notes;
 
@@ -157,7 +159,7 @@ function renderShowView(fresh){
   loadComments(); resolveSpotify(lu);
   if (!up && !gone) fillCrewRatings(d, owner);
   if ($("#poOffer")) posterCandidates(d).then(list => { const box = $("#poOffer"); if (!box || !list.length || draft !== d) return;
-    box.innerHTML = `<button class="pobanner" data-poopen><img src="${esc(src(list[0].url))}" alt=""><span><b>Tour poster available</b><br><span class="ro">From @${esc(list[0].who.handle || "someone")}${list.length > 1 ? ` +${list.length - 1} more` : ""}. Tap to preview.</span></span></button>`; });
+    box.innerHTML = `<button class="pobanner" data-poopen><img src="${esc(src(list[0].url))}" alt=""><span><b>Tour poster available</b><br><span class="ro">From ${esc(list[0].who.handle ? handleLabel(list[0].who.handle) : "someone")}${list.length > 1 ? ` +${list.length - 1} more` : ""}. Tap to preview.</span></span></button>`; });
 }
 // Horns and the comment box share one line until someone has said something.
 function svQuiet(c){ const el = $("#vj-cmts"); if (el) el.classList.toggle("quiet", !c || (!c.likes.length && !c.comments.length)); }
@@ -170,12 +172,24 @@ function editAt(at){
 function svModal(title, body){ const root = $("#modalRoot"), close = () => { root.innerHTML = ""; root.onclick = null; };
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="mbox svm"><h3>${title}</h3>${body}<div class="mbtns"><button type="button" class="btn ghost" data-svx>Close</button></div></div></div>`;
   root.onclick = e => { if (e.target.closest("[data-svx]") || e.target.classList.contains("modal")) close(); }; return close; }
+// Told once, before anything changes for them: your crew sees your first name, your pick covers everyone else.
+let NAMENOTE_T = 0;
+function nameNoteSoon(ms = 1500){ clearTimeout(NAMENOTE_T); NAMENOTE_T = setTimeout(nameNote, ms); }
+function nameNote(){
+  if (!ME || !PROFILE || !S.loaded) return; const none = !firstWordOf(PROFILE.name); if (!none && (PROFILE.tagShow !== "handle" || PROFILE.nameNote)) return; if (none && tipHidden("name")) return;
+  if (S.open || LB || $("#modalRoot").innerHTML.trim() || ["search", "chat", "first"].includes(S.tab) || !WN_DONE) return nameNoteSoon(4000); // never on top of something else
+  const root = $("#modalRoot"), title = none ? "Add your name" : "Your crew will see your first name", h = "@" + esc(PROFILE.handle || "");
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="mbox svm"><h3>${title}</h3><p>${none ? `Your crew sees you as ${h}. Add a first name and they'll see that instead.` : `On tags, chats and ratings, your crew will now see <b>${esc(firstWordOf(PROFILE.name))}</b>. Outside your crew you're still <b>${h}</b>, on your public profile and shared images too.`}</p><p class="ro">Don't want your real name used? Put a nickname in the name field.</p><div class="mbtns"><button type="button" class="btn ghost" data-nnedit>${none ? "Add my name" : "Change my name"}</button><button type="button" class="btn red" data-nnok>${none ? "Not now" : "Got it"}</button></div></div></div>`;
+  root.onclick = async e => { const b = e.target.closest("button"); if (!b) return; root.innerHTML = ""; root.onclick = null;
+    if (none) tipHide("name"); if (b.hasAttribute("data-nnedit")) return editProfile(); // saving there counts as told
+    if (!none) { PROFILE.nameNote = Date.now(); try { await updateDoc(doc(fdb, "users", ME.uid), { nameNote: PROFILE.nameNote }); } catch (err) { handleWriteErr(err); } } };
+}
 function svAdd(){
   if (!assets || !draft) return; const up = (k, l, acc) => `<label class="btn">${l}<input class="vh" type="file" multiple data-upkind="${k}" accept="${acc}" aria-label="${l}"></label>`;
   const close = svModal("What are you adding?", up("photos", "Photos or videos", ACCEPT_MEDIA) + up("merch", "Merch", "image/*")); $("#modalRoot").addEventListener("change", () => setTimeout(close, 0), { once: true });
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest && e.target.closest("[data-svcal],[data-svadd],[data-cmore],[data-svics],[data-svday]");
+  const t = e.target.closest && e.target.closest("[data-crewp],[data-svcal],[data-svadd],[data-cmore],[data-svics],[data-svday]");
   document.querySelectorAll(".cmpop:not([hidden])").forEach(p => { if (!t || p.previousElementSibling !== t) { p.hidden = true; p.previousElementSibling.setAttribute("aria-expanded", "false"); } });
   if (!t) return; const ds = t.dataset;
   if ("cmore" in ds) { const p = t.nextElementSibling; p.hidden = !p.hidden; t.setAttribute("aria-expanded", String(!p.hidden)); return; }
@@ -183,6 +197,7 @@ document.addEventListener("click", e => {
   if (ds.svday) { closeSheet(); openNext(ds.svday); }
   else if ("svcal" in ds) svModal("Add to your calendar", `<a class="btn" href="${esc(googleCalUrl(draft))}" target="_blank" rel="noopener" data-svx>Google Calendar</a><button type="button" class="btn" data-svics data-svx>Apple or other (.ics file)</button>`);
   else if ("svics" in ds) deliverIcs([draft], `${slug(draft)}-${draft.date}.ics`);
+  else if (ds.crewp) { const u = ds.crewp; if (S.open) closeSheet(); openProfile(u); }
   else if ("svadd" in ds) svAdd();
 });
 
@@ -218,7 +233,7 @@ function renderShowDay(){
     <div class="sdnow"><b>${esc(when)}</b>${wx}</div>
     ${svActs([tixTile, link("near", "Directions", maps, tixTile ? "" : "red"), svChat(x)])}
     <section class="svsec"><h3>Your plan</h3><div class="hbox">
-      ${people.length ? svRow({ k: id + ":who", ic: "crew", t: "Going with", s: shortNames(people), body: people.length > 4 ? `<div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}">${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div>` : "" }) : ""}
+      ${people.length ? svRow({ k: id + ":who", ic: "crew", t: "Going with", s: shortNames(people), body: people.length > 4 || people.some(p => p.uid) ? `${svPeople(people)}` : "" }) : ""}
       ${svRow({ k: id + ":tix", id: "vj-tix", ic: "ticket", t: "Your tickets", s: [qty ? `${qty} ticket${qty > 1 ? "s" : ""}` : "", esc(from), copies ? "copy saved" : ""].filter(Boolean).join(" · ") || "Add where you bought them", body: `${ticketStrip(x, { edit: true, page: true })}<div class="ro">Only you can see this.</div>` })}</div></section>
     <section class="svsec"><h3>The lineup</h3><div class="hbox sdlu">${order.map((b, i) => svRate(`${id}:b:${normBand(b)}`, esc(b), Number(br[b]) || 0, `${skulls("sdband", Number(br[b]) || 0, b)}<button type="button" class="linkbtn" data-bandp="${esc(b)}">Band page</button>`, order.length > 1 ? (i === order.length - 1 ? "Headliner" : i === 0 ? "Opener" : "") : "")).join("")}
       ${live ? svRow({ k: id + ":live", ic: "note", t: "Setlist as it happens", s: songs ? `${songs} song${songs === 1 ? "" : "s"} so far` : "Tap songs as they're played", body: live }) : ""}</div></section>

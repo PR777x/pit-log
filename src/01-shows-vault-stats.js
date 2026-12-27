@@ -21,7 +21,7 @@ function ticket(s, firsts, opts){
         ${s.cancelled ? `<span class="chip off">${offWord(s.cancelled)}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${(x => x && x.n > 0 ? `<span class="chip tixx">${extraText(x.n)}</span>` : "")(extraOf(s))}${isFest(s) ? `<span class="chip">Festival${s.endDate && s.endDate > s.date ? ` · ${daysBetweenIso(s.date, s.endDate) + 1} days` : ""}</span>${up ? "" : festPending(s) ? `<span class="chip up">Tick who you saw</span>` : `<span class="chip">Saw ${counted(s).length} of ${lineup(s).length}</span>`}` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
         ${s.unsure ? `<span class="chip unsure">Unconfirmed</span>` : ""}
         ${!up && rating ? `<span class="skulls" aria-label="${fmtRating(rating)} of 5">${[1,2,3,4,5].map(i=>SKULLV(rating, i)).join("")}</span>` : ""}
-        ${crew(s).map(c=>{ const tg = tagFor(s, c); const h = tg && FR[tg.uid] ? FR[tg.uid].handle : ""; return `<span class="chip crew${tg?" tg":""}"${h?` title="@${esc(h)}"`:""}>${esc(c)}</span>`; }).join("")}
+        ${crew(s).map(c=>{ const tg = tagFor(s, c); const h = tg && FR[tg.uid] ? FR[tg.uid].handle : ""; return `<span class="chip crew${tg?" tg":""}"${h?` title="@${esc(h)}"`:""}>${esc(tg ? personLabel(tg.uid, c) : c)}</span>`; }).join("")}
         ${firstsHere.length && firstsHere.length < lu.length ? `<span class="chip first">${firstsHere.length} new band${firstsHere.length>1?"s":""}</span>` : ""}
         ${s.spot ? `<span class="chip">${esc(s.spot)}</span>` : ""}
         ${togetherChips(s, opts)}

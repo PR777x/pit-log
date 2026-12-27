@@ -53,6 +53,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/showpage.js
+      - name: How people are named
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: node tests/browser/crewnames.js
       - name: Crew Family test
         env:
           OUT: ${{ runner.temp }}/shots

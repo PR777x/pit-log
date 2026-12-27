@@ -20,14 +20,14 @@ function extraBody(d, owner){
   const x = extraOf(d), key = owner + "__" + d.id, mine = owner === ME.uid, asks = ASKS.get(key) || [];
   if (mine) {
     if (!x) return `<button type="button" class="btn" data-exnew>I have an extra ticket</button><div class="ro">Tell your crew you've got a spare for this one.</div>`;
-    const waiting = asks.filter(a => !(x.to || []).includes(a.uid) && !BLK.mine.has(a.uid)), gave = (x.to || []).map(u => FR[u] ? "@" + FR[u].handle : "someone");
+    const waiting = asks.filter(a => !(x.to || []).includes(a.uid) && !BLK.mine.has(a.uid)), gave = (x.to || []).map(u => FR[u] ? crewLabel(FR[u]) : "someone");
     return `<div class="exhead"><b>${x.n > 0 ? `You're offering ${extraText(x.n)}` : "Your extra ticket is taken"}</b>${x.note ? `<div class="ro">“${esc(x.note)}”</div>` : ""}${gave.length ? `<div class="ro">Went to ${esc(gave.join(", "))}</div>` : ""}</div>
-      ${x.n > 0 ? (waiting.length ? waiting.map(a => `<div class="exask"><span>${avatar((FR[a.uid] || {}).photo, a.name || a.handle, "sm")} <b>@${esc((FR[a.uid] || {}).handle || a.handle)}</b> wants it</span><button type="button" class="btn red sm" data-exgive="${esc(a.uid)}">Give it to them</button></div>`).join("") : `<div class="ro">Nobody's asked yet. You'll get an alert when someone does.</div>`) : ""}
+      ${x.n > 0 ? (waiting.length ? waiting.map(a => `<div class="exask"><span>${avatar((FR[a.uid] || {}).photo, a.name || a.handle, "sm")} <b>${esc(personLabel(a.uid, "@" + a.handle))}</b> wants it</span><button type="button" class="btn red sm" data-exgive="${esc(a.uid)}">Give it to them</button></div>`).join("") : `<div class="ro">Nobody's asked yet. You'll get an alert when someone does.</div>`) : ""}
       <div class="tagrow">${x.n > 0 ? `<button type="button" class="btn sm" data-exnew>Change</button>` : ""}<button type="button" class="btn ghost sm" data-exoff>${x.n > 0 ? "Take it down" : "Clear this"}</button></div>`;
   }
   if (!x) return "";
   const f = FR[owner] || {}, yours = (x.to || []).includes(ME.uid), asked = asks.some(a => a.uid === ME.uid);
-  return `<div class="exhead"><b>${yours ? `@${esc(f.handle)}'s extra ticket is yours 🤘` : x.n > 0 ? `@${esc(f.handle)} has ${extraText(x.n)}` : `@${esc(f.handle)}'s extra ticket is taken`}</b>${x.note ? `<div class="ro">“${esc(x.note)}”</div>` : ""}</div>
+  return `<div class="exhead"><b>${yours ? `${esc(personLabel(owner, "They"))}'s extra ticket is yours 🤘` : x.n > 0 ? `${esc(personLabel(owner, "They"))} has ${extraText(x.n)}` : `${esc(personLabel(owner, "They"))}'s extra ticket is taken`}</b>${x.note ? `<div class="ro">“${esc(x.note)}”</div>` : ""}</div>
     ${yours ? `<div class="ro">Sort out the handoff between the two of you.</div>` : x.n > 0 ? (asked ? `<div class="tagrow"><span class="chip tog">You asked for it</span><button type="button" class="linkbtn" data-exunask>Never mind</button></div>` : `<div class="tagrow"><button type="button" class="btn red" data-exask>I want it</button></div>`) : ""}`;
 }
 function extraBox(d, owner){
@@ -65,8 +65,8 @@ document.addEventListener("click", async e => {
   try {
     if (t.hasAttribute("data-exnew")) return extraModal();
     if (t.hasAttribute("data-exoff")) { t.disabled = true; await saveExtra(d, null); toast("Taken down"); return; }
-    if (t.dataset.exgive) { t.disabled = true; const x = extraOf(d); if (!x) return; await saveExtra(d, { ...x, n: Math.max(0, x.n - 1), to: [...new Set([...(x.to || []), t.dataset.exgive])].slice(-8) }); toast(`Told @${(FR[t.dataset.exgive] || {}).handle || "them"} it's theirs`); return; }
-    if (t.hasAttribute("data-exask")) { t.disabled = true; const me = { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "" }; await setDoc(doc(fdb, "ticketAsks", key, "u", ME.uid), { ...me, at: serverTimestamp() }); ASKS.set(key, [me]); redrawExtra(d); toast(`@${(FR[owner] || {}).handle || "They"} will get an alert`); return; }
+    if (t.dataset.exgive) { t.disabled = true; const x = extraOf(d); if (!x) return; await saveExtra(d, { ...x, n: Math.max(0, x.n - 1), to: [...new Set([...(x.to || []), t.dataset.exgive])].slice(-8) }); toast(`Told ${FR[t.dataset.exgive] ? crewLabel(FR[t.dataset.exgive]) : "them"} it's theirs`); return; }
+    if (t.hasAttribute("data-exask")) { t.disabled = true; const me = { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "" }; await setDoc(doc(fdb, "ticketAsks", key, "u", ME.uid), { ...me, at: serverTimestamp() }); ASKS.set(key, [me]); redrawExtra(d); toast(`${FR[owner] ? crewLabel(FR[owner]) : "They"} will get an alert`); return; }
     if (t.hasAttribute("data-exunask")) { await deleteDoc(doc(fdb, "ticketAsks", key, "u", ME.uid)); ASKS.set(key, []); redrawExtra(d); return; }
     // Cancelled shows
     if (t.hasAttribute("data-offgone")) { await del(); return; }
@@ -112,7 +112,7 @@ const pastChats = () => CHATS.filter(c => !chatAhead(c)).sort((a, b) => lastAt(b
 const liveChats = () => [...aheadChats(), ...pastChats().filter(c => chatUnread(c) || lastAt(c) > Date.now() - 14 * 864e5)];
 const chatsWaiting = () => (ME ? CHATS.filter(c => chatUnread(c) && !CHATP.mute[c.id]) : []);
 const chatFor = d => CHATS.find(c => sameShow(c, d));
-const chatName = (c, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (c.names || {})[uid] || "someone");
+const chatName = (c, uid) => uid === ME.uid ? "You" : FR[uid] ? crewLabel(FR[uid]) : "@" + ((c.names || {})[uid] || "someone");
 function chatRow(c){
   const un = chatUnread(c), l = c.last && !BLK.mine.has(c.last.uid) ? c.last : null, n = (c.members || []).length;
   return `<button type="button" class="chatrow${un ? " unread" : ""}" data-chatgo="${esc(c.id)}"><span class="ct1"><b>${esc(headline(c) || "Show chat")}</b><span class="ro">${esc(fmtDate(c.date))} · ${n} ${n === 1 ? "person" : "people"}</span></span>

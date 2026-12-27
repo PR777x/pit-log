@@ -317,7 +317,7 @@ function dateRow(sh, gi, di){
   const p = parse(sh.date);
   return `<div class="ddate${sh.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}${sh.time ? " " + esc(fmtTime(sh.time)) : ""}</span>
     <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(sh.venue)}" data-vcity="${esc(sh.city || "")}">${esc(sh.venue)}</button>${(DISC.groups[gi] || { dates: [] }).dates.length > 1 ? billTip(sh) : ""}</div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
-      <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}${((DISC.groups[gi] || {}).spare || []).filter(x => x.date === sh.date).map(x => `<button type="button" class="chip tixx" data-fopen="${esc(x.uid)}|${esc(x.id)}">@${esc(x.handle)}: ${extraText(x.n)} ›</button>`).join("")}</div>${sh.crewAdded ? `<div class="ro">Not on Ticketmaster. From ${sh.crewAdded.map(h => "@" + esc(h)).join(", ")}'s log.</div>` : ""}</div></div>`;
+      <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}${((DISC.groups[gi] || {}).spare || []).filter(x => x.date === sh.date).map(x => `<button type="button" class="chip tixx" data-fopen="${esc(x.uid)}|${esc(x.id)}">${esc(handleLabel(x.handle))}: ${extraText(x.n)} ›</button>`).join("")}</div>${sh.crewAdded ? `<div class="ro">Not on Ticketmaster. From ${sh.crewAdded.map(h => esc(handleLabel(h))).join(", ")}'s log.</div>` : ""}</div></div>`;
 }
 /* Keep your place: Discover redraws its whole list on every tap, so before a redraw we note where the tapped
    card (or, for Show more, the last card above the button) sits on screen, and after it we scroll so that card
@@ -357,11 +357,11 @@ function drawDiscover0(){
     if (g.bk) tags.push(`<span class="chip bkc">Bucket list</span>`); else if (g.fol) tags.push(`<span class="chip bkc">Following</span>`);
     if (g.pv.length) tags.push(`<span class="chip pvc" title="${esc(g.pv.map(p => p.venue).join(", "))}">${g.pv.length === 1 ? `Been to ${esc(g.pv[0].venue)}` : `${g.pv.length} venues you know`}</span>`);
     if (g.spare.length) tags.unshift(`<span class="chip tixx">@${esc(g.spare[0].handle)} has ${extraText(g.spare[0].n)}</span>`);
-    if (g.crewAdded.length) tags.push(`<span class="chip tog">Added by ${g.crewAdded.map(h => "@" + esc(h)).join(", ")}</span>`); else if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => "@" + esc(h)).join(", ")} going</span>`);
-    if (g.seen) tags.push(`<span class="chip">Seen them</span>`); else if (g.crewSeen) tags.push(`<span class="chip">@${esc(g.crewSeen)} saw them</span>`);
+    if (g.crewAdded.length) tags.push(`<span class="chip tog">Added by ${g.crewAdded.map(h => esc(handleLabel(h))).join(", ")}</span>`); else if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => esc(handleLabel(h))).join(", ")} going</span>`);
+    if (g.seen) tags.push(`<span class="chip">Seen them</span>`); else if (g.crewSeen) tags.push(`<span class="chip">${esc(handleLabel(g.crewSeen))} saw them</span>`);
     if (g.isNew) tags.unshift(`<span class="chip up">New</span>`);
     if (g.mine) tags.push(`<span class="chip tog">In your log</span>`);
-    if (g.crewInt.length) tags.push(`<span class="chip tog">${g.crewInt.map(h => "@" + esc(h)).join(", ")} interested</span>`);
+    if (g.crewInt.length) tags.push(`<span class="chip tog">${g.crewInt.map(h => esc(handleLabel(h))).join(", ")} interested</span>`);
     if (g.onsale) { const od = new Date(g.onsale); tags.push(`<span class="chip pvc">On sale ${esc(od.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))} ${esc(od.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</span>`); }
     const more = tags.length > 2 ? tags.length - 2 : 0; tags.splice(2);
     if (more) tags.push(`<span class="chip dim">+${more}</span>`);
@@ -545,7 +545,7 @@ function drawSelBar(){
   // Crew Family: everyone ticked (they get copies); untick anyone who wasn't at these nights.
   const fam = friendList().filter(f => f.family), skip = PAST.famSkip || (PAST.famSkip = new Set());
   bar.innerHTML = `<div class="psrow"><span><b>${n}</b> night${n > 1 ? "s" : ""} picked</span><button type="button" class="linkbtn" data-pclear>Clear</button><button type="button" class="btn red" data-paddsel ${PAST.adding ? "disabled" : ""}>${PAST.adding ? "Adding…" : `Add ${n} show${n > 1 ? "s" : ""}`}</button></div>
-    ${fam.length ? `<div class="psfam"><span class="lbl">Also add to</span>${fam.map(f => `<label class="fcheck"><input type="checkbox" data-pfam="${esc(f.uid)}" ${skip.has(f.uid) ? "" : "checked"}> <span>@${esc(f.handle)}'s log</span></label>`).join("")}</div>` : ""}`;
+    ${fam.length ? `<div class="psfam"><span class="lbl">Also add to</span>${fam.map(f => `<label class="fcheck"><input type="checkbox" data-pfam="${esc(f.uid)}" ${skip.has(f.uid) ? "" : "checked"}> <span>${esc(crewLabel(f))}'s log</span></label>`).join("")}</div>` : ""}`;
 }
 // Adds every ticked night: full bill and setlist from setlist.fm when it has them, otherwise the band(s) found.
 async function addSelectedPast(){

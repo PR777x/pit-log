@@ -229,7 +229,7 @@ function tagPicker(d, ro){
   const fl = friendList().filter(f => on.has(f.uid) || canSee(settingsOf(f), "tagMe", f)); if (!fl.length) return "";
   if (ro) { const tg = tagsOf(d); return tg.length ? `<div class="tagrow">${tg.map(t => `<span class="chip crew tg">${esc(personLabel(t.uid, t.name))}</span>`).join("")}</div>` : ""; }
   return `<div class="field"><span class="lbl">Tag crew with an account</span><div class="tagrow">${fl.map(f =>
-    `<button type="button" class="tagbtn tagf" data-tagf="${esc(f.uid)}" aria-pressed="${on.has(f.uid)}">${avatar(f.photo, f.name, "sm")}@${esc(f.handle)}</button>`).join("")}</div></div>`;
+    `<button type="button" class="tagbtn tagf" data-tagf="${esc(f.uid)}" aria-pressed="${on.has(f.uid)}" title="@${esc(f.handle)}">${avatar(f.photo, f.name, "sm")}${esc(crewLabel(f))}</button>`).join("")}</div></div>`;
 }
 function toggleTag(uid){
   const f = FR[uid]; if (!f || !draft) return;

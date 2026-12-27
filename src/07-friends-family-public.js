@@ -37,13 +37,13 @@ const sameAny = (s, list) => showsOn(list, s.date).some(o => sameShow(s, o));
 const togetherWith = s => friendList().filter(f => (tagsOf(s).some(t => t.uid === f.uid) && !tagDeclined(s, f.uid, ME.uid)) || (f.family && s.linkId && (f.shows || []).some(x => x.linkId === s.linkId)));
 function togetherChips(s, opts){
   let h = "";
-  if (s.addedBy && ME && s.addedBy !== ME.uid && !(opts && opts.friend)) h += `<span class="chip fam">Added by @${esc((FR[s.addedBy] && FR[s.addedBy].handle) || "family")}</span>`;
+  if (s.addedBy && ME && s.addedBy !== ME.uid && !(opts && opts.friend)) h += `<span class="chip fam">Added by ${esc(FR[s.addedBy] ? crewLabel(FR[s.addedBy]) : "family")}</span>`;
   if (opts && opts.friend) {
-    if (S.tab !== "crew" && FR[opts.friend]) h += `<span class="chip crewtag">@${esc(FR[opts.friend].handle)}</span>`;
+    if (S.tab !== "crew" && FR[opts.friend]) h += `<span class="chip crewtag">${esc(crewLabel(FR[opts.friend]))}</span>`;
     return h + (sameAny(s, S.shows) ? `<span class="chip tog">${isUpcoming(s) ? "You're going too" : "You were there"}</span>` : "");
   }
   if (!S.crewOn && S.tab !== "crew") return h;
-  return h + togetherWith(s).filter(f => !f.family).map(f => `<span class="chip tog">w/ @${esc(f.handle)}</span>`).join("");
+  return h + togetherWith(s).filter(f => !f.family && !tagsOf(s).some(t => t.uid === f.uid && crew(s).some(n => ieq(n, t.name)))).map(f => `<span class="chip tog">w/ ${esc(crewLabel(f))}</span>`).join("");
 }
 
 /* ---------- Crew overlay (toggle) ---------- */
@@ -159,7 +159,7 @@ function watchFriend(uid, info){
   if (S.crewOn) friendFull(f); else friendLight(f);
   // Their live profile (name, username, photo, settings). If the live connection fails or is slow, fall back to a
   // one-time read, retry, and report the error so it can be looked into.
-  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], tagYes: Array.isArray(d.tagYes) ? d.tagYes : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); watchMyTags(f); applyPrivacy(f); rerenderSoft(); };
+  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", nameNote: d.nameNote || 0, favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], tagYes: Array.isArray(d.tagYes) ? d.tagYes : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); watchMyTags(f); applyPrivacy(f); rerenderSoft(); };
   const oneRead = () => { if (FR[uid] !== f || f.live) return; getDoc(doc(fdb, "users", uid)).then(p => { if (p.exists() && FR[uid] === f && !f.live) applyProfile(p.data()); }).catch(e => logError("friend profile read: " + (e.code || e.message), "watchFriend")); };
   const listen = tries => { f.unsubP = onSnapshot(doc(fdb, "users", uid), p => { if (p.exists()) applyProfile(p.data()); }, e => {
     logError("friend profile listen: " + (e.code || e.message), "watchFriend"); oneRead();
@@ -244,7 +244,7 @@ function syncFriends(){
     applyPrivacy(FR[other.uid]); // family vs crew changes what their settings let you see
   }
   for (const uid of Object.keys(FR)) if (!keep.has(uid)) dropFriend(uid);
-  rerenderSoft(); scheduleFamilySync(); askNamesSoon();
+  rerenderSoft(); scheduleFamilySync(); askNamesSoon(); nameNoteSoon();
 }
 /* Crew data arrives in bursts (each crew member's profile and shows land separately, and any change by anyone in
    your crew lands too). Redraw once per burst instead of once per update: every redraw rebuilds the whole screen. */
@@ -271,7 +271,7 @@ async function sendRequest(raw){
     const ps = await getDoc(doc(fdb, "profiles", uid)); const p = ps.exists() ? ps.data() : {};
     await setDoc(doc(fdb, "friendRequests", ME.uid + "_" + uid), {
       from: ME.uid, to: uid, status: "pending", createdAt: serverTimestamp(),
-      fromName: PROFILE.name || "", fromHandle: PROFILE.handle, fromPhoto: PROFILE.photoURL || "",
+      fromName: outsideName(PROFILE)[0] === "@" ? "" : outsideName(PROFILE), fromHandle: PROFILE.handle, fromPhoto: PROFILE.photoURL || "",
       toName: p.name || "", toHandle: p.handle || h, toPhoto: p.photoURL || ""
     });
     S.crewAdd = ""; toast(`Request sent to @${h}`);
@@ -294,11 +294,13 @@ const tourWords = t => [...new Set(String(t || "").toLowerCase().split(/[^a-z0-9
 const PUBLIC_FIELDS = { ticketCost: ["ticket", "ticketQty", "ticketTotal"], merchCost: ["merchSpend"], photos: ["photos", "merch"], poster: ["poster"],
   ratings: ["rating", "pit", "best"], notes: ["notes", "highlight", "setlist"], wentWith: ["wentWith"], spot: ["spot", "miles"] };
 function publicPayload(sh, set){
-  const o = { posterCredit: set.posterCredit === "show", ownerUid: ME.uid, ownerHandle: PROFILE.handle || "", ownerName: PROFILE.name || "", ownerPhoto: PROFILE.photoURL || "", showId: sh.id,
+  const o = { posterCredit: set.posterCredit === "show", ownerUid: ME.uid, ownerHandle: PROFILE.handle || "", ownerName: outsideName(PROFILE)[0] === "@" ? "" : outsideName(PROFILE), ownerPhoto: PROFILE.photoURL || "", showId: sh.id,
     date: sh.date || "", lineup: lineup(sh), bandKeys: [...new Set(lineup(sh).map(normBand).filter(Boolean))], venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", tourWords: tourWords(sh.tour), unsure: !!sh.unsure, coHead: !!sh.coHead };
   for (const [k, fields] of Object.entries(PUBLIC_FIELDS)) if (set[k] === "public") for (const fld of fields) {
     let v = sh[fld]; if (v === undefined) v = null;
     if (fld === "photos" || fld === "merch") v = items(sh, fld).map(m => ({ url: m.url, type: m.type || "image", bands: m.bands || [], ...(m.thumb && m.type !== "video" ? { thumb: m.thumb } : {}) }));
+    // Crew you tagged appear the way they chose to be seen outside their crew, not as you typed them.
+    if (fld === "wentWith") v = crew(sh).map(n => { const t = tagFor(sh, n); return !t ? n : tagDeclined(sh, t.uid, ME.uid) ? "" : FR[t.uid] ? outsideName(FR[t.uid]) : "Someone"; }).filter(Boolean);
     if (fld === "poster") v = sh.poster ? { url: pid(sh.poster) } : null;
     o[fld] = v;
   }
@@ -312,11 +314,12 @@ function schedulePublish(force){ if (force) pubForce = true; clearTimeout(pubTim
 async function publishAll(){
   if (!ME || !PROFILE || !S.loaded) return;
   if (pubBusy) { pubAgain = true; return; }
+  if (MY().wentWith === "public" && friendList().some(f => !f.live) && (publishAll.waits = (publishAll.waits || 0) + 1) < 12) { clearTimeout(pubTimer); pubTimer = setTimeout(publishAll, 3000); return; } // names need everyone's own setting
   pubBusy = true;
   try {
     // What's already published is remembered (as small hashes) on this device, so an edit no longer
     // re-reads every public show from the database; a full re-check happens at most once a week.
-    const set = MY(), sig = stable(set) + "|" + (PROFILE.handle || "") + "|" + (PROFILE.name || "") + "|" + (PROFILE.photoURL || "");
+    const set = MY(), sig = stable(set) + "|" + (PROFILE.handle || "") + "|" + outsideName(PROFILE) + "|" + (PROFILE.photoURL || "") + (set.wentWith === "public" ? "|" + friendList().map(f => f.uid + outsideName(f) + (f.tagNo || []).length).join() : "");
     const want = new Map();
     if (set.publicShows === "public") for (const sh of S.shows) {
       if (isUpcoming(sh) && set.upcoming !== "public") continue;

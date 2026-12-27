@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=173";
-const APP_V = "173"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=174";
+const APP_V = "174"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -177,7 +177,7 @@ function familyReview(){
 function companions(s){
   const out = new Map(), fl = friendList();
   const add = (key, label) => { if (!out.has(key)) out.set(key, label); };
-  const asFriend = f => add("u:" + f.uid, personLabel(f.uid, f.name || "@" + f.handle));
+  const asFriend = f => add("u:" + f.uid, crewLabel(f));
   const no = tagsOf(s).filter(t => tagDeclined(s, t.uid, ME.uid)), noNames = new Set(no.map(t => String(t.name).trim().toLowerCase())), noUids = new Set(no.map(t => t.uid));
   for (const n of crew(s)) { if (noNames.has(n.trim().toLowerCase())) continue; const f = fl.find(x => nameMatches(x, n)); if (f) { if (!noUids.has(f.uid)) asFriend(f); } else add("n:" + n.trim().toLowerCase(), n.trim()); }
   for (const t of tagsOf(s)) { if (noUids.has(t.uid)) continue; const f = fl.find(x => x.uid === t.uid); if (f) asFriend(f); else add("n:" + String(t.name).trim().toLowerCase(), t.name); }
@@ -194,14 +194,33 @@ function companions(s){
 const tagsOf = s => Array.isArray(s && s.tagged) ? s.tagged.filter(t => t && t.uid && t.name) : [];
 const tagFor = (s, name) => tagsOf(s).find(t => String(t.name).toLowerCase() === String(name).toLowerCase());
 const firstName = f => String((f && (f.name || f.handle)) || "").trim().split(/\s+/)[0];
-// How someone appears in tags: their choice on their profile, "First L." (default) or "@username".
 const initialName = n => { const p = String(n || "").trim().split(/\s+/).filter(Boolean); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0].toUpperCase()}.` : (p[0] || ""); };
-function personLabel(uid, fallback){
-  const pr = ME && uid === ME.uid ? PROFILE : FR[uid];
-  if (!pr) return fallback || "";
-  const h = pr.handle ? "@" + pr.handle : "";
-  return pr.tagShow === "handle" ? (h || initialName(pr.name) || fallback) : (initialName(pr.name) || h || fallback);
+/* How people are named (Build 174). Inside your crew: first name, plus a last initial when two share it, or @username
+   with no name on their profile. Someone who had picked "username" keeps it until they've been told (nameNote).
+   Outside someone's crew (share images, public copies, people you're not connected to): what they picked under
+   Edit profile, "First L." or @username. */
+const namedToCrew = f => !!(f && firstWordOf(f.name)) && !(f.tagShow === "handle" && !f.nameNote);
+const firstWordOf = n => String(n || "").trim().split(/\s+/)[0] || "";
+function crewLabel(f){
+  const h = f.handle ? "@" + f.handle : ""; if (!namedToCrew(f)) return h || firstWordOf(f.name);
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase(), others = friendList().filter(x => x.uid !== f.uid && namedToCrew(x)), first = firstWordOf(f.name), twins = others.filter(x => same(firstWordOf(x.name), first));
+  if (!twins.length) return first; const ini = initialName(f.name);
+  return ini === first || twins.some(x => same(initialName(x.name), ini)) ? (h ? `${first} (${h})` : ini) : ini;
 }
+const outsideName = p => (p.tagShow === "handle" && p.handle ? "@" + p.handle : initialName(p.name) || (p.handle ? "@" + p.handle : ""));
+// Someone outside your crew: their public card, read once. "…" while it loads, so a typed name never flashes first.
+function cardLabel(uid, fallback){
+  if (!uid || String(fallback || "")[0] === "@") return fallback || "";
+  const q = person(uid, "", "", ""); return q.loading ? "…" : q.name || (q.handle ? "@" + q.handle : "") || fallback || "";
+}
+function personLabel(uid, fallback){
+  if (ME && uid === ME.uid) return "You"; const f = FR[uid];
+  return f ? crewLabel(f) || fallback || "" : cardLabel(uid, fallback);
+}
+function outsideLabel(uid, fallback){
+  const p = ME && uid === ME.uid ? PROFILE : FR[uid]; return p ? outsideName(p) || fallback || "" : cardLabel(uid, fallback);
+}
+const handleLabel = h => { const f = friendList().find(x => x.handle === h); return f ? crewLabel(f) : "@" + h; };
 // Someone said "Not me" to being tagged in photos/videos on this show (owner = whose show).
 const mediaDeclined = (uid, owner, showId) => { const pr = ME && uid === ME.uid ? PROFILE : FR[uid]; return !!(pr && Array.isArray(pr.mediaNo) && pr.mediaNo.includes(owner + "|" + showId)); };
 // Someone said "Not me" to a tag on this show (owner = whose log the show is in).
@@ -329,7 +348,7 @@ function ticket(s, firsts, opts){
         ${s.cancelled ? `<span class="chip off">${offWord(s.cancelled)}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${(x => x && x.n > 0 ? `<span class="chip tixx">${extraText(x.n)}</span>` : "")(extraOf(s))}${isFest(s) ? `<span class="chip">Festival${s.endDate && s.endDate > s.date ? ` · ${daysBetweenIso(s.date, s.endDate) + 1} days` : ""}</span>${up ? "" : festPending(s) ? `<span class="chip up">Tick who you saw</span>` : `<span class="chip">Saw ${counted(s).length} of ${lineup(s).length}</span>`}` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
         ${s.unsure ? `<span class="chip unsure">Unconfirmed</span>` : ""}
         ${!up && rating ? `<span class="skulls" aria-label="${fmtRating(rating)} of 5">${[1,2,3,4,5].map(i=>SKULLV(rating, i)).join("")}</span>` : ""}
-        ${crew(s).map(c=>{ const tg = tagFor(s, c); const h = tg && FR[tg.uid] ? FR[tg.uid].handle : ""; return `<span class="chip crew${tg?" tg":""}"${h?` title="@${esc(h)}"`:""}>${esc(c)}</span>`; }).join("")}
+        ${crew(s).map(c=>{ const tg = tagFor(s, c); const h = tg && FR[tg.uid] ? FR[tg.uid].handle : ""; return `<span class="chip crew${tg?" tg":""}"${h?` title="@${esc(h)}"`:""}>${esc(tg ? personLabel(tg.uid, c) : c)}</span>`; }).join("")}
         ${firstsHere.length && firstsHere.length < lu.length ? `<span class="chip first">${firstsHere.length} new band${firstsHere.length>1?"s":""}</span>` : ""}
         ${s.spot ? `<span class="chip">${esc(s.spot)}</span>` : ""}
         ${togetherChips(s, opts)}
@@ -757,7 +776,7 @@ function renderCal(){
     const s = mineL[0] || crewL[0], up = isUpcoming(s), onlyCrew = !mineL.length;
     const opener = s._f ? `data-fopen="${esc(s._f)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`;
     const dots = crewL.length ? `<span class="cdots">${[...new Set(crewL.map(x => x._f))].slice(0,3).map(u => `<i>${esc(((FR[u]&&FR[u].handle)||"?").charAt(0).toUpperCase())}</i>`).join("")}</span>` : "";
-    cells.push(`<button class="day has${up?" up":""}${onlyCrew?" crewday":""}${today?" today":""}" ${opener} aria-label="${esc(fmtDate(k))}: ${esc(list.map(x=>(x._f && FR[x._f] ? "@"+FR[x._f].handle+" " : "")+lineup(x)[0]).join(", "))}">
+    cells.push(`<button class="day has${up?" up":""}${onlyCrew?" crewday":""}${today?" today":""}" ${opener} aria-label="${esc(fmtDate(k))}: ${esc(list.map(x=>(x._f && FR[x._f] ? crewLabel(FR[x._f])+" " : "")+lineup(x)[0]).join(", "))}">
       <span class="dn">${d}</span><span class="sk">${SKULLC(onlyCrew ? "var(--dim)" : up ? "var(--rust)" : "var(--bone)")}</span>
       <span class="hl">${esc(lineup(s)[0]||"Show")}${mineL.length>1?` +${mineL.length-1}`:""}</span>${dots}</button>`);
   }
@@ -775,7 +794,7 @@ function renderCal(){
     <div class="cal">${(mon ? [...DAYS.slice(1), DAYS[0]] : DAYS).map(d=>`<div class="dow">${d.slice(0,2)}</div>`).join("")}${cells.join("")}</div>
     ${inMonth.length ? `<div class="mlist">${inMonth.map(s=>{ const p = parse(s.date), lu = lineup(s);
         const opener = s._f ? `data-fopen="${esc(s._f)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`;
-        return `<button ${opener} class="${isUpcoming(s)?"up":""}${s._f?" crewrow":""}"><span class="dd num">${p.d}</span><span style="min-width:0"><div class="t1">${s._f && FR[s._f] ? `<span class="chip crewtag">@${esc(FR[s._f].handle)}</span> ` : ""}${esc(lu[0]||"Show")}${isUpcoming(s)?` <span class="chip up">Upcoming</span>`:""}</div><div class="t2">${esc([lu.slice(1).join(" · "), s.venue].filter(Boolean).join(" — ") || "Venue unknown")}</div></span></button>`; }).join("")}</div>`
+        return `<button ${opener} class="${isUpcoming(s)?"up":""}${s._f?" crewrow":""}"><span class="dd num">${p.d}</span><span style="min-width:0"><div class="t1">${s._f && FR[s._f] ? `<span class="chip crewtag">${esc(crewLabel(FR[s._f]))}</span> ` : ""}${esc(lu[0]||"Show")}${isUpcoming(s)?` <span class="chip up">Upcoming</span>`:""}</div><div class="t2">${esc([lu.slice(1).join(" · "), s.venue].filter(Boolean).join(" — ") || "Venue unknown")}</div></span></button>`; }).join("")}</div>`
       : `<div class="empty"><h3>Silent month</h3><div>No shows logged in ${MONTHS_LONG[m]} ${y}.</div></div>`}
   </div>`;
 }
@@ -1087,7 +1106,7 @@ function copyFriendShow(d, owner){
     ...(d.poster && d.poster.url ? { posterFrom: { url: d.poster.url, uid: owner } } : {}) };
   closeSheet(); openSheetFrom(d);
   Object.assign(draft, { lineup: lineup(d).slice(), coHead: !!d.coHead }, keep); renderSheet();
-  toast(`Copied from @${FR[owner]?.handle || "your crew"}. Add your own rating, then Add show.`, 4500);
+  toast(`Copied from ${FR[owner] ? crewLabel(FR[owner]) : "your crew"}. Add your own rating, then Add show.`, 4500);
 }
 // After the copy is saved: bring their tour poster over as your own copy.
 async function finishCopiedPoster(showId, pf){
@@ -1268,7 +1287,7 @@ function readForm(){
 function famShare(d){
   const fam = friendList().filter(f => f.family); if (!fam.length) return "";
   const skip = d.familySkip || [];
-  return `<div class="field famshare"><span class="lbl">Crew Family</span>${fam.map(f => `<label class="fcheck"><input type="checkbox" data-famshare="${esc(f.uid)}" ${skip.includes(f.uid) ? "" : "checked"}> <span>Add to @${esc(f.handle)}'s log too</span></label>`).join("")}<div class="ro">Untick anyone who wasn't there. They won't get a copy.</div></div>`;
+  return `<div class="field famshare"><span class="lbl">Crew Family</span>${fam.map(f => `<label class="fcheck"><input type="checkbox" data-famshare="${esc(f.uid)}" ${skip.includes(f.uid) ? "" : "checked"}> <span>Add to ${esc(crewLabel(f))}'s log too</span></label>`).join("")}<div class="ro">Untick anyone who wasn't there. They won't get a copy.</div></div>`;
 }
 
 async function save(){
@@ -1956,13 +1975,13 @@ const sameAny = (s, list) => showsOn(list, s.date).some(o => sameShow(s, o));
 const togetherWith = s => friendList().filter(f => (tagsOf(s).some(t => t.uid === f.uid) && !tagDeclined(s, f.uid, ME.uid)) || (f.family && s.linkId && (f.shows || []).some(x => x.linkId === s.linkId)));
 function togetherChips(s, opts){
   let h = "";
-  if (s.addedBy && ME && s.addedBy !== ME.uid && !(opts && opts.friend)) h += `<span class="chip fam">Added by @${esc((FR[s.addedBy] && FR[s.addedBy].handle) || "family")}</span>`;
+  if (s.addedBy && ME && s.addedBy !== ME.uid && !(opts && opts.friend)) h += `<span class="chip fam">Added by ${esc(FR[s.addedBy] ? crewLabel(FR[s.addedBy]) : "family")}</span>`;
   if (opts && opts.friend) {
-    if (S.tab !== "crew" && FR[opts.friend]) h += `<span class="chip crewtag">@${esc(FR[opts.friend].handle)}</span>`;
+    if (S.tab !== "crew" && FR[opts.friend]) h += `<span class="chip crewtag">${esc(crewLabel(FR[opts.friend]))}</span>`;
     return h + (sameAny(s, S.shows) ? `<span class="chip tog">${isUpcoming(s) ? "You're going too" : "You were there"}</span>` : "");
   }
   if (!S.crewOn && S.tab !== "crew") return h;
-  return h + togetherWith(s).filter(f => !f.family).map(f => `<span class="chip tog">w/ @${esc(f.handle)}</span>`).join("");
+  return h + togetherWith(s).filter(f => !f.family && !tagsOf(s).some(t => t.uid === f.uid && crew(s).some(n => ieq(n, t.name)))).map(f => `<span class="chip tog">w/ ${esc(crewLabel(f))}</span>`).join("");
 }
 
 /* ---------- Crew overlay (toggle) ---------- */
@@ -2078,7 +2097,7 @@ function watchFriend(uid, info){
   if (S.crewOn) friendFull(f); else friendLight(f);
   // Their live profile (name, username, photo, settings). If the live connection fails or is slow, fall back to a
   // one-time read, retry, and report the error so it can be looked into.
-  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], tagYes: Array.isArray(d.tagYes) ? d.tagYes : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); watchMyTags(f); applyPrivacy(f); rerenderSoft(); };
+  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", nameNote: d.nameNote || 0, favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], tagYes: Array.isArray(d.tagYes) ? d.tagYes : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); watchMyTags(f); applyPrivacy(f); rerenderSoft(); };
   const oneRead = () => { if (FR[uid] !== f || f.live) return; getDoc(doc(fdb, "users", uid)).then(p => { if (p.exists() && FR[uid] === f && !f.live) applyProfile(p.data()); }).catch(e => logError("friend profile read: " + (e.code || e.message), "watchFriend")); };
   const listen = tries => { f.unsubP = onSnapshot(doc(fdb, "users", uid), p => { if (p.exists()) applyProfile(p.data()); }, e => {
     logError("friend profile listen: " + (e.code || e.message), "watchFriend"); oneRead();
@@ -2163,7 +2182,7 @@ function syncFriends(){
     applyPrivacy(FR[other.uid]); // family vs crew changes what their settings let you see
   }
   for (const uid of Object.keys(FR)) if (!keep.has(uid)) dropFriend(uid);
-  rerenderSoft(); scheduleFamilySync(); askNamesSoon();
+  rerenderSoft(); scheduleFamilySync(); askNamesSoon(); nameNoteSoon();
 }
 /* Crew data arrives in bursts (each crew member's profile and shows land separately, and any change by anyone in
    your crew lands too). Redraw once per burst instead of once per update: every redraw rebuilds the whole screen. */
@@ -2190,7 +2209,7 @@ async function sendRequest(raw){
     const ps = await getDoc(doc(fdb, "profiles", uid)); const p = ps.exists() ? ps.data() : {};
     await setDoc(doc(fdb, "friendRequests", ME.uid + "_" + uid), {
       from: ME.uid, to: uid, status: "pending", createdAt: serverTimestamp(),
-      fromName: PROFILE.name || "", fromHandle: PROFILE.handle, fromPhoto: PROFILE.photoURL || "",
+      fromName: outsideName(PROFILE)[0] === "@" ? "" : outsideName(PROFILE), fromHandle: PROFILE.handle, fromPhoto: PROFILE.photoURL || "",
       toName: p.name || "", toHandle: p.handle || h, toPhoto: p.photoURL || ""
     });
     S.crewAdd = ""; toast(`Request sent to @${h}`);
@@ -2213,11 +2232,13 @@ const tourWords = t => [...new Set(String(t || "").toLowerCase().split(/[^a-z0-9
 const PUBLIC_FIELDS = { ticketCost: ["ticket", "ticketQty", "ticketTotal"], merchCost: ["merchSpend"], photos: ["photos", "merch"], poster: ["poster"],
   ratings: ["rating", "pit", "best"], notes: ["notes", "highlight", "setlist"], wentWith: ["wentWith"], spot: ["spot", "miles"] };
 function publicPayload(sh, set){
-  const o = { posterCredit: set.posterCredit === "show", ownerUid: ME.uid, ownerHandle: PROFILE.handle || "", ownerName: PROFILE.name || "", ownerPhoto: PROFILE.photoURL || "", showId: sh.id,
+  const o = { posterCredit: set.posterCredit === "show", ownerUid: ME.uid, ownerHandle: PROFILE.handle || "", ownerName: outsideName(PROFILE)[0] === "@" ? "" : outsideName(PROFILE), ownerPhoto: PROFILE.photoURL || "", showId: sh.id,
     date: sh.date || "", lineup: lineup(sh), bandKeys: [...new Set(lineup(sh).map(normBand).filter(Boolean))], venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", tourWords: tourWords(sh.tour), unsure: !!sh.unsure, coHead: !!sh.coHead };
   for (const [k, fields] of Object.entries(PUBLIC_FIELDS)) if (set[k] === "public") for (const fld of fields) {
     let v = sh[fld]; if (v === undefined) v = null;
     if (fld === "photos" || fld === "merch") v = items(sh, fld).map(m => ({ url: m.url, type: m.type || "image", bands: m.bands || [], ...(m.thumb && m.type !== "video" ? { thumb: m.thumb } : {}) }));
+    // Crew you tagged appear the way they chose to be seen outside their crew, not as you typed them.
+    if (fld === "wentWith") v = crew(sh).map(n => { const t = tagFor(sh, n); return !t ? n : tagDeclined(sh, t.uid, ME.uid) ? "" : FR[t.uid] ? outsideName(FR[t.uid]) : "Someone"; }).filter(Boolean);
     if (fld === "poster") v = sh.poster ? { url: pid(sh.poster) } : null;
     o[fld] = v;
   }
@@ -2231,11 +2252,12 @@ function schedulePublish(force){ if (force) pubForce = true; clearTimeout(pubTim
 async function publishAll(){
   if (!ME || !PROFILE || !S.loaded) return;
   if (pubBusy) { pubAgain = true; return; }
+  if (MY().wentWith === "public" && friendList().some(f => !f.live) && (publishAll.waits = (publishAll.waits || 0) + 1) < 12) { clearTimeout(pubTimer); pubTimer = setTimeout(publishAll, 3000); return; } // names need everyone's own setting
   pubBusy = true;
   try {
     // What's already published is remembered (as small hashes) on this device, so an edit no longer
     // re-reads every public show from the database; a full re-check happens at most once a week.
-    const set = MY(), sig = stable(set) + "|" + (PROFILE.handle || "") + "|" + (PROFILE.name || "") + "|" + (PROFILE.photoURL || "");
+    const set = MY(), sig = stable(set) + "|" + (PROFILE.handle || "") + "|" + outsideName(PROFILE) + "|" + (PROFILE.photoURL || "") + (set.wentWith === "public" ? "|" + friendList().map(f => f.uid + outsideName(f) + (f.tagNo || []).length).join() : "");
     const want = new Map();
     if (set.publicShows === "public") for (const sh of S.shows) {
       if (isUpcoming(sh) && set.upcoming !== "public") continue;
@@ -2410,7 +2432,7 @@ function drawSearchResults(){
   else {
     CAT.list = [];
     const row = g => { const sh = g.show, p = parse(sh.date), lu = lineup(sh), mine = g.people.find(x => x.me), up = isUpcoming(sh);
-      const who = g.people.map(x => `<button class="chip ${x.me ? "" : x.friend ? "tog" : "crewtag"}" data-sprof="${esc(x.uid)}">${x.me ? "You" : "@" + esc(x.handle)}</button>`).join("");
+      const who = g.people.map(x => `<button class="chip ${x.me ? "" : x.friend ? "tog" : "crewtag"}" data-sprof="${esc(x.uid)}">${x.me ? "You" : esc(handleLabel(x.handle))}</button>`).join("");
       const ci = g.catalog ? CAT.list.push(g.catalog) - 1 : -1;
       const open = mine ? `data-open="${esc(mine.id)}"` : ci >= 0 && !g.people.length ? `data-catadd="${ci}"` : g.people.find(x => x.friend) ? `data-fopen="${esc(g.people.find(x => x.friend).uid)}|${esc(g.people.find(x => x.friend).id)}"` : `data-sprof="${esc(g.people[0].uid)}"`;
       const extra = (g.catalog ? `${up ? ticketLink(g.catalog.url) : ""}${!mine ? `<button class="chip catadd" data-catadd="${ci}">+ Add to my log</button>` : ""}` : "");
@@ -2967,9 +2989,9 @@ async function offerPoster(s, afterSave){
   const root = $("#modalRoot");
   const draw = () => { root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Tour poster available"><div class="mbox posteroffer">
     <h3>Tour poster available</h3>
-    <div class="ro">${list.length > 1 ? `${list.length} people logged this tour with a poster. Pick one for` : `${list[0].who.handle ? "@" + esc(list[0].who.handle) : "Someone who was there"} logged this tour with a poster. Use it for`} <b class="bone">${esc(headline(s))}</b> on ${esc(fmtDate(s.date))}?</div>
-    <div class="poprev"><img src="${esc(src(list[pick].url))}" alt="Tour poster${list[pick].who.handle ? " from @" + esc(list[pick].who.handle) : ""}" onerror="this.alt='Preview unavailable'"></div>
-    <div class="ro" style="text-align:center">From ${list[pick].who.handle ? "@" + esc(list[pick].who.handle) + "'s" : "a"} ${esc(fmtDate(list[pick].show.date))} show${list[pick].show.venue ? " at " + esc(list[pick].show.venue) : ""}</div>
+    <div class="ro">${list.length > 1 ? `${list.length} people logged this tour with a poster. Pick one for` : `${list[0].who.handle ? esc(handleLabel(list[0].who.handle)) : "Someone who was there"} logged this tour with a poster. Use it for`} <b class="bone">${esc(headline(s))}</b> on ${esc(fmtDate(s.date))}?</div>
+    <div class="poprev"><img src="${esc(src(list[pick].url))}" alt="Tour poster${list[pick].who.handle ? " from " + esc(handleLabel(list[pick].who.handle)) : ""}" onerror="this.alt='Preview unavailable'"></div>
+    <div class="ro" style="text-align:center">From ${list[pick].who.handle ? esc(handleLabel(list[pick].who.handle)) + "'s" : "a"} ${esc(fmtDate(list[pick].show.date))} show${list[pick].show.venue ? " at " + esc(list[pick].show.venue) : ""}</div>
     ${list.length > 1 ? `<div class="pothumbs">${list.map((c, i) => `<button class="pothumb${i === pick ? " on" : ""}" data-popick="${i}" aria-label="Poster ${i + 1}"><img src="${esc(src(c.url))}" alt=""></button>`).join("")}</div>` : ""}
     <div class="mbtns"><button class="btn ghost" data-pono>No thanks</button><button class="btn red" data-poyes>Use this poster</button></div></div></div>`; };
   draw();
@@ -3559,7 +3581,7 @@ function dateRow(sh, gi, di){
   const p = parse(sh.date);
   return `<div class="ddate${sh.pv ? " pv" : ""}"><span class="pdate"><b class="num">${p.d}</b>${MONTHS[p.m - 1]} · ${DAYS[p.dt.getDay()]}${sh.time ? " " + esc(fmtTime(sh.time)) : ""}</span>
     <div class="pt"><div class="dv"><button class="bandlink" data-venuep="${esc(sh.venue)}" data-vcity="${esc(sh.city || "")}">${esc(sh.venue)}</button>${(DISC.groups[gi] || { dates: [] }).dates.length > 1 ? billTip(sh) : ""}</div>${sh.pv ? `<div class="pvline">★ You've been here${sh.pv > 1 ? ` (${sh.pv} shows)` : ""}</div>` : ""}<div class="ro">${esc(sh.city)}${sh.mi != null ? ` · ${esc(radiusLabel(Math.round(sh.mi)))}` : ""}${sh.status ? ` · ${esc(sh.status === "offsale" ? "off sale" : sh.status)}` : ""}</div>
-      <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}${((DISC.groups[gi] || {}).spare || []).filter(x => x.date === sh.date).map(x => `<button type="button" class="chip tixx" data-fopen="${esc(x.uid)}|${esc(x.id)}">@${esc(x.handle)}: ${extraText(x.n)} ›</button>`).join("")}</div>${sh.crewAdded ? `<div class="ro">Not on Ticketmaster. From ${sh.crewAdded.map(h => "@" + esc(h)).join(", ")}'s log.</div>` : ""}</div></div>`;
+      <div class="tagrow">${sh.mine ? `<span class="chip tog">In your log</span>` : `${ticketLink(sh.url)}<button class="chip catadd" data-dadd="${gi}:${di}">+ Add to my shows</button>`}${friendList().length ? `<button type="button" class="chip who" data-dwho="${gi}:${di}">Who's in?</button>` : ""}${((DISC.groups[gi] || {}).spare || []).filter(x => x.date === sh.date).map(x => `<button type="button" class="chip tixx" data-fopen="${esc(x.uid)}|${esc(x.id)}">${esc(handleLabel(x.handle))}: ${extraText(x.n)} ›</button>`).join("")}</div>${sh.crewAdded ? `<div class="ro">Not on Ticketmaster. From ${sh.crewAdded.map(h => esc(handleLabel(h))).join(", ")}'s log.</div>` : ""}</div></div>`;
 }
 /* Keep your place: Discover redraws its whole list on every tap, so before a redraw we note where the tapped
    card (or, for Show more, the last card above the button) sits on screen, and after it we scroll so that card
@@ -3599,11 +3621,11 @@ function drawDiscover0(){
     if (g.bk) tags.push(`<span class="chip bkc">Bucket list</span>`); else if (g.fol) tags.push(`<span class="chip bkc">Following</span>`);
     if (g.pv.length) tags.push(`<span class="chip pvc" title="${esc(g.pv.map(p => p.venue).join(", "))}">${g.pv.length === 1 ? `Been to ${esc(g.pv[0].venue)}` : `${g.pv.length} venues you know`}</span>`);
     if (g.spare.length) tags.unshift(`<span class="chip tixx">@${esc(g.spare[0].handle)} has ${extraText(g.spare[0].n)}</span>`);
-    if (g.crewAdded.length) tags.push(`<span class="chip tog">Added by ${g.crewAdded.map(h => "@" + esc(h)).join(", ")}</span>`); else if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => "@" + esc(h)).join(", ")} going</span>`);
-    if (g.seen) tags.push(`<span class="chip">Seen them</span>`); else if (g.crewSeen) tags.push(`<span class="chip">@${esc(g.crewSeen)} saw them</span>`);
+    if (g.crewAdded.length) tags.push(`<span class="chip tog">Added by ${g.crewAdded.map(h => esc(handleLabel(h))).join(", ")}</span>`); else if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => esc(handleLabel(h))).join(", ")} going</span>`);
+    if (g.seen) tags.push(`<span class="chip">Seen them</span>`); else if (g.crewSeen) tags.push(`<span class="chip">${esc(handleLabel(g.crewSeen))} saw them</span>`);
     if (g.isNew) tags.unshift(`<span class="chip up">New</span>`);
     if (g.mine) tags.push(`<span class="chip tog">In your log</span>`);
-    if (g.crewInt.length) tags.push(`<span class="chip tog">${g.crewInt.map(h => "@" + esc(h)).join(", ")} interested</span>`);
+    if (g.crewInt.length) tags.push(`<span class="chip tog">${g.crewInt.map(h => esc(handleLabel(h))).join(", ")} interested</span>`);
     if (g.onsale) { const od = new Date(g.onsale); tags.push(`<span class="chip pvc">On sale ${esc(od.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))} ${esc(od.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</span>`); }
     const more = tags.length > 2 ? tags.length - 2 : 0; tags.splice(2);
     if (more) tags.push(`<span class="chip dim">+${more}</span>`);
@@ -3787,7 +3809,7 @@ function drawSelBar(){
   // Crew Family: everyone ticked (they get copies); untick anyone who wasn't at these nights.
   const fam = friendList().filter(f => f.family), skip = PAST.famSkip || (PAST.famSkip = new Set());
   bar.innerHTML = `<div class="psrow"><span><b>${n}</b> night${n > 1 ? "s" : ""} picked</span><button type="button" class="linkbtn" data-pclear>Clear</button><button type="button" class="btn red" data-paddsel ${PAST.adding ? "disabled" : ""}>${PAST.adding ? "Adding…" : `Add ${n} show${n > 1 ? "s" : ""}`}</button></div>
-    ${fam.length ? `<div class="psfam"><span class="lbl">Also add to</span>${fam.map(f => `<label class="fcheck"><input type="checkbox" data-pfam="${esc(f.uid)}" ${skip.has(f.uid) ? "" : "checked"}> <span>@${esc(f.handle)}'s log</span></label>`).join("")}</div>` : ""}`;
+    ${fam.length ? `<div class="psfam"><span class="lbl">Also add to</span>${fam.map(f => `<label class="fcheck"><input type="checkbox" data-pfam="${esc(f.uid)}" ${skip.has(f.uid) ? "" : "checked"}> <span>${esc(crewLabel(f))}'s log</span></label>`).join("")}</div>` : ""}`;
 }
 // Adds every ticked night: full bill and setlist from setlist.fm when it has them, otherwise the band(s) found.
 async function addSelectedPast(){
@@ -4143,7 +4165,7 @@ function tagPicker(d, ro){
   const fl = friendList().filter(f => on.has(f.uid) || canSee(settingsOf(f), "tagMe", f)); if (!fl.length) return "";
   if (ro) { const tg = tagsOf(d); return tg.length ? `<div class="tagrow">${tg.map(t => `<span class="chip crew tg">${esc(personLabel(t.uid, t.name))}</span>`).join("")}</div>` : ""; }
   return `<div class="field"><span class="lbl">Tag crew with an account</span><div class="tagrow">${fl.map(f =>
-    `<button type="button" class="tagbtn tagf" data-tagf="${esc(f.uid)}" aria-pressed="${on.has(f.uid)}">${avatar(f.photo, f.name, "sm")}@${esc(f.handle)}</button>`).join("")}</div></div>`;
+    `<button type="button" class="tagbtn tagf" data-tagf="${esc(f.uid)}" aria-pressed="${on.has(f.uid)}" title="@${esc(f.handle)}">${avatar(f.photo, f.name, "sm")}${esc(crewLabel(f))}</button>`).join("")}</div></div>`;
 }
 function toggleTag(uid){
   const f = FR[uid]; if (!f || !draft) return;
@@ -4319,7 +4341,7 @@ function agoText(ms){
   const d = Math.round(h / 24); if (d < 7) return d + "d"; const dt = new Date(ms); return MONTHS[dt.getMonth()] + " " + dt.getDate();
 }
 function actLine(a){
-  const who = a.anon ? `<b>Someone who was there</b>` : `<b>@${esc(a.fromHandle || "someone")}</b>`, sh = a.show ? ` <span class="ro">${esc((a.show.lineup || [])[0] || a.show.headline || "a show")}${a.show.date ? " · " + esc(fmtDate(a.show.date)) : ""}</span>` : "";
+  const who = a.anon ? `<b>Someone who was there</b>` : `<b>${esc(FR[a.from] ? crewLabel(FR[a.from]) : "@" + (a.fromHandle || "someone"))}</b>`, sh = a.show ? ` <span class="ro">${esc((a.show.lineup || [])[0] || a.show.headline || "a show")}${a.show.date ? " · " + esc(fmtDate(a.show.date)) : ""}</span>` : "";
   switch (a.type) {
     case "request": return ["👋", `${who} wants you in their crew`];
     case "requestReminder": return ["⏳", `${who} is still waiting on your crew request`];
@@ -4339,7 +4361,7 @@ function actLine(a){
     case "tourReady": return ["🚌", `Full tour history for <b>${esc(a.band || "that band")}</b> is ready${a.partners ? `: ${a.partners} bands they've toured with` : ""}. Tap to see it`];
     case "admin": return ["🛠️", `Admin: ${esc(a.text || "something needs a look")}`];
     case "plan": return ["🙋", `${who} asked who's in for${sh}`];
-    case "reply": return ["💬", `${who} replied on ${a.owner === a.from ? "their show" : a.ownerHandle ? `@${esc(a.ownerHandle)}'s show` : "a show"}${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
+    case "reply": return ["💬", `${who} replied on ${a.owner === a.from ? "their show" : a.ownerHandle ? `${esc(handleLabel(a.ownerHandle))}'s show` : "a show"}${sh}<span class="actq">"${esc(a.text || "")}"</span>`];
     case "extra": return ["🎟️", `${who} has ${extraText(a.n || 1)} for${sh}${a.text ? `<span class="actq">"${esc(a.text)}"</span>` : ""}`];
     case "extraAsk": return ["🎟️", `${who} wants your extra ticket for${sh}. Tap to answer`];
     case "extraYours": return ["🎟️", `${who}'s extra ticket is yours:${sh}`];
@@ -4486,7 +4508,8 @@ async function dismissTag(key){
 const PEOPLE = {};
 function person(uid, name, handle, photo){
   const p = PEOPLE[uid];
-  if (!p) { PEOPLE[uid] = { name, handle, photo, loading: true }; getDoc(doc(fdb, "profiles", uid)).then(d => { if (d.exists()) { const x = d.data(); PEOPLE[uid] = { name: x.name || name, handle: x.handle || handle, photo: x.photoURL || photo }; rerenderSoft(); } }).catch(() => {}); }
+  if (!p) { const q = PEOPLE[uid] = { name, handle, photo, loading: true }, done = x => { Object.assign(q, x, { loading: false }); rerenderSoft(); if (S.open && !S.editing && $("#sheetRoot .svp")) renderShowView(); };
+    q.ready = getDoc(doc(fdb, "profiles", uid)).then(d => { const x = d.exists() ? d.data() : null; done(x ? { name: x.handle ? x.name || "" : x.name || name, handle: x.handle || handle, photo: x.photoURL || photo } : {}); }).catch(() => done({})); }
   return PEOPLE[uid];
 }
 
@@ -4824,7 +4847,7 @@ function settingsBody(id){
       selectRow("distance", "Distance", "", [["mi", "Miles"], ["km", "Kilometers"]], set.distance)].join("")
       + `<div class="setrow"><span class="st"><b>Discover area</b><span class="ro">${S.home ? esc(S.home.zip ? `${S.home.place || S.home.zip}, ${S.home.state} · within ${radiusLabel(S.home.radius)}` : `${S.home.state}`) : "Not set. Discover shows every state we cover."}</span></span><button class="btn sm" data-homearea2>${S.home ? "Change" : "Set"}</button></div>`
       + hiddenLikes()
-      + `<div class="ro" style="margin-top:12px">How your name shows on tags is under <button class="linkbtn" data-editprofile>Edit profile</button>.</div>`;
+      + `<div class="ro" style="margin-top:12px">How your name shows outside your crew is under <button class="linkbtn" data-editprofile>Edit profile</button>.</div>`;
   if (id === "data") return `<div class="ro" style="margin:4px 0 10px">Download a backup of every show you've logged.</div>
       <div class="tagrow"><button class="btn" data-backup>Download my data</button><button class="btn" data-csv>Download as a spreadsheet (CSV)</button></div>
       <div class="ro" style="margin-top:6px">The spreadsheet opens in Excel, Numbers or Google Sheets: one row per show.</div>
@@ -5031,7 +5054,7 @@ function drawEdit(){
     <label class="field"><span class="lbl">Name</span><input id="pf-name" maxlength="40" value="${esc(e.name)}" placeholder="Ex: Sam Rivera"></label>
     <label class="field"><span class="lbl">Bio <span id="pf-count">${(e.bio||"").length}/140</span></span><textarea id="pf-bio" maxlength="140" placeholder="Ex: Doom, deathcore and barricade spots.">${esc(e.bio)}</textarea></label>
     <div class="field"><span class="lbl">Top 5 bands</span><div class="top5edit">${e.favBands.map((b, i) => `<label><span class="num">${i + 1}</span><input id="pf-fav${i}" maxlength="40" list="dl-bands" value="${esc(b)}" placeholder="${i ? "" : "Ex: Katatonia"}" aria-label="Favorite band ${i + 1}"></label>`).join("")}</div></div>
-    <label class="field"><span class="lbl">Show me in tags as</span><select id="pf-tagshow">${[["name", `First name + last initial (${esc(initialName(e.name) || "Sam R.")})`], ["handle", `Username (@${esc(e.handle || "username")})`]].map(([v, l]) => `<option value="${v}" ${(e.tagShow || "name") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="field"><span class="lbl">Outside your crew, show me as</span><select id="pf-tagshow">${[["name", `First name + last initial (${esc(initialName(e.name) || "Sam R.")})`], ["handle", `Username (@${esc(e.handle || "username")})`]].map(([v, l]) => `<option value="${v}" ${(e.tagShow || "name") === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="ro">For your public profile and images people share. With username, people can only find you by @username. Your crew sees your first name, plus your last initial if two of you share it.</span></label>
     <label class="field"><span class="lbl">Favorite venue</span><input id="pf-venue" maxlength="60" list="dl-venues" value="${esc(e.favVenue)}" placeholder="Ex: Union Transfer"></label>
     <datalist id="dl-bands">${counts(S.shows.flatMap(lineup)).slice(0, 200).map(b => `<option value="${esc(b.name)}">`).join("")}</datalist>
     <datalist id="dl-venues">${[...new Set([...counts(S.shows.map(x => x.venue || "")).filter(v => v.name).map(v => v.name), ...VENUES.map(v => v.name)])].map(v => `<option value="${esc(v)}">`).join("")}</datalist>
@@ -5159,7 +5182,7 @@ function handleLock(){
 async function saveProfileEdit(){
   const e = PEDIT, name = (e.name || "").trim();
   if (!name) { toast("Add your name"); return; }
-  const patch = { tagShow: e.tagShow === "handle" ? "handle" : "name", name, bio: (e.bio || "").trim().slice(0, 140), favBands: ((seen) => e.favBands.map(b => String(b || "").trim().slice(0, 40)).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase())))(new Set()).slice(0, 5), favVenue: (e.favVenue || "").trim().slice(0, 60), photoURL: e.photoURL || "", photoPath: e.photoPath || "", coverURL: e.coverURL || "", coverPath: e.coverPath || "" };
+  const patch = { tagShow: e.tagShow === "handle" ? "handle" : "name", nameNote: Date.now(), name, bio: (e.bio || "").trim().slice(0, 140), favBands: ((seen) => e.favBands.map(b => String(b || "").trim().slice(0, 40)).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase())))(new Set()).slice(0, 5), favVenue: (e.favVenue || "").trim().slice(0, 60), photoURL: e.photoURL || "", photoPath: e.photoPath || "", coverURL: e.coverURL || "", coverPath: e.coverPath || "" };
   const h = String(e.handle || "").trim().replace(/^@/, "").toLowerCase(), oldH = PROFILE.handle;
   const changing = h && h !== oldH;
   if (changing && handleLock()) { toast(`You can change your username again on ${handleLock()}`, 4000); return; }
@@ -5858,6 +5881,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 174, date: "2026-12-27", icon: "🤘", t: "First names in your crew", d: "Tags, chats and ratings now show first names instead of a mix of names and @usernames. Tap someone under \"Went with\" to open their profile. If you picked username, you still show that way outside your crew. Change it under Edit profile.", go: "crew" },
   { b: 173, date: "2026-12-27", icon: "💬", t: "Show chats stay open", d: "Chats no longer close or clear after the show. Keep talking about the night, or start a chat for a show you've already been to.", go: "shows" },
   { b: 172, date: "2026-12-27", icon: "🎟️", t: "Show pages, before and after", d: "Redone around when you open them. Before a show: your plan, tickets and crew chat up top. On the day: getting in, the lineup and quick ratings. After: ratings, photos and the setlist first, so it's easier to look back on what you logged.", go: "shows" },
   { b: 169, date: "2026-12-24", icon: "✉️", t: "Bucket list dates by email", d: "No phone alerts? When a bucket list band lists a date near you, you'll get an email right away. Turn it off in Settings → Email." },
@@ -6053,7 +6077,7 @@ function watchPlans(){
 // Anyone can write an ask with your account on it, so only asks from you or someone in your crew are shown.
 const activePlans = () => PLANS.filter(p => p.date && p.date >= todayISO && Array.isArray(p.crew) && ME && (p.by === ME.uid || FR[p.by])).sort((a, b) => a.date.localeCompare(b.date));
 const plansWaiting = () => ME ? activePlans().filter(p => p.by !== ME.uid && !(p.answers || {})[ME.uid]) : [];
-const planWho = (p, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (uid === p.by && p.byHandle) || "crew");
+const planWho = (p, uid) => uid === ME.uid ? "You" : FR[uid] ? crewLabel(FR[uid]) : "@" + ((uid === p.by && p.byHandle) || "crew");
 function planCard(p){
   const a = p.answers || {}, mine = a[ME.uid], inLog = sameAny(p, S.shows);
   const grp = k => p.crew.filter(u => a[u] === k), wait = p.crew.filter(u => !a[u] && u !== ME.uid);
@@ -6117,11 +6141,11 @@ function sameNightCrew(d){
     return !!showsOn(f.shows || [], d.date).find(x => sameShow(d, x));
   });
 }
-const dupNames = fl => { const n = fl.map(f => "@" + f.handle); return n.length > 2 ? `${n[0]}, ${n[1]} +${n.length - 2}` : n.join(" and "); };
+const dupNames = fl => { const n = fl.map(crewLabel); return n.length > 2 ? `${n[0]}, ${n[1]} +${n.length - 2}` : n.join(" and "); };
 function dupOffer(d){
   const fl = sameNightCrew(d); if (!fl.length) return "";
   return `<div class="sect dupoffer"><div><b>${esc(dupNames(fl))} logged this night too.</b><div class="ro">${fl.every(f => (showsOn(f.shows || [], d.date).find(x => sameShow(d, x)) || {}).taggedUids?.includes?.(ME.uid)) ? "They tagged you. Tag them back so it shows on both." : "Tag them so it shows you went together."}</div></div>
-    <div class="tagrow"><button type="button" class="btn sm red" data-duptag="${esc(d.id)}">Tag ${fl.length > 1 ? "them" : esc("@" + fl[0].handle)}</button><button type="button" class="btn sm ghost" data-dupno="${esc(d.id)}">Not together</button></div></div>`;
+    <div class="tagrow"><button type="button" class="btn sm red" data-duptag="${esc(d.id)}">Tag ${fl.length > 1 ? "them" : esc(crewLabel(fl[0]))}</button><button type="button" class="btn sm ghost" data-dupno="${esc(d.id)}">Not together</button></div></div>`;
 }
 function dupList(){
   const since = parse(todayISO).y - 3;
@@ -6323,7 +6347,7 @@ document.addEventListener("click", e => {
 const tagsMe = o => Array.isArray(o.taggedUids) && o.taggedUids.includes(ME.uid);
 function togetherTagRow(theirs, f){
   const mine = showsOn(S.shows, theirs.date).find(x => sameShow(x, theirs)); if (!mine) return "";
-  const iTag = Array.isArray(mine.taggedUids) && mine.taggedUids.includes(f.uid), theyTag = tagsMe(theirs), who = "@" + esc(f.handle);
+  const iTag = Array.isArray(mine.taggedUids) && mine.taggedUids.includes(f.uid), theyTag = tagsMe(theirs), who = esc(crewLabel(f));
   const msg = iTag && theyTag ? `<span class="ttok">✓ Tagged each other</span>`
     : iTag ? `<span class="ro">You tagged ${who}. Waiting on them to tag you back.</span>`
     : `<span class="ro">${theyTag ? `${who} tagged you.` : "Not tagged yet."}</span><button type="button" class="btn sm red" data-tagone="${esc(mine.id)}|${esc(f.uid)}">${theyTag ? "Tag them back" : `Tag ${who}`}</button>`;
@@ -6334,7 +6358,7 @@ async function tagOne(id, uid, quiet){
   const tagged = tagsOf(s).slice(), ww = crew(s).slice();
   if (!tagged.some(t => t.uid === uid)) { const nm = typedNameFor(f, ww, tagged) || firstName(f); tagged.push({ name: nm, uid }); if (!ww.some(x => ieq(x, nm))) ww.push(nm); }
   const patch = { tagged, taggedUids: [...new Set(tagged.map(t => t.uid))], wentWith: ww };
-  try { await updateDoc(myShow(id), patch); Object.assign(s, patch); if (!quiet) toast(`Tagged @${f.handle}`); if (S.tab === "crew") renderCrew(); }
+  try { await updateDoc(myShow(id), patch); Object.assign(s, patch); if (!quiet) toast(`Tagged ${crewLabel(f)}`); if (S.tab === "crew") renderCrew(); }
   catch (e) { handleWriteErr(e); }
 }
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-tagone]"); if (!b) return; e.stopPropagation(); const [id, uid] = b.dataset.tagone.split("|"); b.disabled = true; tagOne(id, uid); }, true);
@@ -6700,14 +6724,14 @@ function extraBody(d, owner){
   const x = extraOf(d), key = owner + "__" + d.id, mine = owner === ME.uid, asks = ASKS.get(key) || [];
   if (mine) {
     if (!x) return `<button type="button" class="btn" data-exnew>I have an extra ticket</button><div class="ro">Tell your crew you've got a spare for this one.</div>`;
-    const waiting = asks.filter(a => !(x.to || []).includes(a.uid) && !BLK.mine.has(a.uid)), gave = (x.to || []).map(u => FR[u] ? "@" + FR[u].handle : "someone");
+    const waiting = asks.filter(a => !(x.to || []).includes(a.uid) && !BLK.mine.has(a.uid)), gave = (x.to || []).map(u => FR[u] ? crewLabel(FR[u]) : "someone");
     return `<div class="exhead"><b>${x.n > 0 ? `You're offering ${extraText(x.n)}` : "Your extra ticket is taken"}</b>${x.note ? `<div class="ro">“${esc(x.note)}”</div>` : ""}${gave.length ? `<div class="ro">Went to ${esc(gave.join(", "))}</div>` : ""}</div>
-      ${x.n > 0 ? (waiting.length ? waiting.map(a => `<div class="exask"><span>${avatar((FR[a.uid] || {}).photo, a.name || a.handle, "sm")} <b>@${esc((FR[a.uid] || {}).handle || a.handle)}</b> wants it</span><button type="button" class="btn red sm" data-exgive="${esc(a.uid)}">Give it to them</button></div>`).join("") : `<div class="ro">Nobody's asked yet. You'll get an alert when someone does.</div>`) : ""}
+      ${x.n > 0 ? (waiting.length ? waiting.map(a => `<div class="exask"><span>${avatar((FR[a.uid] || {}).photo, a.name || a.handle, "sm")} <b>${esc(personLabel(a.uid, "@" + a.handle))}</b> wants it</span><button type="button" class="btn red sm" data-exgive="${esc(a.uid)}">Give it to them</button></div>`).join("") : `<div class="ro">Nobody's asked yet. You'll get an alert when someone does.</div>`) : ""}
       <div class="tagrow">${x.n > 0 ? `<button type="button" class="btn sm" data-exnew>Change</button>` : ""}<button type="button" class="btn ghost sm" data-exoff>${x.n > 0 ? "Take it down" : "Clear this"}</button></div>`;
   }
   if (!x) return "";
   const f = FR[owner] || {}, yours = (x.to || []).includes(ME.uid), asked = asks.some(a => a.uid === ME.uid);
-  return `<div class="exhead"><b>${yours ? `@${esc(f.handle)}'s extra ticket is yours 🤘` : x.n > 0 ? `@${esc(f.handle)} has ${extraText(x.n)}` : `@${esc(f.handle)}'s extra ticket is taken`}</b>${x.note ? `<div class="ro">“${esc(x.note)}”</div>` : ""}</div>
+  return `<div class="exhead"><b>${yours ? `${esc(personLabel(owner, "They"))}'s extra ticket is yours 🤘` : x.n > 0 ? `${esc(personLabel(owner, "They"))} has ${extraText(x.n)}` : `${esc(personLabel(owner, "They"))}'s extra ticket is taken`}</b>${x.note ? `<div class="ro">“${esc(x.note)}”</div>` : ""}</div>
     ${yours ? `<div class="ro">Sort out the handoff between the two of you.</div>` : x.n > 0 ? (asked ? `<div class="tagrow"><span class="chip tog">You asked for it</span><button type="button" class="linkbtn" data-exunask>Never mind</button></div>` : `<div class="tagrow"><button type="button" class="btn red" data-exask>I want it</button></div>`) : ""}`;
 }
 function extraBox(d, owner){
@@ -6745,8 +6769,8 @@ document.addEventListener("click", async e => {
   try {
     if (t.hasAttribute("data-exnew")) return extraModal();
     if (t.hasAttribute("data-exoff")) { t.disabled = true; await saveExtra(d, null); toast("Taken down"); return; }
-    if (t.dataset.exgive) { t.disabled = true; const x = extraOf(d); if (!x) return; await saveExtra(d, { ...x, n: Math.max(0, x.n - 1), to: [...new Set([...(x.to || []), t.dataset.exgive])].slice(-8) }); toast(`Told @${(FR[t.dataset.exgive] || {}).handle || "them"} it's theirs`); return; }
-    if (t.hasAttribute("data-exask")) { t.disabled = true; const me = { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "" }; await setDoc(doc(fdb, "ticketAsks", key, "u", ME.uid), { ...me, at: serverTimestamp() }); ASKS.set(key, [me]); redrawExtra(d); toast(`@${(FR[owner] || {}).handle || "They"} will get an alert`); return; }
+    if (t.dataset.exgive) { t.disabled = true; const x = extraOf(d); if (!x) return; await saveExtra(d, { ...x, n: Math.max(0, x.n - 1), to: [...new Set([...(x.to || []), t.dataset.exgive])].slice(-8) }); toast(`Told ${FR[t.dataset.exgive] ? crewLabel(FR[t.dataset.exgive]) : "them"} it's theirs`); return; }
+    if (t.hasAttribute("data-exask")) { t.disabled = true; const me = { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "" }; await setDoc(doc(fdb, "ticketAsks", key, "u", ME.uid), { ...me, at: serverTimestamp() }); ASKS.set(key, [me]); redrawExtra(d); toast(`${FR[owner] ? crewLabel(FR[owner]) : "They"} will get an alert`); return; }
     if (t.hasAttribute("data-exunask")) { await deleteDoc(doc(fdb, "ticketAsks", key, "u", ME.uid)); ASKS.set(key, []); redrawExtra(d); return; }
     // Cancelled shows
     if (t.hasAttribute("data-offgone")) { await del(); return; }
@@ -6792,7 +6816,7 @@ const pastChats = () => CHATS.filter(c => !chatAhead(c)).sort((a, b) => lastAt(b
 const liveChats = () => [...aheadChats(), ...pastChats().filter(c => chatUnread(c) || lastAt(c) > Date.now() - 14 * 864e5)];
 const chatsWaiting = () => (ME ? CHATS.filter(c => chatUnread(c) && !CHATP.mute[c.id]) : []);
 const chatFor = d => CHATS.find(c => sameShow(c, d));
-const chatName = (c, uid) => uid === ME.uid ? "You" : "@" + ((FR[uid] && FR[uid].handle) || (c.names || {})[uid] || "someone");
+const chatName = (c, uid) => uid === ME.uid ? "You" : FR[uid] ? crewLabel(FR[uid]) : "@" + ((c.names || {})[uid] || "someone");
 function chatRow(c){
   const un = chatUnread(c), l = c.last && !BLK.mine.has(c.last.uid) ? c.last : null, n = (c.members || []).length;
   return `<button type="button" class="chatrow${un ? " unread" : ""}" data-chatgo="${esc(c.id)}"><span class="ct1"><b>${esc(headline(c) || "Show chat")}</b><span class="ro">${esc(fmtDate(c.date))} · ${n} ${n === 1 ? "person" : "people"}</span></span>
@@ -7115,18 +7139,18 @@ const yearCount = y => S.shows.filter(s => countsAsShow(s) && (s.date || "").sta
 function homeCards(){
   const out = [], add = c => out.push(c), today = showsToday()[0], { inc, fam } = needsYou();
   for (const r of inc.slice(0, 1)) { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto), nm = q.name || "@" + q.handle; add({ k: "req", f: q, top: "Crew request", big: nm.split(" ")[0], act: inc.length > 1 ? `And ${inc.length - 1} more` : "Let them in?", attr: `data-gotab="inbox"`, rt: `${nm} wants in your crew`, rs: inc.length > 1 ? `And ${inc.length - 1} more` : `@${q.handle}`, g: "you" }); }
-  for (const f of fam.slice(0, 1)) add({ k: "fam", f, top: "Crew Family", big: firstName(f), act: "Link your logs?", attr: `data-gotab="inbox"`, rt: `${f.name || "@" + f.handle} wants to link logs`, rs: "Shows either of you add land in both", g: "you" });
+  for (const f of fam.slice(0, 1)) add({ k: "fam", f, top: "Crew Family", big: crewLabel(f), act: "Link your logs?", attr: `data-gotab="inbox"`, rt: `${f.name || "@" + f.handle} wants to link logs`, rs: "Shows either of you add land in both", g: "you" });
   const late = rateWaiting(), lead = homeLead();
   for (const s of late.slice(0, 2)) add({ k: "rate:" + s.id, ic: "star", top: "You were there", big: headline(s), act: "How was it?", attr: `data-rateopen="${esc(s.id)}"`, rt: `How was ${headline(s)}?`, rs: [shortDate(s.date), s.venue].filter(Boolean).join(" · "), g: "you" });
   const tags = tagInbox();
   if (tags.length) { const x = tags[0], n = tags.length - 1, up = isUpcoming(x.s), more = n ? ` · ${n} more` : "";
-    add({ k: "tags", f: x.f, top: `${firstName(x.f)} tagged you`, big: headline(x.s) || "A show", act: (x.kind === "media" ? "In a photo" : x.stage === "add" ? "Add it to your log" : up ? "You going?" : "Were you there?") + more, attr: `data-hp="tags"`, rt: `${firstName(x.f)} tagged you at ${headline(x.s) || "a show"}`, rs: n ? `And ${n} more` : fmtDate(x.s.date), g: "you" }); }
+    add({ k: "tags", f: x.f, top: `${crewLabel(x.f)} tagged you`, big: headline(x.s) || "A show", act: (x.kind === "media" ? "In a photo" : x.stage === "add" ? "Add it to your log" : up ? "You going?" : "Were you there?") + more, attr: `data-hp="tags"`, rt: `${crewLabel(x.f)} tagged you at ${headline(x.s) || "a show"}`, rs: n ? `And ${n} more` : fmtDate(x.s.date), g: "you" }); }
   const nw = homeNew(), near = nw.area && !nw.area.philly ? "Near you" : "Around Philly";
   if (nw.area && nw.n) add({ k: "new", ic: "near", top: near, big: `${nw.n} new show${nw.n > 1 ? "s" : ""}`, act: "Take a look", attr: `data-hp="newshows"`, rt: `${nw.n} new show${nw.n > 1 ? "s" : ""} ${nw.area.philly ? "around Philly" : "near you"}`, rs: nw.list.slice(0, 2).map(r => headline(r.sh)).join(", ") + (nw.n > 2 ? " and more" : ""), g: "look" });
-  for (const { f, s, x } of extraList().slice(0, 2)) { const yours = (x.to || []).includes(ME.uid); add({ k: "ex:" + s.id, f, top: yours ? "It's yours" : `${firstName(f)} has a spare`, big: headline(s) || "A show", act: yours ? `From ${firstName(f)}` : "Ask for it", attr: `data-fopen="${esc(f.uid)}|${esc(s.id)}"`, rt: yours ? `${firstName(f)}'s ${headline(s)} ticket is yours` : `${firstName(f)} has a spare ${headline(s)} ticket`, rs: [shortDate(s.date), x.note ? `“${x.note}”` : s.venue].filter(Boolean).join(" · "), g: "you", warm: true }); }
+  for (const { f, s, x } of extraList().slice(0, 2)) { const yours = (x.to || []).includes(ME.uid); add({ k: "ex:" + s.id, f, top: yours ? "It's yours" : `${crewLabel(f)} has a spare`, big: headline(s) || "A show", act: yours ? `From ${crewLabel(f)}` : "Ask for it", attr: `data-fopen="${esc(f.uid)}|${esc(s.id)}"`, rt: yours ? `${crewLabel(f)}'s ${headline(s)} ticket is yours` : `${crewLabel(f)} has a spare ${headline(s)} ticket`, rs: [shortDate(s.date), x.note ? `“${x.note}”` : s.venue].filter(Boolean).join(" · "), g: "you", warm: true }); }
   for (const c of liveChats().filter(c => chatAhead(c) ? chatUnread(c) || c.date <= dayAfter(todayISO, 7) : chatUnread(c) && !CHATP.mute[c.id]).sort((a, b) => chatUnread(b) - chatUnread(a)).slice(0, 2)) { const un = chatUnread(c), l = c.last && !BLK.mine.has(c.last.uid) ? c.last : null;
     add({ k: "chat:" + c.id, ic: "chat", top: "Show chat", big: headline(c) || "Tonight", act: un ? "New messages" : c.date === todayISO ? "Tonight" : "Open the chat", attr: `data-chatgo="${esc(c.id)}"`, rt: `${headline(c) || "Show"} chat`, rs: l ? `${chatName(c, l.uid)}: ${l.text}` : `${(c.members || []).length} going`, dot: un, g: "you" }); }
-  for (const p of plansWaiting().slice(0, 2)) { const f = FR[p.by], going = (p.answers || {})[p.by] === "going", nm = f ? firstName(f) : "@" + (p.byHandle || "crew");
+  for (const p of plansWaiting().slice(0, 2)) { const f = FR[p.by], going = (p.answers || {})[p.by] === "going", nm = f ? crewLabel(f) : "@" + (p.byHandle || "crew");
     add({ k: "plan:" + p.id, f: f || { name: p.byName || p.byHandle }, top: going ? `${nm}'s going` : `${nm} asked`, big: headline(p) || "A show", act: "You in?", attr: `data-hplan="${esc(p.id)}"`, rt: `${headline(p) || "A show"}: you in?`, rs: [going ? `${nm}'s going` : `${nm} asked`, shortDate(p.date), p.venue].filter(Boolean).join(" · "), g: "you" }); }
   const fw = festWaiting(); if (fw) add({ k: "fest", ic: "check", top: "Your festival", big: headline(fw), act: "Who did you see?", attr: `data-open="${esc(fw.id)}"`, rt: `Who did you see at ${headline(fw)}?`, rs: "Tick the bands so they count in your stats", g: "you" });
   if (today) out.sort((a, b) => (String(b.k).startsWith("chat:") ? 1 : 0) - (String(a.k).startsWith("chat:") ? 1 : 0));
@@ -7138,7 +7162,7 @@ function homeCards(){
   if (!nw.area) fill.push({ k: "area", ic: "near", top: "Near you", big: "Find shows", act: "Set your area", attr: "data-harea", rt: "Find shows near you", rs: "Add your ZIP. Only you can see it", g: "look" });
   const likes = youMightLike(); if (likes.length) fill.push({ k: "like", ic: "star", top: "You might like", big: likes[0].name, act: likes.length > 1 ? `And ${likes.length - 1} more` : "See why", attr: `data-hp="likes"`, rt: "Bands you might like", rs: likes[0].name + (likes.length > 1 ? ` and ${likes.length - 1} more` : ""), g: "look" });
   const wy = wrapYear(), wn = wy ? yearCount(wy) : 0; if (wn) fill.push({ k: "year", ic: "stats", top: `Your ${wy}`, big: "Year in review", act: "See your cards", attr: `data-wrapy="${wy}"`, rt: `Your ${wy} in review`, rs: `${wn} show${wn > 1 ? "s" : ""}. Top bands and your best night, to share`, g: "back" });
-  const dup = friendList().length ? dupList()[0] : null; if (dup) fill.push({ k: "dup", f: dup.fl[0], top: `${firstName(dup.fl[0])} was there too`, big: headline(dup.s) || "A show", act: "Went together?", attr: `data-open="${esc(dup.s.id)}"`, rt: `Did you go to ${headline(dup.s) || "this one"} with ${firstName(dup.fl[0])}?`, rs: "You both logged it. Tag them so it shows", g: "look" });
+  const dup = friendList().length ? dupList()[0] : null; if (dup) fill.push({ k: "dup", f: dup.fl[0], top: `${crewLabel(dup.fl[0])} was there too`, big: headline(dup.s) || "A show", act: "Went together?", attr: `data-open="${esc(dup.s.id)}"`, rt: `Did you go to ${headline(dup.s) || "this one"} with ${crewLabel(dup.fl[0])}?`, rs: "You both logged it. Tag them so it shows", g: "look" });
   if (canInstallHere() && !tipHidden("install") && !gs) fill.push({ k: "install", ic: "phone", top: "On your phone", big: "Open like an app", act: "Show me how", attr: `data-hp="foryou"`, rt: "", rs: "", g: "" });
   if (fill.length + out.length < 3) {
     const best = past.filter(s => Number(s.rating) >= 4 && daysTo(s.date) < -60).sort((a, b) => Number(b.rating) - Number(a.rating) || b.date.localeCompare(a.date))[0];
@@ -7204,12 +7228,12 @@ function top5Stack(){
   const row = (s, k, right, dim) => `<li class="${dim ? "dim" : ""}"><span class="t5n">${k + 1}</span><b>${esc(headline(s))}</b><span class="t5v${right ? " too" : ""}">${right || esc(s.venue || "")}</span></li>`;
   const card = (p, k) => { const pos = deckPos(k, i, n); let head, list, side = "";
     if (!p.me) { const both = p.list.filter(s => sameAny(s, S.shows)).length, key = `${p.uid}__top5-${y}`; side = `<span data-soc="${esc(key)}">${hornsBtn(key, SOC.get(key))}</span>`;
-      head = `${avatar(p.f.photo, p.f.name)}<span class="t5h"><b>${esc(firstName(p.f))}'s top ${p.list.length}</b><span class="ro">${both ? `You were at ${both < p.list.length ? both : both === 1 ? "this one" : both === 2 ? "both" : "all"}${both === p.list.length && both < 3 ? "" : " of these"}` : "Best nights first"}</span></span>`; list = p.list.map((s, x) => row(s, x, sameAny(s, S.shows) ? "You too" : "")); }
+      head = `${avatar(p.f.photo, p.f.name)}<span class="t5h"><b>${esc(crewLabel(p.f))}'s top ${p.list.length}</b><span class="ro">${both ? `You were at ${both < p.list.length ? both : both === 1 ? "this one" : both === 2 ? "both" : "all"}${both === p.list.length && both < 3 ? "" : " of these"}` : "Best nights first"}</span></span>`; list = p.list.map((s, x) => row(s, x, sameAny(s, S.shows) ? "You too" : "")); }
     else if (mine.length) { const same = ppl.find(o => !o.me && normBand(headline(o.list[0])) === normBand(headline(mine[0]))); side = `<button type="button" class="hmore" data-t5pick="${y}">Edit</button>`;
-      head = `${avatar(PROFILE.photoURL, PROFILE.name || PROFILE.handle)}<span class="t5h"><b>Your top ${mine.length}</b><span class="ro">${same ? `${esc(firstName(same.f))} has the same #1` : fl ? "Your crew can see it" : `The best of your ${y}`}</span></span>`; list = mine.map((s, x) => row(s, x)); }
+      head = `${avatar(PROFILE.photoURL, PROFILE.name || PROFILE.handle)}<span class="t5h"><b>Your top ${mine.length}</b><span class="ro">${same ? `${esc(crewLabel(same.f))} has the same #1` : fl ? "Your crew can see it" : `The best of your ${y}`}</span></span>`; list = mine.map((s, x) => row(s, x)); }
     else { const g = t5Guess(y), rated = g.some(s => Number(s.rating) > 0); head = `<span class="t5plus">${hic("plus", 20, 2.4)}</span><span class="t5h"><b>Your turn, ${esc(firstName(PROFILE))}</b><span class="ro">${n > 1 ? (rated ? "We lined these up from your ratings" : "Which nights were the best?") : fl ? "Be the first in your crew" : "Pick yours, then share the card"}</span></span>`; list = g.map((s, x) => row(s, x, "", true)); }
     return `<div class="t5card" data-key="t5-${esc(p.uid)}" style="${pos.style}"${pos.p ? " inert" : ""}><div class="t5top">${head}${side}</div><ol>${list.join("")}</ol></div>`; };
-  const face = (p, k) => `<button type="button" class="t5face${p.me && !mine.length ? " open" : ""}" data-key="t5f-${esc(p.uid)}" data-t5jump="${esc(p.uid)}" aria-pressed="${k === i}" aria-label="Show ${p.me ? "your" : esc(firstName(p.f)) + "'s"} top 5"><span>${p.me && !mine.length ? hic("plus", 20, 2.4) : p.me ? avatar(PROFILE.photoURL, PROFILE.name || PROFILE.handle) : avatar(p.f.photo, p.f.name)}</span>${p.me ? "You" : esc(firstName(p.f))}</button>`;
+  const face = (p, k) => `<button type="button" class="t5face${p.me && !mine.length ? " open" : ""}" data-key="t5f-${esc(p.uid)}" data-t5jump="${esc(p.uid)}" aria-pressed="${k === i}" aria-label="Show ${p.me ? "your" : esc(crewLabel(p.f)) + "'s"} top 5"><span>${p.me && !mine.length ? hic("plus", 20, 2.4) : p.me ? avatar(PROFILE.photoURL, PROFILE.name || PROFILE.handle) : avatar(p.f.photo, p.f.name)}</span>${p.me ? "You" : esc(crewLabel(p.f))}</button>`;
   const cta = !mine.length ? `<button type="button" class="btn red" data-t5pick="${y}">Pick my top 5</button>` : fl ? `<button type="button" class="btn ghost" data-t5deck="${y}">Compare with your crew</button>` : `<button type="button" class="btn ghost" data-wrapy="${y}">Share it as a card</button>`;
   return `<section class="t5st">${hh(`Top 5 of ${y}`, n > 1 ? `<span class="ro">${picked} ${picked > 1 ? "are" : "is"} in · swipe</span>` : "")}
     ${n > 1 ? `<div class="t5faces">${ppl.map(face).join("")}</div>` : ""}
@@ -7268,7 +7292,7 @@ function homeNew(){
   if (HNL && HNL.refs.length === refs.length && HNL.refs.every((r, i) => r === refs[i])) return HNL.out;
   const C = discContext(), like = new Set(youMightLike().map(c => normBand(c.name)));
   const why = r => { const ks = lineup(r.sh).map(normBand), who = C.crewUp.find(x => x.sh.date === r.sh.date && lineup(x.sh).some(b => ks.includes(normBand(b)))), sees = ks.map(k => C.crewSeen.get(k)).find(Boolean);
-    return ks.some(k => C.bucket.has(k)) ? [9, "On your bucket list"] : ks.some(k => C.fol.has(k)) ? [8, "You follow them"] : who ? [7, `${firstName(FR[who.uid])}'s going`] : ks.some(k => like.has(k)) ? [6, "You might like them"] : ks.some(k => C.mine.has(k)) ? [5, "You've seen them"] : sees ? [4, `@${sees} has seen them`] : venueVisits(r.sh.venue, r.sh.city, C.venues) ? [3, "You've been to this venue"] : r.listed === todayISO ? [2, "New today"] : [1, r.fresh ? "New this week" : ""]; };
+    return ks.some(k => C.bucket.has(k)) ? [9, "On your bucket list"] : ks.some(k => C.fol.has(k)) ? [8, "You follow them"] : who ? [7, `${crewLabel(FR[who.uid])}'s going`] : ks.some(k => like.has(k)) ? [6, "You might like them"] : ks.some(k => C.mine.has(k)) ? [5, "You've seen them"] : sees ? [4, `${handleLabel(sees)} has seen them`] : venueVisits(r.sh.venue, r.sh.city, C.venues) ? [3, "You've been to this venue"] : r.listed === todayISO ? [2, "New today"] : [1, r.fresh ? "New this week" : ""]; };
   const ok = r => r.sh.date >= todayISO && !C.hidden.has(r.k) && !haveShow(r.sh), fresh = HNEW.data.fresh.filter(ok), pool = fresh.length ? fresh : HNEW.data.rest.filter(ok);
   const list = pool.map(r => { const [p, w] = why(r); return { ...r, p, w }; }).sort((x, y) => y.p - x.p || y.listed.localeCompare(x.listed) || x.sh.date.localeCompare(y.sh.date));
   const out = { area: a, ready: true, n: fresh.length, list, fresh: !!fresh.length }; HNL = { refs, out }; return out;
@@ -7293,7 +7317,7 @@ function crewNext(){
   const out = []; for (const f of friendList()) for (const s of f.shows || []) { if (!(s.date >= todayISO) || s.cancelled) continue; const g = out.find(x => sameShow(x.s, s)); if (g) g.who.push(f); else out.push({ s, who: [f] }); }
   return out.sort((a, b) => a.s.date.localeCompare(b.s.date));
 }
-const crewNextRow = ({ s, who }) => { const mine = sameAny(s, S.shows), f = who[0]; return `<div class="hcn">${avatar(f.photo, f.name)}<button type="button" class="hcm" data-fopen="${esc(f.uid)}|${esc(s.id)}"><span class="ro">${who.length > 1 ? `${esc(firstName(f))} +${who.length - 1} are going to` : `${esc(firstName(f))} is going to`}</span><b>${esc(headline(s) || "A show")}</b><span class="ro">${esc([s.date === todayISO ? "Tonight" : shortDate(s.date), s.venue].filter(Boolean).join(" · "))}</span></button>${mine ? `<span class="hwhy">You too</span>` : `<button type="button" class="btn ghost" data-feedadd="${esc(f.uid)}|${esc(s.id)}">I'm in</button>`}</div>`; };
+const crewNextRow = ({ s, who }) => { const mine = sameAny(s, S.shows), f = who[0]; return `<div class="hcn">${avatar(f.photo, f.name)}<button type="button" class="hcm" data-fopen="${esc(f.uid)}|${esc(s.id)}"><span class="ro">${who.length > 1 ? `${esc(crewLabel(f))} +${who.length - 1} are going to` : `${esc(crewLabel(f))} is going to`}</span><b>${esc(headline(s) || "A show")}</b><span class="ro">${esc([s.date === todayISO ? "Tonight" : shortDate(s.date), s.venue].filter(Boolean).join(" · "))}</span></button>${mine ? `<span class="hwhy">You too</span>` : `<button type="button" class="btn ghost" data-feedadd="${esc(f.uid)}|${esc(s.id)}">I'm in</button>`}</div>`; };
 function crewSection(){
   const fl = friendList(), all = `<button type="button" class="hall" data-hp="crewfeed">See everything they're up to</button>`;
   if (fl.length) {
@@ -7313,7 +7337,7 @@ function crewSection(){
 // Faces, whoever did something most recently first.
 function crewFaces(){
   const at = f => (f.shows || []).reduce((m, s) => Math.max(m, Number(s.addedAt) || 0, Number(s.ratedAt) || 0, Number(s.photosAt) || 0), 0);
-  return friendList().map(f => [f, at(f)]).sort((a, b) => b[1] - a[1]).map(([f]) => `<button type="button" class="hface" data-hfriend="${esc(f.uid)}" aria-label="Open ${esc(f.name || f.handle)}'s log">${avatar(f.photo, f.name)}<span>${esc(firstName(f))}</span></button>`).join("");
+  return friendList().map(f => [f, at(f)]).sort((a, b) => b[1] - a[1]).map(([f]) => `<button type="button" class="hface" data-hfriend="${esc(f.uid)}" aria-label="Open ${esc(f.name || f.handle)}'s log">${avatar(f.photo, f.name)}<span>${esc(crewLabel(f))}</span></button>`).join("");
 }
 
 /* ----- Your recap: four numbers here, everything else on its own page ----- */
@@ -7385,7 +7409,7 @@ function renderWhosIn(){
     `<div class="hinv"><h3>${esc(headline(p) || "A show")}</h3><div class="ro">${esc([dayDate(p.date), p.venue, p.city].filter(Boolean).join(" · "))}</div>
       <div class="seg pseg" role="group" aria-label="Your answer">${[["going", "Going"], ["maybe", "Maybe"], ["no", "Can't"]].map(([k, l]) => `<button type="button" data-planans="${esc(p.id)}|${k}" aria-pressed="${mine === k}">${l}</button>`).join("")}</div>
       ${inLog ? `<div class="ro">It's in your log.</div>` : mine === "going" ? `<button type="button" class="btn red" data-planadd="${esc(p.id)}">Add it to my shows</button>` : ""}</div>
-    ${hh("Answers")}<div class="hbox">${p.crew.map(u => { const q = person1(u); return `<div class="hans">${avatar(q.photo, q.name || q.handle)}<b>${u === ME.uid ? "You" : esc(q.name || "@" + q.handle)}</b><span class="a-${a[u] || "none"}">${WORD[a[u]] || "No answer yet"}</span></div>`; }).join("")}</div>
+    ${hh("Answers")}<div class="hbox">${p.crew.map(u => { const q = person1(u); return `<div class="hans">${avatar(q.photo, q.name || q.handle)}<b>${esc(FR[u] ? crewLabel(FR[u]) : u === ME.uid ? "You" : q.name || "@" + q.handle)}</b><span class="a-${a[u] || "none"}">${WORD[a[u]] || "No answer yet"}</span></div>`; }).join("")}</div>
     <div class="hbox">${p.crew.length > 1 ? row(`data-chatplan="${esc(p.id)}"`, "chat", "Show chat", "Sort out rides and doors") : ""}${url ? `<a class="hr" href="${esc(url)}" target="_blank" rel="noopener"><span class="hri">${hic("ticket", 22)}</span><span class="hrt"><b>Get tickets</b><span class="ro">Opens the ticket page</span></span>${hic("fwd", 18, 2)}</a>` : ""}${p.by === ME.uid ? row(`data-planmore="${esc(p.id)}"`, "crew", "Ask more people", "Add anyone in your crew") : ""}</div>
     ${p.by === ME.uid ? `<button type="button" class="linkbtn hlk" data-plandel="${esc(p.id)}">Cancel</button>` : ""}
     ${rest.length ? hh("Also asking") + `<div class="hbox">${rest.map(x => row(`data-hplan="${esc(x.id)}"`, "crew", headline(x) || "A show", [shortDate(x.date), x.venue, (x.answers || {})[ME.uid] ? "You: " + WORD[x.answers[ME.uid]] : "Waiting for your answer"].filter(Boolean).join(" · "))).join("")}</div>` : ""}`));
@@ -7396,7 +7420,7 @@ function renderLikes(){
   loadLovedTours(); const list = youMightLike();
   drawHomePage(homePage("You might like", "Picked from what you and your crew rate highly.", list.length ? `<div class="ylike">${list.map(c => { const w = c.why.sort((a, b) => b.r - a.r)[0], more = c.why.length - 1;
     return `<div class="ylc" data-key="yl-${esc(c.name)}"><button type="button" class="ylname" data-bandp="${esc(c.name)}"><b>${esc(c.name)}</b>
-      <span class="ro">${w.tour ? `Toured with ${esc(w.both)}${w.n > 1 ? ` (${w.n} tours)` : ""}${more ? ` +${more}` : ""}, a band you rate 4+` : `@${esc(w.f.handle)}${more ? ` +${more}` : ""} ${skullRow(w.r)} · you both love ${esc(w.both)}`}</span></button>
+      <span class="ro">${w.tour ? `Toured with ${esc(w.both)}${w.n > 1 ? ` (${w.n} tours)` : ""}${more ? ` +${more}` : ""}, a band you rate 4+` : `${esc(crewLabel(w.f))}${more ? ` +${more}` : ""} ${skullRow(w.r)} · you both love ${esc(w.both)}`}</span></button>
       <span class="ylbtns">${trackBtns(c.name, "full")}<button type="button" class="ylx" data-likeno="${esc(c.name)}" aria-label="Don't suggest ${esc(c.name)} again">✕</button></span></div>`; }).join("")}</div>`
     : `<div class="hbox hwait"><div class="ro">Nothing to suggest yet. Rate a few bands 4 skulls or more and add your crew, and picks show up here.</div><button type="button" class="btn ghost" data-hbands>Browse bands</button></div>`));
 }
@@ -7426,7 +7450,7 @@ function renderRecap(){
   const vn = past.reduce((n, s) => n + (s.poster ? 1 : 0) + items(s, "photos").length + items(s, "merch").length, 0);
   const vault = card("vault", "Vault", "Open vault", (media.length ? `<div class="hthumbs">${media.slice(0, 4).map(u => `<img src="${esc(src(u))}" alt="" loading="lazy" onerror="this.remove()">`).join("")}</div>` : "") + `<div class="ro">${vn ? `${vn} poster${vn === 1 ? "" : "s"}, photos and merch saved` : "No photos yet. Add posters, photos and merch to any show."}</div>`);
   const fl = friendList(), tog = up.map(s => ({ s, fr: togetherWith(s) })).filter(x => x.fr.length), lately = fl.flatMap(f => (f.shows || []).filter(s => countsAsShow(s) && s.date <= todayISO && daysTo(s.date) >= -30).map(s => ({ s, f }))).sort((a, b) => b.s.date.localeCompare(a.s.date)).slice(0, 3);
-  const crewCard = card("crew", "Crew", "Open crew", fl.length ? `<div class="hrow">${big(fl.length, "in your crew")}${big(tog.length, "shows together coming up")}</div>` + tog.slice(0, 2).map((x, i) => line(i ? "Then" : "Next together", `${esc(headline(x.s))}, ${esc(shortDate(x.s.date))} with ${esc(x.fr.map(firstName).join(", "))}`)).join("") + lately.map((x, i) => line(i ? "Also" : "Lately", `${esc(firstName(x.f))} saw ${esc(headline(x.s))}`)).join("") : `<div class="ro">Add friends by username to see their shows.</div><button type="button" class="btn ghost" data-crewadd>Find friends</button>`);
+  const crewCard = card("crew", "Crew", "Open crew", fl.length ? `<div class="hrow">${big(fl.length, "in your crew")}${big(tog.length, "shows together coming up")}</div>` + tog.slice(0, 2).map((x, i) => line(i ? "Then" : "Next together", `${esc(headline(x.s))}, ${esc(shortDate(x.s.date))} with ${esc(x.fr.map(firstName).join(", "))}`)).join("") + lately.map((x, i) => line(i ? "Also" : "Lately", `${esc(crewLabel(x.f))} saw ${esc(headline(x.s))}`)).join("") : `<div class="ro">Add friends by username to see their shows.</div><button type="button" class="btn ghost" data-crewadd>Find friends</button>`);
   drawHomePage(homePage("Your recap", "Everything in your log, at a glance.", `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>`));
   fillHomeDiscover();
 }
@@ -7562,10 +7586,12 @@ function svRow({ k, ic, t, s, body, attr, def, dot, cls = "", id = "" }){
 }
 const firstWord = n => String(n || "").trim().split(/\s+/)[0];
 // Nights you share with someone, for listing your regulars first.
-const nightsWith = p => { const f = p.uid && FR[p.uid]; const own = new Set(S.shows.map(s => s.date)); return Math.max(f ? (f.shows || []).filter(x => own.has(x.date) && S.shows.some(s => s.date === x.date && sameShow(s, x))).length : 0, S.shows.filter(s => crew(s).some(n => n.trim().toLowerCase() === String(p.n || "").trim().toLowerCase())).length); };
+const nightsWith = p => { const f = p.uid && FR[p.uid]; const own = new Set(S.shows.map(s => s.date)); return Math.max(f ? (f.shows || []).filter(x => own.has(x.date) && S.shows.some(s => s.date === x.date && sameShow(s, x))).length : 0, S.shows.filter(s => (p.uid && tagsOf(s).some(t => t.uid === p.uid)) || crew(s).some(n => n.trim().toLowerCase() === String(p.n || "").trim().toLowerCase())).length); };
 const regularsFirst = list => list.map(p => [p, nightsWith(p)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
-// Up to four names in full; more than that is three first names and a count.
-const shortNames = list => list.length <= 4 ? list.map(p => esc(p.n) + (p.wait ? " (waiting)" : "")).join(", ") : `${regularsFirst(list).slice(0, 3).map(p => esc(firstWord(p.n))).join(", ")} +${list.length - 3}`;
+// Up to four names; more than that is three and a count. Crew are already first names; typed names are cut to the first word unless that would look like someone else.
+const shortNames = list => list.length <= 4 ? list.map(p => esc(p.n) + (p.wait ? " (waiting)" : "")).join(", ") : `${regularsFirst(list).slice(0, 3).map(p => esc(p.uid || list.some(q => q !== p && firstWord(q.n) === firstWord(p.n)) ? p.n : firstWord(p.n))).join(", ")} +${list.length - 3}`;
+// Everyone, one by one. People on Pit Log open their profile; names typed in without an account are plain.
+const svPeople = people => `<div class="tagrow svwho">${people.map(p => { const t = esc(p.n) + (p.wait ? " · waiting" : ""), c = p.wait ? " tagwait" : ""; return p.uid ? `<button type="button" class="chip svpn${c}" data-crewp="${esc(p.uid)}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${t} <span aria-hidden="true">›</span></button>` : `<span class="chip${c}">${t}</span>`; }).join("")}</div>`;
 const oneSkull = v => `<span class="svone" role="img" aria-label="${fmtRating(v)} of 5">${SKULL(true)}<b>${fmtRating(v)}</b></span>`;
 const svSkulls = v => `<span class="skulls" aria-hidden="true">${[1,2,3,4,5].map(i => SKULLV(v, i)).join("")}</span>`;
 const svMoney = n => money2(Number(n)).replace(/\.00$/, "");
@@ -7584,7 +7610,7 @@ function crewRatings(d, owner){
 function crewRatingRow(d, owner){
   const all = crewRatings(d, owner), avg = l => l.reduce((a, x) => a + x.n, 0) / l.length, one = v => (Math.round(v * 10) / 10).toString(), sk = v => svSkulls(Math.round(v * 2) / 2);
   const name = r => r.me ? "You" : personLabel(r.uid, FR[r.uid] ? "@" + FR[r.uid].handle : "Crew"), cr = all.filter(x => x.crew).map(r => ({ ...r, name: name(r), n0: r.me ? 1e6 : nightsWith({ uid: r.uid, n: name(r) }) })).sort((a, b) => b.n0 - a.n0);
-  const dup = w => cr.filter(x => firstWord(x.name) === w).length > 1, short = r => esc(dup(firstWord(r.name)) ? r.name : firstWord(r.name)), every = all.length - cr.length >= 2;
+  const short = r => esc(r.name), every = all.length - cr.length >= 2;
   const line = (label, v, cls = "") => `<div class="svrate ${cls}"><span class="n q">${label}</span>${sk(v)}<b class="v">${one(v)}</b></div>`;
   if (!cr.length) return every ? line(`Everyone on Pit Log (${all.length})`, avg(all)) : "";
   const top = cr.length === 1 ? line(`${short(cr[0])} gave it`, cr[0].n) : line("Crew average", avg(cr), "two");
@@ -7654,7 +7680,7 @@ function renderShowView(fresh){
   const tiles = kind => { const base = SHEET_LIST.length, its = items(d, kind); for (const it of its) SHEET_LIST.push({ it, show: d, kind }); return its.map((it, i) => tile(it, { i: base + i, tag: (it.bands || []).join(", "), kind: kind === "merch" ? "Merch" : "" })).join(""); };
   const media = nMedia ? `<section class="svsec" id="vj-media"><h3>${items(d, "merch").length || own ? "Photos and merch" : "Photos"}</h3>${strip(tiles("photos") + tiles("merch"), own && assets ? `<button type="button" class="svmore" data-svadd aria-label="Add photos or merch">+ Add</button>` : "")}</section>` : "";
   const cm = ro ? [] : crewMediaFor(d), cbase = SHEET_LIST.length; SHEET_LIST.push(...cm);
-  const crewPics = cm.length ? `<section class="svsec"><h3>Crew photos of you</h3>${strip(cm.map((e, i) => tile(e.it, { i: cbase + i, tag: FR[e.owner] ? "@" + FR[e.owner].handle : "" })).join(""))}</section>` : "";
+  const crewPics = cm.length ? `<section class="svsec"><h3>Crew photos of you</h3>${strip(cm.map((e, i) => tile(e.it, { i: cbase + i, tag: FR[e.owner] ? crewLabel(FR[e.owner]) : "" })).join(""))}</section>` : "";
 
   // ----- The bill, with the setlist as its last row
   const wset = new Set((d.watched || []).map(normBand)), my = d2 => new Date(parse(d2).dt).toLocaleDateString(undefined, { month: "short", year: "numeric" });
@@ -7670,7 +7696,7 @@ function renderShowView(fresh){
 
   // ----- Your plan / The details: who, then tickets (and travel)
   const rows = [], wx = pre && d.date && !gone ? wxLine(d) : "", spot = d.spot ? ` · ${esc(d.spot)}` : "", withT = pre ? "Going with" : "Went with";
-  if (people.length) rows.push(svRow({ k: id + ":who", ic: "crew", t: withT, s: shortNames(people) + spot, body: own || people.length > 4 ? `<div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div>${own ? `<button type="button" class="btn sm" data-editmode="crew">Change who ${pre ? "you're going with" : "you went with"}</button>` : ""}` : "" }));
+  if (people.length) rows.push(svRow({ k: id + ":who", ic: "crew", t: withT, s: shortNames(people) + spot, body: own || people.length > 4 || people.some(p => p.uid) ? `${svPeople(people)}${own ? `<button type="button" class="btn sm" data-editmode="crew">Change who ${pre ? "you're going with" : "you went with"}</button>` : ""}` : "" }));
   else if (own) rows.push(svRow({ ic: "crew", t: withT, s: `Add who you${pre ? "'re going" : " went"} with`, attr: `data-editmode="crew"` }));
   if (own && !up) rows.push(svChatRow(d, people));
   const per = perTicket(d), qty = Number(d.ticketQty) || 0, tot = Number(d.ticketTotal) || 0, miles = Number(d.miles) ? `${Math.round(dist(Number(d.miles)))} ${distLbl()} round trip` : "", merch = Number(d.merchSpend) || 0;
@@ -7688,8 +7714,8 @@ function renderShowView(fresh){
   const jl = fw && lu.length > 12 ? [["bill", up ? "Lineup" : "Bands"], details && ["crew", up ? "Plan" : "Details"], media && ["media", "Photos"], ["cmts", "Comments"]].filter(Boolean) : [];
   const jump = jl.length ? `<nav class="vjump" aria-label="Jump to">${jl.map(([k, l]) => `<button type="button" data-vjump="${k}">${l}</button>`).join("")}</nav>` : "";
   const menu = `<span class="shmenu"><button class="btn shdots" data-shmenu aria-haspopup="true" aria-expanded="${SHOW_MENU}" aria-label="Show options">⋯</button>${SHOW_MENU ? `<div class="shpop" role="menu"><button role="menuitem" data-share>Share this show</button>${gone ? "" : `<button role="menuitem" data-offmark>Show cancelled?</button>`}</div>` : ""}</span>`;
-  const top = `<div class="ptop"><button class="backlink" data-close>‹ Back</button><span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend]?.name || "Friend") + "'s show")}</span>` : `<button class="btn" data-editmode>Edit</button>`}${S.openFriend && ME && S.openFriend !== ME.uid ? friendShowMenu(d) : own && pre ? menu : own ? `<button class="btn" data-share aria-label="Share this show">Share</button>` : ""}</span></div>`;
-  const fam = own && familyPending(d) ? `<div class="fampend">Added from @${esc(FR[d.addedBy]?.handle || "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(id)}">Not mine, remove it</button></span></div>` : "";
+  const top = `<div class="ptop"><button class="backlink" data-close>‹ Back</button><span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend] ? crewLabel(FR[S.openFriend]) : "Friend") + "'s show")}</span>` : `<button class="btn" data-editmode>Edit</button>`}${S.openFriend && ME && S.openFriend !== ME.uid ? friendShowMenu(d) : own && pre ? menu : own ? `<button class="btn" data-share aria-label="Share this show">Share</button>` : ""}</span></div>`;
+  const fam = own && familyPending(d) ? `<div class="fampend">Added from ${esc(FR[d.addedBy] ? crewLabel(FR[d.addedBy]) : "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(id)}">Not mine, remove it</button></span></div>` : "";
   const key = owner + "__" + id;
   const body = pre ? details + jump + festBox(d, ro, up) + bill + notes + media + crewPics : jump + media + crewPics + festBox(d, ro, up) + bill + details + notes;
 
@@ -7705,7 +7731,7 @@ function renderShowView(fresh){
   loadComments(); resolveSpotify(lu);
   if (!up && !gone) fillCrewRatings(d, owner);
   if ($("#poOffer")) posterCandidates(d).then(list => { const box = $("#poOffer"); if (!box || !list.length || draft !== d) return;
-    box.innerHTML = `<button class="pobanner" data-poopen><img src="${esc(src(list[0].url))}" alt=""><span><b>Tour poster available</b><br><span class="ro">From @${esc(list[0].who.handle || "someone")}${list.length > 1 ? ` +${list.length - 1} more` : ""}. Tap to preview.</span></span></button>`; });
+    box.innerHTML = `<button class="pobanner" data-poopen><img src="${esc(src(list[0].url))}" alt=""><span><b>Tour poster available</b><br><span class="ro">From ${esc(list[0].who.handle ? handleLabel(list[0].who.handle) : "someone")}${list.length > 1 ? ` +${list.length - 1} more` : ""}. Tap to preview.</span></span></button>`; });
 }
 // Horns and the comment box share one line until someone has said something.
 function svQuiet(c){ const el = $("#vj-cmts"); if (el) el.classList.toggle("quiet", !c || (!c.likes.length && !c.comments.length)); }
@@ -7718,12 +7744,24 @@ function editAt(at){
 function svModal(title, body){ const root = $("#modalRoot"), close = () => { root.innerHTML = ""; root.onclick = null; };
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="mbox svm"><h3>${title}</h3>${body}<div class="mbtns"><button type="button" class="btn ghost" data-svx>Close</button></div></div></div>`;
   root.onclick = e => { if (e.target.closest("[data-svx]") || e.target.classList.contains("modal")) close(); }; return close; }
+// Told once, before anything changes for them: your crew sees your first name, your pick covers everyone else.
+let NAMENOTE_T = 0;
+function nameNoteSoon(ms = 1500){ clearTimeout(NAMENOTE_T); NAMENOTE_T = setTimeout(nameNote, ms); }
+function nameNote(){
+  if (!ME || !PROFILE || !S.loaded) return; const none = !firstWordOf(PROFILE.name); if (!none && (PROFILE.tagShow !== "handle" || PROFILE.nameNote)) return; if (none && tipHidden("name")) return;
+  if (S.open || LB || $("#modalRoot").innerHTML.trim() || ["search", "chat", "first"].includes(S.tab) || !WN_DONE) return nameNoteSoon(4000); // never on top of something else
+  const root = $("#modalRoot"), title = none ? "Add your name" : "Your crew will see your first name", h = "@" + esc(PROFILE.handle || "");
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="mbox svm"><h3>${title}</h3><p>${none ? `Your crew sees you as ${h}. Add a first name and they'll see that instead.` : `On tags, chats and ratings, your crew will now see <b>${esc(firstWordOf(PROFILE.name))}</b>. Outside your crew you're still <b>${h}</b>, on your public profile and shared images too.`}</p><p class="ro">Don't want your real name used? Put a nickname in the name field.</p><div class="mbtns"><button type="button" class="btn ghost" data-nnedit>${none ? "Add my name" : "Change my name"}</button><button type="button" class="btn red" data-nnok>${none ? "Not now" : "Got it"}</button></div></div></div>`;
+  root.onclick = async e => { const b = e.target.closest("button"); if (!b) return; root.innerHTML = ""; root.onclick = null;
+    if (none) tipHide("name"); if (b.hasAttribute("data-nnedit")) return editProfile(); // saving there counts as told
+    if (!none) { PROFILE.nameNote = Date.now(); try { await updateDoc(doc(fdb, "users", ME.uid), { nameNote: PROFILE.nameNote }); } catch (err) { handleWriteErr(err); } } };
+}
 function svAdd(){
   if (!assets || !draft) return; const up = (k, l, acc) => `<label class="btn">${l}<input class="vh" type="file" multiple data-upkind="${k}" accept="${acc}" aria-label="${l}"></label>`;
   const close = svModal("What are you adding?", up("photos", "Photos or videos", ACCEPT_MEDIA) + up("merch", "Merch", "image/*")); $("#modalRoot").addEventListener("change", () => setTimeout(close, 0), { once: true });
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest && e.target.closest("[data-svcal],[data-svadd],[data-cmore],[data-svics],[data-svday]");
+  const t = e.target.closest && e.target.closest("[data-crewp],[data-svcal],[data-svadd],[data-cmore],[data-svics],[data-svday]");
   document.querySelectorAll(".cmpop:not([hidden])").forEach(p => { if (!t || p.previousElementSibling !== t) { p.hidden = true; p.previousElementSibling.setAttribute("aria-expanded", "false"); } });
   if (!t) return; const ds = t.dataset;
   if ("cmore" in ds) { const p = t.nextElementSibling; p.hidden = !p.hidden; t.setAttribute("aria-expanded", String(!p.hidden)); return; }
@@ -7731,6 +7769,7 @@ document.addEventListener("click", e => {
   if (ds.svday) { closeSheet(); openNext(ds.svday); }
   else if ("svcal" in ds) svModal("Add to your calendar", `<a class="btn" href="${esc(googleCalUrl(draft))}" target="_blank" rel="noopener" data-svx>Google Calendar</a><button type="button" class="btn" data-svics data-svx>Apple or other (.ics file)</button>`);
   else if ("svics" in ds) deliverIcs([draft], `${slug(draft)}-${draft.date}.ics`);
+  else if (ds.crewp) { const u = ds.crewp; if (S.open) closeSheet(); openProfile(u); }
   else if ("svadd" in ds) svAdd();
 });
 
@@ -7766,7 +7805,7 @@ function renderShowDay(){
     <div class="sdnow"><b>${esc(when)}</b>${wx}</div>
     ${svActs([tixTile, link("near", "Directions", maps, tixTile ? "" : "red"), svChat(x)])}
     <section class="svsec"><h3>Your plan</h3><div class="hbox">
-      ${people.length ? svRow({ k: id + ":who", ic: "crew", t: "Going with", s: shortNames(people), body: people.length > 4 ? `<div class="tagrow">${people.map(p => `<span class="chip${p.wait ? " tagwait" : ""}">${esc(p.n)}${p.wait ? " · waiting" : ""}</span>`).join("")}</div>` : "" }) : ""}
+      ${people.length ? svRow({ k: id + ":who", ic: "crew", t: "Going with", s: shortNames(people), body: people.length > 4 || people.some(p => p.uid) ? `${svPeople(people)}` : "" }) : ""}
       ${svRow({ k: id + ":tix", id: "vj-tix", ic: "ticket", t: "Your tickets", s: [qty ? `${qty} ticket${qty > 1 ? "s" : ""}` : "", esc(from), copies ? "copy saved" : ""].filter(Boolean).join(" · ") || "Add where you bought them", body: `${ticketStrip(x, { edit: true, page: true })}<div class="ro">Only you can see this.</div>` })}</div></section>
     <section class="svsec"><h3>The lineup</h3><div class="hbox sdlu">${order.map((b, i) => svRate(`${id}:b:${normBand(b)}`, esc(b), Number(br[b]) || 0, `${skulls("sdband", Number(br[b]) || 0, b)}<button type="button" class="linkbtn" data-bandp="${esc(b)}">Band page</button>`, order.length > 1 ? (i === order.length - 1 ? "Headliner" : i === 0 ? "Opener" : "") : "")).join("")}
       ${live ? svRow({ k: id + ":live", ic: "note", t: "Setlist as it happens", s: songs ? `${songs} song${songs === 1 ? "" : "s"} so far` : "Tap songs as they're played", body: live }) : ""}</div></section>
@@ -7781,4 +7820,4 @@ function renderShowDay(){
 }
 
 // Used by the lazy chunks (tools/split.js)
-export { $, ADM, ANNOUNCE, BANDIMG, BANDINFO, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, avatarSource, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, cropAvatar, dist, distLbl, drawAnnounce, esc, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, parse, personLabel, pid, renderAdmin, renderTab, rid, rowPic, saveTours, setAnnounce, shortDate, slug, src, sref, storage, strip, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx, uploadBytes };
+export { $, ADM, ANNOUNCE, BANDIMG, BANDINFO, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, avatarSource, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, cropAvatar, dist, distLbl, drawAnnounce, esc, firstWordOf, fmtDate, fmtRating, friendList, headline, isUpcoming, items, lineup, loadImg, money, nameMatches, normBand, orderSpend, outsideLabel, outsideName, parse, person, pid, renderAdmin, renderTab, rid, rowPic, saveTours, setAnnounce, shortDate, slug, src, sref, storage, strip, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx, uploadBytes };
