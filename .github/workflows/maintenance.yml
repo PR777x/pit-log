@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "name-dupes", "live-check", "venue-search-check", "fetch-fonts", "landing-data", "warm-band-photos", "band-logos-check", "band-logos"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "error-check", "name-dupes", "live-check", "venue-search-check", "fetch-fonts", "landing-data", "warm-band-photos", "band-logos-check", "band-logos"]
         default: "sync-crew-copies"
 
 permissions:
@@ -56,6 +56,23 @@ jobs:
           '
       # Copies each person's current name, username and photo onto every crew link they're part of
       # (the copies the app falls back to). Changes only those copy fields; prints counts only.
+      # App errors: when, build, screen, and whether the person's crew links changed around then. No names or ids.
+      - name: Error check
+        if: ${{ inputs.task == 'error-check' }}
+        working-directory: functions
+        run: |
+          node -e '
+            const { initializeApp } = require("firebase-admin/app"); const { getFirestore } = require("firebase-admin/firestore"); const { getAuth } = require("firebase-admin/auth");
+            initializeApp(); const db = getFirestore("pit-log"), ms = t => t && t.toMillis ? t.toMillis() : Number(t) || 0;
+            (async () => {
+              const links = (await db.collection("friendRequests").get()).docs.map(d => ({ ...d.data(), made: d.createTime.toMillis(), upd: d.updateTime.toMillis() }));
+              for (const e of (await db.collection("errors").orderBy("at", "desc").limit(20).get()).docs) { const x = e.data(), at = ms(x.at), sec = v => v ? Math.round((v - at) / 1000) + "s" : "-", near = v => v && Math.abs(v - at) < 9e5;
+                console.log("RESULT", new Date(at).toISOString(), "| build", x.build, "| screen", x.screen || "?", "|", String(x.msg).slice(0, 80), "|", String(x.where || "").slice(0, 40));
+                const mine = x.uid ? links.filter(l => l.from === x.uid || l.to === x.uid) : [];
+                for (const l of mine.filter(l => near(l.made) || near(ms(l.acceptedAt)) || near(l.upd))) console.log("RESULT   link", l.status, "| reporter was", l.to === x.uid ? "asked" : "the asker", "| made", sec(l.made), "accepted", sec(ms(l.acceptedAt)), "updated", sec(l.upd));
+                if (x.uid) { const u = await getAuth().getUser(x.uid).catch(() => null); console.log("RESULT   reporter links", mine.length, "| account", u ? "exists, made " + sec(Date.parse(u.metadata.creationTime)) : "gone"); } }
+            })().catch(e => { console.log("ERROR", e.message); process.exit(1); });
+          '
       - name: Sync crew link copies
         if: ${{ inputs.task == 'sync-crew-copies' }}
         working-directory: functions
@@ -68,7 +85,7 @@ jobs:
               const reqs = await db.collection("friendRequests").get(); let fixed = 0, fields = 0;
               for (const r of reqs.docs) { const x = r.data(), patch = {};
                 for (const side of ["from", "to"]) { const u = users.get(x[side]); if (!u || !u.handle) continue;
-                  for (const [k, v] of [["Name", u.name || ""], ["Handle", u.handle], ["Photo", u.photoURL || ""]]) if ((x[side + k] || "") !== v) patch[side + k] = v; }
+                  for (const [k, v] of [["Name", x.status === "accepted" ? u.name || "" : require("./privacy").outside(u)], ["Handle", u.handle], ["Photo", u.photoURL || ""]]) if ((x[side + k] || "") !== v) patch[side + k] = v; }
                 if (Object.keys(patch).length) { await r.ref.update(patch); fixed++; fields += Object.keys(patch).length; } }
               console.log("crew links checked:", reqs.docs.length, "| updated:", fixed, "| fields refreshed:", fields);
             })().catch(e => { console.log("ERROR", e.message); process.exit(1); });
