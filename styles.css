@@ -1716,8 +1716,9 @@ button.hcm{cursor:pointer}
 .htonight h2{margin:0;font-family:var(--f-display);font-weight:400;font-size:46px;line-height:1;color:var(--bone);overflow-wrap:anywhere}
 .htonight .ro{color:#e0cfc6}.htonight .hbtns{margin-top:12px}.htonight .btn.red{flex:1.4}.htonight .btn.ghost{background:rgba(14,11,12,.35);border-color:rgba(236,228,212,.25)}
 /* Top 5 stack */
-.t5faces{display:flex;gap:12px;overflow-x:auto;scrollbar-width:none;margin:2px -16px 12px;padding:2px 14px;position:relative}.t5faces::-webkit-scrollbar{display:none}
-.t5face{flex:0 0 58px;display:grid;justify-items:center;gap:4px;background:none;border:0;padding:0;color:var(--ash);font:inherit;font-weight:600;font-size:14px;cursor:pointer;max-width:62px}
+.t5faces{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin:2px -16px 12px;padding:2px 14px;position:relative}.t5faces::-webkit-scrollbar{display:none}
+.t5nm{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:inherit}
+.t5face{flex:0 0 74px;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:4px;background:none;border:0;padding:0;color:var(--ash);font:inherit;font-weight:600;font-size:14px;cursor:pointer}
 .t5face>span{width:52px;height:52px;border-radius:50%;border:2px solid var(--blood);display:grid;place-items:center;color:var(--blood-tx)}
 .t5face.open>span{border-style:dashed}
 .t5face .av{width:42px;height:42px;font-size:22px}

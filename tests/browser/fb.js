@@ -16,7 +16,7 @@ export const doc = (a, ...p) => { // doc(db, ...path), doc(collectionRef, id), o
 export const collection = (_, ...p) => ({ coll: al(p.join("/")) });
 export const where = (f, op, v) => ({ f: { qHandle: "handle", qName: "nameLower" }[f] || f, op, v }), orderBy = () => null, limit = () => null;
 export const query = (c, ...w) => ({ coll: c.coll, w: w.filter(Boolean) });
-const snap = (path) => ({ metadata: { fromCache: false, hasPendingWrites: false }, id: path.split("/").pop(), exists: () => S[path] !== undefined, data: () => clone(S[path]), ref: { path } });
+const snap = (path) => ({ metadata: { fromCache: false, hasPendingWrites: !!(S[path] && S[path].__saving) }, id: path.split("/").pop(), exists: () => S[path] !== undefined, data: () => clone(S[path]), ref: { path } });
 const getv = (o, f) => f.split(".").reduce((a, k) => a && a[k], o);
 const qdocs = q => Object.keys(S).filter(k => k.startsWith(q.coll + "/") && k.split("/").length === q.coll.split("/").length + 1)
   .filter(k => (q.w || []).every(w => { const v = getv(S[k], w.f); return w.op === "==" ? v === w.v : w.op === "array-contains" ? (v || []).includes(w.v) : w.op === "in" ? w.v.includes(v) : w.op === ">=" ? v >= w.v : w.op === "<=" ? v <= w.v : true; })).map(snap);

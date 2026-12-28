@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=178";
-const APP_V = "178"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=179";
+const APP_V = "179"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -2202,6 +2202,8 @@ function syncFriends(){
   for (const r of REQ.in.concat(REQ.out)) {
     if (r.status !== "accepted") continue;
     const other = r.from === ME.uid ? { uid: r.to, name: r.toName, handle: r.toHandle, photo: r.toPhoto } : { uid: r.from, name: r.fromName, handle: r.fromHandle, photo: r.fromPhoto };
+    // You just tapped Accept and it's still saving: the database would refuse their profile and log. This runs again once it's saved.
+    if (r.saving && !FR[other.uid]) continue;
     keep.add(other.uid); watchFriend(other.uid, other);
     FR[other.uid].family = r.family === "active"; FR[other.uid].famState = r.family || "off"; FR[other.uid].famBy = r.familyBy || "";
     const ff = FR[other.uid]; if (ff.full && ff.src !== showsFor(ff)) ff.full = false; // Crew Family turned on or off: read the other set of copies
@@ -5688,7 +5690,7 @@ function startApp(){
     if (!S.open) renderTab(); else if (redraw || busy) renderSheet();
   }, err => { clearTimeout(timer); S.loaded = true; S.error = err.code === "permission-denied" ? "Your log is blocked — the Firestore rules aren't published yet." : "The log couldn't load. Reload to try again."; render(); }));
   const reqs = (field, key) => onSnapshot(query(collection(fdb, "friendRequests"), where(field, "==", ME.uid)), snap => {
-    REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data() })); syncFriends(); updateCrewBadge();
+    REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data(), saving: !!(d.metadata && d.metadata.hasPendingWrites) })); syncFriends(); updateCrewBadge();
   }, err => console.error("requests", err));
   UNSUBS.push(reqs("to", "in"), reqs("from", "out"));
   watchActivity(); watchBlocks(); watchPlans(); watchChats(); watchNameAsk(); watchMyTop5(); HOME_READY.p = loadHome();
@@ -7260,7 +7262,7 @@ function top5Stack(){
       head = `${avatar(PROFILE.photoURL, PROFILE.name || PROFILE.handle)}<span class="t5h"><b>Your top ${mine.length}</b><span class="ro">${same ? `${esc(crewLabel(same.f))} has the same #1` : fl ? "Your crew can see it" : `The best of your ${y}`}</span></span>`; list = mine.map((s, x) => row(s, x)); }
     else { const g = t5Guess(y), rated = g.some(s => Number(s.rating) > 0); head = `<span class="t5plus">${hic("plus", 20, 2.4)}</span><span class="t5h"><b>Your turn, ${esc(firstName(PROFILE))}</b><span class="ro">${n > 1 ? (rated ? "We lined these up from your ratings" : "Which nights were the best?") : fl ? "Be the first in your crew" : "Pick yours, then share the card"}</span></span>`; list = g.map((s, x) => row(s, x, "", true)); }
     return `<div class="t5card" data-key="t5-${esc(p.uid)}" style="${pos.style}"${pos.p ? " inert" : ""}><div class="t5top">${head}${side}</div><ol>${list.join("")}</ol></div>`; };
-  const face = (p, k) => `<button type="button" class="t5face${p.me && !mine.length ? " open" : ""}" data-key="t5f-${esc(p.uid)}" data-t5jump="${esc(p.uid)}" aria-pressed="${k === i}" aria-label="Show ${p.me ? "your" : esc(crewLabel(p.f)) + "'s"} top 5"><span>${p.me && !mine.length ? hic("plus", 20, 2.4) : p.me ? avatar(PROFILE.photoURL, PROFILE.name || PROFILE.handle) : avatar(p.f.photo, p.f.name)}</span>${p.me ? "You" : esc(crewLabel(p.f))}</button>`;
+  const face = (p, k) => `<button type="button" class="t5face${p.me && !mine.length ? " open" : ""}" data-key="t5f-${esc(p.uid)}" data-t5jump="${esc(p.uid)}" aria-pressed="${k === i}" aria-label="Show ${p.me ? "your" : esc(crewLabel(p.f)) + "'s"} top 5"><span>${p.me && !mine.length ? hic("plus", 20, 2.4) : p.me ? avatar(PROFILE.photoURL, PROFILE.name || PROFILE.handle) : avatar(p.f.photo, p.f.name)}</span><b class="t5nm">${p.me ? "You" : esc(crewLabel(p.f))}</b></button>`;
   const cta = !mine.length ? `<button type="button" class="btn red" data-t5pick="${y}">Pick my top 5</button>` : fl ? `<button type="button" class="btn ghost" data-t5deck="${y}">Compare with your crew</button>` : `<button type="button" class="btn ghost" data-wrapy="${y}">Share it as a card</button>`;
   return `<section class="t5st">${hh(`Top 5 of ${y}`, n > 1 ? `<span class="ro">${picked} ${picked > 1 ? "are" : "is"} in · swipe</span>` : "")}
     ${n > 1 ? `<div class="t5faces">${ppl.map(face).join("")}</div>` : ""}

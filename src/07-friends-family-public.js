@@ -237,6 +237,8 @@ function syncFriends(){
   for (const r of REQ.in.concat(REQ.out)) {
     if (r.status !== "accepted") continue;
     const other = r.from === ME.uid ? { uid: r.to, name: r.toName, handle: r.toHandle, photo: r.toPhoto } : { uid: r.from, name: r.fromName, handle: r.fromHandle, photo: r.fromPhoto };
+    // You just tapped Accept and it's still saving: the database would refuse their profile and log. This runs again once it's saved.
+    if (r.saving && !FR[other.uid]) continue;
     keep.add(other.uid); watchFriend(other.uid, other);
     FR[other.uid].family = r.family === "active"; FR[other.uid].famState = r.family || "off"; FR[other.uid].famBy = r.familyBy || "";
     const ff = FR[other.uid]; if (ff.full && ff.src !== showsFor(ff)) ff.full = false; // Crew Family turned on or off: read the other set of copies
