@@ -7,7 +7,7 @@ on:
       task:
         description: "Which fix to run"
         type: choice
-        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "error-check", "name-dupes", "live-check", "venue-search-check", "fetch-fonts", "landing-data", "warm-band-photos", "band-logos-check", "band-logos"]
+        options: ["sync-crew-copies", "enable-backups", "make-thumbnails", "check-thumbnails", "build-show-index", "poster-offers", "tags-one-to-one", "admin-check", "admin-access-check", "band-tours-check", "catalog-band-check", "setlistfm-check", "spell-check", "usage-check", "social-check", "field-census", "crew-copies", "error-check", "name-dupes", "live-check", "venue-search-check", "fetch-fonts", "landing-data", "warm-band-photos", "band-logos-check", "band-logos", "family-left", "family-left-undo"]
         default: "sync-crew-copies"
 
 permissions:
@@ -371,6 +371,22 @@ jobs:
           node -e '
             const F = require("./index.js");
             (async () => { const r = await F.crewCopiesBackfill({ force: true, limit: 5000 }); console.log("RESULT " + JSON.stringify(r)); console.log("RESULT check " + JSON.stringify(await F.crewCopiesCheck())); })().catch(e => { console.log("RESULT ERROR", e.message); process.exit(1); });'
+      # Crew Family. Reads only, totals only: unanswered shows that earlier departures left behind, and nights that are in a log twice.
+      - name: Crew Family leftovers
+        if: ${{ inputs.task == 'family-left' }}
+        working-directory: functions
+        run: |
+          node -e '
+            require("firebase-admin/app").initializeApp(); const fs = require("firebase-admin/firestore");
+            require("./family")(fs.getFirestore("pit-log"), fs.FieldValue, console).census().then(r => console.log("RESULT " + JSON.stringify(r))).catch(e => { console.log("RESULT ERROR", e.message); process.exit(1); });'
+      # The undo for build 184: puts back every show that leaving a Crew Family took out in the last 30 days. Only shows that are not there now.
+      - name: Put back what leaving Crew Family took out
+        if: ${{ inputs.task == 'family-left-undo' }}
+        working-directory: functions
+        run: |
+          node -e '
+            require("firebase-admin/app").initializeApp(); const fs = require("firebase-admin/firestore"), db = fs.getFirestore("pit-log"), F = require("./family")(db, fs.FieldValue, console);
+            (async () => { let n = 0, logs = 0; for (const u of (await db.collection("users").get()).docs) { const x = await F.restore(u.id); n += x; if (x) logs++; } console.log("RESULT " + JSON.stringify({ putBack: n, logs })); })().catch(e => { console.log("RESULT ERROR", e.message); process.exit(1); });'
       # Uses throwaway accounts to check that the deployed functions really do their part, then deletes them.
       - name: Live check
         if: ${{ inputs.task == 'live-check' }}

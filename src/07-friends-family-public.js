@@ -91,37 +91,51 @@ const SHARED = ["date", "lineup", "venue", "city", "tour", "unsure", "coHead"];
 const reqWith = uid => REQ.in.concat(REQ.out).find(r => r.status === "accepted" && (r.from === uid || r.to === uid));
 async function setFamily(uid, state){
   const r = reqWith(uid); if (!r) return;
-  const patch = { family: state, familyAt: serverTimestamp() };
+  const patch = { family: state, familyAt: serverTimestamp() }, left = state === "off" && !!(FR[uid] && FR[uid].family), n = left ? familyLeaving(uid) : 0;
   if (state === "pending") patch.familyBy = ME.uid;
   try {
     await updateDoc(doc(fdb, "friendRequests", r.id), patch);
     const h = FR[uid] ? crewLabel(FR[uid]) : "them";
-    toast(state === "pending" ? `Family invite sent to ${h}` : state === "active" ? `You and ${h} are Crew Family. Syncing your logs…` : "Crew Family turned off", 3500);
+    toast(state === "pending" ? `Family invite sent to ${h}` : state === "active" ? `You and ${h} are Crew Family. Syncing your logs…` : !left ? "Crew Family turned off" : `You left Crew Family with ${h}. ${n ? `Taking ${n} show${n > 1 ? "s" : ""} you never answered out of your log…` : "Every show in your log stays."}`, left ? 5000 : 3500);
   } catch (e) { handleWriteErr(e); }
 }
-let famTimer = null, famBusy = false, famAgain = false;
-function scheduleFamilySync(){ clearTimeout(famTimer); famTimer = setTimeout(familySync, 1500); }
+/* One show into a family member's log, once, however many phones are open: my show and their copy are read and written in one go, so
+   the second phone sees it's already shared. true: added. null: my show isn't on the server yet (just added), try again shortly. */
+async function shareFamShow(f, id, p){
+  return runTransaction(fdb, async t => {
+    const d = await t.get(myShow(id)); if (!d.exists()) return null;
+    const s = d.data(), has = k => Array.isArray(s[k]) && s[k].includes(f.uid); if (has("familySynced") || has("familySkip")) return false;
+    const lid = s.linkId || (p && p.linkId) || ("L" + rid()), theirs = x => doc(fdb, "users", f.uid, "shows", x);
+    if (p) { if (p.linkId !== lid) t.update(theirs(p.id), { linkId: lid }); }
+    else {
+      const copy = { addedAt: Date.now(), linkId: lid, addedBy: ME.uid, wentWith: [], rating: 0, pit: 0, spot: "", best: "", highlight: "", setlist: "", notes: "", ticket: null, ticketQty: null, ticketTotal: null, merchSpend: null, miles: s.miles ?? null, poster: s.poster || null, photos: [], merch: [] };
+      for (const k of SHARED) copy[k] = s[k] ?? (k === "lineup" ? [] : k === "unsure" || k === "coHead" ? false : "");
+      t.set(theirs(lid), copy);
+    }
+    t.update(myShow(id), { linkId: lid, familySynced: arrayUnion(f.uid) });
+    return !p;
+  });
+}
+let famTimer = null, famBusy = false, famAgain = false, famTries = 0;
+const famNo = new Set(); // shows the server turned down for someone: not tried again until the app is reopened
+function scheduleFamilySync(ms = 1500){ clearTimeout(famTimer); famTimer = setTimeout(familySync, ms); }
+window.addEventListener("online", () => scheduleFamilySync());
 async function familySync(){
-  if (!ME || !S.loaded) return;
+  if (!ME || !S.loaded || navigator.onLine === false) return; // offline: when it's back
   if (famBusy) { famAgain = true; return; }
-  famBusy = true; let made = 0;
+  famBusy = true; let made = 0, later = false;
   try {
     for (const f of friendList().filter(f => f.family && f.loaded && !f.err)) {
       for (const s of S.shows) {
+        if (!FR[f.uid] || !FR[f.uid].family) break; // left meanwhile
         if (Array.isArray(s.familySynced) && s.familySynced.includes(f.uid)) continue; // already shared (or they removed their copy)
         if (Array.isArray(s.familySkip) && s.familySkip.includes(f.uid)) continue; // unticked when the show was added: not theirs
         if (s.addedBy === f.uid && s.linkId) { await updateDoc(myShow(s.id), { familySynced: arrayUnion(f.uid) }); continue; } // it came from their log
+        if (famNo.has(f.uid + "|" + s.id)) continue;
         const all = f.raw || f.shows;
-        let p = s.linkId && all.find(x => x.linkId === s.linkId);
-        if (!p) p = all.find(x => sameShow(s, x));
-        const lid = s.linkId || (p && p.linkId) || ("L" + rid());
-        if (p) { if (p.linkId !== lid) await updateDoc(doc(fdb, "users", f.uid, "shows", p.id), { linkId: lid }); }
-        else {
-          const copy = { addedAt: Date.now(), linkId: lid, addedBy: ME.uid, wentWith: [], rating: 0, pit: 0, spot: "", best: "", highlight: "", setlist: "", notes: "", ticket: null, ticketQty: null, ticketTotal: null, merchSpend: null, miles: s.miles ?? null, poster: s.poster || null, photos: [], merch: [] };
-          for (const k of SHARED) copy[k] = s[k] ?? (k === "lineup" ? [] : k === "unsure" || k === "coHead" ? false : "");
-          await setDoc(doc(fdb, "users", f.uid, "shows", lid), copy); made++;
-        }
-        await updateDoc(myShow(s.id), { linkId: lid, familySynced: arrayUnion(f.uid) });
+        const p = (s.linkId && all.find(x => x.linkId === s.linkId)) || all.find(x => sameShow(s, x));
+        try { const r = await shareFamShow(f, s.id, p); if (r) made++; else if (r === null) later = true; }
+        catch (e) { if (!e || (e.code !== "permission-denied" && e.code !== "not-found")) throw e; if (e.code === "not-found") later = true; else famNo.add(f.uid + "|" + s.id); console.warn("family sync", s.id, e.code); }
       }
     }
     // Tour posters are shared across linked logs: fill in any linked copy that's missing yours.
@@ -130,10 +144,12 @@ async function familySync(){
       const p = (f.raw || f.shows).find(x => x.linkId === s.linkId);
       if (p && !p.poster && !(Array.isArray(p.posterCleared) && p.posterCleared.includes(s.poster.url))) await updateDoc(doc(fdb, "users", f.uid, "shows", p.id), { poster: s.poster });
     }
-    if (made) toast(`Shared ${made} show${made > 1 ? "s" : ""} with your Crew Family`, 3000);
-  } catch (e) { console.error("family sync", e); }
+  } catch (e) { later = true; console.error("family sync", e); }
+  if (made) toast(`Shared ${made} show${made > 1 ? "s" : ""} with your Crew Family`, 3000);
   famBusy = false;
   if (famAgain) { famAgain = false; scheduleFamilySync(); }
+  else if (later && famTries < 5) scheduleFamilySync(4000 * ++famTries); // a weak signal, or a show still on its way up
+  else if (!later) famTries = 0;
 }
 // Send a poster change (new, replaced or removed) to every linked copy of this show.
 async function pushPoster(show, poster){
@@ -280,7 +296,7 @@ function syncFriends(){
     if (r.saving && !FR[other.uid]) continue;
     keep.add(other.uid); watchFriend(other.uid, other);
     FR[other.uid].family = r.family === "active"; FR[other.uid].famState = r.family || "off"; FR[other.uid].famBy = r.familyBy || "";
-    const ff = FR[other.uid]; if (ff.full && ff.src !== showsFor(ff)) ff.full = false; // Crew Family turned on or off: read the other set of copies
+    const ff = FR[other.uid]; if (ff.full && ff.src !== showsFor(ff)) { ff.full = false; famNo.clear(); } // Crew Family turned on or off: read the other set of copies
     if (ff.family || (ff.src && !ff.full)) friendFull(ff);
     applyPrivacy(FR[other.uid]); // family vs crew changes what their settings let you see
   }
@@ -450,7 +466,8 @@ const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" 
 // The second tap counts for 4 seconds, on the same screen (navScreen and openProfile clear it when you leave). The link says so meanwhile.
 function paintBlock(uid){ document.querySelectorAll("[data-block]").forEach(b => { if (b.dataset.block === uid) b.textContent = `${blockArmed(uid) ? "Tap again to block" : "Block"} @${b.dataset.bh}`; }); }
 async function blockUser(uid){
-  if (!blockArmed(uid)) { S.blockConfirm = { uid, at: Date.now() }; paintBlock(uid); setTimeout(() => paintBlock(uid), BLOCK_WAIT + 20); toast("Tap again to block. They'll be removed from your crew and can't find or add you.", BLOCK_WAIT); return; }
+  if (!blockArmed(uid)) { S.blockConfirm = { uid, at: Date.now() }; paintBlock(uid); setTimeout(() => paintBlock(uid), BLOCK_WAIT + 20); const n = familyLeaving(uid);
+    toast(`Tap again to block. They'll be removed from your crew and can't find or add you.${n ? ` ${n} of their shows you never answered go${n > 1 ? "" : "es"} out of your log.` : ""}`, BLOCK_WAIT); return; }
   S.blockConfirm = null;
   try {
     await setDoc(doc(fdb, "users", ME.uid, "blocks", uid), { at: Date.now() }); BLK.mine.add(uid);

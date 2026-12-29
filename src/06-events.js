@@ -100,7 +100,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-close")) leaveForm(closeSheet);
   else if (t.hasAttribute("data-save")) save();
   else if (t.hasAttribute("data-del")) del();
-  else if (t.hasAttribute("data-famreview")) familyReview();
+  else if (t.hasAttribute("data-famreview")) familyReview(t.dataset.famreview);
   else if (t.hasAttribute("data-wrapped")) openWrapped(S.year);
   else if (t.dataset.famyes || t.dataset.famno) { familyAnswer(t.dataset.famyes || t.dataset.famno, !!t.dataset.famyes).then(() => { if (S.open && draft && draft.id === (t.dataset.famyes)) { draft.familyOk = true; renderSheet(); } }); }
   else if (t.hasAttribute("data-editmode")) editAt(t.dataset.editmode);

@@ -12,7 +12,7 @@ function docRef(path){
     get: async () => ({ exists: store.has(path), id: path.split("/").pop(), ref: docRef(path), data: () => clone(store.get(path)) }),
     set: async (v, o) => { const cur = store.get(path) || {}, incs = (base, x) => { for (const [k, y] of Object.entries(x)) { if (y && y.__inc !== undefined) x[k] = ((base || {})[k] || 0) + y.__inc; else if (y && typeof y === "object" && !Array.isArray(y)) incs((base || {})[k], y); } return x; }, nv = clean(incs(cur, { ...v }));
       if (o && o.merge) { for (const [k, x] of Object.entries(nv)) cur[k] = x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries({ ...(cur[k] || {}), ...x }).filter(([, v]) => !(v && v.__del))) : x; store.set(path, cur); } else store.set(path, nv); },
-    update: async v => { const cur = store.get(path) || {}; for (const [k, val] of Object.entries(v)) { if (k.includes(".")) { const [a, b] = k.split("."); cur[a] = { ...(cur[a] || {}), [b]: val }; } else if (val && val.__del) delete cur[k]; else cur[k] = val; } store.set(path, cur); },
+    update: async v => { const cur = store.get(path) || {}; for (const [k, val] of Object.entries(v)) { if (k.includes(".")) { const [a, b] = k.split("."); cur[a] = { ...(cur[a] || {}), [b]: val }; } else if (val && val.__del) delete cur[k]; else if (val && val.__rm) cur[k] = (cur[k] || []).filter(x => !val.__rm.includes(x)); else cur[k] = val; } store.set(path, cur); },
     delete: async () => { store.delete(path); } };
 }
 const clean = v => JSON.parse(JSON.stringify(v, (k, x) => (x && x.__ts ? "ts" : x)));
@@ -25,11 +25,11 @@ function coll(path, filters = [], lim = 1e9){
           : op === ">" ? x !== undefined && x > v: op === ">=" ? x !== undefined && x >= v : op === "<=" ? x !== undefined && x <= v : op === "<" ? x !== undefined && x < v : x === v; })).slice(0, lim).map(k => ({ id: k.split("/").pop(), ref: docRef(k), data: () => clone(store.get(k)) })) }) };
 }
 const fakeDb = { doc: docRef, collection: p => coll(p),
-  runTransaction: async fn => { const w = []; const r = await fn({ get: async ref => { if (w.length) throw new Error("reads come before writes"); return ref.get(); }, set: (ref, v) => w.push(() => ref.set(v)), delete: ref => w.push(() => ref.delete()) }); for (const x of w) await x(); return r; },
+  runTransaction: async fn => { const w = []; const r = await fn({ get: async ref => { if (w.length) throw new Error("reads come before writes"); return ref.get(); }, set: (ref, v) => w.push(() => ref.set(v)), update: (ref, v) => w.push(() => ref.update(v)), delete: ref => w.push(() => ref.delete()) }); for (const x of w) await x(); return r; },
   collectionGroup: name => ({ get: async () => ({ docs: [...store.keys()].filter(k => k.split("/").slice(-2, -1)[0] === name).map(k => ({ id: k.split("/").pop(), ref: docRef(k), data: () => clone(store.get(k)) })) }) }), batch: () => { const ops = []; return { set: (r, v) => ops.push(() => r.set(v)), delete: r => ops.push(() => r.delete()), commit: async () => { for (const o of ops) await o(); } }; } };
 const FILES = new Map(); // storage paths → metadata
 const fakes = {
-  "firebase-functions/v2/firestore": { onDocumentCreated: (o, h) => h, onDocumentUpdated: (o, h) => h, onDocumentWritten: (o, h) => h },
+  "firebase-functions/v2/firestore": { onDocumentCreated: (o, h) => h, onDocumentUpdated: (o, h) => h, onDocumentWritten: (o, h) => h, onDocumentDeleted: (o, h) => h },
   "firebase-functions/v2/scheduler": { onSchedule: (o, h) => h },
   "firebase-functions/v2/https": { onRequest: (o, h) => h },
   "firebase-functions/params": { defineSecret: () => ({ value: () => "test-key" }) },
@@ -43,7 +43,7 @@ const fakes = {
     updateUser: async (uid, o) => { AUTH[uid] = { ...(AUTH[uid] || {}), ...o }; }, revokeRefreshTokens: async () => {},
     getUserByEmail: async email => { const hit = Object.entries(AUTH).find(([, u]) => u.email === email); if (!hit) throw new Error("no user"); return { uid: hit[0], ...hit[1] }; },
     verifyIdToken: async t => { if (!t.startsWith("tok-")) throw new Error("bad"); return { uid: t.slice(4) }; } }) },
-  "firebase-admin/firestore": { getFirestore: id => { assert.strictEqual(id, "pit-log"); return fakeDb; }, FieldValue: { serverTimestamp: () => ({ __ts: 1 }), increment: n => ({ __inc: n }), delete: () => ({ __del: 1 }), arrayUnion: (...a) => a } },
+  "firebase-admin/firestore": { getFirestore: id => { assert.strictEqual(id, "pit-log"); return fakeDb; }, FieldValue: { serverTimestamp: () => ({ __ts: 1 }), increment: n => ({ __inc: n }), delete: () => ({ __del: 1 }), arrayUnion: (...a) => a, arrayRemove: (...a) => ({ __rm: a }) } },
   "firebase-admin/app-check": { getAppCheck: () => ({ verifyToken: async t => { if (t !== "ac-ok") throw new Error("bad"); return {}; } }) },
 };
 const PUSHES = [];
@@ -1305,6 +1305,65 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     await F.deleteAccount("cc1"); await F.onUserWrite({ params: { uid: "cc1" }, data: { before: snap(true, quiet), after: snap(true, quiet) } }); assert.deepStrictEqual([...store.keys()].filter(k => /^(users|profiles)\/cc1(\/|$)/.test(k) && k !== "profiles/cc1"), []); store.delete("profiles/cc1");
     store.delete("users/cc3"); await F.onUserWrite({ params: { uid: "cc3" }, data: { before: snap(true, {}), after: snap(false) } }); assert.ok(!store.has("users/cc3/meta/crewCard")); store.delete("users/cc2"); store.delete("users/cc2/meta/crewCard");
   }
+
+  // Crew Family. Leaving: shows the other one added that you never answered go, anything you kept or touched stays.
+  { const FM = require("./family"), src = require("fs").readFileSync(require("path").join(__dirname, "../src/00-core.js"), "utf8"); F.FAM_SETTLE.ms = 0;
+    assert.deepStrictEqual(JSON.parse(/const NOT_YOURS = (\[.*?\]);/.exec(src)[1]), FM.NOT_THEIRS, "the app counts by the same list as the server");
+    const copy = (over = {}) => ({ date: "2025-05-01", lineup: ["Gojira"], venue: "TLA", city: "Philadelphia, PA", tour: "", unsure: false, coHead: false, addedAt: 5, linkId: "L1", addedBy: "fa", wentWith: [], rating: 0, pit: 0, spot: "", best: "", highlight: "", setlist: "", notes: "", ticket: null, ticketQty: null, ticketTotal: null, merchSpend: null, miles: 12, poster: { url: "u", path: "users/fa/shows/x/p.jpg" }, photos: [], merch: [], ...over });
+    const ids = (u, c = "shows") => [...store.keys()].filter(k => k.startsWith(`users/${u}/${c}/`)).map(k => k.split("/").pop()).sort(), wipe = () => { for (const k of [...store.keys()]) if (/^(users|publicShows|friendRequests|showComments)\/f[abc]/.test(k)) store.delete(k); };
+    const put = (u, id, x) => store.set(`users/${u}/shows/${id}`, x), req = f => ({ from: "fa", to: "fb", status: "accepted", family: f, familyBy: "fa" });
+    const change = async (b, a) => { store.set("friendRequests/fa_fb", clone(a)); await F.onCrewRequestChange({ data: { before: snap(true, b), after: snap(true, a) } }); };
+    const gone = async (b, more = {}) => { store.delete("friendRequests/fa_fb"); await F.onCrewRequestGone({ data: snap(true, { ...b, ...more }) }); };
+    const setup = () => { wipe(); store.set("users/fa", { name: "Fa", handle: "fa" }); store.set("users/fb", { name: "Fb", handle: "fb" });
+      const theirs = { ok: { familyOk: true }, rated: { rating: 4 }, noted: { notes: "loud" }, tagged: { tagged: [{ uid: "z" }] }, photo: { photos: [{ id: 1 }] }, newField: { somethingLater: "x" }, ownPoster: { poster: { url: "u", path: "users/fb/shows/x/p.jpg" } }, off: { cancelled: { status: "cancelled", src: "me" } }, tix: {}, pinned: {}, top: {}, said: {},
+        bare: {}, filled: { songs: { Gojira: ["Silvera"] }, setlistUrl: "https://s", setlistAuto: true, tour: "T", tourAuto: true, posterOffers: [{ url: "x" }], familySynced: ["fa"], syncedAt: "ts", familySkip: [], ticketUrl: "", fest: false }, offAuto: { cancelled: { status: "cancelled", src: "tm" } } };
+      for (const [id, x] of Object.entries(theirs)) { put("fb", id, copy({ linkId: "L" + id, ...x })); put("fa", "src-" + id, { date: "2025-05-01", lineup: ["Gojira"], venue: "TLA", rating: 5, linkId: "L" + id, familySynced: ["fb", "fc"] }); }
+      put("fb", "own", { date: "2025-05-02", lineup: ["Own"], venue: "X", linkId: "Lown", familySynced: ["fa"] }); put("fb", "fromC", copy({ linkId: "Lc", addedBy: "fc" })); put("fa", "Lown", copy({ linkId: "Lown", addedBy: "fb", poster: null })); put("fa", "Lown2", copy({ linkId: "Lown2", addedBy: "fb", rating: 3 }));
+      store.set("users/fb/private/tix_tix", { note: "seat 4" }); store.set("users/fb/private/tix_bare", { note: "" }); store.set("users/fb/private/wear", { pins: ["pinned"] }); store.set("users/fb/lists/top5", { y: { 2025: { ids: ["top"] } } }); store.set("showComments/fb__said/c/1", { uid: "fb", text: "!" }); store.set("showComments/fb__bare/c/1", { uid: "fa", text: "!" });
+      store.set("publicShows/fb_bare", { ownerUid: "fb" }); store.set("publicShows/fb_ok", { ownerUid: "fb" }); store.set("friendRequests/fa_fb", req("active")); };
+    const kept = ["fromC", "newField", "noted", "off", "ok", "own", "ownPoster", "photo", "pinned", "rated", "said", "tagged", "tix", "top"];
+    setup(); const bare = clone(store.get("users/fb/shows/bare")), keepers = Object.fromEntries(kept.map(k => [k, clone(store.get("users/fb/shows/" + k))])), srcOk = clone(store.get("users/fa/shows/src-ok"));
+    // Anything short of leaving takes nothing out: a repeat, an invite turned down, or a late event after they've linked up again.
+    await change(req("active"), req("active")); await change(req("pending"), req("off")); store.set("friendRequests/fa_fb", req("active")); await F.onCrewRequestChange({ data: { before: snap(true, req("active")), after: snap(true, req("off")) } });
+    assert.strictEqual(ids("fb").length, 17, "nothing goes while they're linked");
+    await change(req("active"), req("off"));
+    assert.deepStrictEqual(ids("fb"), kept, "only unanswered, untouched shows of the other person's go"); for (const k of kept) if (k !== "own") assert.deepStrictEqual(store.get("users/fb/shows/" + k), keepers[k], k + " is exactly as it was");
+    assert.deepStrictEqual(ids("fa").filter(x => !x.startsWith("src-")), ["Lown2"], "both logs are looked at"); assert.strictEqual(ids("fa").filter(x => x.startsWith("src-")).length, 15, "their own shows all stay");
+    assert.ok(!store.has("publicShows/fb_bare") && store.has("publicShows/fb_ok"), "the public copy goes with it");
+    assert.deepStrictEqual(ids("fb", "familyLeft"), ["bare", "filled", "offAuto"]); assert.deepStrictEqual(store.get("users/fb/familyLeft/bare").show, bare, "kept for 30 days, whole");
+    assert.deepStrictEqual(store.get("users/fa/shows/src-bare").familySynced, ["fc"], "linking up again shares it again"); assert.deepStrictEqual(store.get("users/fa/shows/src-ok"), srcOk); assert.deepStrictEqual(store.get("users/fb/shows/own").familySynced, []);
+    await change(req("active"), req("off")); assert.deepStrictEqual(ids("fb"), kept, "twice is the same as once");
+    // Undo: back exactly as they were, without touching one that's there again.
+    put("fb", "filled", { date: "2025-05-01", notes: "typed again" }); assert.strictEqual(await F.FAM.restore("fb", "fc"), 0); assert.strictEqual(await F.FAM.restore("fb"), 2); assert.deepStrictEqual(store.get("users/fb/shows/bare"), bare); assert.strictEqual(store.get("users/fb/shows/filled").notes, "typed again"); assert.deepStrictEqual(ids("fb", "familyLeft"), []);
+    // Taken out of the crew or blocked: the request is gone. An account that's deleted is not someone leaving.
+    setup(); await gone(req("active"), { accountGone: true }); assert.strictEqual(ids("fb").length, 17); await gone(req("off")); await gone({ from: "fa", to: "fb", status: "pending", family: "active" }); assert.strictEqual(ids("fb").length, 17); await gone(req("active")); assert.deepStrictEqual(ids("fb"), kept);
+    store.get("users/fb/familyLeft/bare").at = Date.now() - 31 * 864e5; assert.strictEqual(await F.FAM.purge(), 1); assert.deepStrictEqual(ids("fb", "familyLeft"), ["filled", "offAuto"], "gone after 30 days");
+    setup(); const was = store.get("friendRequests/fa_fb"); const upd = []; { const set0 = store.set.bind(store); store.set = (k, v) => { if (k === "friendRequests/fa_fb") upd.push(clone(v)); return set0(k, v); }; await F.deleteAccount("fa"); store.set = set0; }
+    assert.ok(was && upd.some(x => x.accountGone === true), "marked before it's deleted"); assert.strictEqual(ids("fb").length, 17, "their family keeps every copy");
+    // A "Yes" that lands while the shows are being taken out counts.
+    setup(); { const get0 = fakeDb.runTransaction; fakeDb.runTransaction = async fn => { store.get("users/fb/shows/bare").familyOk = true; return get0(fn); }; await change(req("active"), req("off")); fakeDb.runTransaction = get0; } assert.ok(store.has("users/fb/shows/bare")); assert.ok(!store.has("users/fb/shows/filled"));
+    // 300 at once goes in parts.
+    setup(); for (let i = 0; i < 300; i++) put("fb", "m" + i, copy({ linkId: "Lm" + i })); await change(req("active"), req("off")); assert.deepStrictEqual(ids("fb"), kept);
+
+    // Totals for what earlier departures left behind. Reads only.
+    setup(); store.set("friendRequests/fa_fb", req("off")); put("fb", "bare2", copy({ linkId: "Lx" })); const all0 = JSON.stringify([...store]); const c1 = await F.FAM.census(); assert.strictEqual(JSON.stringify([...store]), all0, "changes nothing"); store.set("friendRequests/fa_fb", req("active")); const c2 = await F.FAM.census();
+    assert.strictEqual(c1.leftBehind - c2.leftBehind, 5, "4 in one log, 1 in the other"); assert.ok(c1.doubles >= 15 && c1.logs === c2.logs + 2);
+
+    // One night never lands twice. Two phones of the same person (older versions) each send a copy.
+    const two = async (x = {}, y = {}, link = "La") => { wipe(); store.set("users/fb", { handle: "fb" }); put("fa", "s", { date: "2025-05-01", lineup: ["Gojira"], venue: "TLA", linkId: link }); put("fb", "La", copy({ linkId: "La", ...x })); put("fb", "Lb", copy({ linkId: "Lb", ...y }));
+      const w = id => F.onShowWrite({ params: { uid: "fb", showId: id }, data: { before: snap(false), after: snap(true, copy({ linkId: id, ...(id === "La" ? x : y) })) } }); await Promise.all([w("La"), w("Lb")]); return ids("fb"); };
+    for (const link of ["La", "Lb"]) { assert.deepStrictEqual(await two({}, {}, link), [link], "the one their show points at stays"); assert.strictEqual(store.get("users/fa/shows/s").linkId, link); }
+    assert.deepStrictEqual(await two({}, {}, "Lgone"), ["La"], "one stays, whatever happens");
+    assert.deepStrictEqual(await two({ rating: 4 }, {}, "Lb"), ["La"], "the one you've rated stays"); assert.strictEqual(store.get("users/fa/shows/s").linkId, "La", "and later edits still reach it");
+    assert.deepStrictEqual(await two({ rating: 4 }, { notes: "x" }), ["La", "Lb"], "both touched: neither is thrown away");
+    assert.deepStrictEqual(await two({}, { lineup: ["Mastodon"] }), ["La", "Lb"], "same room, other bands: another show"); assert.deepStrictEqual(await two({}, { venue: "Met" }), ["La", "Lb"]);
+    { wipe(); store.set("users/fb", { handle: "fb" }); for (const l of ["La", "Lb"]) put("fa", "s" + l, { date: "2025-05-01", lineup: ["Gojira"], venue: "TLA", linkId: l }); put("fb", "La", copy({ linkId: "La" })); await write("users/fb/shows/Lb", null, copy({ linkId: "Lb" })); assert.deepStrictEqual(ids("fb"), ["La", "Lb"], "two sets in one day, logged as two shows: both real"); }
+    // Both logged it themselves in the same moment: each keeps their own, linked, without the other's copy.
+    { wipe(); for (const u of ["fa", "fb"]) store.set("users/" + u, { handle: u }); const own = l => ({ date: "2025-05-01", lineup: ["Gojira"], venue: "The TLA".slice(4), rating: 4, linkId: l }); put("fa", "a1", own("Lz")); put("fb", "b1", own("Lc")); const ca = copy({ linkId: "Lc", addedBy: "fb", poster: null }), cb = copy({ linkId: "Lz" }); put("fa", "Lc", ca); put("fb", "Lz", cb);
+      await Promise.all([write("users/fa/shows/Lc", null, ca), write("users/fb/shows/Lz", null, cb)]); assert.deepStrictEqual([ids("fa"), ids("fb")], [["a1"], ["b1"]]); assert.strictEqual(store.get("users/fa/shows/a1").linkId, store.get("users/fb/shows/b1").linkId); assert.strictEqual(store.get("users/fb/shows/b1").rating, 4); }
+    // As before: their own show without a link id takes the copy's.
+    { wipe(); store.set("users/fb", { handle: "fb" }); put("fb", "mine", { date: "2025-05-01", lineup: ["Gojira"], venue: "Elsewhere", rating: 5 }); await write("users/fb/shows/La", null, copy({ linkId: "La" })); assert.deepStrictEqual(ids("fb"), ["mine"]); assert.strictEqual(store.get("users/fb/shows/mine").linkId, "La"); }
+    wipe(); store.delete("users/fa"); store.delete("users/fb"); }
 
   // Safety: whole-address origin checks, one-step unsubscribe, clean titles, foldable calendar lines, full account deletion.
   { const okO = o => F.ORIGINS.some(r => r.test(o));

@@ -50,7 +50,10 @@ export const updateDoc = async (r, v) => { await window.__hold; if (S[r.path] ==
 export const deleteDoc = async r => { delete S[r.path]; fire(); };
 export const addDoc = async (c, v) => { const id = "id" + Math.random().toString(36).slice(2, 8); S[c.coll + "/" + id] = apply(null, v); fire(); return { id }; };
 export const writeBatch = () => { const ops = []; return { set: (r, v, o) => ops.push(() => setDoc(r, v, o)), update: (r, v) => ops.push(() => updateDoc(r, v)), delete: r => ops.push(() => deleteDoc(r)), commit: async () => { for (const f of ops) await f(); } }; };
-export const runTransaction = async (_, fn) => { const w = []; const r = await fn({ get: async x => snap(x.path), update: (x, v) => w.push([x, v]) }); for (const [x, v] of w) await updateDoc(x, v); return r; };
+export const runTransaction = async (_, fn) => { const run = async () => { const w = [], seen = new Map(), r = await fn({ get: async x => { seen.set(x.path, JSON.stringify(S[x.path])); return snap(x.path); }, update: (x, v) => w.push(() => updateDoc(x, v)), set: (x, v) => w.push(() => setDoc(x, v)), delete: x => w.push(() => deleteDoc(x)) });
+  if (window.__meanwhile) { const f = window.__meanwhile; window.__meanwhile = null; await f(S); } // another phone gets in between
+  if ([...seen].some(([k, v]) => JSON.stringify(S[k]) !== v)) return run(); // like the real one: something it read has changed, so it starts over
+  for (const f of w) await f(); return r; }; return run(); };
 export const getStorage = () => ({}), ref = (_, p) => ({ p }), uploadBytes = async () => { await window.__upload; return {}; }, uploadBytesResumable = () => ({ on: (e, a, b, c) => setTimeout(c, 0), snapshot: {} }), getDownloadURL = async r => "http://img.test/" + r.p, deleteObject = async r => { (window.__deleted = window.__deleted || []).push(r.p); };
 export const getMessaging = () => ({}), getToken = async () => "t", deleteToken = async () => {};
 export const initializeAppCheck = () => ({}); export class ReCaptchaV3Provider {}

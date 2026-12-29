@@ -4,7 +4,7 @@
 //  - Digest (daily 6 PM Eastern, or Sundays for weekly): queued crew activity plus your own
 //    show reminders (sent when a show is 7 days or 1 day out, listing every show in the next week).
 // Email addresses come from Firebase Auth and are never written to Firestore.
-const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentUpdated, onDocumentWritten, onDocumentDeleted } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
@@ -28,6 +28,8 @@ initializeApp();
 const DB_ID = "pit-log";
 const db = getFirestore(DB_ID);
 const CC = PV(db, FieldValue, s => showIndexEntry(s), logger); // trimmed copies of shows for crew, profile cards, block lists
+const FAM = require("./family")(db, FieldValue, logger), FAM_SETTLE = { ms: 2500 }; // Crew Family: leaving, and one night that lands twice
+module.exports.FAM = FAM; module.exports.FAM_SETTLE = FAM_SETTLE;
 const N = Nights({ db, FieldValue, CC, logger, userDoc: u => userDoc(u), friendsOf: u => friendsOf(u), relation: (a, b) => relation(a, b), activity: (...a) => activity(...a), pushTo: (...a) => pushTo(...a), queue: (...a) => queue(...a),
   cooldownOk: (...a) => cooldownOk(...a), handleOf: u => handleOf(u), nameOf: u => nameOf(u), underCap: (...a) => underCap(...a), send: (...a) => send(...a) });
 /* setlist.fm allowance: one counter per UTC day (setlist.fm's own day), fed by every call any feature makes. */
@@ -287,7 +289,7 @@ exports.onCrewRequest = onDocumentCreated({ document: "friendRequests/{id}", dat
   await pushTo(r.to, "requests", { title: "Crew request", body: `${outsideOf(from) ? `${outsideOf(from)} (@${handleOf(from)})` : "@" + handleOf(from)} wants you in their crew`, url: "./?go=crew", tag: "req-" + r.from });
 });
 
-exports.onCrewRequestChange = onDocumentUpdated({ document: "friendRequests/{id}", database: DB_ID }, async event => {
+exports.onCrewRequestChange = onDocumentUpdated({ document: "friendRequests/{id}", database: DB_ID, timeoutSeconds: 300 }, async event => {
   const b = event.data.before.data(), a = event.data.after.data();
   if (b.status === "pending" && a.status === "accepted") {
     const to = await userDoc(a.to);
@@ -305,17 +307,13 @@ exports.onCrewRequestChange = onDocumentUpdated({ document: "friendRequests/{id}
     await activity(a.familyBy, `famok_${other}`, { type: "familyApproved", from: other, fromHandle: handleOf(o), fromName: nameOf(o) });
     await queue(a.familyBy, "requests", { type: "familyApproved", from: other, fromHandle: handleOf(o), fromName: nameOf(o) });
   }
+  if (b.family === "active" && a.family !== "active") await FAM.over(a.from, a.to); // someone left Crew Family
 });
 
-// A Crew Family member's app added a show this person already logged themselves (it can't always see that one, e.g.
-// upcoming shows kept private): keep their own, link the two, and drop the copy.
-async function familyDuplicate(uid, showId, show){
-  const day = await db.collection(`users/${uid}/shows`).where("date", "==", show.date || "").get();
-  const own = day.docs.find(d => d.id !== showId && L.sameShow(show, d.data()) && (!d.data().linkId || d.data().linkId === show.linkId)); if (!own) return false;
-  if (show.linkId && !own.data().linkId) await own.ref.update({ linkId: show.linkId });
-  await db.doc(`users/${uid}/shows/${showId}`).delete();
-  return true;
-}
+// Taken out of the crew, or blocked: that ends Crew Family too. (Deleting an account doesn't: their family keeps the copies.)
+exports.onCrewRequestGone = onDocumentDeleted({ document: "friendRequests/{id}", database: DB_ID, timeoutSeconds: 300 }, async event => {
+  const b = event.data.data(); if (b.status === "accepted" && b.family === "active" && !b.accountGone) await FAM.over(b.from, b.to);
+});
 /* ---------- profile saved: the public card, and new privacy settings applied to what crew can read ---------- */
 exports.onUserWrite = onDocumentWritten({ document: "users/{uid}", database: DB_ID, timeoutSeconds: 120 }, async event => {
   const uid = event.params.uid, b = event.data.before.exists ? event.data.before.data() : null, a = event.data.after.exists ? event.data.after.data() : null;
@@ -345,7 +343,7 @@ exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}"
   try { await CC.onShow(uid, showId, owner); } catch (e) { logger.error("crew copy", e); }
   try { if (await CC.isPinned(uid, showId)) await CC.saveWear(uid); } catch (e) { logger.error("pinned shows", e); }
   if (!after) return;
-  if (!before && after.addedBy && after.addedBy !== uid && await familyDuplicate(uid, showId, after)) return;
+  if (!before && after.addedBy && after.addedBy !== uid && await FAM.duplicate(uid, showId, after, { settle: FAM_SETTLE.ms })) return;
   const today = L.todayET();
   const show = L.showSummary(after, showId);
 
@@ -743,7 +741,7 @@ async function deleteAccount(uid){
   await wipe(db.collection(`users/${uid}/private`));
   await wipe(db.collection(`users/${uid}/prefs`));
   await wipe(db.collection(`users/${uid}/lists`));
-  for (const c of ["crewShows", "famShows", "crewTags", "blocks", "meta"]) await wipe(db.collection(`users/${uid}/${c}`));
+  for (const c of ["crewShows", "famShows", "crewTags", "blocks", "meta", "familyLeft"]) await wipe(db.collection(`users/${uid}/${c}`));
   await db.doc(`profiles/${uid}`).delete().catch(() => {});
   await db.doc(`pubRemoved/${uid}`).delete().catch(() => {});
   await N.dropPerson(uid).catch(e => logger.warn("chats", e.message));
@@ -754,6 +752,8 @@ async function deleteAccount(uid){
   }
   await wipe(db.collection("publicShows").where("ownerUid", "==", uid));
   await wipe(db.collection("handles").where("uid", "==", uid));
+  // Marked first: their Crew Family keeps the shows they shared, unlike when someone leaves (onCrewRequestGone).
+  for (const side of ["from", "to"]) for (const d of (await db.collection("friendRequests").where(side, "==", uid).where("family", "==", "active").get()).docs) await d.ref.update({ accountGone: true });
   await wipe(db.collection("friendRequests").where("from", "==", uid));
   await wipe(db.collection("friendRequests").where("to", "==", uid));
   try { await getStorage().bucket(BUCKET).deleteFiles({ prefix: `users/${uid}/` }); } catch (e) { logger.warn("storage cleanup", e.message); }
@@ -1485,7 +1485,7 @@ async function runIndexBackfill(limit = 300){
       await rebuildShowIndex(u.id); built++; } catch (e) { logger.error(`show index: ${u.id}`, e); } } // one bad account doesn't stop the rest
   return built;
 }
-exports.showIndexBackfill = onSchedule({ schedule: "47 3 * * *", timeZone: "America/New_York", timeoutSeconds: 540 }, async () => { const n = await runIndexBackfill(); logger.info(`show index backfill: ${n}`); logger.info("crew copies", await CC.backfill()); });
+exports.showIndexBackfill = onSchedule({ schedule: "47 3 * * *", timeZone: "America/New_York", timeoutSeconds: 540 }, async () => { const n = await runIndexBackfill(); logger.info(`show index backfill: ${n}`); logger.info("crew copies", await CC.backfill()); await FAM.purge().catch(e => logger.error("crew family, older than 30 days", e)); });
 module.exports.crewCopiesBackfill = CC.backfill; module.exports.crewCopiesCheck = CC.check; module.exports.CC = CC; module.exports.N = N;
 module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowIndex = rebuildShowIndex; module.exports.showIndexEntry = showIndexEntry; module.exports.runIndexBackfill = runIndexBackfill; module.exports.IDX_V = IDX_V;
 

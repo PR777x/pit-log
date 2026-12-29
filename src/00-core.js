@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, getDocFromCache, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, runTransaction, serverTimestamp, arrayUnion, arrayRemove, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=183";
-const APP_V = "183"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=184";
+const APP_V = "184"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -153,6 +153,18 @@ const support = s => isFest(s) && s.festName ? (counted(s).length ? counted(s) :
 const crew = s => Array.isArray(s.wentWith) ? s.wentWith.filter(Boolean) : [];
 // A show your Crew Family added to your log that you haven't said you went to yet.
 const familyPending = s => !!(s && s.addedBy && ME && s.addedBy !== ME.uid && !s.familyOk && FR[s.addedBy] && FR[s.addedBy].family);
+/* Leaving Crew Family takes the shows out that you never answered and did nothing with; the rest stays. The server does it
+   (functions/family.js), going by this same list of what a copy can hold without your doing. This is for telling you first. */
+const NOT_YOURS = ["id", "date", "endDate", "lineup", "venue", "city", "tour", "tourAuto", "unsure", "coHead", "linkId", "syncedAt", "poster", "posterOffers", "addedAt", "addedBy", "familySynced", "miles", "songs", "setlistUrl", "setlistAuto", "cancelled"];
+const familyUntouched = s => Object.entries(s).every(([k, v]) => v == null || v === "" || v === 0 || v === false || (typeof v === "object" && !Object.keys(v).length) || (NOT_YOURS.includes(k)
+  && !(k === "poster" && String(v.path || "").startsWith(`users/${ME.uid}/`)) && !(k === "cancelled" && v.src === "me")));
+const familyLeaving = uid => S.shows.filter(s => s.addedBy === uid && familyPending(s) && familyUntouched(s) && !WEAR.pins.includes(s.id)).length;
+// The line under a button that ends Crew Family with someone.
+function leaveNote(uid){
+  const n = familyLeaving(uid), h = esc(FR[uid] ? crewLabel(FR[uid]) : "them");
+  return `<div class="ro famwhat">${n ? `<b>${n} show${n > 1 ? "s" : ""}</b> from ${h}'s log that you never answered go${n > 1 ? "" : "es"} out of yours. Shows you kept, rated or added anything to stay. Their log works the same way. <button class="linkbtn" data-famreview="${esc(uid)}">Go through them first</button>`
+    : `Every show in your log stays. Shows of yours that ${h} never answered go out of theirs.`}</div>`;
+}
 async function familyAnswer(id, went){
   const s = S.shows.find(x => x.id === id); if (!s) return;
   try {
@@ -161,8 +173,8 @@ async function familyAnswer(id, went){
     toast(went ? "Kept in your log" : "Removed from your log (theirs is untouched)");
   } catch (e) { handleWriteErr(e); }
 }
-function familyReview(){
-  const list = S.shows.filter(familyPending).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+function familyReview(uid){
+  const list = S.shows.filter(s => familyPending(s) && (!uid || s.addedBy === uid)).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   if (!list.length) { $("#modalRoot").innerHTML = ""; return; }
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Are these yours too?"><div class="mbox famrev">
     <h3>Are these yours too?</h3><div class="ro">These came from your Crew Family's log. Keep the shows you went to or are going to. "Not mine" removes it from your log only; theirs stays.</div>

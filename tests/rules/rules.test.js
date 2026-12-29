@@ -1,6 +1,6 @@
 // Who can read and write what, checked against firestore.rules in the Firestore emulator. Runs before every rules deploy.
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, addDoc, serverTimestamp, writeBatch } = require("firebase/firestore");
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, addDoc, serverTimestamp, writeBatch, runTransaction, arrayUnion } = require("firebase/firestore");
 const fs = require("fs"), path = require("path");
 const rules = fs.readFileSync(path.join(__dirname, "../../firestore.rules"), "utf8");
 const { NOW, LATER } = require("./later.js"), OPEN = rules.includes(NOW); // the crew can still read each other's account record
@@ -61,6 +61,15 @@ const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { 
   await no("unaccepted 'family' request adds a show", setDoc(doc(as("pip"), "users/ann/shows/p1"), copy));
   await no("unaccepted 'family' request edits a show", updateDoc(doc(as("pip"), S), { venue: "X" }));
   await yes("family edits a shared field", updateDoc(doc(as("fay"), S), { venue: "X" })); await no("family edits a rating", updateDoc(doc(as("fay"), S), { rating: 1 })); await no("family deletes a show", deleteDoc(doc(as("fay"), S)));
+  // The app shares a show in one go with marking its own (one copy, however many phones are open). A copy that's already there isn't written over.
+  const share = (who, to, id) => { const d = as(who); return runTransaction(d, async t => { await t.get(doc(d, `users/${who}/shows/own`)); t.set(doc(d, `users/${to}/shows/${id}`), { ...copy, linkId: id, addedBy: who, addedAt: Date.now() }); t.update(doc(d, `users/${who}/shows/own`), { linkId: id, familySynced: arrayUnion(to) }); }); };
+  await seed(async put => { for (const u of ["ann", "bob", "fay"]) await put(`users/${u}/shows/own`, { date: "2020-02-02", lineup: ["B"] }); });
+  await yes("family shares a show in one go", share("fay", "ann", "L77")); await no("crew shares a show", share("bob", "ann", "L78")); await no("family writes over a copy that's there", share("fay", "ann", "L77"));
+  // What leaving Crew Family took out is kept for 30 days, for nobody but the server
+  await seed(put => put("users/ann/familyLeft/L1", { at: 1, from: "fay", show: copy }));
+  for (const who of ["ann", "bob", "fay", "sam"]) { await no(`${who} reads what leaving took out`, getDoc(doc(as(who), "users/ann/familyLeft/L1"))); await no(`${who} writes there`, setDoc(doc(as(who), "users/ann/familyLeft/L2"), { at: 1 })); }
+  await yes("either one leaves", updateDoc(doc(as("fay"), "friendRequests/ann_fay"), { family: "off", familyAt: 2 })); await no("a show shared after leaving", share("fay", "ann", "L79")); await no("an edit synced after leaving", updateDoc(doc(as("fay"), S), { venue: "Y" }));
+  await seed(put => put("friendRequests/ann_fay", { from: "ann", to: "fay", status: "accepted", family: "active", familyBy: "ann" }));
   // Requests
   const req = (from, to, more) => ({ from, to, status: "pending", createdAt: 1, fromName: "", fromHandle: from, fromPhoto: "", toName: "", toHandle: to, toPhoto: "", ...more });
   await yes("sending a request", setDoc(doc(as("sam"), "friendRequests/sam_ann"), req("sam", "ann")));

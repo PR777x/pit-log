@@ -256,7 +256,7 @@ function crewHowTip(){
   return `<span class="iwrap"><button type="button" class="ibtn" data-itip aria-expanded="false" aria-label="How the crew works">i</button><span class="ipop" role="tooltip">
     <b>Crew</b>: friends who can see each other's shows (read-only). Turn on Crew on Shows, Calendar or Stats to mix their shows into your view.<br><br>
     <b>Tagging</b>: in a show's "Went with", tap a friend to tag them. They can add just the show, or the show with your rating, notes, spend and photos. Names you logged before a friend joined can be linked from their profile.<br><br>
-    <b>Crew Family</b>: links two logs, so any show either of you adds shows up in both. Ratings, notes, photos and spend stay your own. Both people approve, and either can turn it off.</span></span>`;
+    <b>Crew Family</b>: links two logs, so any show either of you adds shows up in both. Ratings, notes, photos and spend stay your own. Both people approve, and either can leave. Then shows you never answered go out of your log, and the ones you kept stay.</span></span>`;
 }
 function openCrewAdd(){
   const root = $("#modalRoot"), close = () => { root.innerHTML = ""; root.onclick = root.onsubmit = null; };
@@ -295,8 +295,8 @@ async function pymkHide(uid){
 }
 function familyBlock(f){
   const h = esc(crewLabel(f));
-  if (f.family) return `<section class="famcard on"><div><div class="ft">Crew Family</div><div class="ro">Your logs are linked with ${h}. New shows and changes to date, bands or venue sync both ways.</div></div>
-    <button class="btn warn" data-famleave="${esc(f.uid)}">${S.famConfirm ? "Tap again: unlink logs" : "Leave Crew Family"}</button></section>`;
+  if (f.family) return `<section class="famcard on"><div><div class="ft">Crew Family</div><div class="ro">Your logs are linked with ${h}. New shows and changes to date, bands or venue sync both ways.</div>${S.famConfirm ? leaveNote(f.uid) : ""}</div>
+    <button class="btn warn" data-famleave="${esc(f.uid)}">${S.famConfirm ? "Tap again to leave" : "Leave Crew Family"}</button></section>`;
   if (f.famState === "pending" && f.famBy === ME.uid) return `<section class="famcard"><div><div class="ft">Family invite sent</div><div class="ro">Waiting for ${h} to approve.</div></div><button class="btn ghost" data-famno="${esc(f.uid)}">Cancel invite</button></section>`;
   if (f.famState === "pending") return `<section class="famcard"><div><div class="ft">${h} invited you to Crew Family</div><div class="ro">Approving links your logs: every show either of you adds lands in both. Your ratings, notes and photos stay yours.</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div></section>`;
@@ -1070,7 +1070,7 @@ function renderFriend(f){
     ${friendPage(f, S.crewView || "shows")}
     ${f.err ? "" : pastTagsBlock(f)}
     ${familyBlock(f)}
-    <div style="margin-top:18px"><button class="btn warn" data-unfriend="${esc(f.uid)}">${S.unfriendConfirm ? "Tap again to remove from crew" : "Remove from crew"}</button></div>
+    <div style="margin-top:18px">${S.unfriendConfirm && f.family ? leaveNote(f.uid) : ""}<button class="btn warn" data-unfriend="${esc(f.uid)}">${S.unfriendConfirm ? "Tap again to remove from crew" : "Remove from crew"}</button></div>
     ${safetyRow(f.uid, f.handle)}
   </div>`;
   autoMore("[data-datemore]");
