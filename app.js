@@ -1380,6 +1380,7 @@ async function save(){
     else {
       if (!ch) await setDoc(myShow(mine.id), body); // deleted on another phone meanwhile: what you typed brings it back
       else if (Object.keys(part).length) { await updateDoc(myShow(mine.id), part); pushShared(body); }
+      for (const k of Object.keys(mine)) if (k !== "id" && !(k in body)) delete mine[k]; // the show as it's stored now, so the next Edit starts from that
       Object.assign(mine, body); ch && ch.clash ? toast("Saved. It was changed somewhere else too. Yours is the one kept.", 4500) : toast("Saved"); if (!ch) pushShared(body);
     }
     if (draft === mine) S.editing = false; clearTimeout(checkNewPatches.t); checkNewPatches.t = setTimeout(checkNewPatches, 1600);
