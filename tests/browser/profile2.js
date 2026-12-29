@@ -45,7 +45,7 @@ require('./run.js')(async (p, shot) => {
     await friend('none'); let t = await text(); assert.ok(/Newt hasn't logged any shows yet/.test(t) && !/haven't/.test(t), t); await p.click('[data-crewview="media"]'); await w(150); assert.ok(/Newt hasn't added photos/.test(await text())); await p.click('[data-crewview="together"]'); await w(150); assert.ok(/No shows together yet/.test(await text())); await shot('p2-' + W + '-empty');
     await friend('fr1'); t = await text(); assert.ok(/latest 5-skull night/i.test(t) && /going since/i.test(t), t); await friend('big'); assert.ok(/favorite band/i.test(await text())); });
   await step('a long log draws in parts', async () => {
-    await friend('big'); const n = () => p.$$eval('.list > .ticket', l => l.length); assert.strictEqual(await n(), 30); assert.ok(/60 left/.test(await p.innerText('[data-datemore]'))); await elsewhere("S['users/big'].bio = 'changed'"); assert.strictEqual(await n(), 30);
+    await friend('big'); const n = () => p.$$eval('.list > .ticket', l => l.length); assert.strictEqual(await n(), 30); assert.ok(/^show more$/i.test((await p.innerText('[data-datemore]')).trim()), 'without saying how many'); await elsewhere("S['users/big'].bio = 'changed'"); assert.strictEqual(await n(), 30);
     await p.evaluate(() => document.querySelector('[data-datemore]').scrollIntoView()); await w(600); assert.strictEqual(await n(), 90, 'the rest comes as you scroll'); assert.ok(!(await has('[data-datemore]')));
     const y = await p.evaluate(() => scrollY); assert.ok(y > 1000, 'and you stay where you were: ' + y); await friend('fr1'); await friend('big'); assert.strictEqual(await n(), 30); });
   await step('a stranger’s public profile has the same headings', async () => {

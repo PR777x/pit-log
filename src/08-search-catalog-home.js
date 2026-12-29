@@ -228,13 +228,14 @@ async function drawJustAnnounced(){
 const festOf = s => isFest(s) ? { fest: true, festName: s.festName || "", endDate: multiDay(s) ? s.endDate : "", ...(s.bandDay && Object.keys(s.bandDay).length ? { bandDay: { ...s.bandDay } } : {}) } : {};
 // Open a new show already filled in from an announced (or someone else's) show.
 function openSheetFrom(sh){
+  if (holdForm(() => openSheetFrom(sh))) return;
   openSheet("__new");
   Object.assign(draft, { date: sh.date, lineup: lineup(sh).slice(), coHead: !!sh.coHead, venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", ...(webUrl(sh.url || sh.ticketUrl) ? { ticketUrl: webUrl(sh.url || sh.ticketUrl) } : {}) });
   // A festival listing (the festival's name among the "bands", or a huge bill) is logged as a festival.
   const fname = lineup(sh).find(b => FEST_RE.test(b)) || (FEST_RE.test(sh.tour || "") ? sh.tour : "");
   if (isFest(sh)) Object.assign(draft, { ...festOf(sh), coHead: false });
   else if (fname || lineup(sh).length >= 8) Object.assign(draft, { fest: true, festName: fname || "", lineup: lineup(sh).filter(b => b !== fname), coHead: false });
-  MATCH.dateTouched = true; renderSheet();
+  MATCH.dateTouched = true; $("#sheetRoot").innerHTML = ""; S.formWas = null; renderSheet(); // filled in for you, so nothing you typed yet
 }
 const ticketLink = url => url ? `<a class="chip tix" href="${esc(url)}" target="_blank" rel="noopener">Tickets ›</a>` : "";
 

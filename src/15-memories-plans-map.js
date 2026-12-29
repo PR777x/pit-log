@@ -301,9 +301,9 @@ document.addEventListener("click", e => { const b = e.target.closest && e.target
 
 /* New-show tip: jump to Discover (Tours for upcoming, Past shows for older nights). */
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-giftadd]")) openSheet("__new"); });
-document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-godisc]"); if (!b) return;
-  S.disc.view = b.dataset.godisc; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {}
-  closeSheet(); S.tab = "disc"; renderTab(); window.scrollTo(0, 0); });
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-godisc]"); if (!b) return; const to = b.dataset.godisc; leaveForm(() => {
+  S.disc.view = to; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {}
+  closeSheet(); S.tab = "disc"; renderTab(); window.scrollTo(0, 0); }); });
 
 /* ---------- Show covers and band pictures ----------
    A show's picture, best first: the tour poster, a photo picked with "Use as cover", the headliner's logo, their

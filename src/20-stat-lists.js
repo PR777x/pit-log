@@ -9,6 +9,7 @@ const STATL = {
 };
 const SL = { q: "", n: 80, sort: { bands: "n", venues: "n", songs: "n" }, open: new Set() };
 function openStatList(list, band, song){
+  if (holdForm(() => openStatList(list, band, song))) return;
   if (S.open) { try { closeSheet(); } catch (_) {} }
   Object.assign(SL, { q: "", n: 80, open: new Set(song ? [song] : []) }); S.statList = list; S.statBand = band || ""; S.tab = "statlist"; renderTab(); window.scrollTo(0, 0);
 }

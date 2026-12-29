@@ -72,7 +72,7 @@ require('./run.js')(async (p, shot) => {
     await p.click('#matchbox [data-matchfill]'); await p.waitForTimeout(400);
     assert.strictEqual(await p.inputValue('#f-venue'), 'Union Transfer'); assert.strictEqual(await p.inputValue('#f-tour'), 'Fall Tour');
     assert.deepStrictEqual(await p.evaluate(() => [...document.querySelectorAll('.lu-in')].map(x => x.value).filter(Boolean)), ['Dying Wish', 'Knocked Loose', 'Speed']);
-    await p.click('#sheetRoot [data-close]'); await p.waitForTimeout(400); if (await has('#sheetRoot .sheet')) await p.evaluate(() => document.querySelector('[data-discard], [data-confirmclose]')?.click()); await p.waitForTimeout(300); });
+    await p.click('#sheetRoot [data-close]'); await p.waitForTimeout(400); assert.ok(await has('.leaveask'), 'asks before the typed show goes'); await p.click('[data-lvgo]'); await p.waitForTimeout(300); assert.ok(!(await has('#sheetRoot .sheet'))); });
   await step('discover tours', async () => { await p.click('#tab-disc'); await p.waitForTimeout(900); assert.ok(await has('.tourcard')); assert.ok(await has('[data-dmode="following"]'), 'Following filter');
     assert.ok(await p.evaluate(() => [...document.querySelectorAll('.tourcard .chip.bkc')].some(c => c.textContent === 'Following')), 'followed band tagged in Discover'); });
   await step('who else is playing', async () => {

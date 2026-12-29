@@ -68,7 +68,7 @@ function render(){ renderNext(); renderTab(); if (S.open) renderSheet(); }
    Every screen change and every overlay (show, photo viewer, pop-up) gets a history entry, so Android's back
    button (and swipe-back) steps back one layer at a time instead of leaving the app. */
 const NAV = { ov: 0, skip: 0, pend: [], stack: [], cur: null, popping: false, y: {}, at: 0 } /* y: how far down each screen was when you left it */;
-const overlayCount = () => ["#lbRoot", "#sheetRoot", "#modalRoot"].filter(sel => { const el = $(sel); return el && el.innerHTML.trim(); }).length + document.querySelectorAll("body > .sharemodal, body > .cropmodal").length + editSpare();
+const overlayCount = () => ["#lbRoot", "#sheetRoot", "#modalRoot"].filter(sel => { const el = $(sel); return el && el.innerHTML.trim(); }).length + document.querySelectorAll("body > .sharemodal, body > .cropmodal").length + heldSpare();
 function navPush(kind){ if (NAV.skip) { NAV.pend.push(kind); return; } try { history.pushState({ pl: kind }, ""); } catch (_) {} }
 function navSync(){
   const n = overlayCount();
@@ -88,18 +88,21 @@ function closeTopOverlay(){
   const sh = document.querySelector("body > .sharemodal"); if (sh) { sh.querySelector("[data-shx]")?.click(); return; }
   if (LB) { closeLightbox(); return; }
   if (editOpen()) { PEDIT.spare--; leaveEdit(); return; } // may stay open and ask first
+  if (HOLD.box) { HOLD.spare--; dropAsk(); return; }
+  if (pickOpen()) { HOLD.spare--; leavePick(); return; }
   const m = $("#modalRoot"); if (m && m.innerHTML.trim()) { m.innerHTML = ""; m.onclick = null; return; }
+  if (formOpen()) { HOLD.spare--; leaveForm(closeSheet); return; }
   if (S.open) closeSheet();
 }
 window.addEventListener("popstate", () => {
   if (NAV.skip) { NAV.skip--; NAV.pend.splice(0).forEach(k => navPush(k)); return; }
   NAV.popping = true;
   try {
-    if (overlayCount() || editOpen()) { const form = editOpen(); closeTopOverlay(); NAV.ov = form ? NAV.ov - 1 : overlayCount(); }
+    if (overlayCount() || held()) { const form = held(); closeTopOverlay(); NAV.ov = form ? NAV.ov - 1 : overlayCount(); }
     else if (NAV.stack.length) { const prev = JSON.parse(NAV.stack.pop()); S.tab = prev[0]; if (prev[1]) { if (prev[0] === "chat") S.chatId = prev[1]; else if (prev[0] === "whosin") S.planId = prev[1]; else if (prev[0] === "statlist") { const i = prev[1].indexOf("|"); S.statList = prev[1].slice(0, i); S.statBand = prev[1].slice(i + 1); } else if (prev[0] === "venue") { if ((S.venue || {}).name !== prev[1]) S.venue = { name: prev[1], city: "" }; } else S.band = prev[1]; } S.crewSel = prev[2] || null; S.setSec = prev[3] || ""; S.blockConfirm = null; NAV.cur = JSON.stringify(prev); renderTab(); window.scrollTo(0, HOME_TABS.has(S.tab) || ["stats", "statlist", "band", "venue"].includes(S.tab) ? NAV.y[NAV.cur] || 0 : 0); } // Home, Stats and the pages behind them reopen where you left them
   } catch (e) { console.error("back", e); }
-  NAV.popping = false; if (editSpare() < 0) refillEdit(); // out of spare entries, many Backs in a row
-  if (NAV.ov !== overlayCount()) navSync(); // Edit profile closed: its spare entries go too
+  NAV.popping = false; if (heldSpare() < 0) refillHeld(); // out of spare entries, many Backs in a row
+  if (NAV.ov !== overlayCount()) navSync(); // a form that closed: its spare entries go too
 });
 new MutationObserver(() => navSync()).observe(document.body, { childList: true });
 for (const id of ["lbRoot", "sheetRoot", "modalRoot"]) { const el = document.getElementById(id); if (el) new MutationObserver(() => navSync()).observe(el, { childList: true }); }

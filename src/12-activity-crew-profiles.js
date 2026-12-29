@@ -775,10 +775,9 @@ function drawEdit(){
 function keepEdit(){ const e = PEDIT; if (!e || !$("#pf-name")) return; Object.assign(e, { handle: $("#pf-handle").value, name: $("#pf-name").value, bio: $("#pf-bio").value, favBands: [0,1,2,3,4].map(i => $("#pf-fav" + i).value), favVenue: $("#pf-venue").value }); }
 /* Leaving Edit profile: Cancel, Escape, a tap outside and the phone's back button all come through leaveEdit, which asks first when
    something isn't saved. Back uses up a history entry each time and Chrome skips entries made without a tap, so the form holds a few
-   spare ones (counted in overlayCount) and refills them at the next tap or key. */
+   spare ones (heldSpare, counted in overlayCount) and refills them at the next tap or key. */
 const SPARE = 3;
 function editOpen(){ return !!(PEDIT && $("#pf-name")); }
-function editSpare(){ return editOpen() ? PEDIT.spare : 0; }
 function refillEdit(){ if (editOpen() && PEDIT.spare < SPARE) { PEDIT.spare = SPARE; navSync(); } }
 function editChanged(){ keepEdit(); const e = PEDIT, now = editPatch(e); return !!(e.busy || e.coverBusy || e.handle.trim().replace(/^@/, "").toLowerCase() !== PROFILE.handle || Object.keys(now).some(k => stable(now[k]) !== stable(e.was[k]))); }
 function guardEdit(m){
@@ -815,6 +814,40 @@ function redrawEdit(){
   keepEdit(); const box = $("#modalRoot .mbox"), y = box ? box.scrollTop : 0, asking = $("#modalRoot .leaveask"), a = document.activeElement, id = a && /^pf-/.test(a.id) ? a.id : "", pos = id && a.setSelectionRange ? a.selectionStart : null;
   drawEdit(); $("#modalRoot .mbox").scrollTop = y; if (asking) return askLeave();
   const f = id && document.getElementById(id); if (f) { f.focus({ preventScroll: true }); if (pos !== null) f.setSelectionRange(pos, pos); }
+}
+/* The same question for the show form and the pickers for your shows and patches. The question sits on top of everything (HOLD.box),
+   so a redraw underneath can't take it away. Spare history entries work as above; they're made once there is something to lose. */
+const HOLD = { spare: 0, box: null, at: "" };
+function formOpen(){ return !!(S.open && draft && S.formWas && $("#f-date")); }
+const formDirty = () => formOpen() && !busy && formNow() !== S.formWas;
+function held(){ return editOpen() || pickOpen() || formOpen(); }
+function heldSpare(){ return editOpen() ? PEDIT.spare : pickOpen() || formOpen() ? HOLD.spare : 0; }
+function refillHeld(){ if (editOpen()) return refillEdit(); if (HOLD.spare < SPARE && (pickOpen() ? pickChanged() : formDirty())) { HOLD.spare = SPARE; navSync(); } }
+for (const ev of ["input", "change", "click", "keydown"]) document.addEventListener(ev, e => { if (e.key !== "Escape" && !editOpen() && HOLD.spare < SPARE && held()) setTimeout(refillHeld, 0); });
+document.addEventListener("focusin", e => { if (!HOLD.box && e.target.id && held()) HOLD.at = e.target.id; });
+// Leaves the show form (go does the leaving), after asking when something you filled in isn't saved.
+function leaveForm(go){
+  if (HOLD.box) return dropAsk(); if (!formDirty()) return go();
+  readForm(); askFirst(draft.id === "__new" ? "This show isn't in your log yet." : "Your changes to this show aren't saved yet.", () => { S.formWas = null; go(); });
+}
+function holdForm(go){ if (!formDirty()) return false; if (!HOLD.box) leaveForm(go); return true; }
+function askFirst(says, go, stay = "Keep editing"){
+  dropAsk(true); const m = HOLD.box = document.createElement("div"); m.className = "modal leaveask"; m.setAttribute("role", "alertdialog"); m.setAttribute("aria-modal", "true"); m.setAttribute("aria-labelledby", "lv-h"); m.setAttribute("aria-describedby", "lv-t");
+  m.innerHTML = `<div class="mbox"><h3 id="lv-h">Leave without saving?</h3><div class="ro" id="lv-t">${esc(says)}</div>
+    <div class="mbtns"><button type="button" class="btn ghost" data-lvgo>Leave without saving</button><button type="button" class="btn red" data-lvkeep>${esc(stay)}</button></div></div>`;
+  m.onclick = ev => { ev.stopPropagation(); if (ev.target.closest("[data-lvgo]")) { dropAsk(true); go(); } else if (ev.target === m || ev.target.closest("[data-lvkeep]")) { dropAsk(); refillHeld(); } };
+  for (const id of ["sheetRoot", "modalRoot"]) $("#" + id).inert = true; document.body.appendChild(m); m.querySelector("[data-lvkeep]").focus();
+}
+// Takes the question away again: back to what you were typing, unless the form is closing.
+function dropAsk(closing){
+  if (!HOLD.box) return; HOLD.box.remove(); HOLD.box = null; for (const id of ["sheetRoot", "modalRoot"]) $("#" + id).inert = false;
+  const f = !closing && HOLD.at && document.getElementById(HOLD.at); if (f) f.focus({ preventScroll: true });
+}
+// While a question is up: Tab stays on its two buttons, Escape goes back to the form.
+function askTab(e){
+  const q = document.querySelector(".leaveask"); if (!q) return false;
+  if (e.key === "Tab") { const b = [...q.querySelectorAll("button")], i = b.indexOf(document.activeElement); e.preventDefault(); b[(i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus(); return true; }
+  if (HOLD.box && e.key === "Escape") { dropAsk(); return true; } return !!HOLD.box;
 }
 function dropPendingAvatar(){ if (PEDIT.photoPath && PEDIT.photoPath !== PROFILE.photoPath) removeFile(PEDIT.photoPath); }
 async function avatarSource(file){

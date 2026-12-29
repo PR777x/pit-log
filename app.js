@@ -417,7 +417,7 @@ function dateList(up, past, row, key, upLabel = "Coming up"){
   if (S.moreKey !== key) { S.moreKey = key; S.moreN = 30; }
   const all = [...up, ...past]; let last = ""; if (!all.length) return "";
   return `<div class="list">${all.slice(0, S.moreN).map((s, i) => { const p = parse(s.date), g = i < up.length ? upLabel : p.y ? MONTHS[p.m - 1] : "No date", k = g + "|" + p.y, h = k === last ? "" : `<div class="month">${esc(g)} <span class="lbl" style="font-size:13px">${p.y || ""}</span></div>`; last = k; return h + row(s); }).join("")}</div>
-    ${all.length > S.moreN ? `<button class="btn ghost dmore" data-datemore>Show more (${all.length - S.moreN} left)</button>` : ""}`;
+    ${all.length > S.moreN ? `<button class="btn ghost dmore" data-datemore>Show more</button>` : ""}`;
 }
 
 function renderShows(){
@@ -428,7 +428,7 @@ function renderShows(){
   if (S.filter === "attended") list = list.filter(s => !upOrToday(s));
   if (S.filter === "upcoming") list = list.filter(upOrToday);
   const q = S.q.trim().toLowerCase();
-  if (q) list = list.filter(s => [...lineup(s), s.venue, s.city, ...crew(s), s.tour, s._f && FR[s._f] ? crewLabel(FR[s._f]) + " @" + FR[s._f].handle : ""].join(" ").toLowerCase().includes(q));
+  if (q) list = list.filter(s => [...lineup(s), s.venue, s.city, ...crew(s), s.tour, s.festName, s._f && FR[s._f] ? crewLabel(FR[s._f]) + " @" + FR[s._f].handle : ""].join(" ").toLowerCase().includes(q));
   sortShows(list);
   const firsts = firstSightings();
   // One search box + a Filter panel (folded away) instead of four rows of controls; what's on shows as chips.
@@ -858,7 +858,7 @@ function render(){ renderNext(); renderTab(); if (S.open) renderSheet(); }
    Every screen change and every overlay (show, photo viewer, pop-up) gets a history entry, so Android's back
    button (and swipe-back) steps back one layer at a time instead of leaving the app. */
 const NAV = { ov: 0, skip: 0, pend: [], stack: [], cur: null, popping: false, y: {}, at: 0 } /* y: how far down each screen was when you left it */;
-const overlayCount = () => ["#lbRoot", "#sheetRoot", "#modalRoot"].filter(sel => { const el = $(sel); return el && el.innerHTML.trim(); }).length + document.querySelectorAll("body > .sharemodal, body > .cropmodal").length + editSpare();
+const overlayCount = () => ["#lbRoot", "#sheetRoot", "#modalRoot"].filter(sel => { const el = $(sel); return el && el.innerHTML.trim(); }).length + document.querySelectorAll("body > .sharemodal, body > .cropmodal").length + heldSpare();
 function navPush(kind){ if (NAV.skip) { NAV.pend.push(kind); return; } try { history.pushState({ pl: kind }, ""); } catch (_) {} }
 function navSync(){
   const n = overlayCount();
@@ -878,18 +878,21 @@ function closeTopOverlay(){
   const sh = document.querySelector("body > .sharemodal"); if (sh) { sh.querySelector("[data-shx]")?.click(); return; }
   if (LB) { closeLightbox(); return; }
   if (editOpen()) { PEDIT.spare--; leaveEdit(); return; } // may stay open and ask first
+  if (HOLD.box) { HOLD.spare--; dropAsk(); return; }
+  if (pickOpen()) { HOLD.spare--; leavePick(); return; }
   const m = $("#modalRoot"); if (m && m.innerHTML.trim()) { m.innerHTML = ""; m.onclick = null; return; }
+  if (formOpen()) { HOLD.spare--; leaveForm(closeSheet); return; }
   if (S.open) closeSheet();
 }
 window.addEventListener("popstate", () => {
   if (NAV.skip) { NAV.skip--; NAV.pend.splice(0).forEach(k => navPush(k)); return; }
   NAV.popping = true;
   try {
-    if (overlayCount() || editOpen()) { const form = editOpen(); closeTopOverlay(); NAV.ov = form ? NAV.ov - 1 : overlayCount(); }
+    if (overlayCount() || held()) { const form = held(); closeTopOverlay(); NAV.ov = form ? NAV.ov - 1 : overlayCount(); }
     else if (NAV.stack.length) { const prev = JSON.parse(NAV.stack.pop()); S.tab = prev[0]; if (prev[1]) { if (prev[0] === "chat") S.chatId = prev[1]; else if (prev[0] === "whosin") S.planId = prev[1]; else if (prev[0] === "statlist") { const i = prev[1].indexOf("|"); S.statList = prev[1].slice(0, i); S.statBand = prev[1].slice(i + 1); } else if (prev[0] === "venue") { if ((S.venue || {}).name !== prev[1]) S.venue = { name: prev[1], city: "" }; } else S.band = prev[1]; } S.crewSel = prev[2] || null; S.setSec = prev[3] || ""; S.blockConfirm = null; NAV.cur = JSON.stringify(prev); renderTab(); window.scrollTo(0, HOME_TABS.has(S.tab) || ["stats", "statlist", "band", "venue"].includes(S.tab) ? NAV.y[NAV.cur] || 0 : 0); } // Home, Stats and the pages behind them reopen where you left them
   } catch (e) { console.error("back", e); }
-  NAV.popping = false; if (editSpare() < 0) refillEdit(); // out of spare entries, many Backs in a row
-  if (NAV.ov !== overlayCount()) navSync(); // Edit profile closed: its spare entries go too
+  NAV.popping = false; if (heldSpare() < 0) refillHeld(); // out of spare entries, many Backs in a row
+  if (NAV.ov !== overlayCount()) navSync(); // a form that closed: its spare entries go too
 });
 new MutationObserver(() => navSync()).observe(document.body, { childList: true });
 for (const id of ["lbRoot", "sheetRoot", "modalRoot"]) { const el = document.getElementById(id); if (el) new MutationObserver(() => navSync()).observe(el, { childList: true }); }
@@ -1139,7 +1142,7 @@ function copyFriendShow(d, owner){
     ...festOf(d),
     ...(d.poster && d.poster.url ? { posterFrom: { url: d.poster.url, uid: owner } } : {}) };
   closeSheet(); openSheetFrom(d);
-  Object.assign(draft, { lineup: lineup(d).slice(), coHead: !!d.coHead }, keep); renderSheet();
+  Object.assign(draft, { lineup: lineup(d).slice(), coHead: !!d.coHead }, keep); $("#sheetRoot").innerHTML = ""; S.formWas = null; renderSheet();
   toast(`Copied from ${FR[owner] ? crewLabel(FR[owner]) : "your crew"}. Add your own rating, then Add show.`, 4500);
 }
 // After the copy is saved: bring their tour poster over as your own copy.
@@ -1155,16 +1158,17 @@ let draft = null, confirmDel = false, busy = false;
 let SHEET_LIST = [];
 
 function openSheet(id){
+  if (holdForm(() => openSheet(id))) return;
   setTimeout(savePlace, 0); S.openFriend = null; S.luExtra = 0; MATCH.dateTouched = false; MATCH.dismissed = new Set(); MATCH.list = [];
   const s = id === "__new" ? { id:"__new", date: todayISO, lineup: [], wentWith: [], photos: [], merch: [] } : S.shows.find(x=>x.id===id);
   if (!s) return;
-  closeLightbox();
+  closeLightbox(); S.formWas = null; HOLD.spare = 0;
   S.open = id; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; SHOW_MENU = false; S.editing = id === "__new"; S.formOpen = new Map(); trackScreen(id === "__new" ? "add" : "show");
   renderSheet(true);
   document.body.style.overflow = "hidden";
   if (id !== "__new") autoSetlist(s);
 }
-function closeSheet(){ S.open = null; S.openFriend = null; draft = null; $("#sheetRoot").innerHTML = ""; document.body.style.overflow = ""; renderTab(); }
+function closeSheet(){ dropAsk(true); if (busy) { busy = false; if (navigator.onLine === false) toast("It saves when you're back online.", 4000); } S.formWas = null; S.open = null; S.openFriend = null; draft = null; $("#sheetRoot").innerHTML = ""; document.body.style.overflow = ""; renderTab(); }
 
 // Photos/videos your crew tagged you in and you accepted, shown on your own copy of the show.
 // A gentle prompt on your own shows when they're close: let your crew know.
@@ -1187,7 +1191,7 @@ function gallery(kind, label, hint){
 function renderSheet(fresh){
   const d = draft; if (!d) return;
   const isNew = d.id === "__new", up = d.date > todayISO, ro = !S.canWrite || !!S.openFriend;
-  if (!isNew && (ro || !S.editing)) return renderShowView(fresh);
+  if (!isNew && (ro || !S.editing)) { S.formWas = null; return renderShowView(fresh); }
   const scroll = $("#sheetRoot .sheet")?.scrollTop || 0;
   SHEET_LIST = [];
   if (d.poster) SHEET_LIST.push({ it: { id: pid(d.poster), url: pid(d.poster), path: d.poster.path, type: "image", bands: [] }, show: d, kind: "poster" });
@@ -1297,6 +1301,7 @@ function renderSheet(fresh){
     ${!isNew && !ro ? `<div class="sect"><div><button class="btn warn" data-del>Delete show</button>${draft.linkId && friendList().some(f=>f.family) ? `<div class="ro" style="margin-top:6px">Deletes it from your log only. Your Crew Family keeps theirs.</div>` : ""}</div></div>` : ""}
   </div></div>`;
   const sh = $("#sheetRoot .sheet"); if (sh && !fresh) sh.scrollTop = scroll;
+  if (!S.formWas && !ro) S.formWas = formNow(); // what the form held when it opened, to know if anything would be lost
 }
 
 function readForm(){
@@ -1317,6 +1322,12 @@ function readForm(){
   // New show: Crew Family members unticked here don't get a copy in their log.
   if (draft.id === "__new" && document.querySelector("[data-famshare]")) draft.familySkip = [...document.querySelectorAll("[data-famshare]")].filter(c => !c.checked).map(c => c.dataset.famshare);
 }
+// What you can fill in on the form, as one string: read without touching the draft, empty the same as not there.
+const FORM_KEYS = ["date", "tour", "lineup", "venue", "city", "unsure", "coHead", "endDate", "fest", "festName", "wentWith", "taggedUids", "spot", "best", "highlight", "setlist", "notes", "ticketQty", "ticketTotal", "merchSpend", "miles", "ticketUrl", "rating", "pit", "bandRatings", "familySkip"];
+function formNow(){
+  const keep = draft, o = {}; draft = { ...keep }; try { readForm(); for (const k of FORM_KEYS) { const v = draft[k]; if (v && !(typeof v === "object" && !Object.keys(v).length)) o[k] = v; } } finally { draft = keep; }
+  return stable(o);
+}
 // Crew Family on a new show: everyone ticked by default; untick someone to keep it out of their log.
 function famShare(d){
   const fam = friendList().filter(f => f.family); if (!fam.length) return "";
@@ -1328,18 +1339,18 @@ async function save(){
   if (!db || busy) return;
   readForm();
   if (!draft.date || !lineup(draft).length) { toast("Add a date and at least one band"); return; }
-  busy = true; renderSheet();
+  busy = true; renderSheet(); const mine = draft; // you may leave while it saves (offline that can take long)
   const body = {...draft}; delete body.id; const posterFrom = body.posterFrom; delete body.posterFrom;
   // When the rating changes, note it for your crew's feed ("rated").
   { const prev = S.shows.find(x => x.id === draft.id); if (Number(body.rating) > 0 && (!prev || Number(prev.rating) !== Number(body.rating))) body.ratedAt = Date.now();
     if (prev && prev.date !== body.date) { body.cancelled = null; body.stillOn = null; } } // moved to a new date: it's on again
   try {
-    if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); draft.id = ref.id; S.open = ref.id; delete draft.posterFrom; toast("Show added"); if (posterFrom) finishCopiedPoster(ref.id, posterFrom); }
-    else { await setDoc(myShow(draft.id), body); toast("Saved"); pushShared(body); }
-    S.editing = false; clearTimeout(checkNewPatches.t); checkNewPatches.t = setTimeout(checkNewPatches, 1600);
-    if (!body.poster && !body.posterSkip) { const saved = { ...body, id: draft.id }; setTimeout(() => offerPoster(saved, true), 700); }
+    if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); mine.id = ref.id; if (draft === mine) S.open = ref.id; delete mine.posterFrom; toast("Show added"); if (posterFrom) finishCopiedPoster(ref.id, posterFrom); }
+    else { await setDoc(myShow(mine.id), body); toast("Saved"); pushShared(body); }
+    if (draft === mine) S.editing = false; clearTimeout(checkNewPatches.t); checkNewPatches.t = setTimeout(checkNewPatches, 1600);
+    if (!body.poster && !body.posterSkip) { const saved = { ...body, id: mine.id }; setTimeout(() => offerPoster(saved, true), 700); }
   } catch(e){ handleWriteErr(e); }
-  busy = false; renderSheet(true);
+  if (draft !== mine) return; busy = false; renderSheet(true);
 }
 
 function handleWriteErr(e){
@@ -1838,6 +1849,7 @@ const stopPinch = e => { if (document.documentElement.classList.contains("nozoom
 document.addEventListener("gesturestart", stopPinch);
 document.addEventListener("gesturechange", stopPinch);
 /* ---------- Events ---------- */
+const goTab = tab => { S.tab = tab; renderTab(); window.scrollTo(0, 0); }; // a tab opens at its top, however far down you were
 document.addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) return;
   const inLB = !!t.closest("#lbRoot"), inModal = !!t.closest("#modalRoot");
@@ -1854,9 +1866,9 @@ document.addEventListener("click", e => {
     return;
   }
   if (showDayClick(t)) {}
-  else if (t.id === "tab-shows") { S.tab = "shows"; renderTab(); }
-  else if (t.id === "tab-vault") { S.tab = "vault"; renderTab(); }
-  else if (t.id === "tab-disc") { S.tab = "disc"; renderTab(); }
+  else if (t.id === "tab-shows") { goTab("shows"); }
+  else if (t.id === "tab-vault") { goTab("vault"); }
+  else if (t.id === "tab-disc") { goTab("disc"); }
   else if (t.id === "homeBtn" || t.id === "navHome") { S.tab = "home"; S.search.profile = null; renderTab(); window.scrollTo({ top: 0, behavior: "smooth" }); }
   else if (t.dataset.gotab) { S.tab = t.dataset.gotab; renderTab(); scrollToContent(); }
   else if (t.dataset.rateopen) { openSheet(t.dataset.rateopen); S.editing = true; renderSheet(true); }
@@ -1887,7 +1899,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-mbunlink")) mbUnlink(t);
   else if (t.hasAttribute("data-ics1")) { if (draft) { readForm(); deliverIcs([draft], `${slug(draft)}-${draft.date}.ics`); } }
   else if (t.hasAttribute("data-caltoday")) { const d = new Date(); S.cal = { y: d.getFullYear(), m: d.getMonth() }; renderCal(); }
-  else if (t.id === "tab-stats") { S.tab = "stats"; renderTab(); }
+  else if (t.id === "tab-stats") { goTab("stats"); }
   else if (t.dataset.statv) { S.statView = t.dataset.statv; try { localStorage.setItem("pitlog.statView", S.statView); } catch (_) {} renderStats(); }
   else if (t.id === "addBtn") openSheet("__new");
   else if (t.dataset.filter) { S.filter = t.dataset.filter; renderShows(); }
@@ -1899,7 +1911,7 @@ document.addEventListener("click", e => {
   else if (t.dataset.vtype) { S.vault.type = t.dataset.vtype; renderVault(); }
   else if (t.dataset.open) { const o = S.shows.find(x => x.id === t.dataset.open); if (o && S.tab !== "showday" && !S.open && !familyPending(o)) openNext(o.id); else openSheet(t.dataset.open); } // on the day itself, your show opens in Show day
   else if (t.dataset.fopen) { const [u, id] = t.dataset.fopen.split("|"); openFriendSheet(u, id); }
-  else if (t.id === "tab-crew") { if (S.tab === "crew") S.crewSel = null; S.tab = "crew"; renderTab(); }
+  else if (t.id === "tab-crew") { if (S.tab === "crew") S.crewSel = null; goTab("crew"); }
   else if (t.id === "acct") accountMenu();
   else if (t.id === "searchBtn") { S.tab = "search"; S.search.profile = null; renderTab(); window.scrollTo(0, 0); setTimeout(() => $("#sq") && $("#sq").focus(), 50); }
   else if (searchClick(t)) {}
@@ -1935,14 +1947,14 @@ document.addEventListener("click", e => {
   else if (venueClick(t)) {}
   else if (crewClick(t)) {}
   else if (pushClick(t)) {}
-  else if (t.hasAttribute("data-close")) closeSheet();
+  else if (t.hasAttribute("data-close")) leaveForm(closeSheet);
   else if (t.hasAttribute("data-save")) save();
   else if (t.hasAttribute("data-del")) del();
   else if (t.hasAttribute("data-famreview")) familyReview();
   else if (t.hasAttribute("data-wrapped")) openWrapped(S.year);
   else if (t.dataset.famyes || t.dataset.famno) { familyAnswer(t.dataset.famyes || t.dataset.famno, !!t.dataset.famyes).then(() => { if (S.open && draft && draft.id === (t.dataset.famyes)) { draft.familyOk = true; renderSheet(); } }); }
   else if (t.hasAttribute("data-editmode")) editAt(t.dataset.editmode);
-  else if (t.hasAttribute("data-viewmode")) { const s0 = S.shows.find(x => x.id === draft.id); if (s0) draft = JSON.parse(JSON.stringify(s0)); S.editing = false; S.multiOpen = false; renderSheet(true); }
+  else if (t.hasAttribute("data-viewmode")) leaveForm(() => { const s0 = S.shows.find(x => x.id === draft.id); if (s0) draft = JSON.parse(JSON.stringify(s0)); S.editing = false; S.multiOpen = false; renderSheet(true); });
   else if (t.dataset.brate) { readForm(); const [b, i] = [t.dataset.brate.slice(0, t.dataset.brate.lastIndexOf("|")), Number(t.dataset.brate.split("|").pop())]; draft.bandRatings = { ...(draft.bandRatings || {}) }; const nv = stepRating(Number(draft.bandRatings[b]) || 0, i); if (nv) draft.bandRatings[b] = nv; else delete draft.bandRatings[b]; renderSheet(); }
   else if (t.hasAttribute("data-share")) { if (!(S.openFriend && ME && S.openFriend !== ME.uid)) shareShow(draft); } // share cards: your own shows only
   else if (t.hasAttribute("data-shmenu")) { SHOW_MENU = !SHOW_MENU; renderSheet(); }
@@ -1981,14 +1993,15 @@ document.addEventListener("change", e => {
 });
 document.addEventListener("toggle", e => { const d = e.target; if (d && d.dataset && d.dataset.fsec && S.formOpen) S.formOpen.set(d.dataset.fsec, d.open); }, true);
 document.addEventListener("keydown", e => {
-  if ($("#modalRoot").innerHTML) { if (e.key === "Escape") { if (editOpen()) leaveEdit(); else $("#modalRoot").innerHTML = ""; } return; }
+  if (askTab(e)) return;
+  if ($("#modalRoot").innerHTML) { if (e.key === "Escape") { if (editOpen()) leaveEdit(); else if (pickOpen()) leavePick(); else $("#modalRoot").innerHTML = ""; } return; }
   if (LB) {
     if (e.key === "Escape") closeLightbox();
     else if (e.key === "ArrowLeft" && LB.i > 0) { LB.i--; LB.confirm=false; drawLB(); }
     else if (e.key === "ArrowRight" && LB.i < LB.list.length-1) { LB.i++; LB.confirm=false; drawLB(); }
     return;
   }
-  if (e.key === "Escape" && S.open) closeSheet();
+  if (e.key === "Escape" && S.open) leaveForm(closeSheet);
 });
 // Swipe between items in the viewer
 let tx = null;
@@ -2158,6 +2171,7 @@ function openFriendSheet(uid, id){
     getDoc(doc(fdb, "users", f.uid, showsFor(f), id)).then(d => { if (!d.exists()) return; const full = { id, ...d.data() };
       const i = (f.raw || []).findIndex(x => x.id === id); if (i >= 0) f.raw[i] = full; applyPrivacy(f); openFriendSheet(uid, id); }).catch(() => toast("Couldn't load that show. Try again."));
     ensureFriendFull(f.uid); return; }
+  if (holdForm(() => openFriendSheet(uid, id))) return;
   closeLightbox();
   S.open = id; S.openFriend = uid; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; S.editing = false;
   renderSheet(true); document.body.style.overflow = "hidden";
@@ -2711,13 +2725,14 @@ async function drawJustAnnounced(){
 const festOf = s => isFest(s) ? { fest: true, festName: s.festName || "", endDate: multiDay(s) ? s.endDate : "", ...(s.bandDay && Object.keys(s.bandDay).length ? { bandDay: { ...s.bandDay } } : {}) } : {};
 // Open a new show already filled in from an announced (or someone else's) show.
 function openSheetFrom(sh){
+  if (holdForm(() => openSheetFrom(sh))) return;
   openSheet("__new");
   Object.assign(draft, { date: sh.date, lineup: lineup(sh).slice(), coHead: !!sh.coHead, venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", ...(webUrl(sh.url || sh.ticketUrl) ? { ticketUrl: webUrl(sh.url || sh.ticketUrl) } : {}) });
   // A festival listing (the festival's name among the "bands", or a huge bill) is logged as a festival.
   const fname = lineup(sh).find(b => FEST_RE.test(b)) || (FEST_RE.test(sh.tour || "") ? sh.tour : "");
   if (isFest(sh)) Object.assign(draft, { ...festOf(sh), coHead: false });
   else if (fname || lineup(sh).length >= 8) Object.assign(draft, { fest: true, festName: fname || "", lineup: lineup(sh).filter(b => b !== fname), coHead: false });
-  MATCH.dateTouched = true; renderSheet();
+  MATCH.dateTouched = true; $("#sheetRoot").innerHTML = ""; S.formWas = null; renderSheet(); // filled in for you, so nothing you typed yet
 }
 const ticketLink = url => url ? `<a class="chip tix" href="${esc(url)}" target="_blank" rel="noopener">Tickets ›</a>` : "";
 
@@ -2921,7 +2936,7 @@ document.addEventListener("submit", e => { if (!e.target.classList || !e.target.
 /* ---------- Band profile: photo + bio (MusicBrainz / Wikipedia), your history, crew, upcoming dates ---------- */
 const BANDINFO = new Map();
 function openBand(name){
-  if (!name) return;
+  if (!name || holdForm(() => openBand(name))) return;
   if (S.open) { try { closeSheet(); } catch (_) {} }
   if (S.tab !== "band") S.bandBack = S.tab;
   S.band = name; S.tab = "band"; renderTab(); window.scrollTo(0, 0);
@@ -3382,7 +3397,7 @@ document.addEventListener("click", async e => {
 const cityKey = c => String(c || "").split(",")[0].trim().toLowerCase();
 const atVenue = (s, V) => vkey(s.venue) === vkey(V.name) && (!V.city || !s.city || cityKey(s.city) === cityKey(V.city));
 function openVenue(name, city){
-  if (!name) return;
+  if (!name || holdForm(() => openVenue(name, city))) return;
   if (S.open) { try { closeSheet(); } catch (_) {} }
   if (S.tab !== "venue") S.venueBack = S.tab;
   S.venue = { name, city: city || "" }; S.tab = "venue"; renderTab(); window.scrollTo(0, 0); setTimeout(() => window.scrollTo(0, 0), 60);
@@ -5261,10 +5276,9 @@ function drawEdit(){
 function keepEdit(){ const e = PEDIT; if (!e || !$("#pf-name")) return; Object.assign(e, { handle: $("#pf-handle").value, name: $("#pf-name").value, bio: $("#pf-bio").value, favBands: [0,1,2,3,4].map(i => $("#pf-fav" + i).value), favVenue: $("#pf-venue").value }); }
 /* Leaving Edit profile: Cancel, Escape, a tap outside and the phone's back button all come through leaveEdit, which asks first when
    something isn't saved. Back uses up a history entry each time and Chrome skips entries made without a tap, so the form holds a few
-   spare ones (counted in overlayCount) and refills them at the next tap or key. */
+   spare ones (heldSpare, counted in overlayCount) and refills them at the next tap or key. */
 const SPARE = 3;
 function editOpen(){ return !!(PEDIT && $("#pf-name")); }
-function editSpare(){ return editOpen() ? PEDIT.spare : 0; }
 function refillEdit(){ if (editOpen() && PEDIT.spare < SPARE) { PEDIT.spare = SPARE; navSync(); } }
 function editChanged(){ keepEdit(); const e = PEDIT, now = editPatch(e); return !!(e.busy || e.coverBusy || e.handle.trim().replace(/^@/, "").toLowerCase() !== PROFILE.handle || Object.keys(now).some(k => stable(now[k]) !== stable(e.was[k]))); }
 function guardEdit(m){
@@ -5301,6 +5315,40 @@ function redrawEdit(){
   keepEdit(); const box = $("#modalRoot .mbox"), y = box ? box.scrollTop : 0, asking = $("#modalRoot .leaveask"), a = document.activeElement, id = a && /^pf-/.test(a.id) ? a.id : "", pos = id && a.setSelectionRange ? a.selectionStart : null;
   drawEdit(); $("#modalRoot .mbox").scrollTop = y; if (asking) return askLeave();
   const f = id && document.getElementById(id); if (f) { f.focus({ preventScroll: true }); if (pos !== null) f.setSelectionRange(pos, pos); }
+}
+/* The same question for the show form and the pickers for your shows and patches. The question sits on top of everything (HOLD.box),
+   so a redraw underneath can't take it away. Spare history entries work as above; they're made once there is something to lose. */
+const HOLD = { spare: 0, box: null, at: "" };
+function formOpen(){ return !!(S.open && draft && S.formWas && $("#f-date")); }
+const formDirty = () => formOpen() && !busy && formNow() !== S.formWas;
+function held(){ return editOpen() || pickOpen() || formOpen(); }
+function heldSpare(){ return editOpen() ? PEDIT.spare : pickOpen() || formOpen() ? HOLD.spare : 0; }
+function refillHeld(){ if (editOpen()) return refillEdit(); if (HOLD.spare < SPARE && (pickOpen() ? pickChanged() : formDirty())) { HOLD.spare = SPARE; navSync(); } }
+for (const ev of ["input", "change", "click", "keydown"]) document.addEventListener(ev, e => { if (e.key !== "Escape" && !editOpen() && HOLD.spare < SPARE && held()) setTimeout(refillHeld, 0); });
+document.addEventListener("focusin", e => { if (!HOLD.box && e.target.id && held()) HOLD.at = e.target.id; });
+// Leaves the show form (go does the leaving), after asking when something you filled in isn't saved.
+function leaveForm(go){
+  if (HOLD.box) return dropAsk(); if (!formDirty()) return go();
+  readForm(); askFirst(draft.id === "__new" ? "This show isn't in your log yet." : "Your changes to this show aren't saved yet.", () => { S.formWas = null; go(); });
+}
+function holdForm(go){ if (!formDirty()) return false; if (!HOLD.box) leaveForm(go); return true; }
+function askFirst(says, go, stay = "Keep editing"){
+  dropAsk(true); const m = HOLD.box = document.createElement("div"); m.className = "modal leaveask"; m.setAttribute("role", "alertdialog"); m.setAttribute("aria-modal", "true"); m.setAttribute("aria-labelledby", "lv-h"); m.setAttribute("aria-describedby", "lv-t");
+  m.innerHTML = `<div class="mbox"><h3 id="lv-h">Leave without saving?</h3><div class="ro" id="lv-t">${esc(says)}</div>
+    <div class="mbtns"><button type="button" class="btn ghost" data-lvgo>Leave without saving</button><button type="button" class="btn red" data-lvkeep>${esc(stay)}</button></div></div>`;
+  m.onclick = ev => { ev.stopPropagation(); if (ev.target.closest("[data-lvgo]")) { dropAsk(true); go(); } else if (ev.target === m || ev.target.closest("[data-lvkeep]")) { dropAsk(); refillHeld(); } };
+  for (const id of ["sheetRoot", "modalRoot"]) $("#" + id).inert = true; document.body.appendChild(m); m.querySelector("[data-lvkeep]").focus();
+}
+// Takes the question away again: back to what you were typing, unless the form is closing.
+function dropAsk(closing){
+  if (!HOLD.box) return; HOLD.box.remove(); HOLD.box = null; for (const id of ["sheetRoot", "modalRoot"]) $("#" + id).inert = false;
+  const f = !closing && HOLD.at && document.getElementById(HOLD.at); if (f) f.focus({ preventScroll: true });
+}
+// While a question is up: Tab stays on its two buttons, Escape goes back to the form.
+function askTab(e){
+  const q = document.querySelector(".leaveask"); if (!q) return false;
+  if (e.key === "Tab") { const b = [...q.querySelectorAll("button")], i = b.indexOf(document.activeElement); e.preventDefault(); b[(i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus(); return true; }
+  if (HOLD.box && e.key === "Escape") { dropAsk(); return true; } return !!HOLD.box;
 }
 function dropPendingAvatar(){ if (PEDIT.photoPath && PEDIT.photoPath !== PROFILE.photoPath) removeFile(PEDIT.photoPath); }
 async function avatarSource(file){
@@ -6348,7 +6396,7 @@ async function checkForUpdate(){
     if (v <= MY_BUILD) return;
     const busyNow = S.open || $("#modalRoot")?.innerHTML || $(".sharemodal") || $(".cropmodal") || document.activeElement?.matches?.("input,textarea");
     if (!busyNow) { location.reload(); return; }
-    if (!$(".updbar")) { const b = document.createElement("button"); b.className = "updbar"; b.textContent = "A new version of Pit Log is ready. Tap to update."; b.onclick = () => location.reload(); document.body.appendChild(b); }
+    if (!$(".updbar")) { const b = document.createElement("button"); b.className = "updbar"; b.textContent = "A new version of Pit Log is ready. Tap to update."; b.onclick = () => { if (editOpen() && editChanged()) leaveEdit(); else if (!holdForm(() => location.reload())) location.reload(); }; document.body.appendChild(b); }
   } catch (_) {}
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && STANDALONE) checkForUpdate(); });
@@ -6655,9 +6703,9 @@ document.addEventListener("click", e => { const b = e.target.closest && e.target
 
 /* New-show tip: jump to Discover (Tours for upcoming, Past shows for older nights). */
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-giftadd]")) openSheet("__new"); });
-document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-godisc]"); if (!b) return;
-  S.disc.view = b.dataset.godisc; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {}
-  closeSheet(); S.tab = "disc"; renderTab(); window.scrollTo(0, 0); });
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-godisc]"); if (!b) return; const to = b.dataset.godisc; leaveForm(() => {
+  S.disc.view = to; try { localStorage.setItem("pitlog.discView", S.disc.view); } catch (_) {}
+  closeSheet(); S.tab = "disc"; renderTab(); window.scrollTo(0, 0); }); });
 
 /* ---------- Show covers and band pictures ----------
    A show's picture, best first: the tour poster, a photo picked with "Use as cover", the headliner's logo, their
@@ -7127,7 +7175,7 @@ async function openChatFor(arg, btn){
 }
 // Back from a chat goes where you came from.
 const chatBack = () => HOME_TABS.has(prevTab()) ? `<button class="backlink" data-hback>‹ ${prevTab() === "home" ? "Home" : "Back"}</button>` : `<button class="backlink" data-gotab="inbox">‹ Activity</button>`;
-function goChat(id, fresh){ if (S.open) closeSheet(); CHAT.fresh = !!fresh; S.chatId = id; S.tab = "chat"; renderTab(); window.scrollTo(0, 0); }
+function goChat(id, fresh){ if (holdForm(() => goChat(id, fresh))) return; if (S.open) closeSheet(); CHAT.fresh = !!fresh; S.chatId = id; S.tab = "chat"; renderTab(); window.scrollTo(0, 0); }
 function markChatSeen(id){
   const c = CHATS.find(x => x.id === id), at = Math.max(Date.now(), Number(c && c.last && c.last.at) || 0); if (!c || !(Number(CHATP.seen[id]) < at) && CHATP.seen[id]) return; if (c && !chatUnread(c) && CHATP.seen[id]) return;
   CHATP.seen[id] = at; updateBell(); setDoc(doc(fdb, "users", ME.uid, "prefs", "chat"), { seen: { [id]: at } }, { merge: true }).catch(() => {});
@@ -7787,6 +7835,7 @@ const STATL = {
 };
 const SL = { q: "", n: 80, sort: { bands: "n", venues: "n", songs: "n" }, open: new Set() };
 function openStatList(list, band, song){
+  if (holdForm(() => openStatList(list, band, song))) return;
   if (S.open) { try { closeSheet(); } catch (_) {} }
   Object.assign(SL, { q: "", n: 80, open: new Set(song ? [song] : []) }); S.statList = list; S.statBand = band || ""; S.tab = "statlist"; renderTab(); window.scrollTo(0, 0);
 }
@@ -8222,9 +8271,11 @@ function openWearPick(kind){
   if (!S.loaded || !WEAR.loaded) { toast("Still loading. Try again in a second."); return; }
   WP.kind = kind; WP.q = ""; WP.n = 60;
   WP.all = kind === "pins" ? S.shows.filter(pinnable).sort((a, b) => b.date.localeCompare(a.date)) : wearEarned();
-  WP.ids = (kind === "pins" ? WEAR.pins : WEAR.patches.map(p => p.id)).filter(id => WP.all.some(x => x.id === id)); drawWearPick();
+  WP.ids = (kind === "pins" ? WEAR.pins : WEAR.patches.map(p => p.id)).filter(id => WP.all.some(x => x.id === id)); WP.was = WP.ids.join(); HOLD.spare = 0; drawWearPick();
 }
-function closeWearPick(){ WP.kind = ""; $("#modalRoot").innerHTML = ""; }
+const pickOpen = () => !!($("#modalRoot .wearbox") && WP.kind), pickChanged = () => WP.ids.join() !== WP.was;
+function leavePick(){ if (HOLD.box) return dropAsk(); if (!pickChanged()) return closeWearPick(); askFirst("Your picks aren't saved yet.", closeWearPick, "Keep picking"); }
+function closeWearPick(){ dropAsk(true); WP.kind = ""; $("#modalRoot").innerHTML = ""; }
 const wearTop = () => `<div class="lbl wpmsg" role="status">${WP.ids.length >= WEAR_MAX ? "That's three. Take one off to pick another." : WP.ids.length ? `${WP.ids.length} of ${WEAR_MAX} picked` : WP.kind === "pins" ? `Your shows · ${WP.all.length}` : "Your patches"}</div>`;
 function pinRows(){
   const q = WP.q.trim().toLowerCase().split(/\s+/).filter(Boolean), list = q.length ? WP.all.filter(s => { const t = [headline(s), ...lineup(s), s.venue, s.city, s.tour, fmtDate(s.date)].join(" ").toLowerCase(); return q.every(w => t.includes(w)); }) : WP.all;
@@ -8266,7 +8317,7 @@ async function saveWearPick(){
   catch (e) { WEAR[kind] = before; wearRedraw(); handleWriteErr(e); }
 }
 document.addEventListener("click", e => {
-  if (e.target.classList && e.target.classList.contains("modal") && e.target.querySelector(".wearbox")) { closeWearPick(); return; }
+  if (e.target.classList && e.target.classList.contains("modal") && e.target.querySelector(".wearbox")) { leavePick(); return; }
   const b = e.target.closest && e.target.closest("[data-pinpick],[data-wearpick],[data-wsays],[data-wtog],[data-wup],[data-wrm],[data-wmore],[data-wcancel],[data-wsave],[data-wlog],[data-privgo],[data-pvback]"); if (!b || !ME) return; const d = b.dataset;
   if ("pinpick" in d) openWearPick("pins"); else if ("wearpick" in d) openWearPick("patches"); else if (d.wsays) toast(d.wsays, 3500);
   else if ("privgo" in d) { S.tab = "settings"; S.setSec = "privacy"; S.setFrom = "preview"; renderTab(); window.scrollTo(0, 0); }
@@ -8276,7 +8327,7 @@ document.addEventListener("click", e => {
   else if (d.wup) { const i = Number(d.wup); [WP.ids[i - 1], WP.ids[i]] = [WP.ids[i], WP.ids[i - 1]]; redrawWearPick(`[data-wup="${i - 1 || i}"]`); }
   else if (d.wrm) { WP.ids.splice(Number(d.wrm), 1); redrawWearPick(); }
   else if ("wmore" in d) { WP.n += 100; redrawWearPick(); }
-  else if ("wcancel" in d) closeWearPick(); else if ("wsave" in d) saveWearPick(); else if ("wlog" in d) { closeWearPick(); openSheet("__new"); }
+  else if ("wcancel" in d) leavePick(); else if ("wsave" in d) saveWearPick(); else if ("wlog" in d) { closeWearPick(); openSheet("__new"); }
 });
 document.addEventListener("input", e => { if (e.target.id === "wpq") { WP.q = e.target.value; WP.n = 60; const r = $("#wrows"); if (r) r.innerHTML = pinRows(); } });
 

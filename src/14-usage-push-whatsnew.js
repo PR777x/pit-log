@@ -318,7 +318,7 @@ async function checkForUpdate(){
     if (v <= MY_BUILD) return;
     const busyNow = S.open || $("#modalRoot")?.innerHTML || $(".sharemodal") || $(".cropmodal") || document.activeElement?.matches?.("input,textarea");
     if (!busyNow) { location.reload(); return; }
-    if (!$(".updbar")) { const b = document.createElement("button"); b.className = "updbar"; b.textContent = "A new version of Pit Log is ready. Tap to update."; b.onclick = () => location.reload(); document.body.appendChild(b); }
+    if (!$(".updbar")) { const b = document.createElement("button"); b.className = "updbar"; b.textContent = "A new version of Pit Log is ready. Tap to update."; b.onclick = () => { if (editOpen() && editChanged()) leaveEdit(); else if (!holdForm(() => location.reload())) location.reload(); }; document.body.appendChild(b); }
   } catch (_) {}
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && STANDALONE) checkForUpdate(); });

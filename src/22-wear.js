@@ -103,9 +103,11 @@ function openWearPick(kind){
   if (!S.loaded || !WEAR.loaded) { toast("Still loading. Try again in a second."); return; }
   WP.kind = kind; WP.q = ""; WP.n = 60;
   WP.all = kind === "pins" ? S.shows.filter(pinnable).sort((a, b) => b.date.localeCompare(a.date)) : wearEarned();
-  WP.ids = (kind === "pins" ? WEAR.pins : WEAR.patches.map(p => p.id)).filter(id => WP.all.some(x => x.id === id)); drawWearPick();
+  WP.ids = (kind === "pins" ? WEAR.pins : WEAR.patches.map(p => p.id)).filter(id => WP.all.some(x => x.id === id)); WP.was = WP.ids.join(); HOLD.spare = 0; drawWearPick();
 }
-function closeWearPick(){ WP.kind = ""; $("#modalRoot").innerHTML = ""; }
+const pickOpen = () => !!($("#modalRoot .wearbox") && WP.kind), pickChanged = () => WP.ids.join() !== WP.was;
+function leavePick(){ if (HOLD.box) return dropAsk(); if (!pickChanged()) return closeWearPick(); askFirst("Your picks aren't saved yet.", closeWearPick, "Keep picking"); }
+function closeWearPick(){ dropAsk(true); WP.kind = ""; $("#modalRoot").innerHTML = ""; }
 const wearTop = () => `<div class="lbl wpmsg" role="status">${WP.ids.length >= WEAR_MAX ? "That's three. Take one off to pick another." : WP.ids.length ? `${WP.ids.length} of ${WEAR_MAX} picked` : WP.kind === "pins" ? `Your shows · ${WP.all.length}` : "Your patches"}</div>`;
 function pinRows(){
   const q = WP.q.trim().toLowerCase().split(/\s+/).filter(Boolean), list = q.length ? WP.all.filter(s => { const t = [headline(s), ...lineup(s), s.venue, s.city, s.tour, fmtDate(s.date)].join(" ").toLowerCase(); return q.every(w => t.includes(w)); }) : WP.all;
@@ -147,7 +149,7 @@ async function saveWearPick(){
   catch (e) { WEAR[kind] = before; wearRedraw(); handleWriteErr(e); }
 }
 document.addEventListener("click", e => {
-  if (e.target.classList && e.target.classList.contains("modal") && e.target.querySelector(".wearbox")) { closeWearPick(); return; }
+  if (e.target.classList && e.target.classList.contains("modal") && e.target.querySelector(".wearbox")) { leavePick(); return; }
   const b = e.target.closest && e.target.closest("[data-pinpick],[data-wearpick],[data-wsays],[data-wtog],[data-wup],[data-wrm],[data-wmore],[data-wcancel],[data-wsave],[data-wlog],[data-privgo],[data-pvback]"); if (!b || !ME) return; const d = b.dataset;
   if ("pinpick" in d) openWearPick("pins"); else if ("wearpick" in d) openWearPick("patches"); else if (d.wsays) toast(d.wsays, 3500);
   else if ("privgo" in d) { S.tab = "settings"; S.setSec = "privacy"; S.setFrom = "preview"; renderTab(); window.scrollTo(0, 0); }
@@ -157,6 +159,6 @@ document.addEventListener("click", e => {
   else if (d.wup) { const i = Number(d.wup); [WP.ids[i - 1], WP.ids[i]] = [WP.ids[i], WP.ids[i - 1]]; redrawWearPick(`[data-wup="${i - 1 || i}"]`); }
   else if (d.wrm) { WP.ids.splice(Number(d.wrm), 1); redrawWearPick(); }
   else if ("wmore" in d) { WP.n += 100; redrawWearPick(); }
-  else if ("wcancel" in d) closeWearPick(); else if ("wsave" in d) saveWearPick(); else if ("wlog" in d) { closeWearPick(); openSheet("__new"); }
+  else if ("wcancel" in d) leavePick(); else if ("wsave" in d) saveWearPick(); else if ("wlog" in d) { closeWearPick(); openSheet("__new"); }
 });
 document.addEventListener("input", e => { if (e.target.id === "wpq") { WP.q = e.target.value; WP.n = 60; const r = $("#wrows"); if (r) r.innerHTML = pinRows(); } });

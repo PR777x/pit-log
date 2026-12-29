@@ -3,16 +3,17 @@ let draft = null, confirmDel = false, busy = false;
 let SHEET_LIST = [];
 
 function openSheet(id){
+  if (holdForm(() => openSheet(id))) return;
   setTimeout(savePlace, 0); S.openFriend = null; S.luExtra = 0; MATCH.dateTouched = false; MATCH.dismissed = new Set(); MATCH.list = [];
   const s = id === "__new" ? { id:"__new", date: todayISO, lineup: [], wentWith: [], photos: [], merch: [] } : S.shows.find(x=>x.id===id);
   if (!s) return;
-  closeLightbox();
+  closeLightbox(); S.formWas = null; HOLD.spare = 0;
   S.open = id; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; SHOW_MENU = false; S.editing = id === "__new"; S.formOpen = new Map(); trackScreen(id === "__new" ? "add" : "show");
   renderSheet(true);
   document.body.style.overflow = "hidden";
   if (id !== "__new") autoSetlist(s);
 }
-function closeSheet(){ S.open = null; S.openFriend = null; draft = null; $("#sheetRoot").innerHTML = ""; document.body.style.overflow = ""; renderTab(); }
+function closeSheet(){ dropAsk(true); if (busy) { busy = false; if (navigator.onLine === false) toast("It saves when you're back online.", 4000); } S.formWas = null; S.open = null; S.openFriend = null; draft = null; $("#sheetRoot").innerHTML = ""; document.body.style.overflow = ""; renderTab(); }
 
 // Photos/videos your crew tagged you in and you accepted, shown on your own copy of the show.
 // A gentle prompt on your own shows when they're close: let your crew know.
@@ -35,7 +36,7 @@ function gallery(kind, label, hint){
 function renderSheet(fresh){
   const d = draft; if (!d) return;
   const isNew = d.id === "__new", up = d.date > todayISO, ro = !S.canWrite || !!S.openFriend;
-  if (!isNew && (ro || !S.editing)) return renderShowView(fresh);
+  if (!isNew && (ro || !S.editing)) { S.formWas = null; return renderShowView(fresh); }
   const scroll = $("#sheetRoot .sheet")?.scrollTop || 0;
   SHEET_LIST = [];
   if (d.poster) SHEET_LIST.push({ it: { id: pid(d.poster), url: pid(d.poster), path: d.poster.path, type: "image", bands: [] }, show: d, kind: "poster" });
@@ -145,6 +146,7 @@ function renderSheet(fresh){
     ${!isNew && !ro ? `<div class="sect"><div><button class="btn warn" data-del>Delete show</button>${draft.linkId && friendList().some(f=>f.family) ? `<div class="ro" style="margin-top:6px">Deletes it from your log only. Your Crew Family keeps theirs.</div>` : ""}</div></div>` : ""}
   </div></div>`;
   const sh = $("#sheetRoot .sheet"); if (sh && !fresh) sh.scrollTop = scroll;
+  if (!S.formWas && !ro) S.formWas = formNow(); // what the form held when it opened, to know if anything would be lost
 }
 
 function readForm(){
@@ -165,6 +167,12 @@ function readForm(){
   // New show: Crew Family members unticked here don't get a copy in their log.
   if (draft.id === "__new" && document.querySelector("[data-famshare]")) draft.familySkip = [...document.querySelectorAll("[data-famshare]")].filter(c => !c.checked).map(c => c.dataset.famshare);
 }
+// What you can fill in on the form, as one string: read without touching the draft, empty the same as not there.
+const FORM_KEYS = ["date", "tour", "lineup", "venue", "city", "unsure", "coHead", "endDate", "fest", "festName", "wentWith", "taggedUids", "spot", "best", "highlight", "setlist", "notes", "ticketQty", "ticketTotal", "merchSpend", "miles", "ticketUrl", "rating", "pit", "bandRatings", "familySkip"];
+function formNow(){
+  const keep = draft, o = {}; draft = { ...keep }; try { readForm(); for (const k of FORM_KEYS) { const v = draft[k]; if (v && !(typeof v === "object" && !Object.keys(v).length)) o[k] = v; } } finally { draft = keep; }
+  return stable(o);
+}
 // Crew Family on a new show: everyone ticked by default; untick someone to keep it out of their log.
 function famShare(d){
   const fam = friendList().filter(f => f.family); if (!fam.length) return "";
@@ -176,18 +184,18 @@ async function save(){
   if (!db || busy) return;
   readForm();
   if (!draft.date || !lineup(draft).length) { toast("Add a date and at least one band"); return; }
-  busy = true; renderSheet();
+  busy = true; renderSheet(); const mine = draft; // you may leave while it saves (offline that can take long)
   const body = {...draft}; delete body.id; const posterFrom = body.posterFrom; delete body.posterFrom;
   // When the rating changes, note it for your crew's feed ("rated").
   { const prev = S.shows.find(x => x.id === draft.id); if (Number(body.rating) > 0 && (!prev || Number(prev.rating) !== Number(body.rating))) body.ratedAt = Date.now();
     if (prev && prev.date !== body.date) { body.cancelled = null; body.stillOn = null; } } // moved to a new date: it's on again
   try {
-    if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); draft.id = ref.id; S.open = ref.id; delete draft.posterFrom; toast("Show added"); if (posterFrom) finishCopiedPoster(ref.id, posterFrom); }
-    else { await setDoc(myShow(draft.id), body); toast("Saved"); pushShared(body); }
-    S.editing = false; clearTimeout(checkNewPatches.t); checkNewPatches.t = setTimeout(checkNewPatches, 1600);
-    if (!body.poster && !body.posterSkip) { const saved = { ...body, id: draft.id }; setTimeout(() => offerPoster(saved, true), 700); }
+    if (draft.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); mine.id = ref.id; if (draft === mine) S.open = ref.id; delete mine.posterFrom; toast("Show added"); if (posterFrom) finishCopiedPoster(ref.id, posterFrom); }
+    else { await setDoc(myShow(mine.id), body); toast("Saved"); pushShared(body); }
+    if (draft === mine) S.editing = false; clearTimeout(checkNewPatches.t); checkNewPatches.t = setTimeout(checkNewPatches, 1600);
+    if (!body.poster && !body.posterSkip) { const saved = { ...body, id: mine.id }; setTimeout(() => offerPoster(saved, true), 700); }
   } catch(e){ handleWriteErr(e); }
-  busy = false; renderSheet(true);
+  if (draft !== mine) return; busy = false; renderSheet(true);
 }
 
 function handleWriteErr(e){

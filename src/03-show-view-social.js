@@ -227,7 +227,7 @@ function copyFriendShow(d, owner){
     ...festOf(d),
     ...(d.poster && d.poster.url ? { posterFrom: { url: d.poster.url, uid: owner } } : {}) };
   closeSheet(); openSheetFrom(d);
-  Object.assign(draft, { lineup: lineup(d).slice(), coHead: !!d.coHead }, keep); renderSheet();
+  Object.assign(draft, { lineup: lineup(d).slice(), coHead: !!d.coHead }, keep); $("#sheetRoot").innerHTML = ""; S.formWas = null; renderSheet();
   toast(`Copied from ${FR[owner] ? crewLabel(FR[owner]) : "your crew"}. Add your own rating, then Add show.`, 4500);
 }
 // After the copy is saved: bring their tour poster over as your own copy.

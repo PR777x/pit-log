@@ -158,6 +158,7 @@ function openFriendSheet(uid, id){
     getDoc(doc(fdb, "users", f.uid, showsFor(f), id)).then(d => { if (!d.exists()) return; const full = { id, ...d.data() };
       const i = (f.raw || []).findIndex(x => x.id === id); if (i >= 0) f.raw[i] = full; applyPrivacy(f); openFriendSheet(uid, id); }).catch(() => toast("Couldn't load that show. Try again."));
     ensureFriendFull(f.uid); return; }
+  if (holdForm(() => openFriendSheet(uid, id))) return;
   closeLightbox();
   S.open = id; S.openFriend = uid; draft = JSON.parse(JSON.stringify(s)); confirmDel = false; S.editing = false;
   renderSheet(true); document.body.style.overflow = "hidden";

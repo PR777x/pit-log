@@ -1,7 +1,7 @@
 /* ---------- Band profile: photo + bio (MusicBrainz / Wikipedia), your history, crew, upcoming dates ---------- */
 const BANDINFO = new Map();
 function openBand(name){
-  if (!name) return;
+  if (!name || holdForm(() => openBand(name))) return;
   if (S.open) { try { closeSheet(); } catch (_) {} }
   if (S.tab !== "band") S.bandBack = S.tab;
   S.band = name; S.tab = "band"; renderTab(); window.scrollTo(0, 0);
@@ -462,7 +462,7 @@ document.addEventListener("click", async e => {
 const cityKey = c => String(c || "").split(",")[0].trim().toLowerCase();
 const atVenue = (s, V) => vkey(s.venue) === vkey(V.name) && (!V.city || !s.city || cityKey(s.city) === cityKey(V.city));
 function openVenue(name, city){
-  if (!name) return;
+  if (!name || holdForm(() => openVenue(name, city))) return;
   if (S.open) { try { closeSheet(); } catch (_) {} }
   if (S.tab !== "venue") S.venueBack = S.tab;
   S.venue = { name, city: city || "" }; S.tab = "venue"; renderTab(); window.scrollTo(0, 0); setTimeout(() => window.scrollTo(0, 0), 60);

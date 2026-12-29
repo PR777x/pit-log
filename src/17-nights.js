@@ -133,7 +133,7 @@ async function openChatFor(arg, btn){
 }
 // Back from a chat goes where you came from.
 const chatBack = () => HOME_TABS.has(prevTab()) ? `<button class="backlink" data-hback>‹ ${prevTab() === "home" ? "Home" : "Back"}</button>` : `<button class="backlink" data-gotab="inbox">‹ Activity</button>`;
-function goChat(id, fresh){ if (S.open) closeSheet(); CHAT.fresh = !!fresh; S.chatId = id; S.tab = "chat"; renderTab(); window.scrollTo(0, 0); }
+function goChat(id, fresh){ if (holdForm(() => goChat(id, fresh))) return; if (S.open) closeSheet(); CHAT.fresh = !!fresh; S.chatId = id; S.tab = "chat"; renderTab(); window.scrollTo(0, 0); }
 function markChatSeen(id){
   const c = CHATS.find(x => x.id === id), at = Math.max(Date.now(), Number(c && c.last && c.last.at) || 0); if (!c || !(Number(CHATP.seen[id]) < at) && CHATP.seen[id]) return; if (c && !chatUnread(c) && CHATP.seen[id]) return;
   CHATP.seen[id] = at; updateBell(); setDoc(doc(fdb, "users", ME.uid, "prefs", "chat"), { seen: { [id]: at } }, { merge: true }).catch(() => {});

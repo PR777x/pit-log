@@ -1,4 +1,5 @@
 /* ---------- Events ---------- */
+const goTab = tab => { S.tab = tab; renderTab(); window.scrollTo(0, 0); }; // a tab opens at its top, however far down you were
 document.addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) return;
   const inLB = !!t.closest("#lbRoot"), inModal = !!t.closest("#modalRoot");
@@ -15,9 +16,9 @@ document.addEventListener("click", e => {
     return;
   }
   if (showDayClick(t)) {}
-  else if (t.id === "tab-shows") { S.tab = "shows"; renderTab(); }
-  else if (t.id === "tab-vault") { S.tab = "vault"; renderTab(); }
-  else if (t.id === "tab-disc") { S.tab = "disc"; renderTab(); }
+  else if (t.id === "tab-shows") { goTab("shows"); }
+  else if (t.id === "tab-vault") { goTab("vault"); }
+  else if (t.id === "tab-disc") { goTab("disc"); }
   else if (t.id === "homeBtn" || t.id === "navHome") { S.tab = "home"; S.search.profile = null; renderTab(); window.scrollTo({ top: 0, behavior: "smooth" }); }
   else if (t.dataset.gotab) { S.tab = t.dataset.gotab; renderTab(); scrollToContent(); }
   else if (t.dataset.rateopen) { openSheet(t.dataset.rateopen); S.editing = true; renderSheet(true); }
@@ -48,7 +49,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-mbunlink")) mbUnlink(t);
   else if (t.hasAttribute("data-ics1")) { if (draft) { readForm(); deliverIcs([draft], `${slug(draft)}-${draft.date}.ics`); } }
   else if (t.hasAttribute("data-caltoday")) { const d = new Date(); S.cal = { y: d.getFullYear(), m: d.getMonth() }; renderCal(); }
-  else if (t.id === "tab-stats") { S.tab = "stats"; renderTab(); }
+  else if (t.id === "tab-stats") { goTab("stats"); }
   else if (t.dataset.statv) { S.statView = t.dataset.statv; try { localStorage.setItem("pitlog.statView", S.statView); } catch (_) {} renderStats(); }
   else if (t.id === "addBtn") openSheet("__new");
   else if (t.dataset.filter) { S.filter = t.dataset.filter; renderShows(); }
@@ -60,7 +61,7 @@ document.addEventListener("click", e => {
   else if (t.dataset.vtype) { S.vault.type = t.dataset.vtype; renderVault(); }
   else if (t.dataset.open) { const o = S.shows.find(x => x.id === t.dataset.open); if (o && S.tab !== "showday" && !S.open && !familyPending(o)) openNext(o.id); else openSheet(t.dataset.open); } // on the day itself, your show opens in Show day
   else if (t.dataset.fopen) { const [u, id] = t.dataset.fopen.split("|"); openFriendSheet(u, id); }
-  else if (t.id === "tab-crew") { if (S.tab === "crew") S.crewSel = null; S.tab = "crew"; renderTab(); }
+  else if (t.id === "tab-crew") { if (S.tab === "crew") S.crewSel = null; goTab("crew"); }
   else if (t.id === "acct") accountMenu();
   else if (t.id === "searchBtn") { S.tab = "search"; S.search.profile = null; renderTab(); window.scrollTo(0, 0); setTimeout(() => $("#sq") && $("#sq").focus(), 50); }
   else if (searchClick(t)) {}
@@ -96,14 +97,14 @@ document.addEventListener("click", e => {
   else if (venueClick(t)) {}
   else if (crewClick(t)) {}
   else if (pushClick(t)) {}
-  else if (t.hasAttribute("data-close")) closeSheet();
+  else if (t.hasAttribute("data-close")) leaveForm(closeSheet);
   else if (t.hasAttribute("data-save")) save();
   else if (t.hasAttribute("data-del")) del();
   else if (t.hasAttribute("data-famreview")) familyReview();
   else if (t.hasAttribute("data-wrapped")) openWrapped(S.year);
   else if (t.dataset.famyes || t.dataset.famno) { familyAnswer(t.dataset.famyes || t.dataset.famno, !!t.dataset.famyes).then(() => { if (S.open && draft && draft.id === (t.dataset.famyes)) { draft.familyOk = true; renderSheet(); } }); }
   else if (t.hasAttribute("data-editmode")) editAt(t.dataset.editmode);
-  else if (t.hasAttribute("data-viewmode")) { const s0 = S.shows.find(x => x.id === draft.id); if (s0) draft = JSON.parse(JSON.stringify(s0)); S.editing = false; S.multiOpen = false; renderSheet(true); }
+  else if (t.hasAttribute("data-viewmode")) leaveForm(() => { const s0 = S.shows.find(x => x.id === draft.id); if (s0) draft = JSON.parse(JSON.stringify(s0)); S.editing = false; S.multiOpen = false; renderSheet(true); });
   else if (t.dataset.brate) { readForm(); const [b, i] = [t.dataset.brate.slice(0, t.dataset.brate.lastIndexOf("|")), Number(t.dataset.brate.split("|").pop())]; draft.bandRatings = { ...(draft.bandRatings || {}) }; const nv = stepRating(Number(draft.bandRatings[b]) || 0, i); if (nv) draft.bandRatings[b] = nv; else delete draft.bandRatings[b]; renderSheet(); }
   else if (t.hasAttribute("data-share")) { if (!(S.openFriend && ME && S.openFriend !== ME.uid)) shareShow(draft); } // share cards: your own shows only
   else if (t.hasAttribute("data-shmenu")) { SHOW_MENU = !SHOW_MENU; renderSheet(); }
@@ -142,14 +143,15 @@ document.addEventListener("change", e => {
 });
 document.addEventListener("toggle", e => { const d = e.target; if (d && d.dataset && d.dataset.fsec && S.formOpen) S.formOpen.set(d.dataset.fsec, d.open); }, true);
 document.addEventListener("keydown", e => {
-  if ($("#modalRoot").innerHTML) { if (e.key === "Escape") { if (editOpen()) leaveEdit(); else $("#modalRoot").innerHTML = ""; } return; }
+  if (askTab(e)) return;
+  if ($("#modalRoot").innerHTML) { if (e.key === "Escape") { if (editOpen()) leaveEdit(); else if (pickOpen()) leavePick(); else $("#modalRoot").innerHTML = ""; } return; }
   if (LB) {
     if (e.key === "Escape") closeLightbox();
     else if (e.key === "ArrowLeft" && LB.i > 0) { LB.i--; LB.confirm=false; drawLB(); }
     else if (e.key === "ArrowRight" && LB.i < LB.list.length-1) { LB.i++; LB.confirm=false; drawLB(); }
     return;
   }
-  if (e.key === "Escape" && S.open) closeSheet();
+  if (e.key === "Escape" && S.open) leaveForm(closeSheet);
 });
 // Swipe between items in the viewer
 let tx = null;

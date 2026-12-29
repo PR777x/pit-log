@@ -77,7 +77,7 @@ function dateList(up, past, row, key, upLabel = "Coming up"){
   if (S.moreKey !== key) { S.moreKey = key; S.moreN = 30; }
   const all = [...up, ...past]; let last = ""; if (!all.length) return "";
   return `<div class="list">${all.slice(0, S.moreN).map((s, i) => { const p = parse(s.date), g = i < up.length ? upLabel : p.y ? MONTHS[p.m - 1] : "No date", k = g + "|" + p.y, h = k === last ? "" : `<div class="month">${esc(g)} <span class="lbl" style="font-size:13px">${p.y || ""}</span></div>`; last = k; return h + row(s); }).join("")}</div>
-    ${all.length > S.moreN ? `<button class="btn ghost dmore" data-datemore>Show more (${all.length - S.moreN} left)</button>` : ""}`;
+    ${all.length > S.moreN ? `<button class="btn ghost dmore" data-datemore>Show more</button>` : ""}`;
 }
 
 function renderShows(){
@@ -88,7 +88,7 @@ function renderShows(){
   if (S.filter === "attended") list = list.filter(s => !upOrToday(s));
   if (S.filter === "upcoming") list = list.filter(upOrToday);
   const q = S.q.trim().toLowerCase();
-  if (q) list = list.filter(s => [...lineup(s), s.venue, s.city, ...crew(s), s.tour, s._f && FR[s._f] ? crewLabel(FR[s._f]) + " @" + FR[s._f].handle : ""].join(" ").toLowerCase().includes(q));
+  if (q) list = list.filter(s => [...lineup(s), s.venue, s.city, ...crew(s), s.tour, s.festName, s._f && FR[s._f] ? crewLabel(FR[s._f]) + " @" + FR[s._f].handle : ""].join(" ").toLowerCase().includes(q));
   sortShows(list);
   const firsts = firstSightings();
   // One search box + a Filter panel (folded away) instead of four rows of controls; what's on shows as chips.

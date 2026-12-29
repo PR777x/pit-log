@@ -52,6 +52,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: VIEW=412x860 node tests/browser/profile3.js && VIEW=360x740 node tests/browser/profile3.js
+      - name: Leaving a show you're typing in
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: VIEW=412x860 node tests/browser/showform.js && VIEW=360x740 node tests/browser/showform.js
       - name: A crew mate's card, and the account record while there's no card yet
         env:
           OUT: ${{ runner.temp }}/shots
