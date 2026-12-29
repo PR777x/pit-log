@@ -58,6 +58,8 @@ async function searchBands(q){
   return { up: all.filter(g => isUpcoming(g.show)).sort((a, b) => a.show.date.localeCompare(b.show.date)),
            past: all.filter(g => !isUpcoming(g.show)).sort((a, b) => b.show.date.localeCompare(a.show.date)) };
 }
+// Band results without anyone blocked since the search ran.
+function withoutBlocked(res){ const f = l => l.map(g => ({ ...g, people: g.people.filter(x => x.me || !isBlocked(x)) })).filter(g => g.people.length || g.catalog); return { up: f(res.up), past: f(res.past) }; }
 function bandSuggestions(q){
   const k = normBand(q); if (k.length < 2) return [];
   const names = new Map();
@@ -77,14 +79,14 @@ function drawSearchResults(){
   const box = $("#sres"); if (!box) return;
   const q = S.search.q.trim(), m = S.search.mode;
   if (m === "people") {
-    const list = S.search.people;
+    const list = S.search.people && S.search.people.filter(u => !isBlocked(u));
     if (!list) { box.innerHTML = `<div class="ro">Find friends by name or username. Only people who allow search show up, plus your own crew.</div>`; return; }
     if (!list.length) { box.innerHTML = `<div class="empty"><h3>No one found</h3><div>Type their whole name the way they'd write it, or ask them for their username.</div></div>`; return; }
     box.innerHTML = `<div class="plist">${list.map(u => `<button class="prow tap" data-sprof="${esc(u.uid)}">${avatar(u.photoURL, u.name)}<div class="pt"><div class="nm">${esc(u.name || u.handle)}</div><div class="hd">@${esc(u.handle)} ${relChip(relationOf(u.uid))}</div></div></button>`).join("")}</div>`;
     return;
   }
   const sug = bandSuggestions(q).filter(b => !ieq(b, q));
-  const res = S.search.bands;
+  const res = S.search.bands && withoutBlocked(S.search.bands);
   let h = sug.length ? `<div class="tagrow" style="margin-bottom:10px">${sug.map(b => `<button class="tagbtn" data-sband="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : "";
   if (!res) h += `<div class="ro">Search a band to see every show of theirs: logged by you, your crew and public profiles, plus newly announced dates.</div><div id="justann"></div>`;
   else if (!res.up.length && !res.past.length) h += `<div class="empty"><h3>No shows found</h3><div>Nobody you can see has logged "${esc(q)}" yet.</div></div>`;
@@ -107,7 +109,7 @@ function drawSearchResults(){
 async function openProfile(uid, asPublic){
   if (uid === ME.uid && !asPublic) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); return; }
   if (FR[uid] && !asPublic) { S.tab = "crew"; S.crewSel = uid; S.crewView = "shows"; S.moreKey = ""; renderTab(); window.scrollTo(0, 0); return; }
-  S.tab = "search"; S.search.profile = uid; S.search.pub = null; S.moreKey = ""; renderTab(); window.scrollTo(0, 0);
+  S.blockConfirm = null; S.tab = "search"; S.search.profile = uid; S.search.pub = null; S.moreKey = ""; renderTab(); window.scrollTo(0, 0);
   if (uid === ME.uid) return; // your own preview is drawn from your log and settings, so it always matches them
   try {
     const [u, shows] = await Promise.all([getDoc(doc(fdb, "profiles", uid)), getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", uid)))]);
@@ -175,7 +177,7 @@ function searchClick(t){
   if (t.dataset.sprof) { openProfile(t.dataset.sprof); return true; }
   if (t.dataset.sband) { S.search.q = t.dataset.sband; renderSearch(); runSearch(); return true; }
   if (t.dataset.catadd !== undefined) { const sh = CAT.list[Number(t.dataset.catadd)]; if (sh) openSheetFrom(sh); return true; }
-  if (t.hasAttribute("data-sback")) { S.search.profile = null; renderSearch(); return true; }
+  if (t.hasAttribute("data-sback")) { S.search.profile = null; S.blockConfirm = null; renderSearch(); return true; }
   if (t.dataset.sadd !== undefined) { sendRequest(t.dataset.sadd).then(() => { if (S.search.profile) renderPublicProfile(S.search.profile); }); return true; }
   if (t.dataset.sacceptfrom) { const r = REQ.in.find(x => x.from === t.dataset.sacceptfrom && x.status === "pending"); if (r) acceptRequest(r); return true; }
   return false;

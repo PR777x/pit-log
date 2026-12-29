@@ -1,9 +1,10 @@
 // Finding people without giving their name away, leaving Edit profile, names as typed, blocking, private stats, and buttons big enough at small text.
-// Run: node profile3.js (VIEW=360x740 for a small phone).
+// Run: node profile3.js (VIEW=360x740 for a small phone; ONLY="names" for the steps with that in their name; SHOTS=1 for a picture of every screen).
 process.env.VIEW = process.env.VIEW || '412x860'; process.env.EXTRA_INIT = require('path').join(__dirname, 'profile3-init.js');
 const assert = require('assert'), W = process.env.VIEW.split('x')[0], sha = b => [...require('crypto').createHash('sha256').update(Buffer.from(b)).digest()];
-require('./run.js')(async (p, shot) => {
-  const w = ms => p.waitForTimeout(ms), step = async (n, f) => { await f(); console.log('  ✓ profile3 ' + W + ' ' + n); };
+require('./run.js')(async (p, shot0) => {
+  const shot = n => process.env.SHOTS || /leave|standings-1|show-1\.4|small/.test(n) ? shot0(n) : null;
+  const w = ms => p.waitForTimeout(ms), step = async (n, f) => { if (process.env.ONLY && !RegExp(process.env.ONLY).test(n)) return; await f(); console.log('  ✓ profile3 ' + W + ' ' + n); };
   const text = (s = '#view') => p.evaluate(s => (document.querySelector(s) || {}).innerText || '', s), has = async s => !!(await p.$(s)), mine = () => p.evaluate(() => window.__STORE['users/me']);
   const elsewhere = f => p.evaluate(s => { new Function('S', 'me', s)(window.__STORE, window.__STORE['users/me']); window.__fireAll(); }, f).then(() => w(400));
   const fits = async n => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), n + ': wider than the phone');
@@ -49,7 +50,7 @@ require('./run.js')(async (p, shot) => {
 
   // 3. Names inside the crew: as typed, everywhere
   const L1 = /Bartholomewmaximilian Featherstonehaugh/, L2 = /Averyverylongnamewithoutanyspacesinitall/, open = id => p.evaluate(id => { const b = document.createElement('button'); b.setAttribute('data-open', id); document.body.appendChild(b); b.click(); b.remove(); }, id).then(() => w(700));
-  const go = async sel => { await p.evaluate(s => document.querySelector(s).click(), sel); await w(500); };
+  const go = async sel => { await p.evaluate(s => document.querySelector(s).click(), sel); await w(350); };
   // Nothing sticks out of the phone, and no name spills over what's next to it.
   const BAD = [], tidy = async n => { if (!(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))) BAD.push(n + ": wider than the phone"); const out = await p.evaluate(() => { const bad = [], clip = e => { for (let x = e; x && x !== document.body; x = x.parentElement) { const s = getComputedStyle(x); if (s.position === 'fixed') return false; if (/(auto|scroll|hidden|clip)/.test(s.overflowX)) return true; } return false; };
       const wk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (wk.nextNode()) { const t = wk.currentNode; if (!/Bartholomew|Averyvery|averyvery|Robin|robin/.test(t.data)) continue; const e = t.parentElement; if (!e.offsetParent) continue; const r = document.createRange(); r.selectNodeContents(t); const b = r.getBoundingClientRect(); if (!b.width) continue; if ((b.right > innerWidth + 1 || b.left < -1) && !clip(e)) bad.push('off screen: ' + t.data.slice(0, 40) + ' in ' + e.tagName + '.' + e.className + ' < ' + e.parentElement.className);
@@ -62,8 +63,8 @@ require('./run.js')(async (p, shot) => {
     await p.click('#tab-stats'); await w(300); if (!(await has('.crewstat'))) { await p.click('#tab-shows'); await w(200); if (!(await has('[data-crewtoggle]'))) { await p.click('[data-fpanel]'); await w(150); } await p.click('[data-crewtoggle]'); await w(300); await p.click('#tab-stats'); await w(500); } const st = await text('.crewstat'); assert.ok(L1.test(st) && /Robin Vale \(@robin_one\)/.test(st) && /@quietone/.test(st) && /Dana Quill/.test(st), st); });
   for (const z of ['1', '0.8', '1.4']) await step('long names fit at ' + z * 100 + '% text', async () => { await elsewhere(`me.settings = { ...me.settings, textSize: '${z}' }`); const top = () => p.evaluate(() => scrollTo(0, 0));
     await p.click('#navHome'); await w(700); await tidy('home'); await top(); await shot(`p3-${W}-home-${z}`); await p.evaluate(() => document.querySelector('.t5faces')?.scrollIntoView({ block: 'center' })); await w(200); await shot(`p3-${W}-top5-${z}`);
-    for (const pg of ['foryou', 'crewfeed', 'whosin', 'recap']) { if (!(await has(`[data-hp="${pg}"]`))) continue; await go(`[data-hp="${pg}"]`); await tidy(pg); await shot(`p3-${W}-${pg}-${z}`); await p.click('#navHome'); await w(500); }
-    await p.click('#bellBtn'); await w(500); assert.ok(L2.test(await text())); await tidy('activity'); await shot(`p3-${W}-activity-${z}`);
+    for (const pg of ['foryou', 'crewfeed', 'whosin', 'recap']) { if (!(await has(`[data-hp="${pg}"]`))) continue; await go(`[data-hp="${pg}"]`); await tidy(pg); await shot(`p3-${W}-${pg}-${z}`); await p.click('#navHome'); await w(300); }
+    await p.click('#bellBtn'); await w(350); assert.ok(L2.test(await text())); await tidy('activity'); await shot(`p3-${W}-activity-${z}`);
     await p.click('#tab-stats'); await w(500); await tidy('standings'); await p.evaluate(() => document.querySelector('.crewstat').scrollIntoView()); await shot(`p3-${W}-standings-${z}`);
     await p.click('#tab-crew'); await w(300); const b = await p.$('[data-crewback]'); if (b) { await b.click(); await w(200); } await tidy('crew list'); await shot(`p3-${W}-crewlist-${z}`); await p.click('[data-friend="L2"]'); await w(500); await tidy('profile'); await p.click('[data-crewview="together"]'); await w(200); await tidy('together'); await p.evaluate(() => document.querySelector('.cvseg').scrollIntoView()); await shot(`p3-${W}-together-${z}`); await p.evaluate(() => document.querySelector('.famcard').scrollIntoView()); await shot(`p3-${W}-family-${z}`);
     await open('nn'); await p.evaluate(() => document.querySelectorAll('#sheetRoot details').forEach(x => { x.open = true; })); await w(300); await tidy('show'); await p.evaluate(() => document.querySelector('#vj-crew').scrollIntoView()); await shot(`p3-${W}-show-${z}`); await p.click('#sheetRoot [data-close]'); await w(300);
@@ -71,4 +72,16 @@ require('./run.js')(async (p, shot) => {
     await p.click('#tab-shows'); await w(500); await tidy('shows with crew'); await p.evaluate(() => document.querySelector('.chip.crewtag')?.scrollIntoView({ block: 'center' })); await shot(`p3-${W}-shows-${z}`);
     await p.click('#navHome'); await w(400); if (await has('[data-chatgo="c1"]')) { await go('[data-chatgo="c1"]'); await tidy('chat'); await shot(`p3-${W}-chat-${z}`); } assert.deepStrictEqual(BAD.splice(0), []); });
   await elsewhere("me.settings = {}");
+
+  // 4. Blocking
+  const toastText = () => text('#toastRoot'), band = async q => { await p.click('#searchBtn'); await w(150); await p.click('[data-smode="bands"]'); await p.fill('#sq', q); await w(800); }, stored = k => p.evaluate(k => window.__STORE[k], k);
+  await step('blocking: the confirmation runs out, and they leave the results', async () => {
+    await p.click('#searchBtn'); assert.deepStrictEqual(await find('pitfan_six'), ['q6']); await p.click('[data-sprof="q6"]'); await w(400); await p.click('[data-block="q6"]'); assert.ok(/Tap Block again/.test(await toastText())); await w(4200); await p.click('[data-block="q6"]'); await w(200); assert.ok(!(await stored('users/me/blocks/q6')) && /Tap Block again/.test(await toastText()), 'after 4 seconds it asks again');
+    await p.click('[data-sback]'); await w(150); await p.click('[data-sprof="q6"]'); await w(300); await p.click('[data-block="q6"]'); await w(200); assert.ok(!(await stored('users/me/blocks/q6')), 'leaving the screen starts over'); await p.click('[data-block="q6"]'); await w(100);
+    assert.ok(await stored('users/me/blocks/q6')); assert.ok(!(await has('#sres [data-sprof="q6"]')), 'gone from the list at once'); await w(700); assert.ok(!(await has('#sres [data-sprof="q6"]')));
+    await elsewhere("delete S['users/me/blocks/q6']"); await band('Zeal Test'); assert.ok(await has('[data-sprof="q6"]')); await p.click('.bandhit .who [data-sprof="q6"]'); await w(400); await p.click('[data-block="q6"]'); await p.click('[data-block="q6"]'); await w(100); assert.ok(!(await has('#sres [data-sprof="q6"]')), 'band results too'); });
+  await step('unblocking says what to do next', async () => { await profile(); await p.click('[data-settings]'); await p.click('[data-setsec="privacy"]'); await w(300); await p.click('#blklist [data-unblock="q6"]'); await w(200); assert.ok(/Send a new request to crew up again/.test(await toastText())); await p.click('#searchBtn'); assert.deepStrictEqual(await find('pitfan_six'), ['q6'], 'and can be found again'); });
+  await step('a request to someone who blocked you a moment ago', async () => {
+    await p.click('[data-sprof="q6"]'); await w(400); await p.evaluate(() => { window.__STORE['users/q6/blocks/me'] = { at: 1 }; }); await p.click('[data-sadd]'); await w(300); assert.ok(/@pitfan_six isn't taking crew requests/.test(await toastText()), await toastText()); assert.ok(!(await stored('friendRequests/me_q6')));
+    await elsewhere("delete S['users/q6/blocks/me']"); await p.click('#searchBtn'); await find('pitfan_one'); await p.click('[data-sprof="q1"]'); await w(400); await p.evaluate(() => { window.__refuse = /^friendRequests\//; }); await p.click('[data-sadd]'); await w(300); assert.ok(/@pitfan_one isn't taking crew requests/.test(await toastText()), 'the server said no: ' + await toastText()); await p.evaluate(() => { window.__refuse = null; }); });
 });
