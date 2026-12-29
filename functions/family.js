@@ -47,8 +47,8 @@ module.exports = (db, FieldValue, logger) => {
         && !(mi != null && from.length && from.every(x => x.data().miles !== mi)); }); // miles they typed over the ones that came along
     const lean = await leaned(uid, free); return free.filter(d => !lean.has(d.id));
   }
-  // Again when the database is busy; a third failure is the caller's.
-  async function again(f){ for (let i = 1; ; i++) { try { return await f(); } catch (e) { if (i >= 3) throw e; await wait(RETRY.ms * i); } } }
+  // Again when the database is busy; a fifth failure is the caller's.
+  async function again(f){ for (let i = 1; ; i++) { try { return await f(); } catch (e) { if (i >= 5) throw e; await wait(RETRY.ms * i * (0.5 + Math.random())); } } } // not both in step
   /* Takes them out. Everything is read again in the same step that deletes: a "Yes" from their phone a moment ago counts, and so does
      linking up again. What goes is kept for 30 days in users/{uid}/familyLeft (server only), and the other person's own show forgets
      it was shared, so linking up again brings it back. A show that someone else they're still linked with shared too stays, as that
@@ -91,13 +91,13 @@ module.exports = (db, FieldValue, logger) => {
 
   /* One of two copies goes, and the shows it came from point at the one that stays, all in one step and only if it's still true at that
      moment: both there, still the same night, and nothing done with the one that goes. It's kept for 30 days like the rest. */
-  const drop = (uid, goId, stayId, { to, link = [], same = sameNight } = {}) => db.runTransaction(async t => {
+  const drop = (uid, goId, stayId, { to, link = [], same = sameNight } = {}) => again(() => db.runTransaction(async t => {
     const [g, s] = [await t.get(show(uid, goId)), await t.get(show(uid, stayId))], src = await Promise.all([...new Map(link.map(r => [r.path, r])).values()].map(r => t.get(r)));
     if (!g.exists || !s.exists || !untouched(g.data(), uid) || !same(g.data(), s.data())) return false;
     const id = to ? to(g.data().linkId, s.data().linkId) : "";
     t.set(db.doc(`users/${uid}/familyLeft/${goId}`), { at: Date.now(), from: g.data().addedBy || "", show: g.data(), twin: true }); t.delete(show(uid, goId));
     if (id) { if (s.data().linkId !== id) t.update(show(uid, stayId), { linkId: id }); for (const d of src) if (d.exists && d.data().linkId !== id && [g.data().linkId, s.data().linkId].includes(d.data().linkId)) t.update(d.ref, { linkId: id }); }
-    return true; });
+    return true; }));
   /* 1. A Crew Family member's app added a show this person already logged themselves (it can't always see that one, e.g. upcoming
         shows kept private): keep their own, link the two, and drop the copy.
      2. The same night arrived twice under two link ids: from two phones open at once (versions before 184), because both people
@@ -133,7 +133,7 @@ module.exports = (db, FieldValue, logger) => {
     const has = async (who, l) => (await db.collection(`users/${who}/shows`).where("linkId", "==", l).limit(1).get()).docs.length > 0, all = new Set(after.familySynced || []);
     for (const side of ["from", "to"]) for (const r of (await db.collection("friendRequests").where(side, "==", uid).where("family", "==", "active").get()).docs) all.add(r.data()[side === "from" ? "to" : "from"]);
     for (const who of all) if (await has(who, after.linkId)) return false;
-    for (const who of all) if (await has(who, before.linkId)) return db.runTransaction(async t => { const d = await t.get(show(uid, showId)); if (!d.exists || d.data().linkId !== after.linkId) return false; t.update(show(uid, showId), { linkId: before.linkId }); return true; });
+    for (const who of all) if (await has(who, before.linkId)) return again(() => db.runTransaction(async t => { const d = await t.get(show(uid, showId)); if (!d.exists || d.data().linkId !== after.linkId) return false; t.update(show(uid, showId), { linkId: before.linkId }); return true; }));
     return false;
   }
 
@@ -148,10 +148,13 @@ module.exports = (db, FieldValue, logger) => {
   }
   // Totals only: what past departures left behind (untouched, unanswered, no link any more), and nights that are in a log twice.
   async function census(){
-    const users = (await db.collection("users").get()).docs, there = new Set(users.map(u => u.id)), out = { people: users.length, copies: 0, leftBehind: 0, logs: 0, fromDeleted: 0, keptAnyway: 0, doubles: 0, doubleLogs: 0 };
-    for (const u of users) { const all = (await db.collection(`users/${u.id}/shows`).get()).docs, copies = all.filter(d => d.data().addedBy && d.data().addedBy !== u.id); out.copies += copies.length; let left = 0, twice = 0;
+    const users = (await db.collection("users").get()).docs, there = new Set(users.map(u => u.id)), out = { people: users.length, copies: 0, leftBehind: 0, logs: 0, fromDeleted: 0, keptAnyway: 0, doubles: 0, doubleLogs: 0, families: 0, passedOn: 0 }, logs = new Map(); // passedOn: copies whose sender only had them from a third person and never said yes
+    for (const u of users) logs.set(u.id, (await db.collection(`users/${u.id}/shows`).get()).docs);
+    out.families = (await db.collection("friendRequests").where("family", "==", "active").get()).docs.filter(linked).length;
+    for (const u of users) { const all = logs.get(u.id), copies = all.filter(d => d.data().addedBy && d.data().addedBy !== u.id); out.copies += copies.length; let left = 0, twice = 0;
       for (const who of new Set(copies.map(d => d.data().addedBy))) { if ((await Promise.all(requests(u.id, who).map(r => r.get()))).some(linked)) continue;
         const n = copies.filter(d => d.data().addedBy === who).length, go = (await leftovers(u.id, who)).length; if (!there.has(who)) { out.fromDeleted += go; continue; } left += go; out.keptAnyway += n - go; }
+      for (const d of copies) { const x = d.data(), o = (logs.get(x.addedBy) || []).find(y => y.data().linkId && y.data().linkId === x.linkId); const by = o && o.data().addedBy; if (by && by !== x.addedBy && by !== u.id && !o.data().familyOk) out.passedOn++; }
       copies.forEach((d, i) => { if (copies.slice(0, i).some(x => x.data().addedBy === d.data().addedBy && sameNight(x.data(), d.data())) || all.some(x => !copies.includes(x) && sameNight(x.data(), d.data()))) twice++; });
       out.leftBehind += left; out.doubles += twice; if (left) out.logs++; if (twice) out.doubleLogs++; }
     return out;

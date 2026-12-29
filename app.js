@@ -2014,7 +2014,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-del")) del();
   else if (t.hasAttribute("data-famreview")) familyReview(t.dataset.famreview);
   else if (t.hasAttribute("data-wrapped")) openWrapped(S.year);
-  else if (t.dataset.famyes || t.dataset.famno) { familyAnswer(t.dataset.famyes || t.dataset.famno, !!t.dataset.famyes).then(() => { if (S.open && draft && draft.id === (t.dataset.famyes)) { draft.familyOk = true; renderSheet(); } }); }
+  else if (t.dataset.famyes || t.dataset.famnot) { familyAnswer(t.dataset.famyes || t.dataset.famnot, !!t.dataset.famyes).then(() => { if (S.open && draft && draft.id === (t.dataset.famyes)) { draft.familyOk = true; renderSheet(); } }); }
   else if (t.hasAttribute("data-editmode")) editAt(t.dataset.editmode);
   else if (t.hasAttribute("data-viewmode")) leaveForm(() => { const s0 = S.shows.find(x => x.id === draft.id); if (s0) draft = JSON.parse(JSON.stringify(s0)); S.editing = false; S.multiOpen = false; renderSheet(true); });
   else if (t.dataset.brate) { readForm(); const [b, i] = [t.dataset.brate.slice(0, t.dataset.brate.lastIndexOf("|")), Number(t.dataset.brate.split("|").pop())]; draft.bandRatings = { ...(draft.bandRatings || {}) }; const nv = stepRating(Number(draft.bandRatings[b]) || 0, i); if (nv) draft.bandRatings[b] = nv; else delete draft.bandRatings[b]; renderSheet(); }
@@ -8152,7 +8152,7 @@ function renderShowView(fresh){
   const jump = jl.length ? `<nav class="vjump" aria-label="Jump to">${jl.map(([k, l]) => `<button type="button" data-vjump="${k}">${l}</button>`).join("")}</nav>` : "";
   const menu = `<span class="shmenu"><button class="btn shdots" data-shmenu aria-haspopup="true" aria-expanded="${SHOW_MENU}" aria-label="Show options">⋯</button>${SHOW_MENU ? `<div class="shpop" role="menu"><button role="menuitem" data-share>Share this show</button>${gone ? "" : `<button role="menuitem" data-offmark>Show cancelled?</button>`}</div>` : ""}</span>`;
   const top = `<div class="ptop"><button class="backlink" data-close>‹ Back</button><span class="tagrow">${ro ? `<span class="ro">${esc(S.openFriend === ME.uid ? "Crew view of your show" : (FR[S.openFriend] ? crewLabel(FR[S.openFriend]) : "Friend") + "'s show")}</span>` : `<button class="btn" data-editmode>Edit</button>`}${S.openFriend && ME && S.openFriend !== ME.uid ? friendShowMenu(d) : own && pre ? menu : own ? `<button class="btn" data-share aria-label="Share this show">Share</button>` : ""}</span></div>`;
-  const fam = own && familyPending(d) ? `<div class="fampend">Added from ${esc(FR[d.addedBy] ? crewLabel(FR[d.addedBy]) : "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(id)}">Yes, keep it</button><button class="btn sm" data-famno="${esc(id)}">Not mine, remove it</button></span></div>` : "";
+  const fam = own && familyPending(d) ? `<div class="fampend">Added from ${esc(FR[d.addedBy] ? crewLabel(FR[d.addedBy]) : "your Crew Family")}'s log. Is this one yours too? <span class="tagrow"><button class="btn sm red" data-famyes="${esc(id)}">Yes, keep it</button><button class="btn sm" data-famnot="${esc(id)}">Not mine, remove it</button></span></div>` : "";
   const key = owner + "__" + id;
   const body = pre ? details + jump + festBox(d, ro, up) + bill + notes + media + crewPics : jump + media + crewPics + festBox(d, ro, up) + bill + details + notes;
 

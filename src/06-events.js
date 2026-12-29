@@ -102,7 +102,7 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-del")) del();
   else if (t.hasAttribute("data-famreview")) familyReview(t.dataset.famreview);
   else if (t.hasAttribute("data-wrapped")) openWrapped(S.year);
-  else if (t.dataset.famyes || t.dataset.famno) { familyAnswer(t.dataset.famyes || t.dataset.famno, !!t.dataset.famyes).then(() => { if (S.open && draft && draft.id === (t.dataset.famyes)) { draft.familyOk = true; renderSheet(); } }); }
+  else if (t.dataset.famyes || t.dataset.famnot) { familyAnswer(t.dataset.famyes || t.dataset.famnot, !!t.dataset.famyes).then(() => { if (S.open && draft && draft.id === (t.dataset.famyes)) { draft.familyOk = true; renderSheet(); } }); }
   else if (t.hasAttribute("data-editmode")) editAt(t.dataset.editmode);
   else if (t.hasAttribute("data-viewmode")) leaveForm(() => { const s0 = S.shows.find(x => x.id === draft.id); if (s0) draft = JSON.parse(JSON.stringify(s0)); S.editing = false; S.multiOpen = false; renderSheet(true); });
   else if (t.dataset.brate) { readForm(); const [b, i] = [t.dataset.brate.slice(0, t.dataset.brate.lastIndexOf("|")), Number(t.dataset.brate.split("|").pop())]; draft.bandRatings = { ...(draft.bandRatings || {}) }; const nv = stepRating(Number(draft.bandRatings[b]) || 0, i); if (nv) draft.bandRatings[b] = nv; else delete draft.bandRatings[b]; renderSheet(); }
