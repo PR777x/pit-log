@@ -30,6 +30,9 @@ module.exports = async (body) => {
     return r.abort(); });
   if (process.env.PRE_INIT) await p.addInitScript({ path: process.env.PRE_INIT }); // before the sample data, e.g. home-date.js pretends it's another month
   await p.addInitScript({ path: H + '/fixtures.js' });
+  // Crew mates' cards, made by the server's own code. NOCARD=1: the server hasn't made them yet; NOCARD=refused: the rules don't know them yet.
+  const PV = require('../../functions/privacy.js'); await p.addInitScript(`window.__crewCard = (() => { const CREW_TEXT = ${JSON.stringify(PV.CREW_TEXT)}, CREW_LISTS = ${JSON.stringify(PV.CREW_LISTS)}, CREW_SETTINGS = ${JSON.stringify(PV.CREW_SETTINGS)}; ${PV.crewCard}; return crewCard; })();
+    ${process.env.NOCARD === 'refused' ? 'window.__REFUSE = /crewCard/;' : process.env.NOCARD ? 'window.__NOCARD = true;' : ''} ${process.env.CARD_INIT || ''}`);
   if (process.env.EXTRA_INIT) await p.addInitScript({ path: process.env.EXTRA_INIT }); // e.g. tools/landing-shots.js swaps in real shows
   const shot = n => p.screenshot({ path: OUT + '/' + n + '.png' });
   await p.goto('http://app.test/'); await p.waitForTimeout(2500);

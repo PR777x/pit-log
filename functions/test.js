@@ -25,6 +25,7 @@ function coll(path, filters = [], lim = 1e9){
           : op === ">" ? x !== undefined && x > v: op === ">=" ? x !== undefined && x >= v : op === "<=" ? x !== undefined && x <= v : op === "<" ? x !== undefined && x < v : x === v; })).slice(0, lim).map(k => ({ id: k.split("/").pop(), ref: docRef(k), data: () => clone(store.get(k)) })) }) };
 }
 const fakeDb = { doc: docRef, collection: p => coll(p),
+  runTransaction: async fn => { const w = []; const r = await fn({ get: async ref => { if (w.length) throw new Error("reads come before writes"); return ref.get(); }, set: (ref, v) => w.push(() => ref.set(v)), delete: ref => w.push(() => ref.delete()) }); for (const x of w) await x(); return r; },
   collectionGroup: name => ({ get: async () => ({ docs: [...store.keys()].filter(k => k.split("/").slice(-2, -1)[0] === name).map(k => ({ id: k.split("/").pop(), ref: docRef(k), data: () => clone(store.get(k)) })) }) }), batch: () => { const ops = []; return { set: (r, v) => ops.push(() => r.set(v)), delete: r => ops.push(() => r.delete()), commit: async () => { for (const o of ops) await o(); } }; } };
 const FILES = new Map(); // storage paths → metadata
 const fakes = {
@@ -1248,6 +1249,35 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.deepStrictEqual([...store.keys()].filter(k => /\/meta\/(crew|fam)Wear$/.test(k)).sort(), ["users/wA/meta/crewWear", "users/wA/meta/famWear"]);
     await wear("wA", { pins: [], patches: [], at: 2 }); assert.deepStrictEqual(seen("wA"), ["-", "-", "-"], "taken off everywhere"); assert.ok(store.has("profiles/wA"));
     await wear("wA", pick); await F.deleteAccount("wA"); await F.onWearWrite({ params: { uid: "wA", id: "wear" } }); assert.deepStrictEqual([...store.keys()].filter(k => /^(users|profiles)\/wA(\/|$)/.test(k)), [], "nothing left of a deleted account"); }
+
+  // 67. The crew's card (users/{uid}/meta/crewCard): what a crew mate gets of an account record, and nothing else.
+  { const PV = require("./privacy"), fs = require("fs"), path = require("path"), get = k => clone(store.get(k) || null), at = "users/cc1/meta/crewCard", src = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+    const app = fs.readdirSync(path.join(__dirname, "../src")).filter(f => f.endsWith(".js")).map(f => src("src/" + f)).join("\n");
+    // One list on both sides: every privacy setting, and the app reads nothing of a crew mate that isn't on the card.
+    const keys = [...app.match(/const PRIVACY = \[([\s\S]*?)\n\];/)[1].matchAll(/^\s*\["(\w+)"/gm)].map(m => m[1]); assert.ok(keys.length >= 13); assert.deepStrictEqual([...PV.CREW_SETTINGS].sort(), keys.sort());
+    const reads = [...new Set([...app.match(/function applyFriend\(f, d\)\{[\s\S]*?\n\}/)[0].matchAll(/\bd\.(\w+)/g)].map(m => m[1]))].sort(), listed = [...PV.CREW_TEXT, ...PV.CREW_LISTS, "settings", "interested", "nameNote"].sort(); assert.deepStrictEqual(reads, listed);
+    // A record with everything on it. Whatever must stay with its owner says so.
+    const no = "OWNER-ONLY", shown = { name: "Remy Vance", handle: "remyv", photoURL: "https://img/p.jpg", coverURL: "https://img/c.jpg", bio: "Doom", favBand: "Mare", favVenue: "The Hall", tagShow: "handle", favBands: ["Mare", "Ohm"], tagYes: ["u1|s1"], tagNo: ["u2|s2"], mediaNo: ["u3|s3"] };
+    const set = Object.fromEntries(PV.CREW_SETTINGS.map((k, i) => [k, ["private", "family", "crew", "public"][i % 4]]));
+    const rec = { ...shown, nameNote: 1767000000000, interested: [{ k: "mare|tour", n: no, u: no, o: no, d: no }], settings: { ...set, tz: no, textSize: no, currency: no, emailTags: no, emailDigest: no, emailDates: no, pushAnnounce: no, datesBucket: no, yearList: no, someNewSetting: no },
+      bucket: [no], follow: [no], followOff: [no], likeNo: [no], hiddenTours: [no], tagSeen: [no], mediaYes: [no], pymkSkip: [no], mergeSkip: [no], prevHandles: [no], blocked: [no], photoPath: no, coverPath: no, nameLower: no, email: no, createdAt: no, handleChangedAt: no, seenBuild: 183, pushOn: true, gsHidden: true, welcomed: true, suspended: true, suspendedAt: no, someNewField: no };
+    const want = { ...shown, nameNote: true, interested: [{ k: "mare|tour" }], settings: set }; assert.deepStrictEqual(PV.crewCard(rec), want); assert.ok(!JSON.stringify(PV.crewCard(rec)).includes(no));
+    for (const k of Object.keys(rec)) if (!listed.includes(k)) assert.ok(!(k in PV.crewCard(rec)), k + " stays with its owner");
+    assert.deepStrictEqual(PV.crewCard({}), { settings: {} }); assert.deepStrictEqual(PV.crewCard({ name: { a: no }, bio: 5, favBands: "x", tagNo: [1, null, { a: no }, "a|b"], interested: [null, no, { n: no }], settings: { photos: { a: no }, notes: "" } }), { settings: {}, tagNo: ["a|b"] }, "only words where words belong");
+    // Follows every change. Only what's different is written, and always as the record is now.
+    const save = async v => { const b = get("users/cc1"); store.set("users/cc1", clone(v)); await F.onUserWrite({ params: { uid: "cc1" }, data: { before: snap(!!b, b), after: snap(true, v) } }); };
+    const quiet = { ...rec, blocked: undefined, suspended: undefined }; await save(quiet); assert.deepStrictEqual(get(at), want);
+    await save({ ...quiet, bio: "", settings: { ...set, stats: "private", tz: "x" } }); assert.ok(!("bio" in get(at)) && get(at).settings.stats === "private" && !("tz" in get(at).settings), "a privacy change and an emptied bio");
+    { const now = get("users/cc1"); await F.onUserWrite({ params: { uid: "cc1" }, data: { before: snap(true, now), after: snap(true, { ...now, settings: { stats: "public" } }) } }); assert.strictEqual(get(at).settings.stats, "private", "a late trigger can't open up what's private now"); }
+    { let sets = 0; const real = fakeDb.runTransaction; fakeDb.runTransaction = fn => real(t => fn({ ...t, set: (...a) => { sets++; t.set(...a); } })); await save({ ...get("users/cc1"), bucket: ["Another"], seenBuild: 184 }); assert.strictEqual(sets, 0, "nothing the crew sees changed: nothing written"); await save({ ...get("users/cc1"), bio: "New" }); fakeDb.runTransaction = real; assert.strictEqual(sets, 1); }
+    // Overnight: everyone gets one, with or without a username, and a wrong one is put right. The record itself is never touched.
+    store.delete(at); store.set("users/cc2", { name: "No Handle Yet" }); store.set("users/cc3", { handle: "cc3", settings: { stats: "crew" } }); store.set("users/cc3/meta/crewCard", { settings: { stats: "public" }, bucket: [no] }); const was = JSON.stringify([get("users/cc1"), get("users/cc2"), get("users/cc3")]);
+    const c0 = await F.crewCopiesCheck(); assert.ok(c0.noCrewCard >= 2 && c0.crewCardWrong >= 1 && c0.olderApp >= 1); const r = await F.crewCopiesBackfill(); assert.ok(r.crewCards >= 3); assert.strictEqual(JSON.stringify([get("users/cc1"), get("users/cc2"), get("users/cc3")]), was);
+    assert.deepStrictEqual([get(at).bio, get("users/cc2/meta/crewCard"), get("users/cc3/meta/crewCard")], ["New", { name: "No Handle Yet", settings: {} }, { handle: "cc3", settings: { stats: "crew" } }]); const c1 = await F.crewCopiesCheck(); assert.deepStrictEqual([c1.noCrewCard, c1.crewCardWrong], [0, 0]); assert.strictEqual((await F.crewCopiesBackfill()).crewCards, 0);
+    // Gone with the account, also when the record goes first or a late trigger comes after.
+    await F.deleteAccount("cc1"); await F.onUserWrite({ params: { uid: "cc1" }, data: { before: snap(true, quiet), after: snap(true, quiet) } }); assert.deepStrictEqual([...store.keys()].filter(k => /^(users|profiles)\/cc1(\/|$)/.test(k) && k !== "profiles/cc1"), []); store.delete("profiles/cc1");
+    store.delete("users/cc3"); await F.onUserWrite({ params: { uid: "cc3" }, data: { before: snap(true, {}), after: snap(false) } }); assert.ok(!store.has("users/cc3/meta/crewCard")); store.delete("users/cc2"); store.delete("users/cc2/meta/crewCard");
+  }
 
   // Safety: whole-address origin checks, one-step unsubscribe, clean titles, foldable calendar lines, full account deletion.
   { const okO = o => F.ORIGINS.some(r => r.test(o));

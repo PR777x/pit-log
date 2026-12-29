@@ -5,6 +5,7 @@
      users/{uid}/meta/crewIndex   every crew copy in short form, in one small doc
      users/{uid}/crewTags/{who}   when "Who you went with" is hidden: the shows where that one person is tagged
      users/{uid}/meta/crewWear    pinned shows and worn patches, for the crew      users/{uid}/meta/famWear   the same for Crew Family
+     users/{uid}/meta/crewCard    who they are to their crew: name, photo, bio, top bands, privacy choices, "not me" answers (see crewCard below)
      profiles/{uid}               the small card anyone signed in can see (name, username, photo, bio...)
    Fields are listed by name, so a field added later stays private until it's put on a list here. */
 const L = require("./lib"), crypto = require("crypto");
@@ -46,6 +47,22 @@ function card(u){
   const o = { name: outside(u), handle: u.handle, photoURL: u.photoURL || "", coverURL: u.coverURL || "", bio: u.bio || "", favBand: u.favBand || "", favBands: u.favBands || [], favVenue: u.favVenue || "", settings: {} };
   for (const k of PUBLIC_SETTINGS) if ((u.settings || {})[k]) o.settings[k] = u.settings[k];
   if (((u.settings || {}).searchable || "public") === "public" && !u.suspended) Object.assign(o, { qHandle: String(u.handle).toLowerCase() }, nameSearch(u));
+  return o;
+}
+/* What the crew gets of an account record (users/{uid}): only what the app shows a crew mate or needs to respect their choices.
+   Everything else on the record stays with its owner until it's named here: bucket list, follows, hidden suggestions, email, alert
+   and display settings, time zone. CREW_SETTINGS: the privacy choices, the same list as the app's PRIVACY (test.js compares them).
+   Two are cut down further: "Interested" keeps only which tour it is, and nameNote only that they've been told. */
+const CREW_TEXT = ["name", "handle", "photoURL", "coverURL", "bio", "favBand", "favVenue", "tagShow"], CREW_LISTS = ["favBands", "tagYes", "tagNo", "mediaNo"];
+const CREW_SETTINGS = [...LEVEL_KEYS, "stats", "tagMe", "searchable", "publicShows"];
+const CREW_CARD_BUILD = 183; // the first version of the app that reads it
+function crewCard(u){
+  const o = { settings: {} }, text = v => typeof v === "string" && v !== "", list = v => (Array.isArray(v) ? v : []);
+  for (const k of CREW_TEXT) if (text(u[k])) o[k] = u[k];
+  for (const k of CREW_LISTS) { const l = list(u[k]).filter(text); if (l.length) o[k] = l; }
+  for (const k of CREW_SETTINGS) if (text((u.settings || {})[k])) o.settings[k] = u.settings[k];
+  const it = list(u.interested).filter(x => x && text(x.k)).map(x => ({ k: x.k })); if (it.length) o.interested = it;
+  if (u.nameNote) o.nameNote = true;
   return o;
 }
 const same = (a, b) => stable(a) === stable(b);
@@ -163,6 +180,15 @@ module.exports = (db, FieldValue, entry) => {
     if (cur.exists && same(cur.data(), c)) return 0;
     await ref.set(c); return 1;
   }
+  // The crew's card, from the record as it is this moment (so a late or repeated trigger can't bring back an old privacy choice),
+  // written only when it's different, and gone when the account is.
+  async function saveCrewCard(uid){
+    const me = db.doc(`users/${uid}`), ref = db.doc(`users/${uid}/meta/crewCard`);
+    return db.runTransaction(async t => { const u = await t.get(me), cur = await t.get(ref);
+      if (!u.exists) { if (cur.exists) t.delete(ref); return cur.exists ? 1 : 0; }
+      const c = crewCard(u.data()); if (cur.exists && same(cur.data(), c)) return 0;
+      t.set(ref, c); return 1; });
+  }
   // Blocks live in users/{uid}/blocks/{who}: only the owner can list them. Older versions of the app kept a list on the
   // profile doc, which other people could read; anything still there is moved.
   async function moveBlocks(uid, user){
@@ -173,9 +199,9 @@ module.exports = (db, FieldValue, entry) => {
   const blocksOf = async uid => new Set((await db.collection(`users/${uid}/blocks`).get()).docs.map(d => d.id));
   const blockedEither = async (a, b) => (await Promise.all([db.doc(`users/${a}/blocks/${b}`).get(), db.doc(`users/${b}/blocks/${a}`).get()])).some(d => d.exists);
   async function backfill({ force = false, limit = 300 } = {}){
-    const users = await db.collection("users").get(); let built = 0, cards = 0, blocks = 0, writes = 0, worn = 0;
+    const users = await db.collection("users").get(); let built = 0, cards = 0, blocks = 0, writes = 0, worn = 0, crewCards = 0;
     for (const u of users.docs) {
-      const x = u.data(), w = await wearOf(u.id); blocks += await moveBlocks(u.id, x); cards += await saveCard(u.id, x, w); if (w) worn += await saveWear(u.id, undefined, w);
+      const x = u.data(), w = await wearOf(u.id); blocks += await moveBlocks(u.id, x); cards += await saveCard(u.id, x, w); crewCards += await saveCrewCard(u.id); if (w) worn += await saveWear(u.id, undefined, w);
       if (built >= limit) continue;
       const ix = await db.doc(`users/${u.id}/meta/crewIndex`).get();
       if (!force && ix.exists && ix.data().v === 3 && !hidesUpcoming(x.settings)) continue; // hidden upcoming shows appear once they've happened
@@ -187,19 +213,21 @@ module.exports = (db, FieldValue, entry) => {
     for (const p of recent.docs) { const o = p.data().ownerUid; if (by.has(o) && !isPublic(by.get(o).settings, "upcoming")) look.add(o); }
     for (const [uid, x] of by) if (!isPublic(x.settings, "publicShows") || !isPublic(x.settings, "searchable")) look.add(uid);
     for (const uid of look) removed += await cleanPublic(uid, by.get(uid));
-    return { people: users.docs.length, built, cards, blocksMoved: blocks, writes, worn, publicRemoved: removed };
+    return { people: users.docs.length, built, cards, crewCards, blocksMoved: blocks, writes, worn, publicRemoved: removed };
   }
-  // Compares every copy with what it should be. Totals only.
+  // Compares every copy with what it should be. Totals only. olderApp: people who haven't opened a version that reads the crew's card.
   async function check(){
-    const users = await db.collection("users").get(); let shows = 0, crew = 0, fam = 0, wrong = 0, noIndex = 0, noCard = 0, legacyBlocks = 0;
+    const users = await db.collection("users").get(); let shows = 0, crew = 0, fam = 0, wrong = 0, noIndex = 0, noCard = 0, legacyBlocks = 0, noCrewCard = 0, crewCardWrong = 0, olderApp = 0;
     for (const u of users.docs) { const x = u.data(), today = dayFor(x), all = (await db.collection(`users/${u.id}/shows`).get()).docs; shows += all.length;
       if (x.blocked) legacyBlocks++; if (x.handle && !(await db.doc(`profiles/${u.id}`).get()).exists) noCard++;
       const ix = await db.doc(`users/${u.id}/meta/crewIndex`).get(); if (!ix.exists) noIndex++;
+      const cc = await db.doc(`users/${u.id}/meta/crewCard`).get(); if (!cc.exists) noCrewCard++; else if (!same(cc.data(), crewCard(x))) crewCardWrong++;
+      if (!(Number(x.seenBuild) >= CREW_CARD_BUILD)) olderApp++;
       for (const f of [false, true]) { const have = new Map((await db.collection(`users/${u.id}/${col(f)}`).get()).docs.map(d => [d.id, d.data()])); f ? fam += have.size : crew += have.size;
         for (const d of all) { const c = crewCopy(d.data(), x.settings, f, today), h = have.get(d.id); have.delete(d.id); if (!!c !== !!h || (c && !same(c, h))) wrong++; } wrong += have.size;
         if (!f && ix.exists && Object.keys(ix.data().s || {}).length !== all.filter(d => crewCopy(d.data(), x.settings, false, today)).length) wrong++; } }
-    return { people: users.docs.length, shows, crewCopies: crew, famCopies: fam, wrong, noIndex, noCard, legacyBlocks };
+    return { people: users.docs.length, shows, crewCopies: crew, famCopies: fam, wrong, noIndex, noCard, legacyBlocks, noCrewCard, crewCardWrong, olderApp };
   }
-  return { rebuild, onShow, cleanPublic, saveCard, saveWear, isPinned, moveBlocks, blocksOf, blockedEither, backfill, check };
+  return { rebuild, onShow, cleanPublic, saveCard, saveCrewCard, saveWear, isPinned, moveBlocks, blocksOf, blockedEither, backfill, check };
 };
-Object.assign(module.exports, { crewCopy, card, outside, nameKey, nameHash, levels, hidesUpcoming, lessPublic, dayFor, lastDay, ok, DEFAULTS, WEARABLE, TIERS, wearCopy, wearLevels });
+Object.assign(module.exports, { crewCopy, card, crewCard, CREW_TEXT, CREW_LISTS, CREW_SETTINGS, outside, nameKey, nameHash, levels, hidesUpcoming, lessPublic, dayFor, lastDay, ok, DEFAULTS, WEARABLE, TIERS, wearCopy, wearLevels });

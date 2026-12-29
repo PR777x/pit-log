@@ -48,6 +48,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: VIEW=412x860 node tests/browser/profile3.js && VIEW=360x740 node tests/browser/profile3.js
+      - name: A crew mate's card, and the account record while there's no card yet
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: node tests/browser/crewcard.js && NOCARD=1 node tests/browser/crewnames.js && NOCARD=refused node tests/browser/profile2.js
       - name: Home for every kind of member
         env:
           OUT: ${{ runner.temp }}/shots

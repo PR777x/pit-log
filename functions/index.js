@@ -319,7 +319,8 @@ async function familyDuplicate(uid, showId, show){
 /* ---------- profile saved: the public card, and new privacy settings applied to what crew can read ---------- */
 exports.onUserWrite = onDocumentWritten({ document: "users/{uid}", database: DB_ID, timeoutSeconds: 120 }, async event => {
   const uid = event.params.uid, b = event.data.before.exists ? event.data.before.data() : null, a = event.data.after.exists ? event.data.after.data() : null;
-  if (!a) { await CC.saveCard(uid, null); return; }
+  if (!a) { await CC.saveCard(uid, null); await CC.saveCrewCard(uid); return; }
+  try { await CC.saveCrewCard(uid); } catch (e) { logger.error("crew card", e); } // first: it carries their privacy choices to the crew's phones
   if (Array.isArray(a.blocked)) await CC.moveBlocks(uid, a);
   await CC.saveCard(uid, a);
   if (b && PV.wearLevels(b.settings) !== PV.wearLevels(a.settings)) await CC.saveWear(uid);
@@ -763,6 +764,7 @@ async function deleteAccount(uid){
   for (const d of (await db.collection("plans").where("crew", "array-contains", uid).get()).docs) { const x = d.data(), answers = { ...(x.answers || {}) }; delete answers[uid]; await d.ref.update({ crew: (x.crew || []).filter(u => u !== uid), answers }); }
   for (const d of (await db.collection("tourRequests").where("uids", "array-contains", uid).get()).docs) await d.ref.update({ uids: (d.data().uids || []).filter(u => u !== uid) });
   await db.doc(`users/${uid}`).delete();
+  await CC.saveCrewCard(uid).catch(e => logger.warn("crew card", e.message)); // in case their record was saved once more while this ran
   await getAuth().deleteUser(uid).catch(e => logger.warn("auth delete", e.message));
   logger.info(`deleted account ${uid}`);
 }

@@ -1,9 +1,9 @@
 // Pit Log — Firebase edition
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, runTransaction, serverTimestamp, arrayUnion, arrayRemove, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=182";
-const APP_V = "182"; // build number (tools/release.sh keeps it in step)
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, getDocFromCache, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, runTransaction, serverTimestamp, arrayUnion, arrayRemove, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { VENUES } from "./venues.js?v=183";
+const APP_V = "183"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -2061,7 +2061,7 @@ function crewOverlay(){
 function crewStats(){
   const inY = s => S.year === "all" || parse(s.date).y === Number(S.year);
   const mine = S.shows.filter(s => inY(s) && !isUpcoming(s));
-  const rows = [{ name: "You", n: mine.length, t: null, me: true }].concat(friendList().filter(f => f.loaded && !f.err && !f.statsHidden).map(f => {
+  const rows = [{ name: "You", n: mine.length, t: null, me: true }].concat(friendList().filter(f => f.loaded && !f.err && countsShown(f)).map(f => {
     const theirs = (f.shows || []).filter(s => inY(s) && !isUpcoming(s));
     return { name: crewLabel(f), n: theirs.length, t: nightsBoth(f).past.filter(x => inY(x.m)).length, family: f.family };
   })).sort((a, b) => b.n - a.n);
@@ -2153,17 +2153,39 @@ function openFriendSheet(uid, id){
 let UNSUBS = [];
 function watchFriend(uid, info){
   if (FR[uid]) { if (!FR[uid].live) Object.assign(FR[uid], info); return; }
-  const f = FR[uid] = { uid, shows: [], loaded: false, err: "", ...info };
+  const f = FR[uid] = { uid, shows: [], loaded: false, live: false, err: "", ...info }; // live: we know their settings
   if (S.crewOn) friendFull(f); else friendLight(f);
-  // Their live profile (name, username, photo, settings). If the live connection fails or is slow, fall back to a
-  // one-time read, retry, and report the error so it can be looked into.
-  const applyProfile = d => { f.live = true; Object.assign(f, { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, bio: d.bio || "", nameNote: d.nameNote || 0, favBand: d.favBand || "", favBands: d.favBands || [], favVenue: d.favVenue || "", settings: d.settings || {}, interested: Array.isArray(d.interested) ? d.interested : [], bucket: Array.isArray(d.bucket) ? d.bucket : [], cover: d.coverURL || "", tagShow: d.tagShow || "", tagNo: Array.isArray(d.tagNo) ? d.tagNo : [], tagYes: Array.isArray(d.tagYes) ? d.tagYes : [], mediaNo: Array.isArray(d.mediaNo) ? d.mediaNo : [], mediaYes: Array.isArray(d.mediaYes) ? d.mediaYes : [] }); watchMyTags(f); applyPrivacy(f); rerenderSoft(); };
-  const oneRead = () => { if (FR[uid] !== f || f.live) return; getDoc(doc(fdb, "users", uid)).then(p => { if (p.exists() && FR[uid] === f && !f.live) applyProfile(p.data()); }).catch(e => logError("friend profile read: " + (e.code || e.message), "watchFriend")); };
-  const listen = tries => { f.unsubP = onSnapshot(doc(fdb, "users", uid), p => { if (p.exists()) applyProfile(p.data()); }, e => {
-    logError("friend profile listen: " + (e.code || e.message), "watchFriend"); oneRead();
-    if (tries < 3 && FR[uid] === f) setTimeout(() => { if (FR[uid] === f) listen(tries + 1); }, 4000 * (tries + 1)); }); };
-  listen(0); setTimeout(oneRead, 6000);
+  watchProfile(f);
   watchFriendTop5(f);
+}
+/* Who a crew mate is (name, photo, bio, privacy choices, "not me" answers) comes from the card the server keeps for their crew:
+   users/{uid}/meta/crewCard. With no card yet (the server hasn't made one) or a card we may not read (older rules), it comes from
+   their account record as it always did, live as well, until the card turns up. If the connection fails or is slow: a one-time
+   read, a retry, and a report so it can be looked into. */
+function watchProfile(f){
+  const uid = f.uid, card = doc(fdb, "users", uid, "meta", "crewCard"), full = doc(fdb, "users", uid), here = () => FR[uid] === f;
+  let offCard = null, offFull = null, hasCard = false, tries = 0;
+  const report = (what, e) => logError(`friend profile ${what}: ` + (e.code || e.message), "watchProfile");
+  const useFull = () => { if (offFull || hasCard || !here()) return;
+    offFull = onSnapshot(full, p => { if (p.exists() && !hasCard && here()) applyFriend(f, p.data()); }, e => { offFull = null; if (!here()) return;
+      report("listen", e); oneRead(); if (tries < 3) setTimeout(() => { if (here()) offCard ? useFull() : useCard(); }, 4000 * ++tries); }); };
+  const useCard = () => { offCard = onSnapshot(card, p => { if (!here()) return; hasCard = p.exists(); if (!hasCard) return useFull();
+      if (offFull) { offFull(); offFull = null; } applyFriend(f, p.data()); },
+    e => { offCard = null; hasCard = false; if (e.code !== "permission-denied") report("card", e); useFull(); }); };
+  const oneRead = async () => { if (!here() || f.live) return;
+    try { let p = await getDoc(card).catch(() => null); if (!p || !p.exists()) p = await getDoc(full); if (p.exists() && here() && !f.live) applyFriend(f, p.data()); } catch (e) { report("read", e); } };
+  f.unsubP = () => { offCard && offCard(); offFull && offFull(); };
+  // What this phone already has of them goes up at once, so nobody's name or photo is missing while the first card is on its way.
+  getDocFromCache(card).catch(() => getDocFromCache(full)).then(p => { if (p.exists() && here() && !f.live) applyFriend(f, p.data()); }).catch(() => {});
+  useCard(); setTimeout(oneRead, 6000);
+}
+// The card and the account record hold these under the same names. The same answer from either changes nothing, so moving from one to the other doesn't redraw.
+function applyFriend(f, d){
+  const l = v => (Array.isArray(v) ? v : []), settings = Object.fromEntries(PRIVACY.map(([k]) => [k, (d.settings || {})[k]]).filter(([, v]) => v)), now = { name: d.name || f.name, handle: d.handle || f.handle, photo: d.photoURL || f.photo, cover: d.coverURL || "", bio: d.bio || "",
+    favBand: d.favBand || "", favBands: l(d.favBands), favVenue: d.favVenue || "", tagShow: d.tagShow || "", nameNote: d.nameNote ? 1 : 0, settings,
+    interested: l(d.interested).filter(x => x && x.k).map(x => ({ k: x.k })), tagYes: l(d.tagYes), tagNo: l(d.tagNo), mediaNo: l(d.mediaNo) };
+  const key = JSON.stringify(now); if (f.live && key === f.was) return;
+  f.live = true; f.was = key; Object.assign(f, now); watchMyTags(f); applyPrivacy(f); rerenderSoft();
 }
 /* Crew never read someone's own show docs. The server keeps trimmed copies with only what their privacy settings
    allow: crewShows for the crew, famShows for Crew Family. redactShow applies the same settings here too, so a change
@@ -4691,7 +4713,7 @@ function crewRows(fl){
   if (!list.length) return `<div class="ro" style="padding:10px 2px">No one in your crew matches "${esc(S.crewQ)}".</div>`;
   return list.map(({ f, tog }) => {
       return `<button class="prow tap" data-friend="${esc(f.uid)}">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)}${f.family ? ` <span class="chip fam">Family</span>` : f.famState === "pending" ? ` <span class="chip unsure">Family pending</span>` : ""}</div>
-        <div class="ro">${f.err ? esc(f.err) : !f.loaded ? "Loading…" : f.statsHidden ? (tog ? `${tog} together` : "Keeps their stats private") : f.family ? `${f.shows.filter(s=>!isUpcoming(s)).length} shows · logs linked` : (n => !n ? "No shows logged yet" : `${n} show${n > 1 ? "s" : ""}${tog ? ` · ${tog} together` : ""}`)(f.shows.filter(s=>!isUpcoming(s)).length)}</div></div><span class="ct">${tog || ""}</span></button>`; }).join("");
+        <div class="ro">${f.err ? esc(f.err) : !f.loaded || !f.live ? "Loading…" : f.statsHidden ? (tog ? `${tog} together` : "Keeps their stats private") : f.family ? `${f.shows.filter(s=>!isUpcoming(s)).length} shows · logs linked` : (n => !n ? "No shows logged yet" : `${n} show${n > 1 ? "s" : ""}${tog ? ` · ${tog} together` : ""}`)(f.shows.filter(s=>!isUpcoming(s)).length)}</div></div><span class="ct">${tog || ""}</span></button>`; }).join("");
 }
 function crewHowTip(){
   return `<span class="iwrap"><button type="button" class="ibtn" data-itip aria-expanded="false" aria-label="How the crew works">i</button><span class="ipop" role="tooltip">
@@ -4774,6 +4796,7 @@ function profileBlock(p, isMe, f, extra){
   const best = over.filter(s => Number(s.rating) >= 5)[0], skipNext = next && extra.skip && (next === extra.skip || sameShow(next, extra.skip));
   const owner = isMe ? null : p.uid;
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
+  if (f && f.live === false) return `<section class="prof">${profileTop(p, isMe, f)}</section>${extra.under || ""}`; // no numbers until we know they're not private
   if (f && f.statsHidden) return `<section class="prof">${profileTop(p, isMe, f)}</section><div class="ro">${esc(crewLabel(f))} keeps their stats private.</div>${extra.under || ""}`;
   return `<section class="prof">${profileTop(p, isMe, f)}</section>
     <div class="tiles">
