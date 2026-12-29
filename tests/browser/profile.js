@@ -20,7 +20,7 @@ require('./run.js')(async (p, shot) => {
   await step('crew keep seeing past shows only', async () => { await setting('upcoming', 'private'); await profile(); await p.click('[data-viewpublic]'); await w(150); await p.click('[data-pubview="crew"]'); await w(150); const t = await text(); assert.ok(/Lacuna Coil/.test(t) && !/Tonight Band|Insomnium|Running Fest/.test(t)); });
 
   await step('hidden stats leave no counts behind', async () => { await setting('stats', 'private'); await preview(); const heads = () => p.$$eval('.sect > h3', x => x.map(e => e.innerText.replace(/\s+/g, ' ')).filter(t => /shows/i.test(t))); let h = await heads(); assert.ok(h.length && !/\d/.test(h.join()), 'public ' + h); await p.click('[data-pubview="crew"]'); await w(150); h = await heads(); assert.ok(h.length && !/\d/.test(h.join()), 'crew ' + h); await setting('stats', 'public');
-    await elsewhere("S['users/fr1'].settings = { stats: 'private' }"); await p.click('#tab-crew'); await w(400); const row = await p.innerText('[data-friend="fr1"]'); assert.ok(!/\d+ shows/.test(row) && /3 together/.test(row), row); await elsewhere("S['users/fr1'].settings = {}"); });
+    await elsewhere("S['users/fr1'].settings = { stats: 'private' }"); await p.click('#tab-crew'); await w(400); const row = await p.innerText('[data-friend="fr1"]'); assert.ok(!/\d+ shows/.test(row) && /2 together/.test(row), row); await elsewhere("S['users/fr1'].settings = {}"); });
 
   // Blocking and search
   const band = async b => { await p.click('#searchBtn'); await p.click('[data-smode="people"]'); await p.click('[data-smode="bands"]'); await p.fill('#sq', b); await w(900); return text(); };

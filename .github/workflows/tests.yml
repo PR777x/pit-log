@@ -36,6 +36,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: VIEW=412x860 node tests/browser/profile.js && VIEW=360x740 node tests/browser/profile.js
+      - name: A crew mate's profile
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: VIEW=412x860 node tests/browser/profile2.js && VIEW=360x740 node tests/browser/profile2.js
       - name: Home for every kind of member
         env:
           OUT: ${{ runner.temp }}/shots

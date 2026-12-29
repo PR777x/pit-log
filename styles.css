@@ -1903,3 +1903,9 @@ button.hcm{cursor:pointer}
 #join .linkbtn{min-height:var(--tap);padding:8px 16px;font-size:var(--read)}
 /* Blocked people (Settings, Privacy): the button stays beside the name. */
 #blklist .prow{flex-wrap:nowrap}#blklist .pt{min-width:0;overflow-wrap:anywhere}#blklist .btn{flex:0 0 auto;min-height:max(48px,calc(48px/var(--z,1)))}
+/* ===================== Build 182: a crew mate's profile ===================== */
+.shband{display:inline-flex;align-items:center;min-height:max(48px,calc(48px/var(--z,1)));padding:6px 14px;font-size:max(15px,calc(14px/var(--z,1)));color:var(--bone);text-align:left;overflow-wrap:anywhere;min-width:0;max-width:100%}
+.nxtog{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;width:100%;min-height:max(48px,calc(48px/var(--z,1)));padding:12px 14px;text-align:left;color:var(--bone);background:var(--crypt);border:1px solid var(--iron);border-left:3px solid var(--blood)}
+.nxtog .nxt{flex:1 1 200px;min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}.nxtog b{font-family:var(--f-display);font-weight:400;font-size:26px;line-height:1.05}
+.crew .tagrow .tagbtn{max-width:100%;overflow-wrap:anywhere}
+@media (hover:hover){.nxtog:hover{background:var(--slab)}}

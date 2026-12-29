@@ -33,14 +33,26 @@ function showsOn(list, date){ if (!Array.isArray(list)) return []; let m = BYDAT
   if (!m) { m = new Map(); for (const o of list) { if (!o || !o.date) continue; (m.get(o.date) || m.set(o.date, []).get(o.date)).push(o); } BYDATE.set(list, m); }
   return m.get(date) || []; }
 const sameAny = (s, list) => showsOn(list, s.date).some(o => sameShow(s, o));
+/* Nights in both your logs, as pairs: m is your copy, o theirs. Each show is used once, so a night logged twice counts once, and
+   cancelled ones never count. past: over for both of you, which is what every "together" number means. next: still to come,
+   soonest first, tonight and a running festival included. */
+function nightsBoth(f){
+  const used = new Set(), past = [], next = [];
+  for (const m of S.shows) { if (!m.date || m.cancelled) continue;
+    const o = showsOn(f.shows, m.date).find(x => !x.cancelled && !used.has(x) && sameShow(m, x)); if (!o) continue;
+    used.add(o); (upOrToday(m) || upOrToday(o) ? next : past).push({ m, o }); }
+  return { past: past.sort((a, b) => b.m.date.localeCompare(a.m.date)), next: next.sort((a, b) => a.m.date.localeCompare(b.m.date)) };
+}
 // "Went together" only means a tag on your show (or Crew Family's linked copy). Just logging the same show doesn't count.
 const togetherWith = s => friendList().filter(f => (tagsOf(s).some(t => t.uid === f.uid) && !tagDeclined(s, f.uid, ME.uid)) || (f.family && s.linkId && (f.shows || []).some(x => x.linkId === s.linkId)));
+// On someone else's show that's in your log too. Tonight you're still going, and nobody was at a cancelled night.
+const youTooChip = s => !s.cancelled && showsOn(S.shows, s.date).some(o => !o.cancelled && sameShow(s, o)) ? `<span class="chip tog">${upOrToday(s) ? "You're going too" : "You were there"}</span>` : "";
 function togetherChips(s, opts){
   let h = "";
   if (s.addedBy && ME && s.addedBy !== ME.uid && !(opts && opts.friend)) h += `<span class="chip fam">Added by ${esc(FR[s.addedBy] ? crewLabel(FR[s.addedBy]) : "family")}</span>`;
   if (opts && opts.friend) {
     if (S.tab !== "crew" && FR[opts.friend]) h += `<span class="chip crewtag">${esc(crewLabel(FR[opts.friend]))}</span>`;
-    return h + (sameAny(s, S.shows) ? `<span class="chip tog">${isUpcoming(s) ? "You're going too" : "You were there"}</span>` : "");
+    return h + youTooChip(s);
   }
   if (!S.crewOn && S.tab !== "crew") return h;
   return h + togetherWith(s).filter(f => !f.family && !tagsOf(s).some(t => t.uid === f.uid && crew(s).some(n => ieq(n, t.name)))).map(f => `<span class="chip tog">w/ ${esc(crewLabel(f))}</span>`).join("");
@@ -65,7 +77,7 @@ function crewStats(){
   const mine = S.shows.filter(s => inY(s) && !isUpcoming(s));
   const rows = [{ name: "You", n: mine.length, t: null, me: true }].concat(friendList().filter(f => f.loaded && !f.err && !f.statsHidden).map(f => {
     const theirs = (f.shows || []).filter(s => inY(s) && !isUpcoming(s));
-    return { name: "@" + f.handle, n: theirs.length, t: mine.filter(s => sameAny(s, theirs)).length, family: f.family };
+    return { name: "@" + f.handle, n: theirs.length, t: nightsBoth(f).past.filter(x => inY(x.m)).length, family: f.family };
   })).sort((a, b) => b.n - a.n);
   const max = Math.max(1, ...rows.map(r => r.n));
   const top = rows.filter(r => !r.me && !r.family && r.t).sort((a, b) => b.t - a.t)[0];

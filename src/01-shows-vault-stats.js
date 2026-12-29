@@ -68,6 +68,17 @@ function groupOf(s){
   return [MONTHS[(p.m||1)-1], String(p.y||"")];
 }
 
+/* Someone's shows under headings like the ones above: what's coming up first (soonest first; a show counts through its last
+   day), then the past by month and year, newest first. Long logs draw 30, then more as you scroll near the end. key says
+   which list it is, so another one starts at the top again. After drawing, call autoMore("[data-datemore]"). */
+const byDate = shows => [shows.filter(upOrToday).sort((a, b) => a.date.localeCompare(b.date)), shows.filter(s => !upOrToday(s)).sort((a, b) => (b.date || "").localeCompare(a.date || ""))];
+function dateList(up, past, row, key, upLabel = "Coming up"){
+  if (S.moreKey !== key) { S.moreKey = key; S.moreN = 30; }
+  const all = [...up, ...past]; let last = ""; if (!all.length) return "";
+  return `<div class="list">${all.slice(0, S.moreN).map((s, i) => { const p = parse(s.date), g = i < up.length ? upLabel : p.y ? MONTHS[p.m - 1] : "No date", k = g + "|" + p.y, h = k === last ? "" : `<div class="month">${esc(g)} <span class="lbl" style="font-size:13px">${p.y || ""}</span></div>`; last = k; return h + row(s); }).join("")}</div>
+    ${all.length > S.moreN ? `<button class="btn ghost dmore" data-datemore>Show more (${all.length - S.moreN} left)</button>` : ""}`;
+}
+
 function renderShows(){
   if (S.showView === "cal") return renderCal();
   if (!S.listYear) { if (!S.loaded) S.listYear = String(new Date().getFullYear()); else S.listYear = defListYear(); S.listYearAuto = !S.loaded; }

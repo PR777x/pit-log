@@ -233,7 +233,7 @@ function renderCrew(){
 }
 /* Crew list: search + sort once it's long; family pinned first. */
 const CREW_TOOLS_AT = 8;
-function crewTogether(f){ return S.shows.filter(s => sameAny(s, f.shows)).length; }
+const crewTogether = f => nightsBoth(f).past.length;
 function crewLast(f){ return (f.shows || []).reduce((m, s) => Math.max(m, Number(s.addedAt) || 0, s.date && !isUpcoming(s) ? Date.parse(s.date) || 0 : 0), 0); }
 function crewTools(){
   const v = S.crewSort || "together";
@@ -319,26 +319,28 @@ function showRow(s, ownerUid, label){
   return `<button class="prow tap prow-show" ${opener}><span class="pdate"><b class="num">${p.d}</b>${MONTHS[(p.m||1)-1]} ${p.y}</span>
     <div class="pt"><div class="lbl">${esc(label)}</div><div class="nm" style="font-size:22px">${esc(headline(s) || "Show")}</div><div class="ro">${esc(s.venue || "Venue unknown")}</div></div></button>`;
 }
+// extra.under: anything that belongs right under the tiles.
 function profileBlock(p, isMe, f, extra){
   const shows = p.shows || [], done = shows.filter(countsAsShow).sort((a,b) => (b.date||"").localeCompare(a.date||""));
   const bands = counts(done.flatMap(counted)), venues = counts(done.map(s => s.venue || "")).filter(v => v.name);
   const yrs = done.map(s => parse(s.date).y).filter(Boolean);
   const rated = done.filter(s => Number(s.rating) > 0);
   const avg = rated.length ? (rated.reduce((a,s) => a + Number(s.rating), 0) / rated.length).toFixed(1) : "–";
-  const next = shows.filter(isUpcoming).sort((a,b) => (a.date||"").localeCompare(b.date||""))[0];
-  const best = rated.filter(s => Number(s.rating) >= 5)[0];
+  // Next includes tonight and a festival that's still on; Last is never one that's still on. extra.skip: already shown above.
+  const next = shows.filter(s => upOrToday(s) && !s.cancelled).sort((a,b) => a.date.localeCompare(b.date))[0], over = done.filter(s => !upOrToday(s));
+  const best = over.filter(s => Number(s.rating) >= 5)[0], skipNext = next && extra.skip && (next === extra.skip || sameShow(next, extra.skip));
   const owner = isMe ? null : p.uid;
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
-  if (f && f.statsHidden) return `<section class="prof">${profileTop(p, isMe, f)}</section><div class="ro">@${esc(p.handle || "")} keeps their stats private.</div>`;
+  if (f && f.statsHidden) return `<section class="prof">${profileTop(p, isMe, f)}</section><div class="ro">@${esc(p.handle || "")} keeps their stats private.</div>${extra.under || ""}`;
   return `<section class="prof">${profileTop(p, isMe, f)}</section>
     <div class="tiles">
       ${tile("Shows", done.length)}${tile("Bands seen", bands.length)}${tile("Venues", venues.length)}
       ${isMe ? tile("Crew", friendList().length) + tile("Avg rating", avg) : tile("Together", extra.together) + tile("Shared bands", extra.shared)}
-      ${tile("Since", yrs.length ? Math.min(...yrs) : "–")}
-    </div>
+      ${tile("Going since", yrs.length ? Math.min(...yrs) : "–")}
+    </div>${extra.under || ""}
     ${bands.filter(b => b.n > 1).length ? `<section class="sect" style="margin-top:0"><h3>Most seen</h3><div class="tagrow">${bands.filter(b => b.n > 1).slice(0, 8).map(b => `<button class="tagbtn" aria-pressed="true" data-bandp="${esc(b.name)}">${esc(b.name)} <span class="num" style="opacity:.75">×${b.n}</span></button>`).join("")}</div></section>` : ""}
     ${venues[0] ? `<div class="ro">Home venue: <b style="color:var(--bone)">${esc(venues[0].name)}</b> · ${venues[0].n} show${venues[0].n > 1 ? "s" : ""}</div>` : ""}
-    <div class="plist">${showRow(next, owner, "Next show")}${showRow(done[0], owner, "Last show")}${best && best !== done[0] ? showRow(best, owner, "A 5-skull night") : ""}</div>`;
+    <div class="plist">${skipNext ? "" : showRow(next, owner, "Next show")}${showRow(over[0], owner, "Last show")}${best && best !== over[0] ? showRow(best, owner, "Latest 5-skull night") : ""}</div>`;
 }
 
 function renderMe(){
@@ -922,11 +924,11 @@ function mediaGrid(shows, owner, empty){
   for (const s of [...shows].filter(x => !isUpcoming(x)).sort((a, b) => (b.date || "").localeCompare(a.date || ""))) for (const it of items(s, "photos")) list.push({ it, show: s, kind: "photos", owner });
   VIEW_LIST = list;
   if (!list.length) return `<div class="empty"><h3>No photos yet</h3><div>${empty}</div></div>`;
-  return `<div class="ro" style="margin:2px 0 8px">${list.length} photo${list.length > 1 ? "s" : ""} and video${list.length > 1 ? "s" : ""} from ${new Set(list.map(e => e.show.id)).size} shows</div><div class="gal pgal">${list.map((e, i) => tile(e.it, { i, tag: headline(e.show) })).join("")}</div>`;
+  return `<div class="ro" style="margin:2px 0 8px">${list.length} photo${list.length > 1 ? "s" : ""} and video${list.length > 1 ? "s" : ""} from ${(n => `${n} show${n > 1 ? "s" : ""}`)(new Set(list.map(e => e.show.id)).size)}</div><div class="gal pgal">${list.map((e, i) => tile(e.it, { i, tag: headline(e.show) })).join("")}</div>`;
 }
 // Shows you both rated: how your skulls compare with theirs.
-function ratingVs(together, theirs, f){
-  const pairs = together.map(m => { const o = theirs.find(x => sameShow(x, m)); return o && Number(m.rating) > 0 && Number(o.rating) > 0 ? [Number(m.rating), Number(o.rating)] : null; }).filter(Boolean);
+function ratingVs(nights, f){
+  const pairs = nights.map(({ m, o }) => [Number(m.rating), Number(o.rating)]).filter(p => p[0] > 0 && p[1] > 0);
   if (!pairs.length) return "";
   const a = pairs.reduce((n, p) => n + p[0], 0) / pairs.length, b = pairs.reduce((n, p) => n + p[1], 0) / pairs.length, same = pairs.filter(p => p[0] === p[1]).length;
   const who = esc(personLabel(f.uid, "@" + f.handle)), d = a - b;
@@ -934,38 +936,49 @@ function ratingVs(together, theirs, f){
     <div class="rrow you"><span>You</span><span></span><b>${a.toFixed(1)}</b></div><div class="rrow crew"><span>${who}</span><span></span><b>${b.toFixed(1)}</b></div>
     <div class="ro" style="margin-top:6px">${Math.abs(d) < 0.25 ? "You two rate shows about the same." : d > 0 ? "You're the easier crowd." : `${who} is the easier crowd.`} Exact match on ${same} of ${pairs.length}.</div></div>`;
 }
-function renderFriend(f){
-  ensureFriendFull(f.uid);
-  const theirs = [...(f.shows||[])].sort((a,b) => (b.date||"").localeCompare(a.date||""));
-  const done = theirs.filter(s => !isUpcoming(s) && !s.cancelled);
-  const together = S.shows.filter(s => sameAny(s, theirs)).sort((a,b) => (b.date||"").localeCompare(a.date||""));
-  const mine = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(b => b.toLowerCase()));
-  const shared = counts(done.filter(countsAsShow).flatMap(counted)).filter(b => mine.has(b.name.toLowerCase()));
-  const v = S.crewView || "shows";
-  const firsts = {};
+// Bands you've both seen, once each however either of you spells them ("The Ghost Inside" and "Ghost Inside").
+const bandKey = b => normBand(b) || String(b || "").trim().toLowerCase(); // a name without any Latin letters has no normBand
+function sharedBands(theirs){
+  const mine = new Set(S.shows.filter(countsAsShow).flatMap(counted).map(bandKey)), out = new Map();
+  for (const b of counts(theirs.filter(countsAsShow).flatMap(counted))) { const k = bandKey(b.name); if (mine.has(k) && !out.has(k)) out.set(k, b.name); }
+  return [...out.values()];
+}
+// The next night you're both going to, tonight included. Only when each of you lets the other see upcoming shows
+// (theirs is already applied to f.shows). Opens your copy.
+const nextTogetherOf = (f, tog) => (canSee(MY(), "upcoming", f) && tog.next[0]) || null;
+function nextTogether(x){
+  if (!x) return ""; const s = x.m, n = daysTo(s.date);
+  return `<button class="nxtog" data-open="${esc(s.id)}"><span class="nxt"><span class="lbl">Next one together</span><b>${esc(headline(s) || "Show")}</b><span class="ro">${esc(s.venue || "Venue unknown")}</span><span class="ro">${DAYS[parse(s.date).dt.getDay()]}, ${esc(fmtDate(s.date))}</span></span>
+    <span class="chip up">${n < 0 ? "On now" : !n ? "Tonight" : n === 1 ? "Tomorrow" : `In ${n} days`}</span></button>`;
+}
+/* A crew mate's page: everything they let you see of their log. v is the open tab. The buttons that change something
+   (tags, Crew Family, Remove, Block) are added around it by renderFriend, so another screen can show this very page. */
+function friendPage(f, v){
+  const theirs = f.shows || [], who = esc(f.name || "@" + f.handle), tog = nightsBoth(f), shared = sharedBands(theirs), soon = nextTogetherOf(f, tog), row = s => ticket(s, {}, { friend: f.uid });
+  const top = { uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", shows: theirs };
   let body = "";
   if (f.err) body = `<div class="empty"><h3>Locked</h3><div>${esc(f.err)}</div></div>`;
-  else if (v === "media") body = mediaGrid(theirs, f.uid, `${esc(f.name || "They")} haven't added photos or videos yet.`);
-  else if (v === "together") body = together.length ? ratingVs(together, theirs, f) + `<div class="list">${theirs.filter(s => sameAny(s, S.shows)).map(s => ticket(s, firsts, { friend: f.uid }) + togetherTagRow(s, f)).join("")}</div>` : `<div class="empty"><h3>No shows together yet</h3><div>Shows match when you both logged the same date and venue or band.</div></div>`;
-  else if (v === "bands") body = shared.length ? `<div class="tagrow">${shared.map(b => `<span class="tagbtn" aria-pressed="true">${esc(b.name)}</span>`).join("")}</div>` : `<div class="ro">No bands you've both seen yet.</div>`;
-  else body = theirs.length ? `<div class="list">${theirs.map(s => ticket(s, firsts, { friend: f.uid })).join("")}</div>` : `<div class="empty"><h3>Nothing logged</h3><div>${esc(f.name || "They")} haven't logged any shows yet.</div></div>`;
+  else if (v === "media") body = mediaGrid(theirs, f.uid, `${who} hasn't added photos or videos yet.`);
+  else if (v === "together") body = (tog.past.length ? ratingVs(tog.past, f) : `<div class="empty"><h3>No shows together yet</h3><div>${tog.next.length ? "Your first one is coming up." : "Shows match when you both logged the same date and venue or band."}</div></div>`)
+    + dateList(tog.next.map(x => x.o), tog.past.map(x => x.o), s => row(s) + togetherTagRow(s, f), f.uid + "|together", "Coming up together");
+  else if (v === "bands") body = `<div class="lbl" style="margin:10px 0 6px">Bands you've both seen</div>` + (shared.length ? `<div class="tagrow">${shared.map(b => `<button class="tagbtn shband" data-bandp="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : `<div class="ro">No bands you've both seen yet.</div>`);
+  else body = theirs.length ? dateList(...byDate(theirs), row, f.uid + "|shows") : `<div class="empty"><h3>Nothing logged</h3><div>${who} hasn't logged any shows yet.</div></div>`;
+  return `${f.err ? `<section class="prof">${profileTop(top, false, f)}</section>` : profileBlock(top, false, f, { together: tog.past.length, shared: shared.length, under: nextTogether(soon), skip: soon && soon.o })}
+    ${f.err ? "" : top5Friend(f)}
+    <div class="seg big cvseg" role="group" aria-label="View">${[["shows", "Shows"], ["media", "Photos"], ["together", "Together"], ["bands", "Bands"]].map(([k, l]) => `<button data-crewview="${k}" aria-pressed="${v === k}">${l}</button>`).join("")}</div>
+    ${body}`;
+}
+function renderFriend(f){
+  ensureFriendFull(f.uid);
   ($("#crewProf") || $("#view")).innerHTML = `<div class="crew">
     <button class="backlink" data-crewback>‹ The crew</button>
-    ${f.err ? `<section class="prof">${profileTop({ name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "" }, false, f)}</section>`
-      : profileBlock({ uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", shows: f.shows || [] }, false, f, { together: together.length, shared: shared.length })}
-    ${f.err ? "" : top5Friend(f)}
-    <div class="seg big cvseg" role="group" aria-label="View">
-      <button data-crewview="shows" aria-pressed="${v==="shows"}">Shows</button>
-      <button data-crewview="media" aria-pressed="${v==="media"}">Photos</button>
-      <button data-crewview="together" aria-pressed="${v==="together"}">Together</button>
-      <button data-crewview="bands" aria-pressed="${v==="bands"}">Bands</button></div>
-    ${v === "bands" ? `<div class="lbl" style="margin:10px 0 6px">Bands you've both seen</div>` : ""}
-    ${body}
+    ${friendPage(f, S.crewView || "shows")}
     ${f.err ? "" : pastTagsBlock(f)}
     ${familyBlock(f)}
     <div style="margin-top:18px"><button class="btn warn" data-unfriend="${esc(f.uid)}">${S.unfriendConfirm ? "Tap again to remove from crew" : "Remove from crew"}</button></div>
     ${safetyRow(f.uid, f.handle)}
   </div>`;
+  autoMore("[data-datemore]");
 }
 
 // Invite text with a link that carries your username; the new account sends you a crew request after sign-up.
@@ -1000,7 +1013,7 @@ function crewClick(t){
   if (t.hasAttribute("data-copyhandle")) { const h = "@" + PROFILE.handle; (navigator.clipboard ? navigator.clipboard.writeText(h) : Promise.reject()).then(() => toast("Copied " + h), () => toast("Your username is " + h, 4000)); return true; }
   if (t.dataset.accept) { const r = REQ.in.find(x => x.id === t.dataset.accept); if (r) acceptRequest(r); return true; }
   if (t.dataset.decline) { removeRequest(t.dataset.decline); return true; }
-  if (t.dataset.friend) { S.crewSel = t.dataset.friend; S.crewView = "shows"; S.unfriendConfirm = false; S.famConfirm = false; renderCrew(); window.scrollTo(0, 0); return true; }
+  if (t.dataset.friend) { S.crewSel = t.dataset.friend; S.crewView = "shows"; S.moreKey = ""; S.unfriendConfirm = false; S.famConfirm = false; renderCrew(); window.scrollTo(0, 0); return true; }
   if (t.hasAttribute("data-crewback")) { S.crewSel = null; renderCrew(); return true; }
   if (t.dataset.crewview) { S.crewView = t.dataset.crewview; renderCrew(); return true; }
   if (t.dataset.taglink) { const [uid, name] = splitKey(t.dataset.taglink); linkName(name, uid); return true; }
