@@ -27,7 +27,7 @@ const Nights = require("./nights");
 initializeApp();
 const DB_ID = "pit-log";
 const db = getFirestore(DB_ID);
-const CC = PV(db, FieldValue, s => showIndexEntry(s)); // trimmed copies of shows for crew, profile cards, block lists
+const CC = PV(db, FieldValue, s => showIndexEntry(s), logger); // trimmed copies of shows for crew, profile cards, block lists
 const N = Nights({ db, FieldValue, CC, logger, userDoc: u => userDoc(u), friendsOf: u => friendsOf(u), relation: (a, b) => relation(a, b), activity: (...a) => activity(...a), pushTo: (...a) => pushTo(...a), queue: (...a) => queue(...a),
   cooldownOk: (...a) => cooldownOk(...a), handleOf: u => handleOf(u), nameOf: u => nameOf(u), underCap: (...a) => underCap(...a), send: (...a) => send(...a) });
 /* setlist.fm allowance: one counter per UTC day (setlist.fm's own day), fed by every call any feature makes. */
@@ -320,14 +320,16 @@ async function familyDuplicate(uid, showId, show){
 exports.onUserWrite = onDocumentWritten({ document: "users/{uid}", database: DB_ID, timeoutSeconds: 120 }, async event => {
   const uid = event.params.uid, b = event.data.before.exists ? event.data.before.data() : null, a = event.data.after.exists ? event.data.after.data() : null;
   if (!a) { await CC.saveCard(uid, null); await CC.saveCrewCard(uid); return; }
-  try { await CC.saveCrewCard(uid); } catch (e) { logger.error("crew card", e); } // first: it carries their privacy choices to the crew's phones
-  if (Array.isArray(a.blocked)) await CC.moveBlocks(uid, a);
-  await CC.saveCard(uid, a);
-  if (b && PV.wearLevels(b.settings) !== PV.wearLevels(a.settings)) await CC.saveWear(uid);
-  if (b && PV.levels(b.settings) !== PV.levels(a.settings)) await CC.rebuild(uid, a);
-  // Something stopped being public: take it off the public copies now, even if their app is closed. Goes by the settings as
-  // they are at this moment, in case they've changed them back.
-  if (b && PV.lessPublic(b.settings, a.settings)) { const now = await userDoc(uid); if (now) await CC.cleanPublic(uid, now); }
+  // Each step on its own: one that fails is logged and the others still run.
+  const step = async (what, f) => { try { await f(); } catch (e) { logger.error(`profile saved, ${what}: ${uid}`, e); } };
+  await step("crew card", () => CC.saveCrewCard(uid)); // first: it carries their privacy choices to the crew's phones
+  if (Array.isArray(a.blocked)) await step("blocks", () => CC.moveBlocks(uid, a));
+  await step("card", () => CC.saveCard(uid, a));
+  if (b && PV.wearLevels(b.settings) !== PV.wearLevels(a.settings)) await step("patches", () => CC.saveWear(uid));
+  // Something stopped being public: take it off the public copies now, even if their app is closed, and before the long rebuild.
+  // Goes by the settings as they are at this moment, in case they've changed them back.
+  if (b && PV.lessPublic(b.settings, a.settings)) await step("public copies", async () => { const now = await userDoc(uid); if (now) await CC.cleanPublic(uid, now); });
+  if (b && PV.levels(b.settings) !== PV.levels(a.settings)) await step("crew copies", () => CC.rebuild(uid, a));
 });
 // Pinned shows and worn patches picked in the app: the trimmed copies other people see. (Ticket notes live in private/ too: not ours.)
 exports.onWearWrite = onDocumentWritten({ document: "users/{uid}/private/{id}", database: DB_ID }, async event => { if (event.params.id === "wear") await CC.saveWear(event.params.uid); });
@@ -1478,9 +1480,9 @@ async function updateShowIndex(uid, showId, after){
 async function runIndexBackfill(limit = 300){
   const users = await db.collection("users").get(); let built = 0;
   for (const u of users.docs) { if (built >= limit) break;
-    const cur = await db.doc(`users/${u.id}/meta/showIndex`).get();
-    if (cur.exists && cur.data().v === IDX_V) continue;
-    await rebuildShowIndex(u.id); built++; }
+    try { const cur = await db.doc(`users/${u.id}/meta/showIndex`).get();
+      if (cur.exists && cur.data().v === IDX_V) continue;
+      await rebuildShowIndex(u.id); built++; } catch (e) { logger.error(`show index: ${u.id}`, e); } } // one bad account doesn't stop the rest
   return built;
 }
 exports.showIndexBackfill = onSchedule({ schedule: "47 3 * * *", timeZone: "America/New_York", timeoutSeconds: 540 }, async () => { const n = await runIndexBackfill(); logger.info(`show index backfill: ${n}`); logger.info("crew copies", await CC.backfill()); });

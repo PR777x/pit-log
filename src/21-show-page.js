@@ -28,7 +28,7 @@ const svSkulls = v => `<span class="skulls" aria-hidden="true">${[1,2,3,4,5].map
 const svMoney = n => money2(Number(n)).replace(/\.00$/, "");
 
 /* Ratings from everyone else, as one row whatever the size of the group:
-   1 → "Carly gave it"; 2 to 4 → the average with everyone named under it; 5+ → three names and "+N more", tap for all.
+   1 → "Zelda gave it"; 2 to 4 → the average with everyone named under it; 5+ → three names and "+N more", tap for all.
    "Everyone on Pit Log" is inside that list, once two people outside the crew have rated the night too. */
 function crewRatings(d, owner){
   const rows = [], mine = owner === ME.uid ? null : S.shows.find(o => sameShow(o, d));
@@ -85,7 +85,7 @@ function renderShowView(fresh){
   const scroll = $("#sheetRoot .sheet")?.scrollTop || 0, sheet = $("#sheetRoot .sheet"), strips = [...document.querySelectorAll("#sheetRoot .svstrip")].map(x => x.scrollLeft);
   SHEET_LIST = [];
   if (d.poster) SHEET_LIST.push({ it: { id: pid(d.poster), url: pid(d.poster), path: d.poster.path, type: "image", bands: [] }, show: d, kind: "poster" });
-  const r = Number(d.rating) || 0, pv = Number(d.pit) || 0, br = d.bandRatings || {}, lu = lineup(d), songs = d.songs || {}, gone = !!d.cancelled;
+  const r = Number(d.rating) || 0, pv = Number(d.pit) || 0, br = d.bandRatings || {}, lu = fw ? billOf(d) : lineup(d), songs = d.songs || {}, gone = !!d.cancelled;
   const tg = tagsOf(d), tgNames = new Set(tg.map(t => String(t.name).trim().toLowerCase()));
   const people = [...crew(d).filter(n => !tgNames.has(n.trim().toLowerCase())).map(n => ({ n })), ...tg.filter(t => !tagDeclined(d, t.uid, owner)).map(t => ({ n: personLabel(t.uid, t.name), uid: t.uid, wait: owner === ME.uid && !tagConfirmedBy(d, t.uid) }))];
   const allSongs = Object.values(songs).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0), nSongBands = Object.keys(songs).length;

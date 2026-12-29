@@ -44,8 +44,9 @@ const SENT = "__s"; export const serverTimestamp = () => ({ [SENT]: "ts" }), arr
 const apply = (cur, v, dots) => { const o = cur ? clone(cur) : {}; for (const [k, x] of Object.entries(v)) { if (dots && k.includes(".")) { const [a, ...b] = k.split("."); o[a] = apply(o[a] || {}, { [b.join(".")]: x }, true); continue; } if (x && x[SENT] === "ts") o[k] = { seconds: Date.now() / 1000 }; else if (x && x[SENT] === "ar") o[k] = (o[k] || []).filter(y => !x.a.includes(y)); else if (x && x[SENT] === "au") o[k] = [...new Set([...(o[k] || []), ...x.a])]; else o[k] = clone(x); } return o; };
 // __refuse: paths the rules would turn down.
 export const setDoc = async (r, v, o) => { if (window.__refuse && window.__refuse.test(r.path)) throw Object.assign(new Error("Missing or insufficient permissions."), { code: "permission-denied" }); S[r.path] = apply(o && o.merge ? S[r.path] : null, v); fire(); };
-// A test can make an upload (__upload) or a save (__hold) take a while: a promise to wait for.
-export const updateDoc = async (r, v) => { await window.__hold; if (S[r.path] === undefined) throw Object.assign(new Error("not-found"), { code: "not-found" }); S[r.path] = apply(S[r.path], v, true); fire(); };
+// A test can make an upload (__upload) or a save (__hold) take a while: a promise to wait for. __confirm: like the real one, the phone
+// sees its own change at once and the save itself comes back that many ms later.
+export const updateDoc = async (r, v) => { await window.__hold; if (S[r.path] === undefined) throw Object.assign(new Error("not-found"), { code: "not-found" }); S[r.path] = apply(S[r.path], v, true); fire(); if (window.__confirm) await new Promise(f => setTimeout(f, window.__confirm)); };
 export const deleteDoc = async r => { delete S[r.path]; fire(); };
 export const addDoc = async (c, v) => { const id = "id" + Math.random().toString(36).slice(2, 8); S[c.coll + "/" + id] = apply(null, v); fire(); return { id }; };
 export const writeBatch = () => { const ops = []; return { set: (r, v, o) => ops.push(() => setDoc(r, v, o)), update: (r, v) => ops.push(() => updateDoc(r, v)), delete: r => ops.push(() => deleteDoc(r)), commit: async () => { for (const f of ops) await f(); } }; };

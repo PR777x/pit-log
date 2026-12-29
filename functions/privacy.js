@@ -73,6 +73,7 @@ const PUBLIC_FIELDS = { ticketCost: ["ticket", "ticketQty", "ticketTotal"], merc
 // What band search looks through: only for people who can be found in search.
 const HIDE_FIELDS = { ...PUBLIC_FIELDS, searchable: ["bandKeys", "tourWords"] };
 const isPublic = (set, k) => ((set || {})[k] || DEFAULTS[k] || "public") === "public";
+const publicLevels = set => ["publicShows", "upcoming", ...Object.keys(HIDE_FIELDS)].map(k => +isPublic(set, k)).join("");
 // Did any setting that feeds the public copies stop being Public?
 const lessPublic = (was, now) => ["publicShows", "upcoming", ...Object.keys(HIDE_FIELDS)].some(k => isPublic(was, k) && !isPublic(now, k));
 /* "Shows that made me" and worn patches. What someone picked is theirs alone (users/{uid}/private/wear = { pins: [show id], patches:
@@ -100,7 +101,10 @@ function wearCopy(w, shows, set, who, today){
 }
 const hidesUpcoming = set => !ok(set, "upcoming", false) || !ok(set, "upcoming", true);
 
-module.exports = (db, FieldValue, entry) => {
+module.exports = (db, FieldValue, entry, logger = console) => {
+  // One person's trouble (a damaged account, a write that's refused) is logged and never stops the others.
+  // (null means it failed.)
+  const guard = async (what, uid, f) => { try { return (await f()) ?? undefined; } catch (e) { logger.error(`${what}: ${uid}`, e); return null; } };
   const col = fam => fam ? "famShows" : "crewShows";
   async function commit(ops){ for (let i = 0; i < ops.length; i += 300) { const b = db.batch(); for (const [op, ref, v] of ops.slice(i, i + 300)) op === "set" ? b.set(ref, v) : b.delete(ref); await b.commit(); } return ops.length; }
   // Everything for one person, from scratch. Only writes what's different.
@@ -137,20 +141,26 @@ module.exports = (db, FieldValue, entry) => {
      public any more, single fields when only those were made private. Nothing is lost: copies are made from the owner's
      own shows, and their app puts them back if they choose Public again. pubRemoved/{uid} keeps a list (server only). */
   const read = async path => { const d = await db.doc(path).get(); return (d.exists && d.data()) || {}; };
-  async function cleanPublic(uid, user, today = dayFor(user)){
+  async function cleanPublic(uid, user, today = dayFor(user), tries = 5){
     const set = (user && user.settings) || {}, all = (await db.collection("publicShows").where("ownerUid", "==", uid).get()).docs; if (!all.length) return 0;
     const on = isPublic(set, "publicShows"), up = isPublic(set, "upcoming"), ends = on && !up ? ((await read(`users/${uid}/meta/showIndex`)).s || {}) : {}, gone = [], trimmed = [], ops = [], cuts = [];
-    for (const d of all) { const p = d.data(), id = p.showId || d.id.slice(uid.length + 1);
-      if (!on || (!up && lastDay({ date: p.date, endDate: (ends[id] || {}).endDate }) >= today)) { gone.push(id); ops.push(["del", d.ref]); continue; }
+    for (const d of all) { const p = d.data(), id = d.id.slice(uid.length + 1); // from the name: what's written inside is up to their app
+      if (!on || (!up && lastDay({ date: p.date, endDate: p.endDate || (ends[id] || {}).endDate }) >= today)) { gone.push(id); ops.push(["del", d.ref]); continue; }
       const hide = Object.entries(HIDE_FIELDS).filter(([k]) => !isPublic(set, k)).flatMap(([, fs]) => fs).filter(f => p[f] !== undefined);
       if (hide.length) { trimmed.push(id); cuts.push([d.ref, Object.fromEntries(hide.map(f => [f, FieldValue.delete()]))]); } }
     if (!ops.length && !cuts.length) return 0;
-    const ref = db.doc(`pubRemoved/${uid}`), had = (await read(`pubRemoved/${uid}`)).log || [];
-    await ref.set({ log: [...had, { at: Date.now(), why: on ? "settings" : "publicShows", gone: gone.slice(0, 1000), trimmed: trimmed.slice(0, 1000) }].slice(-10) });
-    await commit(ops);
-    // One by one: their app may be taking the same copy down right now, and a copy that's gone is fine (5 = not found).
-    for (let i = 0; i < cuts.length; i += 50) await Promise.all(cuts.slice(i, i + 50).map(([r, v]) => r.update(v).catch(e => { if (e.code !== 5) throw e; })));
-    return ops.length + cuts.length;
+    await guard("pubRemoved", uid, async () => { const had = (await read(`pubRemoved/${uid}`)).log || [];
+      await db.doc(`pubRemoved/${uid}`).set({ log: [...had, { at: Date.now(), why: on ? "settings" : "publicShows", gone: gone.slice(0, 1000), trimmed: trimmed.slice(0, 1000) }].slice(-10) }); });
+    // Their settings are read again right before every batch: someone who flips to Crew and straight back to Public would otherwise
+    // lose copies their app has just put back. Changed meanwhile: start over with what they say now.
+    const again = async () => { const d = await db.doc(`users/${uid}`).get(); return d.exists && publicLevels(d.data().settings) !== publicLevels(set) ? d.data() : null; };
+    // Fields go one by one: their app may be taking the same copy down right now, and a copy that's gone is fine (5 = not found).
+    const cut = list => Promise.all(list.map(([ref, v]) => ref.update(v).catch(e => { if (e.code !== 5) throw e; })));
+    let n = 0;
+    for (const [list, size, go] of [[ops, 300, commit], [cuts, 50, cut]]) for (let i = 0; i < list.length; i += size) {
+      const now = await again(); if (now) return tries > 0 ? n + await cleanPublic(uid, now, today, tries - 1) : n;
+      const part = list.slice(i, i + size); await go(part); n += part.length; }
+    return n;
   }
   // Always goes by their settings and shows as they are now, so a late trigger can't bring back something they've just hidden. null: nothing picked.
   async function wearOf(uid, today){
@@ -200,32 +210,32 @@ module.exports = (db, FieldValue, entry) => {
   const blockedEither = async (a, b) => (await Promise.all([db.doc(`users/${a}/blocks/${b}`).get(), db.doc(`users/${b}/blocks/${a}`).get()])).some(d => d.exists);
   async function backfill({ force = false, limit = 300 } = {}){
     const users = await db.collection("users").get(); let built = 0, cards = 0, blocks = 0, writes = 0, worn = 0, crewCards = 0;
-    for (const u of users.docs) {
+    for (const u of users.docs) await guard("crew copies", u.id, async () => {
       const x = u.data(), w = await wearOf(u.id); blocks += await moveBlocks(u.id, x); cards += await saveCard(u.id, x, w); crewCards += await saveCrewCard(u.id); if (w) worn += await saveWear(u.id, undefined, w);
-      if (built >= limit) continue;
+      if (built >= limit) return;
       const ix = await db.doc(`users/${u.id}/meta/crewIndex`).get();
-      if (!force && ix.exists && ix.data().v === 3 && !hidesUpcoming(x.settings)) continue; // hidden upcoming shows appear once they've happened
+      if (!force && ix.exists && ix.data().v === 3 && !hidesUpcoming(x.settings)) return; // hidden upcoming shows appear once they've happened
       writes += await rebuild(u.id, x); built++;
-    }
+    });
     // Upcoming shows are Crew only unless their owner chose Public: take down public copies left from before.
     // The same goes for tonight's, and for anyone who made their shows private and hasn't opened the app since.
     const by = new Map(users.docs.map(u => [u.id, u.data()])), recent = await db.collection("publicShows").where("date", ">=", L.addDays(L.todayET(), -7)).get(), look = new Set(); let removed = 0;
     for (const p of recent.docs) { const o = p.data().ownerUid; if (by.has(o) && !isPublic(by.get(o).settings, "upcoming")) look.add(o); }
     for (const [uid, x] of by) if (!isPublic(x.settings, "publicShows") || !isPublic(x.settings, "searchable")) look.add(uid);
-    for (const uid of look) removed += await cleanPublic(uid, by.get(uid));
+    for (const uid of look) removed += (await guard("public copies", uid, () => cleanPublic(uid, by.get(uid)))) || 0;
     return { people: users.docs.length, built, cards, crewCards, blocksMoved: blocks, writes, worn, publicRemoved: removed };
   }
   // Compares every copy with what it should be. Totals only. olderApp: people who haven't opened a version that reads the crew's card.
   async function check(){
     const users = await db.collection("users").get(); let shows = 0, crew = 0, fam = 0, wrong = 0, noIndex = 0, noCard = 0, legacyBlocks = 0, noCrewCard = 0, crewCardWrong = 0, olderApp = 0;
-    for (const u of users.docs) { const x = u.data(), today = dayFor(x), all = (await db.collection(`users/${u.id}/shows`).get()).docs; shows += all.length;
+    for (const u of users.docs) if (await guard("check", u.id, async () => { const x = u.data(), today = dayFor(x), all = (await db.collection(`users/${u.id}/shows`).get()).docs; shows += all.length;
       if (x.blocked) legacyBlocks++; if (x.handle && !(await db.doc(`profiles/${u.id}`).get()).exists) noCard++;
       const ix = await db.doc(`users/${u.id}/meta/crewIndex`).get(); if (!ix.exists) noIndex++;
       const cc = await db.doc(`users/${u.id}/meta/crewCard`).get(); if (!cc.exists) noCrewCard++; else if (!same(cc.data(), crewCard(x))) crewCardWrong++;
       if (!(Number(x.seenBuild) >= CREW_CARD_BUILD)) olderApp++;
       for (const f of [false, true]) { const have = new Map((await db.collection(`users/${u.id}/${col(f)}`).get()).docs.map(d => [d.id, d.data()])); f ? fam += have.size : crew += have.size;
         for (const d of all) { const c = crewCopy(d.data(), x.settings, f, today), h = have.get(d.id); have.delete(d.id); if (!!c !== !!h || (c && !same(c, h))) wrong++; } wrong += have.size;
-        if (!f && ix.exists && Object.keys(ix.data().s || {}).length !== all.filter(d => crewCopy(d.data(), x.settings, false, today)).length) wrong++; } }
+        if (!f && ix.exists && Object.keys(ix.data().s || {}).length !== all.filter(d => crewCopy(d.data(), x.settings, false, today)).length) wrong++; } }) === null) wrong++;
     return { people: users.docs.length, shows, crewCopies: crew, famCopies: fam, wrong, noIndex, noCard, legacyBlocks, noCrewCard, crewCardWrong, olderApp };
   }
   return { rebuild, onShow, cleanPublic, saveCard, saveCrewCard, saveWear, isPinned, moveBlocks, blocksOf, blockedEither, backfill, check };

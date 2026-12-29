@@ -55,8 +55,8 @@ async function searchBands(q){
   } catch (e) { console.warn("band search", e); }
   if (key.length >= 3) for (const sh of await fetchCatalog("bandKeys", key)) add(sh, { catalog: true });
   const all = [...groups.values()];
-  return { up: all.filter(g => isUpcoming(g.show)).sort((a, b) => a.show.date.localeCompare(b.show.date)),
-           past: all.filter(g => !isUpcoming(g.show)).sort((a, b) => b.show.date.localeCompare(a.show.date)) };
+  return { up: all.filter(g => upOrToday(g.show)).sort((a, b) => a.show.date.localeCompare(b.show.date)),
+           past: all.filter(g => !upOrToday(g.show)).sort((a, b) => b.show.date.localeCompare(a.show.date)) };
 }
 // Band results without anyone blocked since the search ran.
 function withoutBlocked(res){ const f = l => l.map(g => ({ ...g, people: g.people.filter(x => x.me || !isBlocked(x)) })).filter(g => g.people.length || g.catalog); return { up: f(res.up), past: f(res.past) }; }
@@ -92,14 +92,14 @@ function drawSearchResults(){
   else if (!res.up.length && !res.past.length) h += `<div class="empty"><h3>No shows found</h3><div>Nobody you can see has logged "${esc(q)}" yet.</div></div>`;
   else {
     CAT.list = [];
-    const row = g => { const sh = g.show, p = parse(sh.date), lu = lineup(sh), mine = g.people.find(x => x.me), up = isUpcoming(sh);
+    const row = g => { const sh = g.show, p = parse(sh.date), lu = lineup(sh), mine = g.people.find(x => x.me), up = upOrToday(sh);
       const who = g.people.map(x => `<button class="chip ${x.me ? "" : x.friend ? "tog" : "crewtag"}" data-sprof="${esc(x.uid)}">${x.me ? "You" : esc(handleLabel(x.handle))}</button>`).join("");
       const ci = g.catalog ? CAT.list.push(g.catalog) - 1 : -1;
       const open = mine ? `data-open="${esc(mine.id)}"` : ci >= 0 && !g.people.length ? `data-catadd="${ci}"` : g.people.find(x => x.friend) ? `data-fopen="${esc(g.people.find(x => x.friend).uid)}|${esc(g.people.find(x => x.friend).id)}"` : `data-sprof="${esc(g.people[0].uid)}"`;
       const extra = (g.catalog ? `${up ? ticketLink(g.catalog.url) : ""}${!mine ? `<button class="chip catadd" data-catadd="${ci}">+ Add to my log</button>` : ""}` : "");
       return `<div class="bandhit"><button class="prow tap prow-show" ${open}><span class="pdate"><b class="num">${p.d}</b>${MONTHS[(p.m||1)-1]} ${p.y}</span>
-        <div class="pt"><div class="nm" style="font-size:20px">${esc(headline(sh) || "Show")}</div>${support(sh).length ? `<div class="ro">w/ ${esc(support(sh).join(" · "))}</div>` : ""}<div class="ro">${esc([sh.venue, sh.city].filter(Boolean).join(" — ") || "Venue unknown")}</div></div></button>
-        <div class="tagrow who"><span class="lbl">${g.people.length ? `${g.people.length} ${up ? "going" : "went"}` : "Announced"}</span>${who}${extra}</div></div>`; };
+        <div class="pt"><div class="nm" style="font-size:20px">${esc(headline(sh) || "Show")}</div>${support(sh).length ? `<div class="ro">w/ ${esc(support(sh).join(" · "))}</div>` : ""}${multiDay(sh) ? `<div class="ro">${esc(shortDates(sh))}</div>` : ""}<div class="ro">${esc([sh.venue, sh.city].filter(Boolean).join(" — ") || "Venue unknown")}</div></div></button>
+        <div class="tagrow who"><span class="lbl">${sh.cancelled ? offWord(sh.cancelled) : g.people.length ? `${g.people.length} ${up ? "going" : "went"}` : "Announced"}</span>${who}${extra}</div></div>`; };
     if (res.up.length) h += `<section class="sect"><h3>Coming up <span class="lbl">${res.up.length}</span></h3>${res.up.map(row).join("")}</section>`;
     if (res.past.length) h += `<section class="sect"><h3>Past shows <span class="lbl">${res.past.length}</span></h3>${res.past.map(row).join("")}</section>`;
   }
@@ -136,7 +136,7 @@ function renderPublicProfile(uid){
   const bands = counts(done.flatMap(counted)), venues = counts(done.map(x => x.venue || "")).filter(v => v.name);
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
   const stats = set.stats === "public" && shows.length ? `<div class="tiles">${tile("Shows", done.length)}${tile("Bands seen", bands.length)}${tile("Venues", venues.length)}</div>` : "";
-  const list = shows.length ? `<section class="sect"><h3>Shows${set.stats === "public" ? ` <span class="lbl">${shows.length}</span>` : ""}</h3>${dateList(...byDate(shows), pubTicket, uid + "|public")}</section>`
+  const list = shows.length ? `<section class="sect"><h3>Shows${set.stats === "public" ? ` <span class="lbl">${seenText(shows)}</span>` : ""}</h3>${dateList(...byDate(shows), pubTicket, uid + "|public")}</section>`
     : self ? `<div class="empty"><h3>Nothing public yet</h3><div>People outside your crew see no shows yet. ${set.publicShows !== "public" ? "Your privacy settings keep them to your crew." : "Log a show you've been to and it shows up here."}</div></div>`
     : `<div class="empty"><h3>Nothing public</h3><div>@${esc(u.handle || "")} keeps their shows to their crew. Add them to see more once they accept.</div></div>`;
   const note = self ? pvNote("Public preview.", `Anyone signed in to Pit Log can always see your name as ${esc(outsideName(PROFILE))}, your username, photo, background, bio, top bands and favorite venue. Your shows and everything else follow your privacy settings.`, set.searchable === "public" ? "" : "You're hidden from search.") : "";
@@ -159,13 +159,13 @@ function renderCrewPreview(back, seg){
 const pvNote = (title, says, more) => `<div class="pubnote"><b>${title}</b> ${says}${more ? `<div class="ro">${more}</div>` : ""}<button class="btn wbtn" data-privgo>Privacy settings</button></div>`;
 // Read-only card for a public show (only the fields its owner made public are present).
 function pubTicket(sh){
-  const p = parse(sh.date), lu = lineup(sh), up = isUpcoming(sh), r = Number(sh.rating) || 0;
+  const p = parse(sh.date), sup = support(sh), up = isUpcoming(sh), r = Number(sh.rating) || 0;
   const thumbs = [sh.poster && sh.poster.url, ...(sh.photos || []).map(m => m.url)].filter(Boolean).slice(0, 4);
   return `<div class="ticket ${up ? "upcoming" : ""}" style="cursor:default">
     <div class="stub"><div class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</div><div class="dd num">${p.d||"?"}</div><div class="dw">${DAYS[p.dt.getDay()]}</div></div>
-    <div class="tbody"><div class="head">${esc(lu[0] || "Show")}</div>${lu.length > 1 ? `<div class="sup"><b>w/</b> ${esc(lu.slice(1).join(" · "))}</div>` : ""}
+    <div class="tbody"><div class="head">${esc(headline(sh) || "Show")}</div>${sup.length ? `<div class="sup"><b>w/</b> ${esc(sup.join(" · "))}</div>` : ""}
       <div class="venue">${esc([sh.venue, sh.city].filter(Boolean).join(" — ") || "Venue unknown")}</div>
-      <div class="chips">${up ? `<span class="chip up">Upcoming</span>` : ""}${!up && r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : ""}
+      <div class="chips">${upOrToday(sh) ? `<span class="chip up">${aheadWord(sh)}</span>` : ""}${festChip(sh)}${!up && isFest(sh) && !festPending(sh) ? `<span class="chip">Saw ${counted(sh).length} of ${billOf(sh).length}</span>` : ""}${!up && r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : ""}
         ${sh.ownerUid === ME.uid ? "" : youTooChip(sh)}${sh.spot ? `<span class="chip">${esc(sh.spot)}</span>` : ""}</div>
       ${sh.notes ? `<div class="ro" style="margin-top:6px">${esc(sh.notes)}</div>` : ""}
       ${thumbs.length ? `<div class="thumbs">${thumbs.map(x => `<img src="${esc(x)}" alt="" loading="lazy" onerror="this.remove()">`).join("")}</div>` : ""}</div></div>`;
@@ -224,13 +224,16 @@ async function drawJustAnnounced(){
   BK.list = sale.slice(0, 10);
   b2.innerHTML = `<section class="sect"><h3>Bucket list: on sale <span class="lbl">${sale.length}</span></h3>${onSaleRows(BK.list, "data-bkcat")}${sale.length > 10 ? `<div class="ro">See all on your profile.</div>` : ""}</section>`;
 }
+// What makes a night a festival, for a copy of someone's show: its name, last day and which band plays when. Never who they saw.
+const festOf = s => isFest(s) ? { fest: true, festName: s.festName || "", endDate: multiDay(s) ? s.endDate : "", ...(s.bandDay && Object.keys(s.bandDay).length ? { bandDay: { ...s.bandDay } } : {}) } : {};
 // Open a new show already filled in from an announced (or someone else's) show.
 function openSheetFrom(sh){
   openSheet("__new");
   Object.assign(draft, { date: sh.date, lineup: lineup(sh).slice(), coHead: !!sh.coHead, venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", ...(webUrl(sh.url || sh.ticketUrl) ? { ticketUrl: webUrl(sh.url || sh.ticketUrl) } : {}) });
   // A festival listing (the festival's name among the "bands", or a huge bill) is logged as a festival.
   const fname = lineup(sh).find(b => FEST_RE.test(b)) || (FEST_RE.test(sh.tour || "") ? sh.tour : "");
-  if (fname || lineup(sh).length >= 8) Object.assign(draft, { fest: true, festName: fname || "", lineup: lineup(sh).filter(b => b !== fname), coHead: false });
+  if (isFest(sh)) Object.assign(draft, { ...festOf(sh), coHead: false });
+  else if (fname || lineup(sh).length >= 8) Object.assign(draft, { fest: true, festName: fname || "", lineup: lineup(sh).filter(b => b !== fname), coHead: false });
   MATCH.dateTouched = true; renderSheet();
 }
 const ticketLink = url => url ? `<a class="chip tix" href="${esc(url)}" target="_blank" rel="noopener">Tickets ›</a>` : "";

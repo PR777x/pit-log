@@ -74,9 +74,9 @@ function crewOverlay(){
 }
 function crewStats(){
   const inY = s => S.year === "all" || parse(s.date).y === Number(S.year);
-  const mine = S.shows.filter(s => inY(s) && !isUpcoming(s));
+  const mine = S.shows.filter(s => inY(s) && countsAsShow(s));
   const rows = [{ name: "You", n: mine.length, t: null, me: true }].concat(friendList().filter(f => f.loaded && !f.err && countsShown(f)).map(f => {
-    const theirs = (f.shows || []).filter(s => inY(s) && !isUpcoming(s));
+    const theirs = (f.shows || []).filter(s => inY(s) && countsAsShow(s));
     return { name: crewLabel(f), n: theirs.length, t: nightsBoth(f).past.filter(x => inY(x.m)).length, family: f.family };
   })).sort((a, b) => b.n - a.n);
   const max = Math.max(1, ...rows.map(r => r.n));
@@ -331,6 +331,7 @@ async function removeRequest(id, msg){ try { await deleteDoc(doc(fdb, "friendReq
 // to Public. The Firestore rules let any signed-in user read publicShows, so hidden fields never
 // leave your account.
 const normBand = b => String(b || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "");
+const bandKey = b => normBand(b) || String(b || "").trim().toLowerCase(); // a name without any Latin letters has no normBand
 const STOPW = new Set(["the", "and", "tour", "world", "north", "american", "america", "with", "special", "guests", "2023", "2024", "2025", "2026", "2027", "2028"]);
 const tourWords = t => [...new Set(String(t || "").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !STOPW.has(w)))].slice(0, 10);
 const PUBLIC_FIELDS = { ticketCost: ["ticket", "ticketQty", "ticketTotal"], merchCost: ["merchSpend"], photos: ["photos", "merch"], poster: ["poster"],
@@ -338,6 +339,7 @@ const PUBLIC_FIELDS = { ticketCost: ["ticket", "ticketQty", "ticketTotal"], merc
 function publicPayload(sh, set){
   const o = { posterCredit: set.posterCredit === "show", ownerUid: ME.uid, ownerHandle: PROFILE.handle || "", ownerName: outsideName(PROFILE)[0] === "@" ? "" : outsideName(PROFILE), ownerPhoto: PROFILE.photoURL || "", showId: sh.id,
     date: sh.date || "", lineup: lineup(sh), venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", unsure: !!sh.unsure, coHead: !!sh.coHead };
+  if (isFest(sh)) Object.assign(o, { fest: true, festName: sh.festName || "", endDate: multiDay(sh) ? sh.endDate : "", watched: counted(sh).slice(0, 80) }); // festivals only, so nobody's other copies change
   // What band search looks through. Left out when you keep yourself out of search.
   if (set.searchable === "public") Object.assign(o, { bandKeys: [...new Set(lineup(sh).map(normBand).filter(Boolean))], tourWords: tourWords(sh.tour) });
   for (const [k, fields] of Object.entries(PUBLIC_FIELDS)) if (set[k] === "public") for (const fld of fields) {
@@ -353,8 +355,8 @@ function publicPayload(sh, set){
 }
 const stable = v => Array.isArray(v) ? "[" + v.map(stable).join(",") + "]" : v && typeof v === "object" ? "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + stable(v[k])).join(",") + "}" : JSON.stringify(v ?? null);
 // Which of your shows have a public copy at all. A show counts as upcoming until its last day is over, so a hidden
-// "Upcoming shows" also hides where you are tonight.
-const goesPublic = (sh, set) => set.publicShows === "public" && (set.upcoming === "public" || !upOrToday(sh));
+// "Upcoming shows" also hides where you are tonight. A cancelled show has none: a stranger's phone would count it as seen.
+const goesPublic = (sh, set) => set.publicShows === "public" && !sh.cancelled && (set.upcoming === "public" || !upOrToday(sh));
 let pubTimer = null, pubBusy = false, pubAgain = false, pubForce = false, PUBH = null;
 const PUBMEMO = new WeakMap();
 const fnv = str => { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + str.length.toString(36); };
@@ -442,15 +444,17 @@ async function drawBlocked(){
   box.innerHTML = !ids.length ? `<div class="ro">You haven't blocked anyone.</div>` : `<div class="ro" style="margin:0 0 10px">They can't find you, see your shows in search or send you a crew request.</div><div class="plist">${ids.map(u => { const p = BLKP.get(u) || {};
     return `<div class="prow">${avatar(p.photoURL, p.name || p.handle || "?")}<div class="pt"><div class="nm">${esc(p.name || (p.handle ? "@" + p.handle : "Account no longer here"))}</div>${p.name && p.handle ? `<div class="hd">@${esc(p.handle)}</div>` : ""}</div><button class="btn" data-unblock="${esc(u)}" aria-label="Unblock ${esc(p.handle ? "@" + p.handle : "this account")}">Unblock</button></div>`; }).join("")}</div>`;
 }
-const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}">${myBlocks().includes(uid) ? "Unblock" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
-// "Tap Block again" counts for 4 seconds, on the same screen (navScreen and openProfile clear it when you leave).
+const BLOCK_WAIT = 4000, blockArmed = uid => { const c = S.blockConfirm; return !!c && c.uid === uid && Date.now() - c.at < BLOCK_WAIT; };
+const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}" data-bh="${esc(handle || "")}">${myBlocks().includes(uid) ? "Unblock" : blockArmed(uid) ? "Tap again to block" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
+// The second tap counts for 4 seconds, on the same screen (navScreen and openProfile clear it when you leave). The link says so meanwhile.
+function paintBlock(uid){ document.querySelectorAll("[data-block]").forEach(b => { if (b.dataset.block === uid) b.textContent = `${blockArmed(uid) ? "Tap again to block" : "Block"} @${b.dataset.bh}`; }); }
 async function blockUser(uid){
-  const c = S.blockConfirm; if (!c || c.uid !== uid || Date.now() - c.at >= 4000) { S.blockConfirm = { uid, at: Date.now() }; toast("Tap Block again to confirm. They'll be removed from your crew and can't find or add you.", 4000); return; }
+  if (!blockArmed(uid)) { S.blockConfirm = { uid, at: Date.now() }; paintBlock(uid); setTimeout(() => paintBlock(uid), BLOCK_WAIT + 20); toast("Tap again to block. They'll be removed from your crew and can't find or add you.", BLOCK_WAIT); return; }
   S.blockConfirm = null;
   try {
     await setDoc(doc(fdb, "users", ME.uid, "blocks", uid), { at: Date.now() }); BLK.mine.add(uid);
     for (const r of REQ.in.concat(REQ.out)) if (r.from === uid || r.to === uid) removeRequest(r.id);
-    S.crewSel = null; S.search.profile = null; toast("Blocked"); renderTab(); searchAgain();
+    S.crewSel = null; S.search.profile = null; toast("Blocked. You can undo it in Settings, Privacy.", 4500); renderTab(); searchAgain();
   } catch (e) { handleWriteErr(e); }
 }
 // The search you go back to was made before the block changed: drawn without them at once (drawSearchResults), then run again.

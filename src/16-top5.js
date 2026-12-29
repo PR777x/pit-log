@@ -11,7 +11,7 @@ const T5_MAX = 5;
 function top5Year(){ const p = parse(todayISO); return p.m === 12 ? p.y : p.m === 1 ? p.y - 1 : 0; }
 // A year can be picked once it's (nearly) over: any past year, or the year being wrapped up.
 const t5Pickable = y => Number(y) < parse(todayISO).y || Number(y) === top5Year();
-const t5Cands = y => S.shows.filter(s => countsAsShow(s) && !isUpcoming(s) && (s.date || "").startsWith(String(y)));
+const t5Cands = y => S.shows.filter(s => countsAsShow(s) && (s.date || "").startsWith(String(y)));
 const t5Entry = (map, y) => { const e = map && map[String(y)]; return e && Array.isArray(e.ids) && e.ids.length ? e : null; };
 // Someone's picks for a year as shows, best first (missing or hidden shows dropped).
 function top5Of(uid, y){
@@ -38,7 +38,7 @@ function t5Board(y){
   const crew = friendList().map(f => ({ uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, list: top5Of(f.uid, y) }));
   return [...me, ...crew].filter(p => p.list.length);
 }
-const t5Line = s => [s.venue, fmtDate(s.date)].filter(Boolean).join(" · ");
+const t5Line = s => [s.venue, shortDates(s)].filter(Boolean).join(" · ");
 const t5Who = p => p.me ? "You" : esc(personLabel(p.uid, "@" + p.handle));
 // How one list lines up against another: same night (same date and venue or band) or the same headliner.
 function t5Match(s, other){
@@ -113,7 +113,7 @@ function openTop5View(uid, y){
       const g = nightN.find(x => sameShow(x.s, s)); if (g) { if (!g.who.includes(p)) g.who.push(p); } else nightN.push({ s, who: [p] }); } }
   const shared = arr => arr.filter(x => x.who.length > 1).sort((a, b) => b.who.length - a.who.length).slice(0, 6);
   const names = who => who.map(t5Who).join(", ");
-  const waiting = friendList().filter(f => t5Visible(f) && !top5Of(f.uid, y).length && (f.shows || []).some(s => !isUpcoming(s) && (s.date || "").startsWith(y))).length;
+  const waiting = friendList().filter(f => t5Visible(f) && !top5Of(f.uid, y).length && (f.shows || []).some(s => countsAsShow(s) && (s.date || "").startsWith(y))).length;
   const crewSec = `<section class="t5crew"><h4>Your crew's top 5s</h4>
     ${ppl.length ? `<div class="t5ppl">${ppl.map(p => `<div class="t5p">${avatar(p.photo, p.name, "sm")}<span class="t5t"><b>${t5Who(p)}</b><span class="ro">#1 ${esc(headline(p.list[0]))}</span></span>${p.me ? "" : `<button class="btn sm" data-t5cmp="${esc(p.uid)}|${y}">Compare</button>`}</div>`).join("")}</div>` : `<div class="ro">${other ? "Nobody else in your crew has picked yet." : "Nobody in your crew has picked yet."}</div>`}
     ${waiting ? `<div class="ro">${waiting} more in your crew saw shows in ${y} but haven't picked.</div>` : ""}

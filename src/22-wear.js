@@ -69,12 +69,12 @@ function madeCard(s, i, how){
   const date = `<span class="madeno"><span class="mo">${MONTHS[(p.m || 1) - 1]}</span><span class="dd num">${p.d}</span></span>`;
   return `<${tag} class="madec"${go}>${ci.u && !ci.logo ? `<img class="madebg" src="${esc(ci.u)}" alt="" aria-hidden="true" loading="lazy" onerror="this.remove()">` : ""}
     <span class="madep${ci.logo ? " lgc" + picCls(ci) : ""}">${date}${ci.u ? `<img src="${esc(ci.u)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
-    <span class="madet"><b>${esc(headline(s) || "Show")}</b><span class="ro">${esc(s.venue || "Venue unknown")}</span><span class="ro">${DAYS[p.dt.getDay()]}, ${esc(fmtDate(s.date))}</span>${r ? `<span class="skulls" aria-label="${fmtRating(r)} of 5">${[1, 2, 3, 4, 5].map(n => SKULLV(r, n)).join("")}</span>` : ""}</span>
-    <span class="madern" aria-hidden="true">${roman(i + 1)}</span></${tag}>`;
+    <span class="madet"><b>${esc(headline(s) || "Show")}</b><span class="ro">${esc(s.venue || "Venue unknown")}</span><span class="ro">${esc(dateRange(s))}</span>${r ? `<span class="skulls" aria-label="${fmtRating(r)} of 5">${[1, 2, 3, 4, 5].map(n => SKULLV(r, n)).join("")}</span>` : ""}</span>
+    ${how.many ? `<span class="madern" aria-hidden="true">${roman(i + 1)}</span>` : ""}</${tag}>`;
 }
 function madeBlock(ids, shows, how){
   const list = pinsOf(ids, shows); if (!list.length) return "";
-  return `<section class="sect made"><h3>${list.length > 1 ? "Shows that made me" : "The show that made me"}${how.own ? `<button class="btn wbtn" data-pinpick>Change</button>` : ""}</h3><div class="madel">${list.map((s, i) => madeCard(s, i, how)).join("")}</div></section>`;
+  return `<section class="sect made"><h3>${list.length > 1 ? "Shows that made me" : "The show that made me"}${how.own ? `<button class="btn wbtn" data-pinpick>Change</button>` : ""}</h3><div class="madel">${list.map((s, i) => madeCard(s, i, { ...how, many: list.length > 1 })).join("")}</div></section>`;
 }
 function madeMine(){
   if (!S.loaded || !WEAR.loaded) return "";
@@ -93,6 +93,8 @@ function patchInfo(p){
 }
 const wornRow = list => !(list || []).length ? "" : `<div class="worn" role="group" aria-label="Patches">${list.map(p => { const x = patchInfo(p), what = `${x.name}${x.tier ? " " + x.tier : ""}: ${x.says}`;
   return `<button class="wpat" data-wsays="${esc(what)}" title="${esc(x.says)}" aria-label="${esc(what)}"><span class="wpin${x.top ? " top" : ""}"><i aria-hidden="true">${x.icon}</i><b>${esc(x.name)}</b>${x.tier ? `<em>${x.tier}</em>` : ""}</span></button>`; }).join("")}</div>`;
+// On your own profile, when "Profile stats" keeps your crew from seeing them.
+const wornNote = () => { const v = MY().stats || "public"; return LV[v] >= LV.crew ? "" : `<div class="ro wornnote">${v === "family" ? "Only you and your Crew Family see these while your profile stats are shared with Crew Family only." : "Only you see these while your profile stats are private."}</div>`; };
 // Earned ones that can be worn, as { id, t }.
 const wearEarned = () => { const P = patchStats(); return [...P.ladders.filter(l => l.tier >= 0).map(l => ({ id: l.id, t: l.tier })), ...P.single.filter(x => x.on).map(x => ({ id: x.id }))].filter(p => WEARABLE[p.id]); };
 
@@ -124,11 +126,11 @@ function drawWearPick(){
   const title = pins ? "Shows that made me" : "Wear your patches";
   $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="mbox wearbox"><h3>${title}</h3>
     ${empty ? `<div class="ro">${pins ? "Only nights that are over can go here. Log a show you've been to, then come back and pin it." : "You haven't earned one yet. Log a show you've been to and the first one is yours: First Blood."}</div>`
-      : `<div class="ro">${pins ? "Pick up to three. Shown to whoever can see the show." : "Pick up to three to wear next to your name. Patches you climb level up by themselves."}</div>
+      : `<div class="ro">${pins ? "Pick up to three. Shown to whoever can see the show." : "Pick up to three to wear next to your name. They level up on their own as you earn more."}</div>
     ${pins && WP.ids.length ? `<ol class="t5slots">${WP.ids.map(slot).join("")}</ol>` : ""}
     ${pins && WP.all.length > 8 ? `<input class="search" id="wpq" type="search" autocomplete="off" placeholder="Band, venue or year" aria-label="Find a show" value="${esc(WP.q)}">` : ""}
     ${wearTop()}<div class="t5rows" id="wrows">${pins ? pinRows() : patchRows()}</div>`}
-    ${pins ? "" : `<div class="ro">Patches about miles, spending, where you stood and family links stay private.</div>`}
+    ${pins ? "" : `<div class="ro">Patches about miles, spending, where you stood and Crew Family links stay private.</div>`}
     <div class="mbtns"><button class="btn ghost wbtn" data-wcancel>Cancel</button>${empty ? `<button class="btn red wbtn" data-wlog>Log a show</button>` : `<button class="btn red wbtn" data-wsave ${WP.ids.length || had ? "" : "disabled"}>Save</button>`}</div></div></div>`;
 }
 // Drawn again after a tap, without the list jumping under your finger or the keyboard losing its place.
