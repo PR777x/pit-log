@@ -2207,6 +2207,7 @@ async function familySync(){
         if (Array.isArray(s.familySynced) && s.familySynced.includes(f.uid)) continue; // already shared (or they removed their copy)
         if (Array.isArray(s.familySkip) && s.familySkip.includes(f.uid)) continue; // unticked when the show was added: not theirs
         if (s.addedBy === f.uid && s.linkId) { await updateDoc(myShow(s.id), { familySynced: arrayUnion(f.uid) }); continue; } // it came from their log
+        if (s.addedBy && s.addedBy !== ME.uid && !s.familyOk && familyUntouched(s)) continue; // came from someone else's log and you haven't said it's yours: not yours to pass on
         if (famNo.has(f.uid + "|" + s.id)) continue;
         const all = f.raw || f.shows;
         // Two shows of mine at one place on one day: a copy that belongs to the other one isn't this one.
