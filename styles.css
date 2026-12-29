@@ -1899,4 +1899,5 @@ button.hcm{cursor:pointer}
 #join .authseg button[aria-pressed="true"]{background:#2b2224}
 #join .field .lbl{font-size:15px;color:#cfc3b6}
 #join .field input{min-height:var(--tap);padding:8px 12px;font-size:var(--read);background:#1a1516;border-color:var(--edge)}
+#join .field input::placeholder{color:var(--dim);opacity:1}
 #join .linkbtn{min-height:var(--tap);padding:8px 16px;font-size:var(--read)}

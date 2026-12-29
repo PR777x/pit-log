@@ -9,9 +9,10 @@ require('./run.js')(async (p, shot) => {
   const IN = { on: 'in', go: 'Sign in', fields: 'auEmail,auPass', forgot: true }, UP = { on: 'up', go: 'Create account', fields: 'auName,auHandle,auEmail,auPass,auPass2', forgot: false };
   // Same formula as WCAG contrast.
   const contrast = (a, b) => { const l = c => { const v = c.match(/[\d.]+/g).slice(0, 3).map(x => (x /= 255) <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; }; const [x, y] = [l(a), l(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };
-  // Pinch with two fingers through the browser itself, then report how far the page zoomed. Pinches back out after.
+  // Spread two fingers on the screen (real touch events, so the page's own rules decide whether it zooms).
   const cdp = await p.context().newCDPSession(p), zoomed = () => p.evaluate(() => visualViewport.scale);
-  const pinch = f => cdp.send('Input.synthesizePinchGesture', { x: 200, y: 400, scaleFactor: f, gestureSourceType: 'touch' }).then(() => p.waitForTimeout(300));
+  const spread = async () => { const at = d => [{ x: 200 - d, y: 400, id: 1 }, { x: 200 + d, y: 400, id: 2 }], send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await send('touchStart', at(40)); for (let d = 50; d <= 150; d += 10) { await send('touchMove', at(d)); await p.waitForTimeout(16); } await send('touchEnd', []); await p.waitForTimeout(400); };
   const formShot = async n => { await p.evaluate(() => { document.activeElement.blur(); document.querySelector('#signinBtn').scrollIntoView({ block: 'start', behavior: 'instant' }); scrollBy(0, -90); }); await p.waitForTimeout(250); await shot('signup-' + W + '-' + n); };
 
   await step('opens signed out, on Sign in', async () => { assert.ok(await p.isVisible('#gate')); assert.deepStrictEqual(await mode(), IN); });
@@ -29,11 +30,13 @@ require('./run.js')(async (p, shot) => {
     for (const x of r.lbl) assert.ok(x.font >= 15, x.t + ' label is small');
     assert.ok(contrast(r.seg.edge, r.page) >= 3, 'toggle outline is too faint'); assert.ok(Math.abs(r.seg.l - r.form.l) < 1.5 && Math.abs(r.seg.r - r.form.r) < 1.5, 'toggle is as wide as the form');
     await formShot(m === 'in' ? 'signin' : 'create'); });
+  await step('still big enough at the smallest text size', async () => { const size = z => p.evaluate(z => { const r = document.documentElement.style; r.zoom = z; r.setProperty('--z', z || 1); }, z); await size('0.8');
+    const hs = await p.evaluate(() => [...document.querySelectorAll('[data-authmode], #emailForm input')].filter(x => x.offsetParent).map(x => x.getBoundingClientRect().height)); await size(''); assert.ok(hs.every(h => h >= 47.5), 'heights ' + hs.join()); });
   await step('no build number on the page', async () => { assert.ok(!/build \d+/i.test(await p.evaluate(() => document.querySelector('#gate').innerText))); assert.ok(await p.evaluate(() => /app\.min\.js\?v=\d+/.test(document.documentElement.outerHTML)), 'still in the source, for the update check'); });
   await step('what you typed stays when you switch', async () => { await p.fill('#auEmail', 'a@test.com'); await p.tap('[data-authmode="in"]'); await p.tap('[data-authmode="up"]'); assert.strictEqual(await p.inputValue('#auEmail'), 'a@test.com');
     await p.tap('#emailGo'); assert.ok(/password/i.test(await p.textContent('#signinMsg')), 'says what is missing'); });
-  await step('page zooms with two fingers', async () => { await p.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); }); await pinch(2); assert.ok(await zoomed() > 1.5, 'zoom is ' + await zoomed()); });
+  await step('page zooms with two fingers', async () => { await p.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); }); await spread(); assert.ok(await zoomed() > 1.5, 'zoom is ' + await zoomed()); });
   await step('app opens at normal size and does not zoom', async () => { await p.evaluate(() => window.__signIn()); await p.waitForSelector('#appRoot:not([hidden])'); await p.waitForTimeout(1500);
-    assert.ok(await zoomed() < 1.02, 'zoom left over from the front page: ' + await zoomed()); await pinch(2); assert.ok(await zoomed() < 1.02, 'app zoomed to ' + await zoomed()); await shot('signup-' + W + '-app'); });
+    assert.ok(await zoomed() < 1.02, 'zoom left over from the front page: ' + await zoomed()); await spread(); assert.ok(await zoomed() < 1.02, 'app zoomed to ' + await zoomed()); await shot('signup-' + W + '-app'); });
   console.log('signup ok');
 });
