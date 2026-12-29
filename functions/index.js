@@ -1100,7 +1100,7 @@ async function runRequestReminders(now = new Date()){
     if (!made || made > cutoff || r.reminded) continue;
     const to = await userDoc(r.to), from = await userDoc(r.from); if (!to || !from) { await d.ref.update({ reminded: now.getTime() }); continue; }
     if (await CC.blockedEither(r.to, r.from)) { await d.ref.update({ reminded: now.getTime() }); continue; }
-    await activity(r.to, `reqrem_${r.from}`, { type: "requestReminder", from: r.from, fromHandle: handleOf(from), fromName: nameOf(from) });
+    await activity(r.to, `reqrem_${r.from}`, { type: "requestReminder", from: r.from, fromHandle: handleOf(from), fromName: outsideOf(from) || handleOf(from) });
     await pushTo(r.to, "requests", { title: "Crew request waiting", body: `@${handleOf(from)} asked to add you to their crew. Tap to answer.`, url: "./?go=inbox", tag: "reqrem-" + r.from }, to);
     await d.ref.update({ reminded: now.getTime() }); sent++;
   }

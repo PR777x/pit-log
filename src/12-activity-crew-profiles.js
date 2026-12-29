@@ -92,10 +92,10 @@ function renderInbox(){
   let html = `<div class="crew inbox"><h2 class="seth">Activity</h2>${alertTips()}`;
   if (inc.length) html += `<section class="sect"><h3>Crew requests <span class="lbl">${inc.length}</span></h3><div class="plist">${inc.map(r => { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)}</div></div>
-      <button class="btn red" data-accept="${esc(r.id)}">Accept</button><button class="btn ghost" data-decline="${esc(r.id)}">Decline</button></div>`; }).join("")}</div></section>`;
+      <span class="two"><button class="btn red" data-accept="${esc(r.id)}">Accept</button><button class="btn ghost" data-decline="${esc(r.id)}">Decline</button></span></div>`; }).join("")}</div></section>`;
   if (fam.length) html += `<section class="sect"><h3>Family invites <span class="lbl">${fam.length}</span></h3><div class="plist">${fam.map(f => `
       <div class="prow">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)} wants to link logs</div></div>
-      <button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div>`).join("")}</div></section>`;
+      <span class="two"><button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></span></div>`).join("")}</div></section>`;
   if (tags.length) html += tagInboxBlock();
   html += chatsBlock() + plansInbox() + dupInbox();
   const list = ACT.slice(0, 40);
@@ -210,12 +210,12 @@ function renderCrew(){
     <div id="pymk" data-async>${pymkBlock()}</div>`;
   if (inc.length) html += `<section class="sect"><h3>Requests <span class="lbl">${inc.length}</span></h3><div class="plist">${inc.map(r => { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)}</div></div>
-      <button class="btn red" data-accept="${esc(r.id)}">Accept</button><button class="btn ghost" data-decline="${esc(r.id)}">Decline</button></div>`; }).join("")}</div></section>`;
+      <span class="two"><button class="btn red" data-accept="${esc(r.id)}">Accept</button><button class="btn ghost" data-decline="${esc(r.id)}">Decline</button></span></div>`; }).join("")}</div></section>`;
   const famInc = fl.filter(f => f.famState === "pending" && f.famBy && f.famBy !== ME.uid);
   if (famInc.length) html += `<section class="sect"><h3>Family invites <span class="lbl">${famInc.length}</span></h3><div class="plist">${famInc.map(f => `
       <div class="prow">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)} wants to link logs</div>
       <div class="ro">Every show either of you adds lands in both logs.</div></div>
-      <button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div>`).join("")}</div></section>`;
+      <span class="two"><button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></span></div>`).join("")}</div></section>`;
   const tq = ME && S.loaded ? tagInbox().length : 0;
   if (tq) html += `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>`;
   html += pastTagSuggestBlock();
@@ -291,13 +291,13 @@ async function pymkHide(uid){
   try { await updateDoc(doc(fdb, "users", ME.uid), { pymkSkip: arrayUnion(uid) }); } catch (_) {}
 }
 function familyBlock(f){
-  const h = esc(f.handle);
-  if (f.family) return `<section class="famcard on"><div><div class="ft">Crew Family</div><div class="ro">Your logs are linked with @${h}. New shows and changes to date, bands or venue sync both ways.</div></div>
+  const h = esc(crewLabel(f));
+  if (f.family) return `<section class="famcard on"><div><div class="ft">Crew Family</div><div class="ro">Your logs are linked with ${h}. New shows and changes to date, bands or venue sync both ways.</div></div>
     <button class="btn warn" data-famleave="${esc(f.uid)}">${S.famConfirm ? "Tap again: unlink logs" : "Leave Crew Family"}</button></section>`;
-  if (f.famState === "pending" && f.famBy === ME.uid) return `<section class="famcard"><div><div class="ft">Family invite sent</div><div class="ro">Waiting for @${h} to approve.</div></div><button class="btn ghost" data-famno="${esc(f.uid)}">Cancel invite</button></section>`;
-  if (f.famState === "pending") return `<section class="famcard"><div><div class="ft">@${h} invited you to Crew Family</div><div class="ro">Approving links your logs: every show either of you adds lands in both. Your ratings, notes and photos stay yours.</div></div>
+  if (f.famState === "pending" && f.famBy === ME.uid) return `<section class="famcard"><div><div class="ft">Family invite sent</div><div class="ro">Waiting for ${h} to approve.</div></div><button class="btn ghost" data-famno="${esc(f.uid)}">Cancel invite</button></section>`;
+  if (f.famState === "pending") return `<section class="famcard"><div><div class="ft">${h} invited you to Crew Family</div><div class="ro">Approving links your logs: every show either of you adds lands in both. Your ratings, notes and photos stay yours.</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div></section>`;
-  return `<section class="famcard"><div><div class="ft">Crew Family</div><div class="ro">Link logs with @${h} so shows either of you adds land in both. They'll need to approve.</div></div><button class="btn" data-famprop="${esc(f.uid)}">Invite to Crew Family</button></section>`;
+  return `<section class="famcard"><div><div class="ft">Crew Family</div><div class="ro">Link logs with ${h} so shows either of you adds land in both. They'll need to approve.</div></div><button class="btn" data-famprop="${esc(f.uid)}">Invite to Crew Family</button></section>`;
 }
 
 /* ---------- Profiles ---------- */
@@ -331,7 +331,7 @@ function profileBlock(p, isMe, f, extra){
   const best = over.filter(s => Number(s.rating) >= 5)[0], skipNext = next && extra.skip && (next === extra.skip || sameShow(next, extra.skip));
   const owner = isMe ? null : p.uid;
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
-  if (f && f.statsHidden) return `<section class="prof">${profileTop(p, isMe, f)}</section><div class="ro">@${esc(p.handle || "")} keeps their stats private.</div>${extra.under || ""}`;
+  if (f && f.statsHidden) return `<section class="prof">${profileTop(p, isMe, f)}</section><div class="ro">${esc(crewLabel(f))} keeps their stats private.</div>${extra.under || ""}`;
   return `<section class="prof">${profileTop(p, isMe, f)}</section>
     <div class="tiles">
       ${tile("Shows", done.length)}${tile("Bands seen", bands.length)}${tile("Venues", venues.length)}
@@ -491,7 +491,7 @@ function settingsBody(id){
       ${selectRow("suggestMe", "Suggest me to others", "Show you under People you may know for friends of your crew and people who logged the same show.", [["on", "On"], ["off", "Off"]], set.suggestMe || "on")}
       <h3 class="mh" style="margin-top:18px">Tour posters</h3>
       ${selectRow("posterCredit", "Show my username on posters I share", "When your poster is offered to people outside your crew who logged the same tour, they see your @username and can open your profile. Off: it says someone who was there shared it. Your crew always sees who shared it. Posters are only offered outside your crew when your Tour poster setting above is Public.", [["hide", "Off"], ["show", "On"]], set.posterCredit || "hide")}
-      ${selectRow("posterOffersFrom", "Poster offers for my shows", "Who can offer you a tour poster for a show of yours that doesn't have one.", [["anyone", "Anyone who logged the tour"], ["crew", "Only my crew"]], set.posterOffersFrom || "anyone")}
+      ${selectRow("posterOffersFrom", "Poster offers for my shows", "Who can offer you a tour poster for a show of yours that doesn't have one.", [["anyone", "Anyone who went"], ["crew", "Only my crew"]], set.posterOffersFrom || "anyone")}
       <h3 class="mh" style="margin-top:18px">Blocked people</h3><div id="blklist" data-async></div>`;
   if (id === "push") return pushBlock() + [
       `<h3 class="mh" style="margin-top:18px">New tour dates near you</h3><div class="ro" style="margin:0 0 6px">Right away means soon after Ticketmaster lists the show, between 8 AM and 10 PM. Weekly is one alert on Sunday, around 10 AM.</div>`,
@@ -721,7 +721,7 @@ function downloadBackup(){
 let PEDIT = null;
 function editProfile(){
   PEDIT = { tagShow: PROFILE.tagShow || "name", name: PROFILE.name || "", handle: PROFILE.handle || "", bio: PROFILE.bio || "", favBands: [...favList(PROFILE), "", "", "", "", ""].slice(0, 5), favVenue: PROFILE.favVenue || "", photoURL: PROFILE.photoURL || "", photoPath: PROFILE.photoPath || "", coverURL: PROFILE.coverURL || "", coverPath: PROFILE.coverPath || "", busy: false };
-  PEDIT.was = editPatch(PEDIT);
+  PEDIT.was = editPatch(PEDIT); PEDIT.spare = SPARE;
   drawEdit();
 }
 function drawEdit(){
@@ -741,17 +741,17 @@ function drawEdit(){
     <label class="field"><span class="lbl">Name</span><input id="pf-name" maxlength="40" value="${esc(e.name)}" placeholder="Ex: Sam Rivera"></label>
     <label class="field"><span class="lbl">Bio <span id="pf-count">${(e.bio||"").length}/140</span></span><textarea id="pf-bio" maxlength="140" placeholder="Ex: Doom, deathcore and barricade spots.">${esc(e.bio)}</textarea></label>
     <div class="field"><span class="lbl">Top 5 bands</span><div class="top5edit">${e.favBands.map((b, i) => `<label><span class="num">${i + 1}</span><input id="pf-fav${i}" maxlength="40" list="dl-bands" value="${esc(b)}" placeholder="${i ? "" : "Ex: Katatonia"}" aria-label="Favorite band ${i + 1}"></label>`).join("")}</div></div>
-    <label class="field"><span class="lbl">Outside your crew, show me as</span><select id="pf-tagshow">${[["name", `First name + last initial (${esc(initialName(e.name) || "Sam R.")})`], ["handle", `Username (@${esc(e.handle || "username")})`]].map(([v, l]) => `<option value="${v}" ${(e.tagShow || "name") === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="ro">For your public profile and images people share. With username, people can only find you by @username. Your crew sees your first name, plus your last initial if two of you share it.</span></label>
+    <label class="field"><span class="lbl">Outside your crew, show me as</span><select id="pf-tagshow">${[["name", `First name + last initial (${esc(initialName(e.name) || "Sam R.")})`], ["handle", `Username (@${esc(e.handle || "username")})`]].map(([v, l]) => `<option value="${v}" ${(e.tagShow || "name") === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="ro">For your public profile and images people share. With username, people can only find you by @username. Your crew sees your name exactly as you typed it above.</span></label>
     <label class="field"><span class="lbl">Favorite venue</span><input id="pf-venue" maxlength="60" list="dl-venues" value="${esc(e.favVenue)}" placeholder="Ex: Union Transfer"></label>
     <datalist id="dl-bands">${counts(S.shows.flatMap(lineup)).slice(0, 200).map(b => `<option value="${esc(b.name)}">`).join("")}</datalist>
     <datalist id="dl-venues">${[...new Set([...counts(S.shows.map(x => x.venue || "")).filter(v => v.name).map(v => v.name), ...VENUES.map(v => v.name)])].map(v => `<option value="${esc(v)}">`).join("")}</datalist>
     <label class="field"><span class="lbl">Username</span><div class="hrow"><span>@</span><input id="pf-handle" maxlength="20" value="${esc(e.handle)}" autocapitalize="none" spellcheck="false" ${handleLock() ? "disabled" : ""}></div></label>
     <div class="ro">${handleLock() ? `You changed your username recently. You can change it again on ${handleLock()}.` : `Changing it keeps your shows, crew and tags. Your old username keeps pointing to you, so friends who type it still find you. You can change it once every ${HANDLE_COOLDOWN_DAYS} days.`}</div>
     <div class="ro" style="opacity:.6">Account ID: <span class="num">${esc(ME.uid)}</span> (never changes)</div>
-    <div class="mbtns"><button class="btn ghost" data-pcancel>Cancel</button><button class="btn red" data-psave ${e.busy ? "disabled" : ""}>Save</button></div>
+    <div class="mbtns"><button class="btn ghost" data-pcancel>Cancel</button><button class="btn red" data-psave ${e.busy || e.coverBusy ? "disabled" : ""}>Save</button></div>
   </div></div>`;
-  const keep = () => { PEDIT.handle = $("#pf-handle").value; PEDIT.name = $("#pf-name").value; PEDIT.bio = $("#pf-bio").value; PEDIT.favBands = [0,1,2,3,4].map(i => $("#pf-fav" + i).value); PEDIT.favVenue = $("#pf-venue").value; };
-  root.querySelector("[data-pcancel]").onclick = () => { if (PEDIT.photoPath && PEDIT.photoPath !== PROFILE.photoPath) removeFile(PEDIT.photoPath); if (PEDIT.coverPath && PEDIT.coverPath !== PROFILE.coverPath) removeFile(PEDIT.coverPath); PEDIT = null; root.innerHTML = ""; };
+  const keep = keepEdit;
+  root.querySelector("[data-pcancel]").onclick = leaveEdit; guardEdit(root.querySelector(".modal"));
   const ca = root.querySelector("[data-coveradjust]"); if (ca) ca.onclick = async () => {
     keep(); const img = PEDIT.coverSrc || await canvasImg(PEDIT.coverURL);
     if (!img) { toast("Couldn't load your background. Choose it again with Change background.", 4000); return; }
@@ -767,6 +767,51 @@ function drawEdit(){
   };
   const nb = root.querySelector("[data-avnone]"); if (nb) nb.onclick = () => { keep(); dropPendingAvatar(); PEDIT.photoURL = ""; PEDIT.photoPath = ""; drawEdit(); };
   $("#pf-bio").oninput = ev => { $("#pf-count").textContent = ev.target.value.length + "/140"; };
+}
+// What's typed right now, read from the form.
+function keepEdit(){ const e = PEDIT; if (!e || !$("#pf-name")) return; Object.assign(e, { handle: $("#pf-handle").value, name: $("#pf-name").value, bio: $("#pf-bio").value, favBands: [0,1,2,3,4].map(i => $("#pf-fav" + i).value), favVenue: $("#pf-venue").value }); }
+/* Leaving Edit profile: Cancel, Escape, a tap outside and the phone's back button all come through leaveEdit, which asks first when
+   something isn't saved. Back uses up a history entry each time and Chrome skips entries made without a tap, so the form holds a few
+   spare ones (counted in overlayCount) and refills them at the next tap or key. */
+const SPARE = 3;
+function editOpen(){ return !!(PEDIT && $("#pf-name")); }
+function editSpare(){ return editOpen() ? PEDIT.spare : 0; }
+function refillEdit(){ if (editOpen() && PEDIT.spare < SPARE) { PEDIT.spare = SPARE; navSync(); } }
+function editChanged(){ keepEdit(); const e = PEDIT, now = editPatch(e); return !!(e.busy || e.coverBusy || e.handle.trim().replace(/^@/, "").toLowerCase() !== PROFILE.handle || Object.keys(now).some(k => stable(now[k]) !== stable(e.was[k]))); }
+function guardEdit(m){
+  let down = null; m.addEventListener("pointerdown", ev => { down = ev.target; });
+  m.addEventListener("click", ev => { if (ev.target === m && down === m) leaveEdit(); else refillEdit(); });
+  m.addEventListener("keydown", ev => { if (ev.key !== "Escape") refillEdit(); });
+  m.addEventListener("focusin", ev => { if (PEDIT && ev.target.id && ev.target.type !== "file") PEDIT.at = ev.target.id; });
+}
+function leaveEdit(){
+  const e = PEDIT; if (!e) return;
+  if ($("#modalRoot .leaveask")) return keepEditing();
+  // A save that's on its way finishes by itself. Offline that can take long, so then the form may close: the phone sends it later.
+  if (e.saving) { if (navigator.onLine !== false && Date.now() - e.saving < 1e4) return toast("Still saving. One moment."); toast("Your changes save when you're back online.", 4000); return closeEdit(true); }
+  editChanged() ? askLeave() : closeEdit();
+}
+function askLeave(){
+  const root = $("#modalRoot"), form = root.querySelector(".modal"), up = PEDIT.busy || PEDIT.coverBusy; form.inert = true;
+  root.insertAdjacentHTML("beforeend", `<div class="modal leaveask" role="alertdialog" aria-modal="true" aria-labelledby="lv-h" aria-describedby="lv-t"><div class="mbox"><h3 id="lv-h">Leave without saving?</h3><div class="ro" id="lv-t">${up ? "Your picture is still uploading, and your changes aren't saved yet." : "Your changes to your profile aren't saved yet."}</div>
+    <div class="mbtns"><button type="button" class="btn ghost" data-lvgo>Leave without saving</button><button type="button" class="btn red" data-lvkeep>Keep editing</button></div></div></div>`);
+  const m = root.querySelector(".leaveask"); m.onclick = ev => { if (ev.target.closest("[data-lvgo]")) closeEdit(); else if (ev.target === m || ev.target.closest("[data-lvkeep]")) { keepEditing(); refillEdit(); } };
+  m.querySelector("[data-lvkeep]").focus();
+}
+function keepEditing(){
+  const root = $("#modalRoot"), q = root.querySelector(".leaveask"); if (q) q.remove(); const form = root.querySelector(".modal"); if (form) form.inert = false;
+  const f = PEDIT && PEDIT.at && document.getElementById(PEDIT.at); if (f) f.focus({ preventScroll: true });
+}
+// Closes the form. A picture that was uploaded but not saved goes too, unless a save that needs it is still on its way.
+function closeEdit(sent){
+  const e = PEDIT; if (!e) return; if (!sent) for (const k of ["photoPath", "coverPath"]) if (e[k] && e[k] !== PROFILE[k] && e[k] !== e.was[k]) removeFile(e[k]);
+  PEDIT = null; $("#modalRoot").innerHTML = "";
+}
+// Drawn again when a picture is done, without losing what was typed meanwhile, the place in the form or an open question.
+function redrawEdit(){
+  keepEdit(); const box = $("#modalRoot .mbox"), y = box ? box.scrollTop : 0, asking = $("#modalRoot .leaveask"), a = document.activeElement, id = a && /^pf-/.test(a.id) ? a.id : "", pos = id && a.setSelectionRange ? a.selectionStart : null;
+  drawEdit(); $("#modalRoot .mbox").scrollTop = y; if (asking) return askLeave();
+  const f = id && document.getElementById(id); if (f) { f.focus({ preventScroll: true }); if (pos !== null) f.setSelectionRange(pos, pos); }
 }
 function dropPendingAvatar(){ if (PEDIT.photoPath && PEDIT.photoPath !== PROFILE.photoPath) removeFile(PEDIT.photoPath); }
 async function avatarSource(file){
@@ -822,41 +867,42 @@ function cropAvatar(img, opts){
 const COVER_ASPECT = 3;   // profile background is shown at 3:1 everywhere, so what you frame is what people see
 async function uploadCover(file){
   if (!PEDIT) return;
-  PEDIT.name = $("#pf-name").value; PEDIT.bio = $("#pf-bio").value; PEDIT.favBands = [0,1,2,3,4].map(i => $("#pf-fav" + i).value); PEDIT.favVenue = $("#pf-venue").value;
+  const e = PEDIT; keepEdit();
   let blob;
   try {
     const img = file instanceof Blob ? await avatarSource(file) : file;
-    if (file instanceof Blob) PEDIT.coverSrc = img;
+    if (file instanceof Blob) e.coverSrc = img;
     blob = await cropAvatar(img, { aspect: COVER_ASPECT, outW: 1500, title: "Position your background", ok: "Use background" });
   } catch (e) { console.error(e); toast("Couldn't open that image. Try a JPG or PNG.", 4000); return; }
-  if (!blob || !PEDIT) return;
-  PEDIT.coverBusy = true; drawEdit();
+  if (!blob || PEDIT !== e) return;
+  e.coverBusy = true; redrawEdit();
   try {
     const path = `users/${ME.uid}/cover-${rid()}.jpg`, r = sref(storage, path);
     await uploadBytes(r, blob, { contentType: blob.type || "image/jpeg", cacheControl: "public,max-age=31536000" });
-    if (PEDIT.coverPath && PEDIT.coverPath !== PROFILE.coverPath) removeFile(PEDIT.coverPath);
-    PEDIT.coverURL = await getDownloadURL(r); PEDIT.coverPath = path;
-  } catch (e) { console.error(e); toast("Couldn't use that image. Try a JPG or PNG.", 4000); }
-  if (PEDIT) { PEDIT.coverBusy = false; drawEdit(); }
+    const url = await getDownloadURL(r); if (PEDIT !== e) return removeFile(path); // they left meanwhile
+    if (e.coverPath && e.coverPath !== PROFILE.coverPath) removeFile(e.coverPath);
+    e.coverURL = url; e.coverPath = path;
+  } catch (err) { console.error(err); toast("Couldn't use that image. Try a JPG or PNG.", 4000); }
+  if (PEDIT === e) { e.coverBusy = false; redrawEdit(); }
 }
 async function uploadAvatar(file){
   if (!PEDIT) return;
-  PEDIT.name = $("#pf-name").value; PEDIT.bio = $("#pf-bio").value; PEDIT.favBands = [0,1,2,3,4].map(i => $("#pf-fav" + i).value); PEDIT.favVenue = $("#pf-venue").value;
+  const e = PEDIT; keepEdit();
   let blob;
   try {
     const img = file instanceof Blob ? await avatarSource(file) : file;
-    if (file instanceof Blob) PEDIT.avSrc = img;
+    if (file instanceof Blob) e.avSrc = img;
     blob = await cropAvatar(img);
   } catch (e) { console.error(e); toast("Couldn't open that image. Try a JPG or PNG.", 4000); return; }
-  if (!blob || !PEDIT) return;
-  PEDIT.busy = true; drawEdit();
+  if (!blob || PEDIT !== e) return;
+  e.busy = true; redrawEdit();
   try {
     const path = `users/${ME.uid}/avatar-${rid()}.jpg`, r = sref(storage, path);
     await uploadBytes(r, blob, { contentType: "image/jpeg", cacheControl: "public,max-age=31536000" });
-    dropPendingAvatar();
-    PEDIT.photoURL = await getDownloadURL(r); PEDIT.photoPath = path;
-  } catch (e) { console.error(e); toast(e && e.code === "storage/unauthorized" ? "Upload blocked: check the Storage rules" : "Couldn't use that image. Try a JPG or PNG.", 4000); }
-  if (PEDIT) { PEDIT.busy = false; drawEdit(); }
+    const url = await getDownloadURL(r); if (PEDIT !== e) return removeFile(path); // they left meanwhile
+    dropPendingAvatar(); e.photoURL = url; e.photoPath = path;
+  } catch (err) { console.error(err); toast(err && err.code === "storage/unauthorized" ? "Upload blocked: check the Storage rules" : "Couldn't use that image. Try a JPG or PNG.", 4000); }
+  if (PEDIT === e) { e.busy = false; redrawEdit(); }
 }
 const HANDLE_COOLDOWN_DAYS = 30;
 // Date the next username change is allowed, or "" if it's allowed now.
@@ -886,7 +932,7 @@ async function saveTop(patch, was){
   catch (e) { if (e && e.code === "permission-denied") throw e; await updateDoc(me, patch); }
 }
 async function saveProfileEdit(){
-  const e = PEDIT, name = (e.name || "").trim();
+  const e = PEDIT, name = (e.name || "").trim(); if (e.saving) return;
   if (!name) { toast("Add your name"); return; }
   const now = editPatch(e), patch = { nameNote: Date.now() };
   for (const k of Object.keys(now)) if (stable(now[k]) !== stable(e.was[k])) patch[k] = now[k];
@@ -895,6 +941,7 @@ async function saveProfileEdit(){
   if (changing && handleLock()) { toast(`You can change your username again on ${handleLock()}`, 4000); return; }
   if (changing && !HANDLE_RE.test(h)) { toast("Usernames are 3–20 lowercase letters, numbers or _", 4000); return; }
   if (patch.favBands) { if (changing) patch.favBands = mergeTop(e.was.favBands, patch.favBands, favList(PROFILE)); patch.favBand = patch.favBands[0] || ""; } // older app versions read favBand
+  const btn = $("#modalRoot [data-psave]"); e.saving = Date.now(); if (btn) btn.disabled = true;
   try {
     if (changing) {
       // The account is keyed by uid everywhere (friends, tags, family), so only the lookup changes.
@@ -912,10 +959,11 @@ async function saveProfileEdit(){
     const old = PROFILE.photoPath, oldCover = PROFILE.coverPath; Object.assign(PROFILE, patch);
     if (old && "photoPath" in patch && old !== patch.photoPath) removeFile(old);
     if (oldCover && "coverPath" in patch && oldCover !== patch.coverPath) removeFile(oldCover);
-    PEDIT = null; $("#modalRoot").innerHTML = "";
+    if (PEDIT === e) { PEDIT = null; $("#modalRoot").innerHTML = ""; }
     $("#acct").innerHTML = avatar(PROFILE.photoURL, PROFILE.name);
     toast(changing ? `You're now @${patch.handle}` : "Profile saved"); renderTab(); syncSearchFields(); schedulePublish(true); cacheProfile();
   } catch (err) { handleWriteErr(err); }
+  finally { e.saving = 0; if (btn) btn.disabled = false; }
 }
 
 // Every photo and video someone added (not posters), newest show first, as one grid.

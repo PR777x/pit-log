@@ -787,7 +787,7 @@ nav.tabs .bslot:empty{display:none}
 .fcm.on{border-color:var(--bone);color:var(--bone)}.fcm b{font-family:var(--f-label);font-size:14px}
 .socrow,.fsoc{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 10px}
 .fsoc{grid-column:1/-1;margin:2px 0 0}
-.likers{font-size:max(13px,calc(10.5px/var(--z,1)))}
+.likers{overflow-wrap:anywhere;font-size:max(13px,calc(10.5px/var(--z,1)))}
 .fthread{grid-column:1/-1;display:grid;gap:8px;border-top:1px solid var(--iron);padding-top:10px}
 .fthread .cmlist{display:grid;gap:6px}
 /* pull to refresh (iPhone home-screen app) + update bar */
@@ -1935,3 +1935,37 @@ button.hcm{cursor:pointer}
 .wearbox{max-width:560px}.wearbox .t5ic{width:max(48px,calc(48px/var(--z,1)));height:auto;font-size:max(15px,calc(14px/var(--z,1)))}
 .wslot{display:flex;flex-wrap:wrap;gap:6px 10px}.wslot .t5n{flex:0 0 24px}.wslot .t5t{flex:1 1 120px}.wslot .t5mv{margin-left:auto;gap:max(8px,calc(8px/var(--z,1)))}
 .wearbox .wpmsg{color:var(--bone)}.wearbox #wpq{width:100%;box-sizing:border-box;min-height:max(48px,calc(48px/var(--z,1)))}.wprow b i{font-style:normal;font-size:17px}
+/* Crew go by their whole name: a long one wraps and never pushes anything off the phone. */
+.fwho,.fmile,.likers,.prow .lbl,.prow .nm,.rcmp,.svall span,.cmt b,.svwho .chip.svpn,.exask b,.exhead,.hans b,.famcard .ft,.famcard .ro,.nmhead h3,.crewstat .n,.crewstat .ro,.chip.crewtag,.chip.tog,.chip.tixx,.chip.tg,.chip.fam,.tagbtn,.fcheck span,.fampend,.fambanner,.actt,.chwho,.chn{overflow-wrap:anywhere;min-width:0}
+.hgrid>*,.hcard>*{min-width:0}.fmain>*{min-width:0;max-width:100%}.rcmp .rrow{grid-template-columns:minmax(0,1fr) auto 36px}
+.chips .chip.crewtag,.chips .chip.tog,.chips .chip.tg,.hdline .chip.crewtag{white-space:normal;flex:0 1 auto;max-width:100%}
+/* ---------- Big enough to tap at every text size ----------
+   48px on the screen even at 80% text (that's the /var(--z) half), for the profile, Edit profile, Settings, Crew and Search screens.
+   Chips inside a line of text get 32px. New buttons on these screens get it by themselves. */
+:root{--tap:max(48px,calc(48px/var(--z,1)));--tapchip:max(32px,calc(32px/var(--z,1)));--tapgap:max(8px,calc(8px/var(--z,1)))}
+body:is([data-tab="me"],[data-tab="settings"],[data-tab="crew"],[data-tab="search"]) #view :is(.btn,.linkbtn,.backlink,.tagbtn,.fambanner,.seg button,.setrow select,.search,.bkadd input,.fol-list .linkbtn,summary,.chip.catadd,a.chip.tix),
+:is(.modal[aria-label="Edit profile"],.leaveask,.modal[aria-label="Add to your crew"]) :is(.btn,.linkbtn,input:not([type=file]),select){min-height:var(--tap);box-sizing:border-box}
+body:is([data-tab="me"],[data-tab="settings"],[data-tab="crew"],[data-tab="search"]) #view :is(.linkbtn,.btn,.backlink){min-width:var(--tap)}
+body:is([data-tab="me"],[data-tab="settings"],[data-tab="crew"],[data-tab="search"]) #view button.chip:not(.catadd){min-height:var(--tapchip)}
+body:is([data-tab="me"],[data-tab="settings"],[data-tab="crew"],[data-tab="search"]) #view :is(a.chip,button.chip,a.btn,label.btn),.modal[aria-label="Edit profile"] label.btn{display:inline-flex;align-items:center;justify-content:center}
+body:is([data-tab="me"],[data-tab="settings"],[data-tab="crew"],[data-tab="search"]) #view :is(.tagrow,.prof-act,.crewtools),.modal[aria-label="Edit profile"] :is(.avbtns,.top5edit),:is(.modal[aria-label="Edit profile"],.leaveask) .mbtns{gap:var(--tapgap)}
+/* In a sentence, and where a row would grow for nothing: the reach goes past the text instead of pushing the lines apart. */
+body:is([data-tab="me"],[data-tab="settings"]) #view .ro>.linkbtn{min-height:var(--tapchip);padding-block:0}
+#view .me-slim .hd.linkbtn{margin-block:-12px;text-align:left}#view .me-slim{padding-block:14px}
+#view .safety{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--tapgap)}
+#view .crewhd .ibtn{width:var(--tap);height:var(--tap);margin:-14px -14px -14px 0;border:0;border-radius:0;background:none;position:relative;z-index:0}
+#view .crewhd .ibtn::before{content:"";position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-11px 0 0 -11px;border:1px solid var(--ash);border-radius:50%;z-index:-1}
+#view .crewhd .iwrap.open .ibtn::before{border-color:var(--blood);background:var(--blood)}
+.hbtn{width:max(40px,calc(48px/var(--z,1)));height:max(40px,calc(48px/var(--z,1)))}.hbtn{align-content:center}.hbtn svg{width:20px;height:20px}
+.modal[aria-label="Edit profile"] .field .avbtns{flex-direction:row;flex-wrap:wrap}.modal[aria-label="Edit profile"] .field .avbtns .btn{flex:1 1 auto}
+#acct{width:max(40px,calc(48px/var(--z,1)));height:max(40px,calc(48px/var(--z,1)))}.brandbtn{min-height:var(--tap)}
+@media (max-width:759px){nav.tabs .tabscroll button,nav.tabs .navhome{min-height:var(--tap)}nav.tabs .add{min-width:var(--tap);min-height:var(--tap)}}
+/* Two answers to one question stay side by side: next to the name when there's room, else in a row of their own. */
+.prow .two{display:flex;gap:var(--tapgap);flex:1 0 auto}.prow .two .btn{flex:1 1 0}.prow:has(.two) .pt{flex:1 1 100px}
+/* Narrow phone, large text: the Pit Log name gets smaller before a button covers it, and the four profile tabs share the width. */
+h1.wm,.brandbtn{min-width:0;max-width:100%}.brandbtn img:not(.em-app){min-width:0;flex:0 1 auto;object-fit:contain;object-position:left center}.brandbtn .em-app{flex:none}
+.seg.cvseg{container-type:inline-size;width:100%}.seg.cvseg button{font-size:min(16px,5.4cqi);white-space:nowrap}
+.brand-r{gap:clamp(4px,calc(24px - 16px*var(--z,1)),8px)}@media (max-width:759px){.brandbtn{gap:clamp(3px,calc(26px - 16px*var(--z,1)),10px)}}
+/* A setting whose choice doesn't fit beside its text goes under it, instead of cutting the words off. */
+.setrow:has(>select){flex-wrap:wrap}.setrow:has(>select)>.st{flex:1 1 150px}.setrow>select{max-width:100%}
+.hct1>span:last-child{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}

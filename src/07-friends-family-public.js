@@ -77,7 +77,7 @@ function crewStats(){
   const mine = S.shows.filter(s => inY(s) && !isUpcoming(s));
   const rows = [{ name: "You", n: mine.length, t: null, me: true }].concat(friendList().filter(f => f.loaded && !f.err && !f.statsHidden).map(f => {
     const theirs = (f.shows || []).filter(s => inY(s) && !isUpcoming(s));
-    return { name: "@" + f.handle, n: theirs.length, t: nightsBoth(f).past.filter(x => inY(x.m)).length, family: f.family };
+    return { name: crewLabel(f), n: theirs.length, t: nightsBoth(f).past.filter(x => inY(x.m)).length, family: f.family };
   })).sort((a, b) => b.n - a.n);
   const max = Math.max(1, ...rows.map(r => r.n));
   const top = rows.filter(r => !r.me && !r.family && r.t).sort((a, b) => b.t - a.t)[0];
@@ -95,8 +95,8 @@ async function setFamily(uid, state){
   if (state === "pending") patch.familyBy = ME.uid;
   try {
     await updateDoc(doc(fdb, "friendRequests", r.id), patch);
-    const h = (FR[uid] && FR[uid].handle) || "them";
-    toast(state === "pending" ? `Family invite sent to @${h}` : state === "active" ? `You and @${h} are Crew Family. Syncing your logs…` : "Crew Family turned off", 3500);
+    const h = FR[uid] ? crewLabel(FR[uid]) : "them";
+    toast(state === "pending" ? `Family invite sent to ${h}` : state === "active" ? `You and ${h} are Crew Family. Syncing your logs…` : "Crew Family turned off", 3500);
   } catch (e) { handleWriteErr(e); }
 }
 let famTimer = null, famBusy = false, famAgain = false;
@@ -202,6 +202,10 @@ function applyPrivacy(f){
   f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !upOrToday(s)).map(s => redactShow(f.myTags && f.myTags[s.id] && !tagsOf(s).length ? { ...s, tagged: [{ uid: ME.uid, name: ((PROFILE && PROFILE.name) || "").split(" ")[0] || "You" }], taggedUids: [ME.uid] } : s, set, f));
   f.statsHidden = !canSee(set, "stats", f);
 }
+// Whether a crew mate lets you see how much they've seen (their Profile stats setting). Not until their settings have loaded.
+// Every number about someone's whole log asks this first; single shows and nights together go by their own settings.
+const countsShown = f => !!f.live && !f.statsHidden;
+const crewTimes = (f, n) => countsShown(f) ? ` ${n}×` : "";
 // Someone who hides "Who you went with" still lets you see where they tagged you: just those shows' ids.
 function watchMyTags(f){
   const hidden = !canSee(settingsOf(f), "wentWith", f);
@@ -280,16 +284,16 @@ async function sendRequest(raw){
     const uid = hs.data().uid;
     if (BLK.mine.has(uid)) { toast(`You blocked @${h}. Unblock them first in Settings → Privacy.`, 4500); return; }
     if (FR[uid]) { toast(`You're already connected with @${h}`); return; }
-    if (await blocksMe(uid)) { toast(`@${h} isn't taking crew requests`); return; }
+    if (await blocksMe(uid, true)) { toast(`@${h} isn't taking crew requests`); return; }
     if (REQ.out.some(r => r.to === uid)) { toast(`Request to @${h} is already waiting`); return true; }
     const back = REQ.in.find(r => r.from === uid);
     if (back) { await acceptRequest(back); return; }
     const ps = await getDoc(doc(fdb, "profiles", uid)); const p = ps.exists() ? ps.data() : {};
-    await setDoc(doc(fdb, "friendRequests", ME.uid + "_" + uid), {
+    try { await setDoc(doc(fdb, "friendRequests", ME.uid + "_" + uid), {
       from: ME.uid, to: uid, status: "pending", createdAt: serverTimestamp(),
       fromName: outsideName(PROFILE)[0] === "@" ? "" : outsideName(PROFILE), fromHandle: PROFILE.handle, fromPhoto: PROFILE.photoURL || "",
       toName: p.name || "", toHandle: p.handle || h, toPhoto: p.photoURL || ""
-    });
+    }); } catch (e) { if (!e || e.code !== "permission-denied") throw e; console.warn("crew request", e); toast(`@${h} isn't taking crew requests`); return; } // blocked in the same moment
     S.crewAdd = ""; toast(`Request sent to @${h}`); return true;
   } catch (e) { handleWriteErr(e); }
 }
@@ -396,9 +400,9 @@ window.addEventListener("unhandledrejection", e => { const r = e.reason; logErro
    that this profile isn't available to them. */
 const BLK = { mine: new Set(), them: new Map(), at: new Map() };
 function watchBlocks(){ BLK.mine = new Set(); BLK.them.clear();
-  UNSUBS.push(onSnapshot(collection(fdb, "users", ME.uid, "blocks"), snap => { BLK.mine = new Set(snap.docs.map(d => d.id)); drawBlocked(); }, () => {})); }
+  UNSUBS.push(onSnapshot(collection(fdb, "users", ME.uid, "blocks"), snap => { BLK.mine = new Set(snap.docs.map(d => d.id)); drawBlocked(); if (S.tab === "search" && !S.search.profile) drawSearchResults(); }, () => {})); }
 const myBlocks = () => [...BLK.mine];
-async function blocksMe(uid){ if (!BLK.them.has(uid) || Date.now() - BLK.at.get(uid) > 6e4) { try { BLK.them.set(uid, (await getDoc(doc(fdb, "users", uid, "blocks", ME.uid))).exists()); BLK.at.set(uid, Date.now()); } catch (_) { return BLK.them.get(uid) === true; } } return BLK.them.get(uid); }
+async function blocksMe(uid, fresh){ if (fresh || !BLK.them.has(uid) || Date.now() - BLK.at.get(uid) > 6e4) { try { BLK.them.set(uid, (await getDoc(doc(fdb, "users", uid, "blocks", ME.uid))).exists()); BLK.at.set(uid, Date.now()); } catch (_) { return BLK.them.get(uid) === true; } } return BLK.them.get(uid); }
 const isBlocked = u => !!u && (BLK.mine.has(u.uid) || BLK.them.get(u.uid) === true);
 // Public show copies from a search, without your own, your crew's, and those of anyone you blocked or who blocked you.
 async function othersPublic(snap){
@@ -417,17 +421,20 @@ async function drawBlocked(){
     return `<div class="prow">${avatar(p.photoURL, p.name || p.handle || "?")}<div class="pt"><div class="nm">${esc(p.name || (p.handle ? "@" + p.handle : "Account no longer here"))}</div>${p.name && p.handle ? `<div class="hd">@${esc(p.handle)}</div>` : ""}</div><button class="btn" data-unblock="${esc(u)}" aria-label="Unblock ${esc(p.handle ? "@" + p.handle : "this account")}">Unblock</button></div>`; }).join("")}</div>`;
 }
 const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}">${myBlocks().includes(uid) ? "Unblock" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
+// "Tap Block again" counts for 4 seconds, on the same screen (navScreen and openProfile clear it when you leave).
 async function blockUser(uid){
-  if (!S.blockConfirm || S.blockConfirm !== uid) { S.blockConfirm = uid; toast("Tap Block again to confirm. They'll be removed from your crew and can't find or add you.", 4000); return; }
+  const c = S.blockConfirm; if (!c || c.uid !== uid || Date.now() - c.at >= 4000) { S.blockConfirm = { uid, at: Date.now() }; toast("Tap Block again to confirm. They'll be removed from your crew and can't find or add you.", 4000); return; }
   S.blockConfirm = null;
   try {
     await setDoc(doc(fdb, "users", ME.uid, "blocks", uid), { at: Date.now() }); BLK.mine.add(uid);
     for (const r of REQ.in.concat(REQ.out)) if (r.from === uid || r.to === uid) removeRequest(r.id);
-    S.crewSel = null; S.search.profile = null; toast("Blocked"); renderTab();
+    S.crewSel = null; S.search.profile = null; toast("Blocked"); renderTab(); searchAgain();
   } catch (e) { handleWriteErr(e); }
 }
+// The search you go back to was made before the block changed: drawn without them at once (drawSearchResults), then run again.
+function searchAgain(){ if (S.search.q.trim()) runSearch(); }
 async function unblockUser(uid){
-  try { await deleteDoc(doc(fdb, "users", ME.uid, "blocks", uid)); BLK.mine.delete(uid); toast("Unblocked. You can find and add each other again."); if ($("#blklist")) drawBlocked(); else renderTab(); } catch (e) { handleWriteErr(e); }
+  try { await deleteDoc(doc(fdb, "users", ME.uid, "blocks", uid)); BLK.mine.delete(uid); toast("Unblocked. Send a new request to crew up again.", 4000); if ($("#blklist")) drawBlocked(); else renderTab(); searchAgain(); } catch (e) { handleWriteErr(e); }
 }
 // item: { path, what, text } when it's about one comment or chat message; support then sees what it said.
 function reportUser(uid, item){

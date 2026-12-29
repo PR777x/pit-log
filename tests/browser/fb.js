@@ -15,26 +15,33 @@ export const doc = (a, ...p) => { // doc(db, ...path), doc(collectionRef, id), o
   if (a && a.coll) { const id = p.length ? p.join("/") : "auto" + Math.random().toString(36).slice(2, 10); return { path: a.coll + "/" + id, id: id.split("/").pop() }; }
   return { path: al(p.join("/")), id: p[p.length - 1] }; };
 export const collection = (_, ...p) => ({ coll: al(p.join("/")) });
-export const where = (f, op, v) => ({ f: { qHandle: "handle", qName: "nameLower" }[f] || f, op, v }), orderBy = () => null, limit = () => null;
+export const where = (f, op, v) => ({ f, op, v }), orderBy = () => null, limit = () => null;
 export const query = (c, ...w) => ({ coll: c.coll, w: w.filter(Boolean) });
 const snap = (path) => ({ metadata: { fromCache: false, hasPendingWrites: !!(S[path] && S[path].__saving) }, id: path.split("/").pop(), exists: () => S[path] !== undefined, data: () => clone(S[path]), ref: { path } });
 const getv = (o, f) => f.split(".").reduce((a, k) => a && a[k], o);
+// The search fields the server writes on a card (functions/privacy.js). A qName in the sample data stands for a card an older server wrote.
+const nk = n => String(n || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim().replace(/[ .]+$/, ""), out = n => { const w = String(n || "").trim().split(/\s+/); return w.length > 1 ? w[0] + " " + w[w.length - 1][0] : w[0]; };
+const sha = async t => { try { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join(""); } catch (_) { return "hash of " + t; } };
+const FULL = {}; const cards = async () => { for (const [k, u] of Object.entries(S)) if (/^users\/[^/]+$/.test(k) && u && nk(u.name).includes(" ") && !u.qName && !FULL[nk(u.name)]) FULL[nk(u.name)] = await sha(nk(u.name)); };
+const cardv = (o, f) => f === "qHandle" ? o.handle : f === "qName" ? o.qName || (o.tagShow === "handle" ? "" : nk(out(o.name))) : f === "qFull" ? (o.qName || o.tagShow === "handle" ? undefined : FULL[nk(o.name)]) : undefined;
 const qdocs = q => Object.keys(S).filter(k => k.startsWith(q.coll + "/") && k.split("/").length === q.coll.split("/").length + 1)
-  .filter(k => (q.w || []).every(w => { const v = getv(S[k], w.f); return w.op === "==" ? v === w.v : w.op === "array-contains" ? (v || []).includes(w.v) : w.op === "in" ? w.v.includes(v) : w.op === ">=" ? v >= w.v : w.op === "<=" ? v <= w.v : true; })).map(snap);
+  .filter(k => (q.w || []).every(w => { const v = /^q[A-Z]/.test(w.f) ? cardv(S[k], w.f) : getv(S[k], w.f); return w.op === "==" ? v === w.v : w.op === "array-contains" ? (v || []).includes(w.v) : w.op === "in" ? w.v.includes(v) : w.op === ">=" ? v >= w.v : w.op === "<=" ? v <= w.v : true; })).map(snap);
 export const getDoc = async r => snap(r.path);
-export const getDocs = async q => { const docs = qdocs(q.coll ? q : { coll: q.coll }); return { docs, empty: !docs.length, size: docs.length, forEach: f => docs.forEach(f) }; };
+export const getDocs = async q => { if ((q.w || []).some(w => w.f === "qFull")) await cards(); const docs = qdocs(q.coll ? q : { coll: q.coll }); return { docs, empty: !docs.length, size: docs.length, forEach: f => docs.forEach(f) }; };
 // Like the real one: only calls back when what it watches changed.
 export const onSnapshot = (r, a1, a2, a3) => { const cb = typeof a1 === "function" ? a1 : a2; let last; const all = typeof a1 === "object" && !!a1.includeMetadataChanges, off = () => !!window.__OFFLINE; // __OFFLINE = true: what's listened to comes from the phone's own copy, and only listeners that ask hear of that change
   const refused = r.path && window.__REFUSE && window.__REFUSE.test(r.path); if (refused) { const er = typeof a1 === "function" ? a2 : a3; setTimeout(() => er && er({ code: "permission-denied" }), 0); return () => {}; } // __REFUSE: paths an older set of rules says no to
   const run = () => { try { if (r.path) { const s = snap(r.path), k = JSON.stringify(s.data() ?? null) + (all ? off() : ""); if (k === last) return; last = k; cb({ ...s, metadata: { fromCache: off(), hasPendingWrites: false } }); } else { const docs = qdocs(r), k = JSON.stringify(docs.map(d => [d.id, d.data()])) + (all ? off() : ""); if (k === last) return; last = k; cb({ docs, empty: !docs.length, size: docs.length, forEach: f => docs.forEach(f), metadata: { fromCache: off(), hasPendingWrites: false }, docChanges: () => [] }); } } catch (e) { console.error(e); } }; L.add(run); setTimeout(run, 0); return () => L.delete(run); };
 const SENT = "__s"; export const serverTimestamp = () => ({ [SENT]: "ts" }), arrayUnion = (...a) => ({ [SENT]: "au", a }), arrayRemove = (...a) => ({ [SENT]: "ar", a });
 const apply = (cur, v, dots) => { const o = cur ? clone(cur) : {}; for (const [k, x] of Object.entries(v)) { if (dots && k.includes(".")) { const [a, ...b] = k.split("."); o[a] = apply(o[a] || {}, { [b.join(".")]: x }, true); continue; } if (x && x[SENT] === "ts") o[k] = { seconds: Date.now() / 1000 }; else if (x && x[SENT] === "ar") o[k] = (o[k] || []).filter(y => !x.a.includes(y)); else if (x && x[SENT] === "au") o[k] = [...new Set([...(o[k] || []), ...x.a])]; else o[k] = clone(x); } return o; };
-export const setDoc = async (r, v, o) => { S[r.path] = apply(o && o.merge ? S[r.path] : null, v); fire(); };
-export const updateDoc = async (r, v) => { if (S[r.path] === undefined) throw Object.assign(new Error("not-found"), { code: "not-found" }); S[r.path] = apply(S[r.path], v, true); fire(); };
+// __refuse: paths the rules would turn down.
+export const setDoc = async (r, v, o) => { if (window.__refuse && window.__refuse.test(r.path)) throw Object.assign(new Error("Missing or insufficient permissions."), { code: "permission-denied" }); S[r.path] = apply(o && o.merge ? S[r.path] : null, v); fire(); };
+// A test can make an upload (__upload) or a save (__hold) take a while: a promise to wait for.
+export const updateDoc = async (r, v) => { await window.__hold; if (S[r.path] === undefined) throw Object.assign(new Error("not-found"), { code: "not-found" }); S[r.path] = apply(S[r.path], v, true); fire(); };
 export const deleteDoc = async r => { delete S[r.path]; fire(); };
 export const addDoc = async (c, v) => { const id = "id" + Math.random().toString(36).slice(2, 8); S[c.coll + "/" + id] = apply(null, v); fire(); return { id }; };
 export const writeBatch = () => { const ops = []; return { set: (r, v, o) => ops.push(() => setDoc(r, v, o)), update: (r, v) => ops.push(() => updateDoc(r, v)), delete: r => ops.push(() => deleteDoc(r)), commit: async () => { for (const f of ops) await f(); } }; };
 export const runTransaction = async (_, fn) => { const w = []; const r = await fn({ get: async x => snap(x.path), update: (x, v) => w.push([x, v]) }); for (const [x, v] of w) await updateDoc(x, v); return r; };
-export const getStorage = () => ({}), ref = (_, p) => ({ p }), uploadBytes = async () => ({}), uploadBytesResumable = () => ({ on: (e, a, b, c) => setTimeout(c, 0), snapshot: {} }), getDownloadURL = async r => "http://img.test/" + r.p, deleteObject = async () => {};
+export const getStorage = () => ({}), ref = (_, p) => ({ p }), uploadBytes = async () => { await window.__upload; return {}; }, uploadBytesResumable = () => ({ on: (e, a, b, c) => setTimeout(c, 0), snapshot: {} }), getDownloadURL = async r => "http://img.test/" + r.p, deleteObject = async r => { (window.__deleted = window.__deleted || []).push(r.p); };
 export const getMessaging = () => ({}), getToken = async () => "t", deleteToken = async () => {};
 export const initializeAppCheck = () => ({}); export class ReCaptchaV3Provider {}

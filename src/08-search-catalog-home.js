@@ -18,13 +18,18 @@ function runSearch(){
     if (seq === searchSeq && S.tab === "search" && !S.search.profile) drawSearchResults();
   }, 300);
 }
+/* A name as the search cards keep it (functions/privacy.js has the same line). Strangers' cards only hold "sam r", so a whole
+   name is looked up by its hash, and only the complete one matches. */
+const nameKey = n => String(n || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim().replace(/[ .]+$/, "");
+async function nameHash(k){ try { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(k)))].map(b => b.toString(16).padStart(2, "0")).join(""); } catch (_) { return ""; } }
 async function searchPeople(q){
-  const h = q.replace(/^@/, "").toLowerCase(), out = new Map();
+  const h = nameKey(q.trim().replace(/^@/, "")), out = new Map(), full = h.includes(" ") ? await nameHash(h) : ""; if (!h) return [];
   const take = snap => snap.docs.forEach(d => out.set(d.id, { uid: d.id, ...d.data() }));
   try {
     await Promise.all([
       getDocs(query(collection(fdb, "profiles"), orderBy("qHandle"), where("qHandle", ">=", h), where("qHandle", "<=", h + "\uf8ff"), limit(12))).then(take),
-      getDocs(query(collection(fdb, "profiles"), orderBy("qName"), where("qName", ">=", h), where("qName", "<=", h + "\uf8ff"), limit(12))).then(take)]);
+      getDocs(query(collection(fdb, "profiles"), orderBy("qName"), where("qName", ">=", h), where("qName", "<=", h + "\uf8ff"), limit(12))).then(take),
+      full && getDocs(query(collection(fdb, "profiles"), where("qFull", "==", full), limit(12))).then(take)]);
     await Promise.all([...out.keys()].filter(u => u !== ME.uid && !FR[u]).map(blocksMe));
   } catch (e) { console.warn("people search", e); }
   // Friends always show up; anyone else only if they allow search.
@@ -53,6 +58,8 @@ async function searchBands(q){
   return { up: all.filter(g => isUpcoming(g.show)).sort((a, b) => a.show.date.localeCompare(b.show.date)),
            past: all.filter(g => !isUpcoming(g.show)).sort((a, b) => b.show.date.localeCompare(a.show.date)) };
 }
+// Band results without anyone blocked since the search ran.
+function withoutBlocked(res){ const f = l => l.map(g => ({ ...g, people: g.people.filter(x => x.me || !isBlocked(x)) })).filter(g => g.people.length || g.catalog); return { up: f(res.up), past: f(res.past) }; }
 function bandSuggestions(q){
   const k = normBand(q); if (k.length < 2) return [];
   const names = new Map();
@@ -72,14 +79,14 @@ function drawSearchResults(){
   const box = $("#sres"); if (!box) return;
   const q = S.search.q.trim(), m = S.search.mode;
   if (m === "people") {
-    const list = S.search.people;
+    const list = S.search.people && S.search.people.filter(u => !isBlocked(u));
     if (!list) { box.innerHTML = `<div class="ro">Find friends by name or username. Only people who allow search show up, plus your own crew.</div>`; return; }
-    if (!list.length) { box.innerHTML = `<div class="empty"><h3>No one found</h3><div>Check the spelling, or ask them for their username.</div></div>`; return; }
+    if (!list.length) { box.innerHTML = `<div class="empty"><h3>No one found</h3><div>Type their whole name the way they'd write it, or ask them for their username.</div></div>`; return; }
     box.innerHTML = `<div class="plist">${list.map(u => `<button class="prow tap" data-sprof="${esc(u.uid)}">${avatar(u.photoURL, u.name)}<div class="pt"><div class="nm">${esc(u.name || u.handle)}</div><div class="hd">@${esc(u.handle)} ${relChip(relationOf(u.uid))}</div></div></button>`).join("")}</div>`;
     return;
   }
   const sug = bandSuggestions(q).filter(b => !ieq(b, q));
-  const res = S.search.bands;
+  const res = S.search.bands && withoutBlocked(S.search.bands);
   let h = sug.length ? `<div class="tagrow" style="margin-bottom:10px">${sug.map(b => `<button class="tagbtn" data-sband="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : "";
   if (!res) h += `<div class="ro">Search a band to see every show of theirs: logged by you, your crew and public profiles, plus newly announced dates.</div><div id="justann"></div>`;
   else if (!res.up.length && !res.past.length) h += `<div class="empty"><h3>No shows found</h3><div>Nobody you can see has logged "${esc(q)}" yet.</div></div>`;
@@ -102,7 +109,7 @@ function drawSearchResults(){
 async function openProfile(uid, asPublic){
   if (uid === ME.uid && !asPublic) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); return; }
   if (FR[uid] && !asPublic) { S.tab = "crew"; S.crewSel = uid; S.crewView = "shows"; S.moreKey = ""; renderTab(); window.scrollTo(0, 0); return; }
-  S.tab = "search"; S.search.profile = uid; S.search.pub = null; S.search.sent = ""; S.moreKey = ""; renderTab(); window.scrollTo(0, 0);
+  S.blockConfirm = null; S.tab = "search"; S.search.profile = uid; S.search.pub = null; S.search.sent = ""; S.moreKey = ""; renderTab(); window.scrollTo(0, 0);
   if (uid === ME.uid) return; // your own preview is drawn from your log and settings, so it always matches them
   try {
     const [u, shows] = await Promise.all([getDoc(doc(fdb, "profiles", uid)), getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", uid)))]);
@@ -171,7 +178,7 @@ function searchClick(t){
   if (t.dataset.sprof) { openProfile(t.dataset.sprof); return true; }
   if (t.dataset.sband) { S.search.q = t.dataset.sband; renderSearch(); runSearch(); return true; }
   if (t.dataset.catadd !== undefined) { const sh = CAT.list[Number(t.dataset.catadd)]; if (sh) openSheetFrom(sh); return true; }
-  if (t.hasAttribute("data-sback")) { S.search.profile = null; renderSearch(); return true; }
+  if (t.hasAttribute("data-sback")) { S.search.profile = null; S.blockConfirm = null; renderSearch(); return true; }
   if (t.dataset.sadd !== undefined) { const uid = S.search.profile, draw = () => { if (S.tab === "search" && uid && S.search.profile === uid) renderPublicProfile(uid); }; // says so at once, and takes it back if it didn't go through
     S.search.sent = uid || ""; draw(); sendRequest(t.dataset.sadd).then(ok => { if (!ok && S.search.sent === uid) S.search.sent = ""; draw(); }); return true; }
   if (t.dataset.sacceptfrom) { const r = REQ.in.find(x => x.from === t.dataset.sacceptfrom && x.status === "pending"); if (r) acceptRequest(r); return true; }

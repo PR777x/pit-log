@@ -26,8 +26,8 @@ require('./run.js')(async (p, shot) => {
     const l = await list(), up = l.filter(g => /^Coming up together/.test(g[0])); assert.deepStrictEqual(up.flatMap(g => g.slice(1)), ['tn', 'f2'], JSON.stringify(l)); assert.deepStrictEqual(l.slice(up.length).flatMap(g => g.slice(1)), ['f0', 'f1']); await shot('p2-' + W + '-together');
     await crew(); const row = await p.innerText('[data-friend="fr1"]'); assert.ok(/ 2 together/.test(row) && /\n2$/.test(row.trim()), row);
     await p.click('#tab-shows'); await w(200); if (!(await has('[data-crewtoggle]'))) { await p.click('[data-fpanel]'); await w(150); } await p.click('[data-crewtoggle]'); await w(300); await p.click('#tab-stats'); await w(400);
-    const st = await p.evaluate(() => [...document.querySelectorAll('.crewstat .row')].map(x => x.innerText.replace(/\s+/g, ' ')).find(t => /djenty/.test(t))); assert.ok(/ 2 together/i.test(st), st);
-    assert.ok(/@djenty · 2/.test(await p.innerText('.crewstat')), 'and the line above it'); });
+    const st = await p.evaluate(() => [...document.querySelectorAll('.crewstat .row')].map(x => x.innerText.replace(/\s+/g, ' ')).find(t => /Dana Quill/.test(t))); assert.ok(/ 2 together/i.test(st), st);
+    assert.ok(/Dana Quill · 2/.test(await p.innerText('.crewstat')), 'and the line above it'); });
   await step('next one together', async () => {
     await friend('fr1'); let c = await p.innerText('.nxtog'); assert.ok(/Tonight Band/.test(c) && /Secret Hall/.test(c) && /\nTonight$/.test(c.trim()) && /(Sun|Mon|Tue|Wed|Thu|Fri|Sat), [A-Z][a-z]{2} \d+, \d{4}/.test(c), c);
     assert.ok(/Next show[\s\S]*Running Fest/i.test(await text()), 'their next show is another night, so it stays'); await tall('.nxtog');

@@ -1,9 +1,9 @@
-// How people are named: first names in the crew, their own pick everywhere else.
+// How people are named: the name they typed in the crew, their own pick everywhere else.
 const assert = require('assert'); process.env.EXTRA_INIT = require('path').join(__dirname, 'names-init.js');
 require('./run.js')(async (p, shot) => {
   const w = ms => p.waitForTimeout(ms), text = s => p.evaluate(x => (document.querySelector(x) || {}).innerText || '', s);
   // I had picked username: told once, and it's remembered.
-  await p.waitForSelector('#modalRoot [data-nnok]', { timeout: 15000 }); assert.ok(!/Savannah/.test(await p.evaluate(() => { document.querySelector('#tab-crew').click(); const t = document.querySelector('#view').innerText; document.querySelector('#navHome').click(); return t; })), 'not read while the accept is saving'); assert.ok(/Your crew will see your first name/.test(await text('#modalRoot'))); await shot('nm-note'); 
+  await p.waitForSelector('#modalRoot [data-nnok]', { timeout: 15000 }); assert.ok(!/Savannah/.test(await p.evaluate(() => { document.querySelector('#tab-crew').click(); const t = document.querySelector('#view').innerText; document.querySelector('#navHome').click(); return t; })), 'not read while the accept is saving'); assert.ok(/Your crew will see your name/.test(await text('#modalRoot')) && /will now see Pat Reeves, exactly as you typed it/.test(await text('#modalRoot')) && !/first name/.test(await text('#modalRoot'))); await shot('nm-note'); 
   const crew = async () => { await p.click('#tab-crew'); await w(500); return text('#view'); };
   await p.evaluate(() => { delete window.__STORE['friendRequests/nmS_me'].__saving; window.__STORE['friendRequests/nmS_me'].__wait = 1; }); // saved now; the next write anywhere tells the app
   await p.click('#modalRoot [data-nnok]'); await w(500);
@@ -15,7 +15,7 @@ require('./run.js')(async (p, shot) => {
   await p.click('#tab-shows'); await w(700); await p.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-open', 'nm1'); document.body.appendChild(b); b.click(); b.remove(); }); await w(900);
   if (!(await p.$('#vj-crew .svd[open]'))) await p.click('#vj-crew .svd > summary'); await w(200);
   const chips = await p.$$eval('#vj-crew .svwho > *', l => l.map(x => [x.innerText.replace(/ · waiting|›/g, '').trim(), x.dataset.crewp || '']));
-  assert.deepStrictEqual(chips.sort((a, b) => a[1].localeCompare(b[1])), [['Cousin Ed', ''], ['Carly R.', 'nmA'], ['Carly M.', 'nmB'], ['Stacie', 'nmC'], ['@merchbabe', 'nmD'], ['Gill', 'nmE'], ['@noname', 'nmF'], ['@outsider', 'nmX'], ['Dana P.', 'nmY']]);
+  assert.deepStrictEqual(chips.sort((a, b) => a[1].localeCompare(b[1])), [['Cousin Ed', ''], ['Carly Rosen', 'nmA'], ['Carly Mills', 'nmB'], ['Stacie Bacon', 'nmC'], ['@merchbabe', 'nmD'], ['Gill Dead', 'nmE'], ['@noname', 'nmF'], ['@outsider', 'nmX'], ['Dana P.', 'nmY']]);
   assert.ok(!/Secret|Parker/.test(await text('#sheetRoot')), 'typed names of people outside the crew never show');
   assert.ok(await p.$$eval('#vj-crew .svpn', l => l.every(x => x.getBoundingClientRect().height >= 44))); await p.evaluate(() => document.querySelector('#vj-crew').scrollIntoView()); await shot('nm-who');
   // Tapping a name opens their profile.

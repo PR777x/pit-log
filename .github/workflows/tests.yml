@@ -44,6 +44,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: VIEW=412x860 node tests/browser/wear.js && VIEW=360x740 node tests/browser/wear.js
+      - name: Search, leaving Edit profile, names, blocking and button sizes
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: VIEW=412x860 node tests/browser/profile3.js && VIEW=360x740 node tests/browser/profile3.js
       - name: Home for every kind of member
         env:
           OUT: ${{ runner.temp }}/shots

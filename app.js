@@ -195,17 +195,17 @@ const tagsOf = s => Array.isArray(s && s.tagged) ? s.tagged.filter(t => t && t.u
 const tagFor = (s, name) => tagsOf(s).find(t => String(t.name).toLowerCase() === String(name).toLowerCase());
 const firstName = f => String((f && (f.name || f.handle)) || "").trim().split(/\s+/)[0];
 const initialName = n => { const p = String(n || "").trim().split(/\s+/).filter(Boolean); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0].toUpperCase()}.` : (p[0] || ""); };
-/* How people are named (Build 174). Inside your crew: first name, plus a last initial when two share it, or @username
-   with no name on their profile. Someone who had picked "username" keeps it until they've been told (nameNote).
+/* How people are named (Build 182). Inside your crew: the name exactly as they typed it in their profile, plus @username when two
+   crew members have the same one, or just @username with no name on their profile. Someone who had picked "username" keeps it
+   until they've been told (nameNote). Tags still store the short name typed on the show; only what's shown goes by this.
    Outside someone's crew (share images, public copies, people you're not connected to): what they picked under
    Edit profile, "First L." or @username. */
 const namedToCrew = f => !!(f && firstWordOf(f.name)) && !(f.tagShow === "handle" && !f.nameNote);
 const firstWordOf = n => String(n || "").trim().split(/\s+/)[0] || "";
 function crewLabel(f){
   const h = f.handle ? "@" + f.handle : ""; if (!namedToCrew(f)) return h || firstWordOf(f.name);
-  const same = (a, b) => a.toLowerCase() === b.toLowerCase(), others = friendList().filter(x => x.uid !== f.uid && namedToCrew(x)), first = firstWordOf(f.name), twins = others.filter(x => same(firstWordOf(x.name), first));
-  if (!twins.length) return first; const ini = initialName(f.name);
-  return ini === first || twins.some(x => same(initialName(x.name), ini)) ? (h ? `${first} (${h})` : ini) : ini;
+  const name = String(f.name).trim(), key = n => String(n).trim().replace(/\s+/g, " ").toLowerCase();
+  return h && friendList().some(x => x.uid !== f.uid && namedToCrew(x) && key(x.name) === key(name)) ? `${name} (${h})` : name;
 }
 const outsideName = p => (p.tagShow === "handle" && p.handle ? "@" + p.handle : initialName(p.name) || (p.handle ? "@" + p.handle : ""));
 // Someone outside your crew: their public card, read once. "…" while it loads, so a typed name never flashes first.
@@ -414,7 +414,7 @@ function renderShows(){
   if (S.filter === "attended") list = list.filter(s => !isUpcoming(s));
   if (S.filter === "upcoming") list = list.filter(isUpcoming);
   const q = S.q.trim().toLowerCase();
-  if (q) list = list.filter(s => [...lineup(s), s.venue, s.city, ...crew(s), s.tour, s._f && FR[s._f] ? "@" + FR[s._f].handle : ""].join(" ").toLowerCase().includes(q));
+  if (q) list = list.filter(s => [...lineup(s), s.venue, s.city, ...crew(s), s.tour, s._f && FR[s._f] ? crewLabel(FR[s._f]) + " @" + FR[s._f].handle : ""].join(" ").toLowerCase().includes(q));
   sortShows(list);
   const firsts = firstSightings();
   // One search box + a Filter panel (folded away) instead of four rows of controls; what's on shows as chips.
@@ -791,7 +791,7 @@ function renderCal(){
     const mineL = list.filter(x => !x._f), crewL = list.filter(x => x._f);
     const s = mineL[0] || crewL[0], up = isUpcoming(s), onlyCrew = !mineL.length;
     const opener = s._f ? `data-fopen="${esc(s._f)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`;
-    const dots = crewL.length ? `<span class="cdots">${[...new Set(crewL.map(x => x._f))].slice(0,3).map(u => `<i>${esc(((FR[u]&&FR[u].handle)||"?").charAt(0).toUpperCase())}</i>`).join("")}</span>` : "";
+    const dots = crewL.length ? `<span class="cdots">${[...new Set(crewL.map(x => x._f))].slice(0,3).map(u => `<i>${esc((FR[u] ? crewLabel(FR[u]).replace(/^@/, "") : "?").charAt(0).toUpperCase())}</i>`).join("")}</span>` : "";
     cells.push(`<button class="day has${up?" up":""}${onlyCrew?" crewday":""}${today?" today":""}" ${opener} aria-label="${esc(fmtDate(k))}: ${esc(list.map(x=>(x._f && FR[x._f] ? crewLabel(FR[x._f])+" " : "")+lineup(x)[0]).join(", "))}">
       <span class="dn">${d}</span><span class="sk">${SKULLC(onlyCrew ? "var(--dim)" : up ? "var(--rust)" : "var(--bone)")}</span>
       <span class="hl">${esc(lineup(s)[0]||"Show")}${mineL.length>1?` +${mineL.length-1}`:""}</span>${dots}</button>`);
@@ -844,7 +844,7 @@ function render(){ renderNext(); renderTab(); if (S.open) renderSheet(); }
    Every screen change and every overlay (show, photo viewer, pop-up) gets a history entry, so Android's back
    button (and swipe-back) steps back one layer at a time instead of leaving the app. */
 const NAV = { ov: 0, skip: 0, pend: [], stack: [], cur: null, popping: false, y: {}, at: 0 } /* y: how far down each screen was when you left it */;
-const overlayCount = () => ["#lbRoot", "#sheetRoot", "#modalRoot"].filter(sel => { const el = $(sel); return el && el.innerHTML.trim(); }).length + document.querySelectorAll("body > .sharemodal, body > .cropmodal").length;
+const overlayCount = () => ["#lbRoot", "#sheetRoot", "#modalRoot"].filter(sel => { const el = $(sel); return el && el.innerHTML.trim(); }).length + document.querySelectorAll("body > .sharemodal, body > .cropmodal").length + editSpare();
 function navPush(kind){ if (NAV.skip) { NAV.pend.push(kind); return; } try { history.pushState({ pl: kind }, ""); } catch (_) {} }
 function navSync(){
   const n = overlayCount();
@@ -855,6 +855,7 @@ function navSync(){
 function navScreen(){
   navSync();
   const key = JSON.stringify([S.tab, S.tab === "band" ? S.band || "" : S.tab === "chat" ? S.chatId || "" : S.tab === "whosin" ? S.planId || "" : S.tab === "statlist" ? `${S.statList || "bands"}|${S.statBand || ""}` : S.tab === "venue" ? (S.venue || {}).name || "" : "", S.tab === "crew" ? S.crewSel || "" : "", S.tab === "settings" ? S.setSec || "" : ""]);
+  if (key !== NAV.cur) S.blockConfirm = null;
   if (NAV.cur && key !== NAV.cur && !NAV.popping) { NAV.y[NAV.cur] = NAV.at; NAV.stack.push(NAV.cur); if (NAV.stack.length > 40) NAV.stack.shift(); navPush("scr"); }
   NAV.cur = key;
 }
@@ -862,6 +863,7 @@ function closeTopOverlay(){
   const crop = document.querySelector("body > .cropmodal"); if (crop) { crop.querySelector("[data-cc]")?.click(); return; }
   const sh = document.querySelector("body > .sharemodal"); if (sh) { sh.querySelector("[data-shx]")?.click(); return; }
   if (LB) { closeLightbox(); return; }
+  if (editOpen()) { PEDIT.spare--; leaveEdit(); return; } // may stay open and ask first
   const m = $("#modalRoot"); if (m && m.innerHTML.trim()) { m.innerHTML = ""; m.onclick = null; return; }
   if (S.open) closeSheet();
 }
@@ -869,10 +871,11 @@ window.addEventListener("popstate", () => {
   if (NAV.skip) { NAV.skip--; NAV.pend.splice(0).forEach(k => navPush(k)); return; }
   NAV.popping = true;
   try {
-    if (overlayCount()) { closeTopOverlay(); NAV.ov = overlayCount(); }
-    else if (NAV.stack.length) { const prev = JSON.parse(NAV.stack.pop()); S.tab = prev[0]; if (prev[1]) { if (prev[0] === "chat") S.chatId = prev[1]; else if (prev[0] === "whosin") S.planId = prev[1]; else if (prev[0] === "statlist") { const i = prev[1].indexOf("|"); S.statList = prev[1].slice(0, i); S.statBand = prev[1].slice(i + 1); } else if (prev[0] === "venue") { if ((S.venue || {}).name !== prev[1]) S.venue = { name: prev[1], city: "" }; } else S.band = prev[1]; } S.crewSel = prev[2] || null; S.setSec = prev[3] || ""; NAV.cur = JSON.stringify(prev); renderTab(); window.scrollTo(0, HOME_TABS.has(S.tab) || ["stats", "statlist", "band", "venue"].includes(S.tab) ? NAV.y[NAV.cur] || 0 : 0); } // Home, Stats and the pages behind them reopen where you left them
+    if (overlayCount() || editOpen()) { const form = editOpen(); closeTopOverlay(); NAV.ov = form ? NAV.ov - 1 : overlayCount(); }
+    else if (NAV.stack.length) { const prev = JSON.parse(NAV.stack.pop()); S.tab = prev[0]; if (prev[1]) { if (prev[0] === "chat") S.chatId = prev[1]; else if (prev[0] === "whosin") S.planId = prev[1]; else if (prev[0] === "statlist") { const i = prev[1].indexOf("|"); S.statList = prev[1].slice(0, i); S.statBand = prev[1].slice(i + 1); } else if (prev[0] === "venue") { if ((S.venue || {}).name !== prev[1]) S.venue = { name: prev[1], city: "" }; } else S.band = prev[1]; } S.crewSel = prev[2] || null; S.setSec = prev[3] || ""; S.blockConfirm = null; NAV.cur = JSON.stringify(prev); renderTab(); window.scrollTo(0, HOME_TABS.has(S.tab) || ["stats", "statlist", "band", "venue"].includes(S.tab) ? NAV.y[NAV.cur] || 0 : 0); } // Home, Stats and the pages behind them reopen where you left them
   } catch (e) { console.error("back", e); }
-  NAV.popping = false;
+  NAV.popping = false; if (editSpare() < 0) refillEdit(); // out of spare entries, many Backs in a row
+  if (NAV.ov !== overlayCount()) navSync(); // Edit profile closed: its spare entries go too
 });
 new MutationObserver(() => navSync()).observe(document.body, { childList: true });
 for (const id of ["lbRoot", "sheetRoot", "modalRoot"]) { const el = document.getElementById(id); if (el) new MutationObserver(() => navSync()).observe(el, { childList: true }); }
@@ -1964,7 +1967,7 @@ document.addEventListener("change", e => {
 });
 document.addEventListener("toggle", e => { const d = e.target; if (d && d.dataset && d.dataset.fsec && S.formOpen) S.formOpen.set(d.dataset.fsec, d.open); }, true);
 document.addEventListener("keydown", e => {
-  if ($("#modalRoot").innerHTML) { if (e.key === "Escape") $("#modalRoot").innerHTML = ""; return; }
+  if ($("#modalRoot").innerHTML) { if (e.key === "Escape") { if (editOpen()) leaveEdit(); else $("#modalRoot").innerHTML = ""; } return; }
   if (LB) {
     if (e.key === "Escape") closeLightbox();
     else if (e.key === "ArrowLeft" && LB.i > 0) { LB.i--; LB.confirm=false; drawLB(); }
@@ -2060,7 +2063,7 @@ function crewStats(){
   const mine = S.shows.filter(s => inY(s) && !isUpcoming(s));
   const rows = [{ name: "You", n: mine.length, t: null, me: true }].concat(friendList().filter(f => f.loaded && !f.err && !f.statsHidden).map(f => {
     const theirs = (f.shows || []).filter(s => inY(s) && !isUpcoming(s));
-    return { name: "@" + f.handle, n: theirs.length, t: nightsBoth(f).past.filter(x => inY(x.m)).length, family: f.family };
+    return { name: crewLabel(f), n: theirs.length, t: nightsBoth(f).past.filter(x => inY(x.m)).length, family: f.family };
   })).sort((a, b) => b.n - a.n);
   const max = Math.max(1, ...rows.map(r => r.n));
   const top = rows.filter(r => !r.me && !r.family && r.t).sort((a, b) => b.t - a.t)[0];
@@ -2078,8 +2081,8 @@ async function setFamily(uid, state){
   if (state === "pending") patch.familyBy = ME.uid;
   try {
     await updateDoc(doc(fdb, "friendRequests", r.id), patch);
-    const h = (FR[uid] && FR[uid].handle) || "them";
-    toast(state === "pending" ? `Family invite sent to @${h}` : state === "active" ? `You and @${h} are Crew Family. Syncing your logs…` : "Crew Family turned off", 3500);
+    const h = FR[uid] ? crewLabel(FR[uid]) : "them";
+    toast(state === "pending" ? `Family invite sent to ${h}` : state === "active" ? `You and ${h} are Crew Family. Syncing your logs…` : "Crew Family turned off", 3500);
   } catch (e) { handleWriteErr(e); }
 }
 let famTimer = null, famBusy = false, famAgain = false;
@@ -2185,6 +2188,10 @@ function applyPrivacy(f){
   f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !upOrToday(s)).map(s => redactShow(f.myTags && f.myTags[s.id] && !tagsOf(s).length ? { ...s, tagged: [{ uid: ME.uid, name: ((PROFILE && PROFILE.name) || "").split(" ")[0] || "You" }], taggedUids: [ME.uid] } : s, set, f));
   f.statsHidden = !canSee(set, "stats", f);
 }
+// Whether a crew mate lets you see how much they've seen (their Profile stats setting). Not until their settings have loaded.
+// Every number about someone's whole log asks this first; single shows and nights together go by their own settings.
+const countsShown = f => !!f.live && !f.statsHidden;
+const crewTimes = (f, n) => countsShown(f) ? ` ${n}×` : "";
 // Someone who hides "Who you went with" still lets you see where they tagged you: just those shows' ids.
 function watchMyTags(f){
   const hidden = !canSee(settingsOf(f), "wentWith", f);
@@ -2263,16 +2270,16 @@ async function sendRequest(raw){
     const uid = hs.data().uid;
     if (BLK.mine.has(uid)) { toast(`You blocked @${h}. Unblock them first in Settings → Privacy.`, 4500); return; }
     if (FR[uid]) { toast(`You're already connected with @${h}`); return; }
-    if (await blocksMe(uid)) { toast(`@${h} isn't taking crew requests`); return; }
+    if (await blocksMe(uid, true)) { toast(`@${h} isn't taking crew requests`); return; }
     if (REQ.out.some(r => r.to === uid)) { toast(`Request to @${h} is already waiting`); return true; }
     const back = REQ.in.find(r => r.from === uid);
     if (back) { await acceptRequest(back); return; }
     const ps = await getDoc(doc(fdb, "profiles", uid)); const p = ps.exists() ? ps.data() : {};
-    await setDoc(doc(fdb, "friendRequests", ME.uid + "_" + uid), {
+    try { await setDoc(doc(fdb, "friendRequests", ME.uid + "_" + uid), {
       from: ME.uid, to: uid, status: "pending", createdAt: serverTimestamp(),
       fromName: outsideName(PROFILE)[0] === "@" ? "" : outsideName(PROFILE), fromHandle: PROFILE.handle, fromPhoto: PROFILE.photoURL || "",
       toName: p.name || "", toHandle: p.handle || h, toPhoto: p.photoURL || ""
-    });
+    }); } catch (e) { if (!e || e.code !== "permission-denied") throw e; console.warn("crew request", e); toast(`@${h} isn't taking crew requests`); return; } // blocked in the same moment
     S.crewAdd = ""; toast(`Request sent to @${h}`); return true;
   } catch (e) { handleWriteErr(e); }
 }
@@ -2379,9 +2386,9 @@ window.addEventListener("unhandledrejection", e => { const r = e.reason; logErro
    that this profile isn't available to them. */
 const BLK = { mine: new Set(), them: new Map(), at: new Map() };
 function watchBlocks(){ BLK.mine = new Set(); BLK.them.clear();
-  UNSUBS.push(onSnapshot(collection(fdb, "users", ME.uid, "blocks"), snap => { BLK.mine = new Set(snap.docs.map(d => d.id)); drawBlocked(); }, () => {})); }
+  UNSUBS.push(onSnapshot(collection(fdb, "users", ME.uid, "blocks"), snap => { BLK.mine = new Set(snap.docs.map(d => d.id)); drawBlocked(); if (S.tab === "search" && !S.search.profile) drawSearchResults(); }, () => {})); }
 const myBlocks = () => [...BLK.mine];
-async function blocksMe(uid){ if (!BLK.them.has(uid) || Date.now() - BLK.at.get(uid) > 6e4) { try { BLK.them.set(uid, (await getDoc(doc(fdb, "users", uid, "blocks", ME.uid))).exists()); BLK.at.set(uid, Date.now()); } catch (_) { return BLK.them.get(uid) === true; } } return BLK.them.get(uid); }
+async function blocksMe(uid, fresh){ if (fresh || !BLK.them.has(uid) || Date.now() - BLK.at.get(uid) > 6e4) { try { BLK.them.set(uid, (await getDoc(doc(fdb, "users", uid, "blocks", ME.uid))).exists()); BLK.at.set(uid, Date.now()); } catch (_) { return BLK.them.get(uid) === true; } } return BLK.them.get(uid); }
 const isBlocked = u => !!u && (BLK.mine.has(u.uid) || BLK.them.get(u.uid) === true);
 // Public show copies from a search, without your own, your crew's, and those of anyone you blocked or who blocked you.
 async function othersPublic(snap){
@@ -2400,17 +2407,20 @@ async function drawBlocked(){
     return `<div class="prow">${avatar(p.photoURL, p.name || p.handle || "?")}<div class="pt"><div class="nm">${esc(p.name || (p.handle ? "@" + p.handle : "Account no longer here"))}</div>${p.name && p.handle ? `<div class="hd">@${esc(p.handle)}</div>` : ""}</div><button class="btn" data-unblock="${esc(u)}" aria-label="Unblock ${esc(p.handle ? "@" + p.handle : "this account")}">Unblock</button></div>`; }).join("")}</div>`;
 }
 const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}">${myBlocks().includes(uid) ? "Unblock" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
+// "Tap Block again" counts for 4 seconds, on the same screen (navScreen and openProfile clear it when you leave).
 async function blockUser(uid){
-  if (!S.blockConfirm || S.blockConfirm !== uid) { S.blockConfirm = uid; toast("Tap Block again to confirm. They'll be removed from your crew and can't find or add you.", 4000); return; }
+  const c = S.blockConfirm; if (!c || c.uid !== uid || Date.now() - c.at >= 4000) { S.blockConfirm = { uid, at: Date.now() }; toast("Tap Block again to confirm. They'll be removed from your crew and can't find or add you.", 4000); return; }
   S.blockConfirm = null;
   try {
     await setDoc(doc(fdb, "users", ME.uid, "blocks", uid), { at: Date.now() }); BLK.mine.add(uid);
     for (const r of REQ.in.concat(REQ.out)) if (r.from === uid || r.to === uid) removeRequest(r.id);
-    S.crewSel = null; S.search.profile = null; toast("Blocked"); renderTab();
+    S.crewSel = null; S.search.profile = null; toast("Blocked"); renderTab(); searchAgain();
   } catch (e) { handleWriteErr(e); }
 }
+// The search you go back to was made before the block changed: drawn without them at once (drawSearchResults), then run again.
+function searchAgain(){ if (S.search.q.trim()) runSearch(); }
 async function unblockUser(uid){
-  try { await deleteDoc(doc(fdb, "users", ME.uid, "blocks", uid)); BLK.mine.delete(uid); toast("Unblocked. You can find and add each other again."); if ($("#blklist")) drawBlocked(); else renderTab(); } catch (e) { handleWriteErr(e); }
+  try { await deleteDoc(doc(fdb, "users", ME.uid, "blocks", uid)); BLK.mine.delete(uid); toast("Unblocked. Send a new request to crew up again.", 4000); if ($("#blklist")) drawBlocked(); else renderTab(); searchAgain(); } catch (e) { handleWriteErr(e); }
 }
 // item: { path, what, text } when it's about one comment or chat message; support then sees what it said.
 function reportUser(uid, item){
@@ -2451,13 +2461,18 @@ function runSearch(){
     if (seq === searchSeq && S.tab === "search" && !S.search.profile) drawSearchResults();
   }, 300);
 }
+/* A name as the search cards keep it (functions/privacy.js has the same line). Strangers' cards only hold "sam r", so a whole
+   name is looked up by its hash, and only the complete one matches. */
+const nameKey = n => String(n || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim().replace(/[ .]+$/, "");
+async function nameHash(k){ try { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(k)))].map(b => b.toString(16).padStart(2, "0")).join(""); } catch (_) { return ""; } }
 async function searchPeople(q){
-  const h = q.replace(/^@/, "").toLowerCase(), out = new Map();
+  const h = nameKey(q.trim().replace(/^@/, "")), out = new Map(), full = h.includes(" ") ? await nameHash(h) : ""; if (!h) return [];
   const take = snap => snap.docs.forEach(d => out.set(d.id, { uid: d.id, ...d.data() }));
   try {
     await Promise.all([
       getDocs(query(collection(fdb, "profiles"), orderBy("qHandle"), where("qHandle", ">=", h), where("qHandle", "<=", h + "\uf8ff"), limit(12))).then(take),
-      getDocs(query(collection(fdb, "profiles"), orderBy("qName"), where("qName", ">=", h), where("qName", "<=", h + "\uf8ff"), limit(12))).then(take)]);
+      getDocs(query(collection(fdb, "profiles"), orderBy("qName"), where("qName", ">=", h), where("qName", "<=", h + "\uf8ff"), limit(12))).then(take),
+      full && getDocs(query(collection(fdb, "profiles"), where("qFull", "==", full), limit(12))).then(take)]);
     await Promise.all([...out.keys()].filter(u => u !== ME.uid && !FR[u]).map(blocksMe));
   } catch (e) { console.warn("people search", e); }
   // Friends always show up; anyone else only if they allow search.
@@ -2486,6 +2501,8 @@ async function searchBands(q){
   return { up: all.filter(g => isUpcoming(g.show)).sort((a, b) => a.show.date.localeCompare(b.show.date)),
            past: all.filter(g => !isUpcoming(g.show)).sort((a, b) => b.show.date.localeCompare(a.show.date)) };
 }
+// Band results without anyone blocked since the search ran.
+function withoutBlocked(res){ const f = l => l.map(g => ({ ...g, people: g.people.filter(x => x.me || !isBlocked(x)) })).filter(g => g.people.length || g.catalog); return { up: f(res.up), past: f(res.past) }; }
 function bandSuggestions(q){
   const k = normBand(q); if (k.length < 2) return [];
   const names = new Map();
@@ -2505,14 +2522,14 @@ function drawSearchResults(){
   const box = $("#sres"); if (!box) return;
   const q = S.search.q.trim(), m = S.search.mode;
   if (m === "people") {
-    const list = S.search.people;
+    const list = S.search.people && S.search.people.filter(u => !isBlocked(u));
     if (!list) { box.innerHTML = `<div class="ro">Find friends by name or username. Only people who allow search show up, plus your own crew.</div>`; return; }
-    if (!list.length) { box.innerHTML = `<div class="empty"><h3>No one found</h3><div>Check the spelling, or ask them for their username.</div></div>`; return; }
+    if (!list.length) { box.innerHTML = `<div class="empty"><h3>No one found</h3><div>Type their whole name the way they'd write it, or ask them for their username.</div></div>`; return; }
     box.innerHTML = `<div class="plist">${list.map(u => `<button class="prow tap" data-sprof="${esc(u.uid)}">${avatar(u.photoURL, u.name)}<div class="pt"><div class="nm">${esc(u.name || u.handle)}</div><div class="hd">@${esc(u.handle)} ${relChip(relationOf(u.uid))}</div></div></button>`).join("")}</div>`;
     return;
   }
   const sug = bandSuggestions(q).filter(b => !ieq(b, q));
-  const res = S.search.bands;
+  const res = S.search.bands && withoutBlocked(S.search.bands);
   let h = sug.length ? `<div class="tagrow" style="margin-bottom:10px">${sug.map(b => `<button class="tagbtn" data-sband="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : "";
   if (!res) h += `<div class="ro">Search a band to see every show of theirs: logged by you, your crew and public profiles, plus newly announced dates.</div><div id="justann"></div>`;
   else if (!res.up.length && !res.past.length) h += `<div class="empty"><h3>No shows found</h3><div>Nobody you can see has logged "${esc(q)}" yet.</div></div>`;
@@ -2535,7 +2552,7 @@ function drawSearchResults(){
 async function openProfile(uid, asPublic){
   if (uid === ME.uid && !asPublic) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); return; }
   if (FR[uid] && !asPublic) { S.tab = "crew"; S.crewSel = uid; S.crewView = "shows"; S.moreKey = ""; renderTab(); window.scrollTo(0, 0); return; }
-  S.tab = "search"; S.search.profile = uid; S.search.pub = null; S.search.sent = ""; S.moreKey = ""; renderTab(); window.scrollTo(0, 0);
+  S.blockConfirm = null; S.tab = "search"; S.search.profile = uid; S.search.pub = null; S.search.sent = ""; S.moreKey = ""; renderTab(); window.scrollTo(0, 0);
   if (uid === ME.uid) return; // your own preview is drawn from your log and settings, so it always matches them
   try {
     const [u, shows] = await Promise.all([getDoc(doc(fdb, "profiles", uid)), getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", uid)))]);
@@ -2604,7 +2621,7 @@ function searchClick(t){
   if (t.dataset.sprof) { openProfile(t.dataset.sprof); return true; }
   if (t.dataset.sband) { S.search.q = t.dataset.sband; renderSearch(); runSearch(); return true; }
   if (t.dataset.catadd !== undefined) { const sh = CAT.list[Number(t.dataset.catadd)]; if (sh) openSheetFrom(sh); return true; }
-  if (t.hasAttribute("data-sback")) { S.search.profile = null; renderSearch(); return true; }
+  if (t.hasAttribute("data-sback")) { S.search.profile = null; S.blockConfirm = null; renderSearch(); return true; }
   if (t.dataset.sadd !== undefined) { const uid = S.search.profile, draw = () => { if (S.tab === "search" && uid && S.search.profile === uid) renderPublicProfile(uid); }; // says so at once, and takes it back if it didn't go through
     S.search.sent = uid || ""; draw(); sendRequest(t.dataset.sadd).then(ok => { if (!ok && S.search.sent === uid) S.search.sent = ""; draw(); }); return true; }
   if (t.dataset.sacceptfrom) { const r = REQ.in.find(x => x.from === t.dataset.sacceptfrom && x.status === "pending"); if (r) acceptRequest(r); return true; }
@@ -2969,7 +2986,7 @@ function renderBand(){
   const brs = seen.map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean);
   const avgB = brs.length ? brs.reduce((a, b) => a + b, 0) / brs.length : 0;
   const head = seen.filter(s => normBand(lineup(s)[0]) === k || (s.coHead && normBand(lineup(s)[1]) === k)).length;
-  const crewSeen = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && has(s)).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
+  const crewSeen = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && has(s)).length })).filter(x => x.n).sort((a, b) => (countsShown(b.f) ? b.n : 1) - (countsShown(a.f) ? a.n : 1)); // the order gives nothing away either
   const crewGoing = friendList().filter(f => (f.shows || []).some(s => isUpcoming(s) && has(s)));
   const inBucket = (PROFILE.bucket || []).some(b => normBand(b) === k);
   // Upcoming dates from the Discover catalog (Ticketmaster, PA/NJ/DE/NY).
@@ -2999,7 +3016,7 @@ function renderBand(){
         <div class="plist">${coming.map(s => showRow(s, null, "Coming up")).join("")}${seen.slice(0, 6).map(s => showRow(s, null, "")).join("")}</div>${seen.length > 6 ? `<div class="ro">+${seen.length - 6} more in your log</div>` : ""}`
         : `<div class="ro">Not in your log yet.${inBucket ? " They're on your bucket list." : ""}</div>`}</section>
     ${crewSeen.length || crewGoing.length ? `<section class="sect"><h3>Your crew</h3>${crewGoing.length ? `<div class="ro">Going: <b class="bone">${crewGoing.map(f => esc(personLabel(f.uid, "@" + f.handle))).join(", ")}</b></div>` : ""}
-      ${crewSeen.length ? `<div class="ro">Seen them: ${crewSeen.slice(0, 6).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b> ${x.n}×`).join(" · ")}</div>` : ""}</section>` : ""}
+      ${crewSeen.length ? `<div class="ro">Seen them: ${crewSeen.slice(0, 6).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b>${crewTimes(x.f, x.n)}`).join(" · ")}</div>` : ""}</section>` : ""}
     <section class="sect"><h3>Upcoming dates <span class="lbl">${dates.length}</span></h3>
       ${tours.length ? `<div class="ro" style="margin-bottom:6px">${esc(tours.slice(0, 2).join(" · "))}</div>` : ""}
       ${dates.length ? `<div class="tdates">${dates.slice(0, 8).map((r, i) => { const p = parse(r.d), inLog = S.shows.some(o => sameShow(o, { date: r.d, venue: r.v, lineup: r.l }));
@@ -3333,7 +3350,7 @@ function renderVenue(){
   const city = V.city || (mine.find(s => s.city) || {}).city || "";
   const rated = seen.filter(s => Number(s.rating) > 0), avg = rated.length ? rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length : 0;
   const bands = counts(seen.filter(countsAsShow).flatMap(counted)).slice(0, 10);
-  const crew = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && atVenue(s, { name: V.name, city })).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
+  const crew = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && atVenue(s, { name: V.name, city })).length })).filter(x => x.n).sort((a, b) => (countsShown(b.f) ? b.n : 1) - (countsShown(a.f) ? a.n : 1)); // the order gives nothing away either
   const dates = discRows().filter(r => r.d >= todayISO && vkey(r.v) === vkey(V.name) && (!city || cityKey(r.y) === cityKey(city))).sort((a, b) => a.d.localeCompare(b.d));
   const pics = seen.flatMap(s => items(s, "photos").filter(m => m.type !== "video").map(m => ({ m, s }))).slice(0, 12);
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
@@ -3348,7 +3365,7 @@ function renderVenue(){
         <div class="plist">${coming.map(s => showRow(s, null, "Coming up")).join("")}${seen.slice(0, 8).map(s => showRow(s, null, "")).join("")}</div>${seen.length > 8 ? `<div class="ro">+${seen.length - 8} more nights here in your log</div>` : ""}`
         : `<div class="ro">You haven't logged a show here yet.</div>`}</section>
     ${bands.length ? `<section class="sect"><h3>Bands you've seen here</h3><div class="tagrow">${bands.map(b => `<button class="chip bandlink2" data-bandp="${esc(b.name)}">${esc(b.name)}${b.n > 1 ? ` · ${b.n}×` : ""}</button>`).join("")}</div></section>` : ""}
-    ${crew.length ? `<section class="sect"><h3>Your crew here</h3><div class="ro">${crew.slice(0, 8).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b> ${x.n}×`).join(" · ")}</div></section>` : ""}
+    ${crew.length ? `<section class="sect"><h3>Your crew here</h3><div class="ro">${crew.slice(0, 8).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b>${crewTimes(x.f, x.n)}`).join(" · ")}</div></section>` : ""}
     ${pics.length ? `<section class="sect"><h3>Your photos here</h3><div class="vpgal">${pics.map(({ m, s }) => `<button class="vpic" data-venueshow="${esc(s.id)}" aria-label="Open ${esc(headline(s))}, ${esc(fmtDate(s.date))}"><img src="${esc(src(m.thumb || m.id))}" alt="" loading="lazy"></button>`).join("")}</div></section>` : ""}
     <section class="sect"><h3>Coming up here <span class="lbl">${dates.length}</span></h3>
       ${dates.length ? `<div class="tdates">${dates.slice(0, 10).map((r, i) => { const p = parse(r.d), inLog = S.shows.some(o => sameShow(o, { date: r.d, venue: r.v, lineup: r.l }));
@@ -3727,7 +3744,7 @@ function drawDiscover0(){
     const tags = [];
     if (g.bk) tags.push(`<span class="chip bkc">Bucket list</span>`); else if (g.fol) tags.push(`<span class="chip bkc">Following</span>`);
     if (g.pv.length) tags.push(`<span class="chip pvc" title="${esc(g.pv.map(p => p.venue).join(", "))}">${g.pv.length === 1 ? `Been to ${esc(g.pv[0].venue)}` : `${g.pv.length} venues you know`}</span>`);
-    if (g.spare.length) tags.unshift(`<span class="chip tixx">@${esc(g.spare[0].handle)} has ${extraText(g.spare[0].n)}</span>`);
+    if (g.spare.length) tags.unshift(`<span class="chip tixx">${esc(handleLabel(g.spare[0].handle))} has ${extraText(g.spare[0].n)}</span>`);
     if (g.crewAdded.length) tags.push(`<span class="chip tog">Added by ${g.crewAdded.map(h => esc(handleLabel(h))).join(", ")}</span>`); else if (g.crewGoing.length) tags.push(`<span class="chip tog">${g.crewGoing.map(h => esc(handleLabel(h))).join(", ")} going</span>`);
     if (g.seen) tags.push(`<span class="chip">Seen them</span>`); else if (g.crewSeen) tags.push(`<span class="chip">${esc(handleLabel(g.crewSeen))} saw them</span>`);
     if (g.isNew) tags.unshift(`<span class="chip up">New</span>`);
@@ -4099,7 +4116,7 @@ async function updateMatches(askSetlist){
   box.hidden = false;
   box.innerHTML = `<div class="lbl">Matching shows — tap to fill in the rest</div>` + MATCH.list.map((g, i) => {
     const sh = g.show, same = sh.date === inp.date, sup = support(sh);
-    const who = g.mine ? "In your log" : g.people.length ? (g.people.slice(0, 2).map(p => "@" + p.handle).join(", ") + (g.people.length > 2 ? ` +${g.people.length - 2}` : "")) + " logged this" : g.setlistfm ? "From setlist.fm" : "Announced on Ticketmaster";
+    const who = g.mine ? "In your log" : g.people.length ? (g.people.slice(0, 2).map(p => FR[p.uid] ? crewLabel(FR[p.uid]) : "@" + p.handle).join(", ") + (g.people.length > 2 ? ` +${g.people.length - 2}` : "")) + " logged this" : g.setlistfm ? "From setlist.fm" : "Announced on Ticketmaster";
     const tag = same ? `<span class="chip up">Same date</span>` : g.tour && inp.tour ? `<span class="chip">Same tour</span>` : "";
     return `<div class="mcard"><div class="mm-b"><div class="mm-h">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.join(" · "))}</div>` : ""}
       <div class="ro">${esc(fmtDate(sh.date))}${sh.venue ? " · " + esc([sh.venue, sh.city].filter(Boolean).join(", ")) : ""}${sh.tour ? " · " + esc(sh.tour) : ""}</div>
@@ -4417,9 +4434,9 @@ function tagInboxBlock(){
     <div class="plist">${list.map(({ f, s, key, stage, kind, media, mine }) => {
     const k = esc(key);
     if (kind === "media") { const m = media;
-      return `<div class="tagin ask">${showRow(s, f.uid, `@${f.handle} tagged you in ${m.length} ${m.length > 1 ? "photos/videos" : m[0].type === "video" ? "video" : "photo"}`)}<div class="tagthumbs">${m.slice(0, 4).map(x => `<img src="${esc(src(x.thumb || (x.type === "video" ? "" : x.url || x.id)))}" alt="" onerror="this.remove()">`).join("")}</div>
+      return `<div class="tagin ask">${showRow(s, f.uid, `${crewLabel(f)} tagged you in ${m.length} ${m.length > 1 ? "photos/videos" : m[0].type === "video" ? "video" : "photo"}`)}<div class="tagthumbs">${m.slice(0, 4).map(x => `<img src="${esc(src(x.thumb || (x.type === "video" ? "" : x.url || x.id)))}" alt="" onerror="this.remove()">`).join("")}</div>
         <div class="tagact"><button class="btn red" data-mtyes="${k}">Add to my show</button><button class="btn ghost" data-mtno="${k}">Not me</button></div></div>`; }
-    return `<div class="tagin${stage === "ask" ? " ask" : ""}">${showRow(s, f.uid, "@" + f.handle + " tagged you" + (mine ? " · already in your log" : ""))}<div class="tagact">${stage === "ask"
+    return `<div class="tagin${stage === "ask" ? " ask" : ""}">${showRow(s, f.uid, crewLabel(f) + " tagged you" + (mine ? " · already in your log" : ""))}<div class="tagact">${stage === "ask"
       ? `<button class="btn red" data-tagyes="${k}">${isUpcoming(s) ? "I'm going too" : "I was there"}</button><button class="btn ghost" data-tagno="${k}">${isUpcoming(s) ? "Not going" : "Not me"}</button>`
       : `<button class="btn red" data-tagadd="${k}">Add show only</button><button class="btn" data-tagfull="${k}">Add with their details</button><button class="btn ghost" data-tagdis="${k}">Skip</button>`}</div></div>`; }).join("")}</div>
     ${list.some(x => x.stage !== "ask") ? `<div class="ro" style="margin-top:8px"><b>Show only</b> adds the date, bands and venue. Your rating, notes, spend and photos start blank. <b>With their details</b> also copies their rating, notes, spend and photos, which you can edit after.</div>` : ""}</section>`;
@@ -4518,10 +4535,10 @@ function renderInbox(){
   let html = `<div class="crew inbox"><h2 class="seth">Activity</h2>${alertTips()}`;
   if (inc.length) html += `<section class="sect"><h3>Crew requests <span class="lbl">${inc.length}</span></h3><div class="plist">${inc.map(r => { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)}</div></div>
-      <button class="btn red" data-accept="${esc(r.id)}">Accept</button><button class="btn ghost" data-decline="${esc(r.id)}">Decline</button></div>`; }).join("")}</div></section>`;
+      <span class="two"><button class="btn red" data-accept="${esc(r.id)}">Accept</button><button class="btn ghost" data-decline="${esc(r.id)}">Decline</button></span></div>`; }).join("")}</div></section>`;
   if (fam.length) html += `<section class="sect"><h3>Family invites <span class="lbl">${fam.length}</span></h3><div class="plist">${fam.map(f => `
       <div class="prow">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)} wants to link logs</div></div>
-      <button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div>`).join("")}</div></section>`;
+      <span class="two"><button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></span></div>`).join("")}</div></section>`;
   if (tags.length) html += tagInboxBlock();
   html += chatsBlock() + plansInbox() + dupInbox();
   const list = ACT.slice(0, 40);
@@ -4636,12 +4653,12 @@ function renderCrew(){
     <div id="pymk" data-async>${pymkBlock()}</div>`;
   if (inc.length) html += `<section class="sect"><h3>Requests <span class="lbl">${inc.length}</span></h3><div class="plist">${inc.map(r => { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)}</div></div>
-      <button class="btn red" data-accept="${esc(r.id)}">Accept</button><button class="btn ghost" data-decline="${esc(r.id)}">Decline</button></div>`; }).join("")}</div></section>`;
+      <span class="two"><button class="btn red" data-accept="${esc(r.id)}">Accept</button><button class="btn ghost" data-decline="${esc(r.id)}">Decline</button></span></div>`; }).join("")}</div></section>`;
   const famInc = fl.filter(f => f.famState === "pending" && f.famBy && f.famBy !== ME.uid);
   if (famInc.length) html += `<section class="sect"><h3>Family invites <span class="lbl">${famInc.length}</span></h3><div class="plist">${famInc.map(f => `
       <div class="prow">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)} wants to link logs</div>
       <div class="ro">Every show either of you adds lands in both logs.</div></div>
-      <button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div>`).join("")}</div></section>`;
+      <span class="two"><button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></span></div>`).join("")}</div></section>`;
   const tq = ME && S.loaded ? tagInbox().length : 0;
   if (tq) html += `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>`;
   html += pastTagSuggestBlock();
@@ -4717,13 +4734,13 @@ async function pymkHide(uid){
   try { await updateDoc(doc(fdb, "users", ME.uid), { pymkSkip: arrayUnion(uid) }); } catch (_) {}
 }
 function familyBlock(f){
-  const h = esc(f.handle);
-  if (f.family) return `<section class="famcard on"><div><div class="ft">Crew Family</div><div class="ro">Your logs are linked with @${h}. New shows and changes to date, bands or venue sync both ways.</div></div>
+  const h = esc(crewLabel(f));
+  if (f.family) return `<section class="famcard on"><div><div class="ft">Crew Family</div><div class="ro">Your logs are linked with ${h}. New shows and changes to date, bands or venue sync both ways.</div></div>
     <button class="btn warn" data-famleave="${esc(f.uid)}">${S.famConfirm ? "Tap again: unlink logs" : "Leave Crew Family"}</button></section>`;
-  if (f.famState === "pending" && f.famBy === ME.uid) return `<section class="famcard"><div><div class="ft">Family invite sent</div><div class="ro">Waiting for @${h} to approve.</div></div><button class="btn ghost" data-famno="${esc(f.uid)}">Cancel invite</button></section>`;
-  if (f.famState === "pending") return `<section class="famcard"><div><div class="ft">@${h} invited you to Crew Family</div><div class="ro">Approving links your logs: every show either of you adds lands in both. Your ratings, notes and photos stay yours.</div></div>
+  if (f.famState === "pending" && f.famBy === ME.uid) return `<section class="famcard"><div><div class="ft">Family invite sent</div><div class="ro">Waiting for ${h} to approve.</div></div><button class="btn ghost" data-famno="${esc(f.uid)}">Cancel invite</button></section>`;
+  if (f.famState === "pending") return `<section class="famcard"><div><div class="ft">${h} invited you to Crew Family</div><div class="ro">Approving links your logs: every show either of you adds lands in both. Your ratings, notes and photos stay yours.</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn red" data-famok="${esc(f.uid)}">Approve</button><button class="btn ghost" data-famno="${esc(f.uid)}">Not now</button></div></section>`;
-  return `<section class="famcard"><div><div class="ft">Crew Family</div><div class="ro">Link logs with @${h} so shows either of you adds land in both. They'll need to approve.</div></div><button class="btn" data-famprop="${esc(f.uid)}">Invite to Crew Family</button></section>`;
+  return `<section class="famcard"><div><div class="ft">Crew Family</div><div class="ro">Link logs with ${h} so shows either of you adds land in both. They'll need to approve.</div></div><button class="btn" data-famprop="${esc(f.uid)}">Invite to Crew Family</button></section>`;
 }
 
 /* ---------- Profiles ---------- */
@@ -4757,7 +4774,7 @@ function profileBlock(p, isMe, f, extra){
   const best = over.filter(s => Number(s.rating) >= 5)[0], skipNext = next && extra.skip && (next === extra.skip || sameShow(next, extra.skip));
   const owner = isMe ? null : p.uid;
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
-  if (f && f.statsHidden) return `<section class="prof">${profileTop(p, isMe, f)}</section><div class="ro">@${esc(p.handle || "")} keeps their stats private.</div>${extra.under || ""}`;
+  if (f && f.statsHidden) return `<section class="prof">${profileTop(p, isMe, f)}</section><div class="ro">${esc(crewLabel(f))} keeps their stats private.</div>${extra.under || ""}`;
   return `<section class="prof">${profileTop(p, isMe, f)}</section>
     <div class="tiles">
       ${tile("Shows", done.length)}${tile("Bands seen", bands.length)}${tile("Venues", venues.length)}
@@ -4917,7 +4934,7 @@ function settingsBody(id){
       ${selectRow("suggestMe", "Suggest me to others", "Show you under People you may know for friends of your crew and people who logged the same show.", [["on", "On"], ["off", "Off"]], set.suggestMe || "on")}
       <h3 class="mh" style="margin-top:18px">Tour posters</h3>
       ${selectRow("posterCredit", "Show my username on posters I share", "When your poster is offered to people outside your crew who logged the same tour, they see your @username and can open your profile. Off: it says someone who was there shared it. Your crew always sees who shared it. Posters are only offered outside your crew when your Tour poster setting above is Public.", [["hide", "Off"], ["show", "On"]], set.posterCredit || "hide")}
-      ${selectRow("posterOffersFrom", "Poster offers for my shows", "Who can offer you a tour poster for a show of yours that doesn't have one.", [["anyone", "Anyone who logged the tour"], ["crew", "Only my crew"]], set.posterOffersFrom || "anyone")}
+      ${selectRow("posterOffersFrom", "Poster offers for my shows", "Who can offer you a tour poster for a show of yours that doesn't have one.", [["anyone", "Anyone who went"], ["crew", "Only my crew"]], set.posterOffersFrom || "anyone")}
       <h3 class="mh" style="margin-top:18px">Blocked people</h3><div id="blklist" data-async></div>`;
   if (id === "push") return pushBlock() + [
       `<h3 class="mh" style="margin-top:18px">New tour dates near you</h3><div class="ro" style="margin:0 0 6px">Right away means soon after Ticketmaster lists the show, between 8 AM and 10 PM. Weekly is one alert on Sunday, around 10 AM.</div>`,
@@ -5147,7 +5164,7 @@ function downloadBackup(){
 let PEDIT = null;
 function editProfile(){
   PEDIT = { tagShow: PROFILE.tagShow || "name", name: PROFILE.name || "", handle: PROFILE.handle || "", bio: PROFILE.bio || "", favBands: [...favList(PROFILE), "", "", "", "", ""].slice(0, 5), favVenue: PROFILE.favVenue || "", photoURL: PROFILE.photoURL || "", photoPath: PROFILE.photoPath || "", coverURL: PROFILE.coverURL || "", coverPath: PROFILE.coverPath || "", busy: false };
-  PEDIT.was = editPatch(PEDIT);
+  PEDIT.was = editPatch(PEDIT); PEDIT.spare = SPARE;
   drawEdit();
 }
 function drawEdit(){
@@ -5167,17 +5184,17 @@ function drawEdit(){
     <label class="field"><span class="lbl">Name</span><input id="pf-name" maxlength="40" value="${esc(e.name)}" placeholder="Ex: Sam Rivera"></label>
     <label class="field"><span class="lbl">Bio <span id="pf-count">${(e.bio||"").length}/140</span></span><textarea id="pf-bio" maxlength="140" placeholder="Ex: Doom, deathcore and barricade spots.">${esc(e.bio)}</textarea></label>
     <div class="field"><span class="lbl">Top 5 bands</span><div class="top5edit">${e.favBands.map((b, i) => `<label><span class="num">${i + 1}</span><input id="pf-fav${i}" maxlength="40" list="dl-bands" value="${esc(b)}" placeholder="${i ? "" : "Ex: Katatonia"}" aria-label="Favorite band ${i + 1}"></label>`).join("")}</div></div>
-    <label class="field"><span class="lbl">Outside your crew, show me as</span><select id="pf-tagshow">${[["name", `First name + last initial (${esc(initialName(e.name) || "Sam R.")})`], ["handle", `Username (@${esc(e.handle || "username")})`]].map(([v, l]) => `<option value="${v}" ${(e.tagShow || "name") === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="ro">For your public profile and images people share. With username, people can only find you by @username. Your crew sees your first name, plus your last initial if two of you share it.</span></label>
+    <label class="field"><span class="lbl">Outside your crew, show me as</span><select id="pf-tagshow">${[["name", `First name + last initial (${esc(initialName(e.name) || "Sam R.")})`], ["handle", `Username (@${esc(e.handle || "username")})`]].map(([v, l]) => `<option value="${v}" ${(e.tagShow || "name") === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="ro">For your public profile and images people share. With username, people can only find you by @username. Your crew sees your name exactly as you typed it above.</span></label>
     <label class="field"><span class="lbl">Favorite venue</span><input id="pf-venue" maxlength="60" list="dl-venues" value="${esc(e.favVenue)}" placeholder="Ex: Union Transfer"></label>
     <datalist id="dl-bands">${counts(S.shows.flatMap(lineup)).slice(0, 200).map(b => `<option value="${esc(b.name)}">`).join("")}</datalist>
     <datalist id="dl-venues">${[...new Set([...counts(S.shows.map(x => x.venue || "")).filter(v => v.name).map(v => v.name), ...VENUES.map(v => v.name)])].map(v => `<option value="${esc(v)}">`).join("")}</datalist>
     <label class="field"><span class="lbl">Username</span><div class="hrow"><span>@</span><input id="pf-handle" maxlength="20" value="${esc(e.handle)}" autocapitalize="none" spellcheck="false" ${handleLock() ? "disabled" : ""}></div></label>
     <div class="ro">${handleLock() ? `You changed your username recently. You can change it again on ${handleLock()}.` : `Changing it keeps your shows, crew and tags. Your old username keeps pointing to you, so friends who type it still find you. You can change it once every ${HANDLE_COOLDOWN_DAYS} days.`}</div>
     <div class="ro" style="opacity:.6">Account ID: <span class="num">${esc(ME.uid)}</span> (never changes)</div>
-    <div class="mbtns"><button class="btn ghost" data-pcancel>Cancel</button><button class="btn red" data-psave ${e.busy ? "disabled" : ""}>Save</button></div>
+    <div class="mbtns"><button class="btn ghost" data-pcancel>Cancel</button><button class="btn red" data-psave ${e.busy || e.coverBusy ? "disabled" : ""}>Save</button></div>
   </div></div>`;
-  const keep = () => { PEDIT.handle = $("#pf-handle").value; PEDIT.name = $("#pf-name").value; PEDIT.bio = $("#pf-bio").value; PEDIT.favBands = [0,1,2,3,4].map(i => $("#pf-fav" + i).value); PEDIT.favVenue = $("#pf-venue").value; };
-  root.querySelector("[data-pcancel]").onclick = () => { if (PEDIT.photoPath && PEDIT.photoPath !== PROFILE.photoPath) removeFile(PEDIT.photoPath); if (PEDIT.coverPath && PEDIT.coverPath !== PROFILE.coverPath) removeFile(PEDIT.coverPath); PEDIT = null; root.innerHTML = ""; };
+  const keep = keepEdit;
+  root.querySelector("[data-pcancel]").onclick = leaveEdit; guardEdit(root.querySelector(".modal"));
   const ca = root.querySelector("[data-coveradjust]"); if (ca) ca.onclick = async () => {
     keep(); const img = PEDIT.coverSrc || await canvasImg(PEDIT.coverURL);
     if (!img) { toast("Couldn't load your background. Choose it again with Change background.", 4000); return; }
@@ -5193,6 +5210,51 @@ function drawEdit(){
   };
   const nb = root.querySelector("[data-avnone]"); if (nb) nb.onclick = () => { keep(); dropPendingAvatar(); PEDIT.photoURL = ""; PEDIT.photoPath = ""; drawEdit(); };
   $("#pf-bio").oninput = ev => { $("#pf-count").textContent = ev.target.value.length + "/140"; };
+}
+// What's typed right now, read from the form.
+function keepEdit(){ const e = PEDIT; if (!e || !$("#pf-name")) return; Object.assign(e, { handle: $("#pf-handle").value, name: $("#pf-name").value, bio: $("#pf-bio").value, favBands: [0,1,2,3,4].map(i => $("#pf-fav" + i).value), favVenue: $("#pf-venue").value }); }
+/* Leaving Edit profile: Cancel, Escape, a tap outside and the phone's back button all come through leaveEdit, which asks first when
+   something isn't saved. Back uses up a history entry each time and Chrome skips entries made without a tap, so the form holds a few
+   spare ones (counted in overlayCount) and refills them at the next tap or key. */
+const SPARE = 3;
+function editOpen(){ return !!(PEDIT && $("#pf-name")); }
+function editSpare(){ return editOpen() ? PEDIT.spare : 0; }
+function refillEdit(){ if (editOpen() && PEDIT.spare < SPARE) { PEDIT.spare = SPARE; navSync(); } }
+function editChanged(){ keepEdit(); const e = PEDIT, now = editPatch(e); return !!(e.busy || e.coverBusy || e.handle.trim().replace(/^@/, "").toLowerCase() !== PROFILE.handle || Object.keys(now).some(k => stable(now[k]) !== stable(e.was[k]))); }
+function guardEdit(m){
+  let down = null; m.addEventListener("pointerdown", ev => { down = ev.target; });
+  m.addEventListener("click", ev => { if (ev.target === m && down === m) leaveEdit(); else refillEdit(); });
+  m.addEventListener("keydown", ev => { if (ev.key !== "Escape") refillEdit(); });
+  m.addEventListener("focusin", ev => { if (PEDIT && ev.target.id && ev.target.type !== "file") PEDIT.at = ev.target.id; });
+}
+function leaveEdit(){
+  const e = PEDIT; if (!e) return;
+  if ($("#modalRoot .leaveask")) return keepEditing();
+  // A save that's on its way finishes by itself. Offline that can take long, so then the form may close: the phone sends it later.
+  if (e.saving) { if (navigator.onLine !== false && Date.now() - e.saving < 1e4) return toast("Still saving. One moment."); toast("Your changes save when you're back online.", 4000); return closeEdit(true); }
+  editChanged() ? askLeave() : closeEdit();
+}
+function askLeave(){
+  const root = $("#modalRoot"), form = root.querySelector(".modal"), up = PEDIT.busy || PEDIT.coverBusy; form.inert = true;
+  root.insertAdjacentHTML("beforeend", `<div class="modal leaveask" role="alertdialog" aria-modal="true" aria-labelledby="lv-h" aria-describedby="lv-t"><div class="mbox"><h3 id="lv-h">Leave without saving?</h3><div class="ro" id="lv-t">${up ? "Your picture is still uploading, and your changes aren't saved yet." : "Your changes to your profile aren't saved yet."}</div>
+    <div class="mbtns"><button type="button" class="btn ghost" data-lvgo>Leave without saving</button><button type="button" class="btn red" data-lvkeep>Keep editing</button></div></div></div>`);
+  const m = root.querySelector(".leaveask"); m.onclick = ev => { if (ev.target.closest("[data-lvgo]")) closeEdit(); else if (ev.target === m || ev.target.closest("[data-lvkeep]")) { keepEditing(); refillEdit(); } };
+  m.querySelector("[data-lvkeep]").focus();
+}
+function keepEditing(){
+  const root = $("#modalRoot"), q = root.querySelector(".leaveask"); if (q) q.remove(); const form = root.querySelector(".modal"); if (form) form.inert = false;
+  const f = PEDIT && PEDIT.at && document.getElementById(PEDIT.at); if (f) f.focus({ preventScroll: true });
+}
+// Closes the form. A picture that was uploaded but not saved goes too, unless a save that needs it is still on its way.
+function closeEdit(sent){
+  const e = PEDIT; if (!e) return; if (!sent) for (const k of ["photoPath", "coverPath"]) if (e[k] && e[k] !== PROFILE[k] && e[k] !== e.was[k]) removeFile(e[k]);
+  PEDIT = null; $("#modalRoot").innerHTML = "";
+}
+// Drawn again when a picture is done, without losing what was typed meanwhile, the place in the form or an open question.
+function redrawEdit(){
+  keepEdit(); const box = $("#modalRoot .mbox"), y = box ? box.scrollTop : 0, asking = $("#modalRoot .leaveask"), a = document.activeElement, id = a && /^pf-/.test(a.id) ? a.id : "", pos = id && a.setSelectionRange ? a.selectionStart : null;
+  drawEdit(); $("#modalRoot .mbox").scrollTop = y; if (asking) return askLeave();
+  const f = id && document.getElementById(id); if (f) { f.focus({ preventScroll: true }); if (pos !== null) f.setSelectionRange(pos, pos); }
 }
 function dropPendingAvatar(){ if (PEDIT.photoPath && PEDIT.photoPath !== PROFILE.photoPath) removeFile(PEDIT.photoPath); }
 async function avatarSource(file){
@@ -5248,41 +5310,42 @@ function cropAvatar(img, opts){
 const COVER_ASPECT = 3;   // profile background is shown at 3:1 everywhere, so what you frame is what people see
 async function uploadCover(file){
   if (!PEDIT) return;
-  PEDIT.name = $("#pf-name").value; PEDIT.bio = $("#pf-bio").value; PEDIT.favBands = [0,1,2,3,4].map(i => $("#pf-fav" + i).value); PEDIT.favVenue = $("#pf-venue").value;
+  const e = PEDIT; keepEdit();
   let blob;
   try {
     const img = file instanceof Blob ? await avatarSource(file) : file;
-    if (file instanceof Blob) PEDIT.coverSrc = img;
+    if (file instanceof Blob) e.coverSrc = img;
     blob = await cropAvatar(img, { aspect: COVER_ASPECT, outW: 1500, title: "Position your background", ok: "Use background" });
   } catch (e) { console.error(e); toast("Couldn't open that image. Try a JPG or PNG.", 4000); return; }
-  if (!blob || !PEDIT) return;
-  PEDIT.coverBusy = true; drawEdit();
+  if (!blob || PEDIT !== e) return;
+  e.coverBusy = true; redrawEdit();
   try {
     const path = `users/${ME.uid}/cover-${rid()}.jpg`, r = sref(storage, path);
     await uploadBytes(r, blob, { contentType: blob.type || "image/jpeg", cacheControl: "public,max-age=31536000" });
-    if (PEDIT.coverPath && PEDIT.coverPath !== PROFILE.coverPath) removeFile(PEDIT.coverPath);
-    PEDIT.coverURL = await getDownloadURL(r); PEDIT.coverPath = path;
-  } catch (e) { console.error(e); toast("Couldn't use that image. Try a JPG or PNG.", 4000); }
-  if (PEDIT) { PEDIT.coverBusy = false; drawEdit(); }
+    const url = await getDownloadURL(r); if (PEDIT !== e) return removeFile(path); // they left meanwhile
+    if (e.coverPath && e.coverPath !== PROFILE.coverPath) removeFile(e.coverPath);
+    e.coverURL = url; e.coverPath = path;
+  } catch (err) { console.error(err); toast("Couldn't use that image. Try a JPG or PNG.", 4000); }
+  if (PEDIT === e) { e.coverBusy = false; redrawEdit(); }
 }
 async function uploadAvatar(file){
   if (!PEDIT) return;
-  PEDIT.name = $("#pf-name").value; PEDIT.bio = $("#pf-bio").value; PEDIT.favBands = [0,1,2,3,4].map(i => $("#pf-fav" + i).value); PEDIT.favVenue = $("#pf-venue").value;
+  const e = PEDIT; keepEdit();
   let blob;
   try {
     const img = file instanceof Blob ? await avatarSource(file) : file;
-    if (file instanceof Blob) PEDIT.avSrc = img;
+    if (file instanceof Blob) e.avSrc = img;
     blob = await cropAvatar(img);
   } catch (e) { console.error(e); toast("Couldn't open that image. Try a JPG or PNG.", 4000); return; }
-  if (!blob || !PEDIT) return;
-  PEDIT.busy = true; drawEdit();
+  if (!blob || PEDIT !== e) return;
+  e.busy = true; redrawEdit();
   try {
     const path = `users/${ME.uid}/avatar-${rid()}.jpg`, r = sref(storage, path);
     await uploadBytes(r, blob, { contentType: "image/jpeg", cacheControl: "public,max-age=31536000" });
-    dropPendingAvatar();
-    PEDIT.photoURL = await getDownloadURL(r); PEDIT.photoPath = path;
-  } catch (e) { console.error(e); toast(e && e.code === "storage/unauthorized" ? "Upload blocked: check the Storage rules" : "Couldn't use that image. Try a JPG or PNG.", 4000); }
-  if (PEDIT) { PEDIT.busy = false; drawEdit(); }
+    const url = await getDownloadURL(r); if (PEDIT !== e) return removeFile(path); // they left meanwhile
+    dropPendingAvatar(); e.photoURL = url; e.photoPath = path;
+  } catch (err) { console.error(err); toast(err && err.code === "storage/unauthorized" ? "Upload blocked: check the Storage rules" : "Couldn't use that image. Try a JPG or PNG.", 4000); }
+  if (PEDIT === e) { e.busy = false; redrawEdit(); }
 }
 const HANDLE_COOLDOWN_DAYS = 30;
 // Date the next username change is allowed, or "" if it's allowed now.
@@ -5312,7 +5375,7 @@ async function saveTop(patch, was){
   catch (e) { if (e && e.code === "permission-denied") throw e; await updateDoc(me, patch); }
 }
 async function saveProfileEdit(){
-  const e = PEDIT, name = (e.name || "").trim();
+  const e = PEDIT, name = (e.name || "").trim(); if (e.saving) return;
   if (!name) { toast("Add your name"); return; }
   const now = editPatch(e), patch = { nameNote: Date.now() };
   for (const k of Object.keys(now)) if (stable(now[k]) !== stable(e.was[k])) patch[k] = now[k];
@@ -5321,6 +5384,7 @@ async function saveProfileEdit(){
   if (changing && handleLock()) { toast(`You can change your username again on ${handleLock()}`, 4000); return; }
   if (changing && !HANDLE_RE.test(h)) { toast("Usernames are 3–20 lowercase letters, numbers or _", 4000); return; }
   if (patch.favBands) { if (changing) patch.favBands = mergeTop(e.was.favBands, patch.favBands, favList(PROFILE)); patch.favBand = patch.favBands[0] || ""; } // older app versions read favBand
+  const btn = $("#modalRoot [data-psave]"); e.saving = Date.now(); if (btn) btn.disabled = true;
   try {
     if (changing) {
       // The account is keyed by uid everywhere (friends, tags, family), so only the lookup changes.
@@ -5338,10 +5402,11 @@ async function saveProfileEdit(){
     const old = PROFILE.photoPath, oldCover = PROFILE.coverPath; Object.assign(PROFILE, patch);
     if (old && "photoPath" in patch && old !== patch.photoPath) removeFile(old);
     if (oldCover && "coverPath" in patch && oldCover !== patch.coverPath) removeFile(oldCover);
-    PEDIT = null; $("#modalRoot").innerHTML = "";
+    if (PEDIT === e) { PEDIT = null; $("#modalRoot").innerHTML = ""; }
     $("#acct").innerHTML = avatar(PROFILE.photoURL, PROFILE.name);
     toast(changing ? `You're now @${patch.handle}` : "Profile saved"); renderTab(); syncSearchFields(); schedulePublish(true); cacheProfile();
   } catch (err) { handleWriteErr(err); }
+  finally { e.saving = 0; if (btn) btn.disabled = false; }
 }
 
 // Every photo and video someone added (not posters), newest show first, as one grid.
@@ -6048,8 +6113,9 @@ function pushClick(t){
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
   { b: 182, date: "2026-12-29", icon: "🩸", t: "Shows that made me", d: "Pin up to three shows to your profile: the nights that made you the fan you are. And wear up to three of your patches next to your name. Who sees them follows your privacy settings.", go: "me" },
+  { b: 182, date: "2026-12-29", icon: "🪪", t: "Your name, the way you typed it", d: "Your crew now sees your name exactly as it is on your profile, last name included if you added one. People outside your crew still see your first name and last initial, or your username. Change it under Edit profile.", go: "crew" },
   { b: 181, date: "2026-12-29", icon: "🔒", t: "Private means private, right away", d: "If your upcoming shows are hidden, tonight's stays hidden too, until the day after. Changing who sees your shows takes effect at once, even if you close the app, and \"View public profile\" always shows what others see." },
-  { b: 174, date: "2026-12-27", icon: "🤘", t: "First names in your crew", d: "Tags, chats and ratings now show first names instead of a mix of names and @usernames. Tap someone under \"Went with\" to open their profile. If you picked username, you still show that way outside your crew. Change it under Edit profile.", go: "crew" },
+  { b: 174, date: "2026-12-27", icon: "🤘", t: "Names in your crew", d: "Tags, chats and ratings now show names instead of a mix of names and @usernames. Tap someone under \"Went with\" to open their profile. If you picked username, you still show that way outside your crew. Change it under Edit profile.", go: "crew" },
   { b: 173, date: "2026-12-27", icon: "💬", t: "Show chats stay open", d: "Chats no longer close or clear after the show. Keep talking about the night, or start a chat for a show you've already been to.", go: "shows" },
   { b: 172, date: "2026-12-27", icon: "🎟️", t: "Show pages, before and after", d: "Redone around when you open them. Before a show: your plan, tickets and crew chat up top. On the day: getting in, the lineup and quick ratings. After: ratings, photos and the setlist first, so it's easier to look back on what you logged.", go: "shows" },
   { b: 169, date: "2026-12-24", icon: "✉️", t: "Bucket list dates by email", d: "No phone alerts? When a bucket list band lists a date near you, you'll get an email right away. Turn it off in Settings → Email." },
@@ -6346,13 +6412,13 @@ function dupDismiss(id){
 const SHOW_MILES = new Set([10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000]), BAND_MILES = new Set([3, 5, 10, 15, 20, 25, 30, 40, 50]);
 const ordN = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 function feedMilestone(f, s){
-  if (!s || !s.date || isUpcoming(s) || !f) return "";
+  if (!s || !s.date || isUpcoming(s) || !f || !countsShown(f)) return "";
   const upTo = x => x.date && !isUpcoming(x) && (x.date < s.date || (x.date === s.date && String(x.id) <= String(s.id)));
   const past = (f.shows || []).filter(upTo), n = past.length;
-  if (SHOW_MILES.has(n)) return `🏆 @${f.handle}'s ${ordN(n)} show`;
+  if (SHOW_MILES.has(n)) return `🏆 ${crewLabel(f)}'s ${ordN(n)} show`;
   const hb = lineup(s)[0]; if (!hb) return "";
   const m = past.filter(x => lineup(x).some(b => ieq(b, hb))).length;
-  return BAND_MILES.has(m) ? `🔁 @${f.handle}'s ${ordN(m)} time seeing ${hb}` : "";
+  return BAND_MILES.has(m) ? `🔁 ${crewLabel(f)}'s ${ordN(m)} time seeing ${hb}` : "";
 }
 
 /* ---------- Setlist → Spotify: every song opens on Spotify; copy the whole set as a list ---------- */
@@ -7222,7 +7288,7 @@ function nameModal(f, opts){
   const list = rankNames(f), likely = list.filter(e => e.score >= NAME_LIKELY), rest = list.filter(e => e.score < NAME_LIKELY), root = $("#modalRoot");
   const row = (e, on) => `<label class="wcheck"><input type="checkbox" value="${esc(e.name)}" ${on ? "checked" : ""}><span>${esc(e.name)} <span class="ro">· ${e.n} show${e.n === 1 ? "" : "s"}</span></span></label>`;
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Is this someone in your log?"><div class="mbox namebox">
-    <div class="nmhead">${avatar(f.photo, f.name || f.handle)}<div><h3>Is ${esc(firstName(f))} already in your log?</h3><div class="ro">${walk ? "" : `@${esc(f.handle)} just joined your crew. `}Tick any names you've typed that are really them, and those shows get tagged.</div></div></div>
+    <div class="nmhead">${avatar(f.photo, f.name || f.handle)}<div><h3>Is ${esc(crewLabel(f))} already in your log?</h3><div class="ro">${walk ? "" : `@${esc(f.handle)} just joined your crew. `}Tick any names you've typed that are really them, and those shows get tagged.</div></div></div>
     <div class="nmlist">${likely.length ? `<div class="lbl">Most likely</div>${likely.map((e, i) => row(e, i === 0 && e.score >= .85)).join("")}` : ""}
     ${rest.length ? `<div class="lbl">${likely.length ? "Other names" : "Names in your log"}</div>${rest.map(e => row(e, false)).join("")}` : ""}</div>
     ${walk && walk.left ? `<div class="ro">${walk.left} more after this. <button type="button" class="linkbtn" data-nmstop>Stop here</button></div>` : ""}<div class="mbtns"><button type="button" class="btn ghost" data-nmno>None of these</button><button type="button" class="btn red" data-nmgo></button></div></div></div>`;
@@ -7307,7 +7373,7 @@ const yearCount = y => S.shows.filter(s => countsAsShow(s) && (s.date || "").sta
 function homeCards(){
   const out = [], add = c => out.push(c), today = showsToday()[0], { inc, fam } = needsYou();
   for (const r of inc.slice(0, 1)) { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto), nm = q.name || "@" + q.handle; add({ k: "req", f: q, top: "Crew request", big: nm.split(" ")[0], act: inc.length > 1 ? `And ${inc.length - 1} more` : "Let them in?", attr: `data-gotab="inbox"`, rt: `${nm} wants in your crew`, rs: inc.length > 1 ? `And ${inc.length - 1} more` : `@${q.handle}`, g: "you" }); }
-  for (const f of fam.slice(0, 1)) add({ k: "fam", f, top: "Crew Family", big: crewLabel(f), act: "Link your logs?", attr: `data-gotab="inbox"`, rt: `${f.name || "@" + f.handle} wants to link logs`, rs: "Shows either of you add land in both", g: "you" });
+  for (const f of fam.slice(0, 1)) add({ k: "fam", f, top: "Crew Family", big: crewLabel(f), act: "Link your logs?", attr: `data-gotab="inbox"`, rt: `${crewLabel(f)} wants to link logs`, rs: "Shows either of you add land in both", g: "you" });
   const late = rateWaiting(), lead = homeLead();
   for (const s of late.slice(0, 2)) add({ k: "rate:" + s.id, ic: "star", top: "You were there", big: headline(s), act: "How was it?", attr: `data-rateopen="${esc(s.id)}"`, rt: `How was ${headline(s)}?`, rs: [shortDate(s.date), s.venue].filter(Boolean).join(" · "), g: "you" });
   const tags = tagInbox();
@@ -7618,7 +7684,7 @@ function renderRecap(){
   const vn = past.reduce((n, s) => n + (s.poster ? 1 : 0) + items(s, "photos").length + items(s, "merch").length, 0);
   const vault = card("vault", "Vault", "Open vault", (media.length ? `<div class="hthumbs">${media.slice(0, 4).map(u => `<img src="${esc(src(u))}" alt="" loading="lazy" onerror="this.remove()">`).join("")}</div>` : "") + `<div class="ro">${vn ? `${vn} poster${vn === 1 ? "" : "s"}, photos and merch saved` : "No photos yet. Add posters, photos and merch to any show."}</div>`);
   const fl = friendList(), tog = up.map(s => ({ s, fr: togetherWith(s) })).filter(x => x.fr.length), lately = fl.flatMap(f => (f.shows || []).filter(s => countsAsShow(s) && s.date <= todayISO && daysTo(s.date) >= -30).map(s => ({ s, f }))).sort((a, b) => b.s.date.localeCompare(a.s.date)).slice(0, 3);
-  const crewCard = card("crew", "Crew", "Open crew", fl.length ? `<div class="hrow">${big(fl.length, "in your crew")}${big(tog.length, "shows together coming up")}</div>` + tog.slice(0, 2).map((x, i) => line(i ? "Then" : "Next together", `${esc(headline(x.s))}, ${esc(shortDate(x.s.date))} with ${esc(x.fr.map(firstName).join(", "))}`)).join("") + lately.map((x, i) => line(i ? "Also" : "Lately", `${esc(crewLabel(x.f))} saw ${esc(headline(x.s))}`)).join("") : `<div class="ro">Add friends by username to see their shows.</div><button type="button" class="btn ghost" data-crewadd>Find friends</button>`);
+  const crewCard = card("crew", "Crew", "Open crew", fl.length ? `<div class="hrow">${big(fl.length, "in your crew")}${big(tog.length, "shows together coming up")}</div>` + tog.slice(0, 2).map((x, i) => line(i ? "Then" : "Next together", `${esc(headline(x.s))}, ${esc(shortDate(x.s.date))} with ${esc(x.fr.map(crewLabel).join(", "))}`)).join("") + lately.map((x, i) => line(i ? "Also" : "Lately", `${esc(crewLabel(x.f))} saw ${esc(headline(x.s))}`)).join("") : `<div class="ro">Add friends by username to see their shows.</div><button type="button" class="btn ghost" data-crewadd>Find friends</button>`);
   drawHomePage(homePage("Your recap", "Everything in your log, at a glance.", `<div class="hgrid">${shows}${disc}${stats}${vault}${crewCard}</div>`));
   fillHomeDiscover();
 }
@@ -7757,9 +7823,9 @@ function svRow({ k, ic, t, s, body, attr, def, dot, cls = "", id = "" }){
 }
 const firstWord = n => String(n || "").trim().split(/\s+/)[0];
 // Nights you share with someone, for listing your regulars first.
-const nightsWith = p => { const f = p.uid && FR[p.uid]; const own = new Set(S.shows.map(s => s.date)); return Math.max(f ? (f.shows || []).filter(x => own.has(x.date) && S.shows.some(s => s.date === x.date && sameShow(s, x))).length : 0, S.shows.filter(s => (p.uid && tagsOf(s).some(t => t.uid === p.uid)) || crew(s).some(n => n.trim().toLowerCase() === String(p.n || "").trim().toLowerCase())).length); };
+const nightsWith = p => { const f = p.uid && FR[p.uid]; const own = new Set(S.shows.map(s => s.date)); return Math.max(f ? (f.shows || []).filter(x => own.has(x.date) && S.shows.some(s => s.date === x.date && sameShow(s, x))).length : 0, S.shows.filter(s => (p.uid && tagsOf(s).some(t => t.uid === p.uid)) || crew(s).some(n => f ? nameMatches(f, n) : n.trim().toLowerCase() === String(p.n || "").trim().toLowerCase())).length); };
 const regularsFirst = list => list.map(p => [p, nightsWith(p)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
-// Up to four names; more than that is three and a count. Crew are already first names; typed names are cut to the first word unless that would look like someone else.
+// Up to four names; more than that is three and a count. Crew go by their profile name; typed names are cut to the first word unless that would look like someone else.
 const shortNames = list => list.length <= 4 ? list.map(p => esc(p.n) + (p.wait ? " (waiting)" : "")).join(", ") : `${regularsFirst(list).slice(0, 3).map(p => esc(p.uid || list.some(q => q !== p && firstWord(q.n) === firstWord(p.n)) ? p.n : firstWord(p.n))).join(", ")} +${list.length - 3}`;
 // Everyone, one by one. People on Pit Log open their profile; names typed in without an account are plain.
 const svPeople = people => `<div class="tagrow svwho">${people.map(p => { const t = esc(p.n) + (p.wait ? " · waiting" : ""), c = p.wait ? " tagwait" : ""; return p.uid ? `<button type="button" class="chip svpn${c}" data-crewp="${esc(p.uid)}"${p.wait ? ` title="Tagged. Waiting for them to confirm."` : ""}>${t} <span aria-hidden="true">›</span></button>` : `<span class="chip${c}">${t}</span>`; }).join("")}</div>`;
@@ -7915,14 +7981,14 @@ function editAt(at){
 function svModal(title, body){ const root = $("#modalRoot"), close = () => { root.innerHTML = ""; root.onclick = null; };
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="mbox svm"><h3>${title}</h3>${body}<div class="mbtns"><button type="button" class="btn ghost" data-svx>Close</button></div></div></div>`;
   root.onclick = e => { if (e.target.closest("[data-svx]") || e.target.classList.contains("modal")) close(); }; return close; }
-// Told once, before anything changes for them: your crew sees your first name, your pick covers everyone else.
+// Told once, before anything changes for them: your crew sees your name as you typed it, your pick covers everyone else.
 let NAMENOTE_T = 0;
 function nameNoteSoon(ms = 1500){ clearTimeout(NAMENOTE_T); NAMENOTE_T = setTimeout(nameNote, ms); }
 function nameNote(){
   if (!ME || !PROFILE || !S.loaded) return; const none = !firstWordOf(PROFILE.name); if (!none && (PROFILE.tagShow !== "handle" || PROFILE.nameNote)) return; if (none && tipHidden("name")) return;
   if (S.open || LB || $("#modalRoot").innerHTML.trim() || ["search", "chat", "first"].includes(S.tab) || !WN_DONE) return nameNoteSoon(4000); // never on top of something else
-  const root = $("#modalRoot"), title = none ? "Add your name" : "Your crew will see your first name", h = "@" + esc(PROFILE.handle || "");
-  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="mbox svm"><h3>${title}</h3><p>${none ? `Your crew sees you as ${h}. Add a first name and they'll see that instead.` : `On tags, chats and ratings, your crew will now see <b>${esc(firstWordOf(PROFILE.name))}</b>. Outside your crew you're still <b>${h}</b>, on your public profile and shared images too.`}</p><p class="ro">Don't want your real name used? Put a nickname in the name field.</p><div class="mbtns"><button type="button" class="btn ghost" data-nnedit>${none ? "Add my name" : "Change my name"}</button><button type="button" class="btn red" data-nnok>${none ? "Not now" : "Got it"}</button></div></div></div>`;
+  const root = $("#modalRoot"), title = none ? "Add your name" : "Your crew will see your name", h = "@" + esc(PROFILE.handle || "");
+  root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="mbox svm"><h3>${title}</h3><p>${none ? `Your crew sees you as ${h}. Add a name and they'll see that instead, exactly as you type it.` : `On tags, chats and ratings, your crew will now see <b>${esc(String(PROFILE.name).trim())}</b>, exactly as you typed it. Outside your crew you're still <b>${h}</b>, on your public profile and shared images too.`}</p><p class="ro">Don't want your real name used? Put a nickname in the name field.</p><div class="mbtns"><button type="button" class="btn ghost" data-nnedit>${none ? "Add my name" : "Change my name"}</button><button type="button" class="btn red" data-nnok>${none ? "Not now" : "Got it"}</button></div></div></div>`;
   root.onclick = async e => { const b = e.target.closest("button"); if (!b) return; root.innerHTML = ""; root.onclick = null;
     if (none) tipHide("name"); if (b.hasAttribute("data-nnedit")) return editProfile(); // saving there counts as told
     if (!none) { PROFILE.nameNote = Date.now(); try { await updateDoc(doc(fdb, "users", ME.uid), { nameNote: PROFILE.nameNote }); } catch (err) { handleWriteErr(err); } } };
