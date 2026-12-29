@@ -1110,7 +1110,27 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     // Every night: leftovers of people whose app never came back, and nothing else.
     user("cpD", { publicShows: "private" }); seed("cpD"); user("cpF", { searchable: "crew" }); pub("cpF", "a", { bandKeys: ["alcest"] }); user("cpE", {}); seed("cpE"); await F.crewCopiesBackfill();
     assert.deepStrictEqual([all("cpD"), all("cpE"), all("cpB")], ["", "old", "fest,old,soon,tonight"]); assert.ok(store.has("publicShows/cpF_a") && !("bandKeys" in store.get("publicShows/cpF_a")), "left over search words go too");
-    assert.strictEqual((await F.crewCopiesBackfill()).publicRemoved, 0, "a second run finds nothing"); }
+    assert.strictEqual((await F.crewCopiesBackfill()).publicRemoved, 0, "a second run finds nothing");
+    // One damaged account is logged and skipped: everyone after it is still looked after. "fail" says which reads or writes break.
+    const LG = fakes["firebase-functions/v2"].logger, was = LG.error, errs = [], real = fakeDb.doc; LG.error = (...a) => errs.push(String(a[0])); let fail = null, onDoc = null;
+    fakeDb.doc = k => { const r = real(k), wrap = op => async (...a) => { if (fail && fail.test(k)) throw new Error("broken"); if (onDoc) onDoc(k, op); return r[op](...a); }; return { ...r, get: wrap("get"), set: wrap("set"), update: wrap("update"), delete: wrap("delete") }; };
+    for (const [bad, where] of [["cpH", /^users\/cpH\/private\/wear$/], ["cpH", /^users\/cpH\/meta\/showIndex$/], ["cpH", /^profiles\/cpH$/]]) { for (const u of ["cpH", "cpI"]) { user(u, { upcoming: "crew" }); seed(u); store.delete(`users/${u}/meta/crewIndex`); store.delete("profiles/" + u); }
+      errs.length = 0; fail = where; await F.showIndexBackfill(); fail = null; assert.ok(errs.length && errs.every(e => e.endsWith(": " + bad)), errs.join()); assert.ok(store.has("users/cpI/meta/crewIndex") && store.has("profiles/cpI") && all("cpI") === "old", "the next person is done: " + where); }
+    store.get("users/cpH/meta/showIndex").v = store.get("users/cpI/meta/showIndex").v = 1; fail = /^users\/cpH\/meta\/showIndex$/; await F.runIndexBackfill(1e9); assert.deepStrictEqual(["cpH", "cpI"].map(u => store.get(`users/${u}/meta/showIndex`).v), [1, F.IDX_V], "short index too"); fail = /^users\/cpH\/meta\/crewIndex$/; assert.ok((await F.crewCopiesCheck()).wrong > 0, "the check counts them as wrong"); fail = null;
+    // What an app writes inside a copy can't break the clean-up: a copy goes by its own name.
+    user("cpJ", { publicShows: "private" }); pub("cpJ", "a", { showId: "x".repeat(1.2e6) }); await F.CC.cleanPublic("cpJ", store.get("users/cpJ")); assert.ok(!all("cpJ") && JSON.stringify(store.get("pubRemoved/cpJ")).length < 500 && store.get("pubRemoved/cpJ").log[0].gone.join() === "a");
+    user("cpJ", { publicShows: "private" }); pub("cpJ", "b"); fail = /^pubRemoved/; await F.CC.cleanPublic("cpJ", store.get("users/cpJ")); fail = null; assert.strictEqual(all("cpJ"), "", "the list is only a list");
+    // Crew, then straight back to Public while the server is about to delete: nothing comes down. To Private instead: it still does.
+    for (const [to, left] of [[{ publicShows: "public", upcoming: "public" }, "fest,old,soon,tonight"], [{ publicShows: "public" }, "old"], [{ publicShows: "private" }, ""]]) { const now = user("cpK", { publicShows: "crew", upcoming: "public" }); seed("cpK"); let once = true;
+      onDoc = (k, op) => { if (k === "pubRemoved/cpK" && op === "set" && once) { once = false; user("cpK", to); } }; await F.CC.cleanPublic("cpK", now); onDoc = null; assert.strictEqual(all("cpK"), left, JSON.stringify(to)); }
+    { const now = user("cpL", { ratings: "crew" }); pub("cpL", "a"); let once = true; onDoc = (k, op) => { if (k === "pubRemoved/cpL" && op === "set" && once) { once = false; user("cpL", {}); } }; await F.CC.cleanPublic("cpL", now); onDoc = null; assert.strictEqual(store.get("publicShows/cpL_a").rating, 4, "single details too"); }
+    // Taking public copies down comes before the big rebuild, and each works when the other fails.
+    const order = async bad => { user("cpM", { publicShows: "public" }); pub("cpM", "a"); store.set("users/cpM/shows/a", { date: day(-30), lineup: ["Alcest"], rating: 4 }); store.delete("users/cpM/meta/crewIndex"); const seen = []; onDoc = (k, op) => { if (op === "set") seen.push(k); }; fail = bad; errs.length = 0; await uw("cpM", { publicShows: "crew", ratings: "crew", notes: "private" }); fail = onDoc = null; return seen; };
+    const seen = await order(null); assert.ok(seen.indexOf("pubRemoved/cpM") >= 0 && seen.indexOf("pubRemoved/cpM") < seen.indexOf("users/cpM/meta/crewIndex"), seen.join()); assert.ok(!errs.length && !all("cpM") && store.has("users/cpM/meta/crewIndex"));
+    fail = null; const gone = F.CC.cleanPublic, build = F.CC.rebuild; F.CC.rebuild = async () => { throw new Error("too big"); }; await order(null); F.CC.rebuild = build; assert.ok(!all("cpM") && errs.length === 1, "rebuild failed, copies are down");
+    F.CC.cleanPublic = async () => { throw new Error("no"); }; await order(null); F.CC.cleanPublic = gone; assert.ok(store.has("users/cpM/meta/crewIndex") && errs.length === 1, "clean-up failed, the crew copies are done");
+    await order(/^profiles\/cpM$/); assert.ok(!all("cpM") && store.has("users/cpM/meta/crewIndex") && errs.length >= 1, "even the card can fail");
+    fakeDb.doc = real; LG.error = was; for (const k of [...store.keys()]) if (/^(users|profiles|publicShows|pubRemoved)\/cp[H-M]/.test(k)) store.delete(k); }
 
   // 60. Replies: everyone in the thread hears about it once; the commenter, people outside the crew and blocked people don't.
   { const put = (k, v) => store.set(k, v), today = L.todayET();
