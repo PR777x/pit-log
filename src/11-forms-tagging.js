@@ -16,7 +16,7 @@ async function fetchPublicBand(key, field){
   if (MATCH.pub.has(ck)) return;
   MATCH.pub.set(ck, []);
   try { const snap = await getDocs(query(collection(fdb, "publicShows"), where(field, "array-contains", key), limit(60)));
-    MATCH.pub.set(ck, snap.docs.map(d => d.data()).filter(x => x.ownerUid !== ME.uid && !FR[x.ownerUid]).map(x => ({ ...x, id: x.showId, _who: { uid: x.ownerUid, handle: x.ownerHandle } })));
+    MATCH.pub.set(ck, (await othersPublic(snap)).map(x => ({ ...x, id: x.showId, _who: { uid: x.ownerUid, handle: x.ownerHandle } })));
   } catch (e) { console.warn("match lookup", e); }
 }
 async function updateMatches(askSetlist){

@@ -1091,14 +1091,15 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     await uw("cpA", { upcoming: "public", stats: "private", currency: "£" }); assert.strictEqual(all("cpA"), "fest,old,soon,tonight", "other settings leave public copies alone"); assert.ok(!store.get("pubRemoved/cpA"));
     await uw("cpA", { upcoming: "crew" }); assert.strictEqual(all("cpA"), "old", "upcoming, tonight and a running festival come down");
     await uw("cpA", { upcoming: "crew", ratings: "crew" }); let c = store.get("publicShows/cpA_old"); assert.ok(!("rating" in c) && !("pit" in c) && !("best" in c) && c.wentWith.length === 1 && c.venue === "TLA", "only the fields made private go");
+    store.get("publicShows/cpA_old").bandKeys = ["alcest"]; store.get("publicShows/cpA_old").tourWords = ["x"]; await uw("cpA", { searchable: "private" }); c = store.get("publicShows/cpA_old"); assert.ok(c && !("bandKeys" in c) && !("tourWords" in c) && c.lineup.length === 1, "out of search means out of band search, but still on the profile");
     await uw("cpA", { publicShows: "crew" }); assert.strictEqual(all("cpA"), "", "going private takes the rest down");
-    const log = store.get("pubRemoved/cpA").log; assert.deepStrictEqual(log.map(x => [x.why, x.gone.slice().sort().join(), x.trimmed.join()]), [["settings", "fest,soon,tonight", ""], ["settings", "", "old"], ["publicShows", "old", ""]], "a list of what came down");
+    const log = store.get("pubRemoved/cpA").log; assert.deepStrictEqual(log.map(x => [x.why, x.gone.slice().sort().join(), x.trimmed.join()]), [["settings", "fest,soon,tonight", ""], ["settings", "", "old"], ["settings", "", "old"], ["publicShows", "old", ""]], "a list of what came down");
     assert.strictEqual(JSON.stringify([...store].filter(([k]) => k.startsWith("publicShows/cpB_"))), other, "nobody else's copies are touched");
     // They changed their mind before the server got to it: what they have now decides.
     user("cpC", { publicShows: "public" }); pub("cpC", "x"); await F.onUserWrite({ params: { uid: "cpC" }, data: { before: snap(true, { handle: "cpc", settings: {} }), after: snap(true, { handle: "cpc", settings: { publicShows: "private" } }) } }); assert.strictEqual(all("cpC"), "x");
     // Every night: leftovers of people whose app never came back, and nothing else.
-    user("cpD", { publicShows: "private" }); seed("cpD"); user("cpE", {}); seed("cpE"); await F.crewCopiesBackfill();
-    assert.deepStrictEqual([all("cpD"), all("cpE"), all("cpB")], ["", "old", "fest,old,soon,tonight"]);
+    user("cpD", { publicShows: "private" }); seed("cpD"); user("cpF", { searchable: "crew" }); pub("cpF", "a", { bandKeys: ["alcest"] }); user("cpE", {}); seed("cpE"); await F.crewCopiesBackfill();
+    assert.deepStrictEqual([all("cpD"), all("cpE"), all("cpB")], ["", "old", "fest,old,soon,tonight"]); assert.ok(store.has("publicShows/cpF_a") && !("bandKeys" in store.get("publicShows/cpF_a")), "left over search words go too");
     assert.strictEqual((await F.crewCopiesBackfill()).publicRemoved, 0, "a second run finds nothing"); }
 
   // 60. Replies: everyone in the thread hears about it once; the commenter, people outside the crew and blocked people don't.

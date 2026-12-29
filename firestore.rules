@@ -212,7 +212,7 @@ service cloud.firestore {
       allow get: if signedIn() && (resource == null || me() == resource.data.from || me() == resource.data.to);
       allow list: if signedIn() && (me() == resource.data.from || me() == resource.data.to);
       allow create: if signedIn() && verifiedOk()
-        && !blockedBy(request.resource.data.to)
+        && !blockedBy(request.resource.data.to) && !exists(/databases/$(database)/documents/users/$(me())/blocks/$(request.resource.data.to))
         && request.resource.data.from == me()
         && request.resource.data.to != me()
         && id == request.resource.data.from + '_' + request.resource.data.to

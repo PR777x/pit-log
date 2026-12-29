@@ -237,8 +237,8 @@ const PRIVACY = [
   ["upcoming", "Upcoming shows", "Shows that haven't happened yet, tonight's included, so people can't see where you'll be."],
   ["stats", "Profile stats", "Show, band and venue counts, and your spot in Crew standings."],
   ["tagMe", "Who can tag me", "Who can tag you on their shows. People you block from tagging won't see you in their tag list."],
-  ["searchable", "Find me in search", "Public lets anyone on Pit Log find your profile by name or username. Anything else keeps you out of search."],
-  ["publicShows", "Shows on my public profile", "Public lets people outside your crew see your shows (date, bands, venue) on your profile and in band search. The settings above decide which extra details come with them."],
+  ["searchable", "Find me in search", "Public lets anyone on Pit Log find you by name or username, and by band if your shows are public. Anything else keeps you out of both."],
+  ["publicShows", "Shows on my public profile", "Public lets people outside your crew see your shows (date, bands, venue) on your profile, and in band search if people can find you in search. The settings above decide which extra details come with them."],
 ];
 // Spending, notes, where you stood and upcoming shows start at Crew; everything else Public. People can change any of it.
 // (functions/privacy.js has the same list.)

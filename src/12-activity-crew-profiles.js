@@ -489,7 +489,8 @@ function settingsBody(id){
       ${selectRow("suggestMe", "Suggest me to others", "Show you under People you may know for friends of your crew and people who logged the same show.", [["on", "On"], ["off", "Off"]], set.suggestMe || "on")}
       <h3 class="mh" style="margin-top:18px">Tour posters</h3>
       ${selectRow("posterCredit", "Show my username on posters I share", "When your poster is offered to people outside your crew who logged the same tour, they see your @username and can open your profile. Off: it says someone who was there shared it. Your crew always sees who shared it. Posters are only offered outside your crew when your Tour poster setting above is Public.", [["hide", "Off"], ["show", "On"]], set.posterCredit || "hide")}
-      ${selectRow("posterOffersFrom", "Poster offers for my shows", "Who can offer you a tour poster for a show of yours that doesn't have one.", [["anyone", "Anyone who logged the tour"], ["crew", "Only my crew"]], set.posterOffersFrom || "anyone")}`;
+      ${selectRow("posterOffersFrom", "Poster offers for my shows", "Who can offer you a tour poster for a show of yours that doesn't have one.", [["anyone", "Anyone who logged the tour"], ["crew", "Only my crew"]], set.posterOffersFrom || "anyone")}
+      <h3 class="mh" style="margin-top:18px">Blocked people</h3><div id="blklist" data-async></div>`;
   if (id === "push") return pushBlock() + [
       `<h3 class="mh" style="margin-top:18px">New tour dates near you</h3><div class="ro" style="margin:0 0 6px">Right away means soon after Ticketmaster lists the show, between 8 AM and 10 PM. Weekly is one alert on Sunday, around 10 AM.</div>`,
       selectRow("datesBucket", "Bucket list", "", DATE_OPTS, dateMode("bucket")),
@@ -551,7 +552,7 @@ function settingsBody(id){
 function renderSettings(){
   if (!PROFILE) return;
   const sec = SET_SECS.find(x => x[0] === S.setSec);
-  if (sec) { $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-setsec="">‹ Settings</button><section class="sect settings"><h2 class="seth">${esc(sec[1])}</h2>${settingsBody(sec[0])}</section></div>`; return; }
+  if (sec) { $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-setsec="">‹ Settings</button><section class="sect settings"><h2 class="seth">${esc(sec[1])}</h2>${settingsBody(sec[0])}</section></div>`; if (sec[0] === "privacy") drawBlocked(); return; }
   $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-myprofile2>‹ Profile</button><section class="sect settings"><h2 class="seth">Settings</h2>
     <div class="setmenu">${SET_SECS.map(([id, t, sub]) => `<button class="setmi" data-setsec="${id}"><span><b>${esc(t)}</b><span class="ro">${esc(sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("")}</div>
     ${FEAT.admin ? `<button class="setmi" data-admin><span><b>Admin${admPulseCount() ? ` <span class="badge-n">${admPulseCount()}</span>` : ""}</b><span class="ro">People, content, setlists, traffic, reports. Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>` : ""}
@@ -663,7 +664,7 @@ async function renderTraffic(){
 }
 const rerenderSettingsish = () => { if (S.tab === "me") renderMe(); else if (S.tab === "settings") renderSettings(); else if (S.tab === "inbox") renderInbox(); };
 // Settings that change what's on your public profile.
-const PUBLIC_KEYS = new Set(["publicShows", "upcoming", "posterCredit", ...Object.keys(PUBLIC_FIELDS)]);
+const PUBLIC_KEYS = new Set(["publicShows", "upcoming", "searchable", "posterCredit", ...Object.keys(PUBLIC_FIELDS)]);
 async function saveSetting(key, val){
   PROFILE.settings = { ...(PROFILE.settings || {}), [key]: val }; cacheProfile();
   if (key === "textSize") applyTextSize(val);
@@ -869,6 +870,19 @@ function editPatch(e){
   const favBands = ((seen) => e.favBands.map(b => String(b || "").trim().slice(0, 40)).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase())))(new Set()).slice(0, 5);
   return { tagShow: e.tagShow === "handle" ? "handle" : "name", name: (e.name || "").trim(), bio: (e.bio || "").trim().slice(0, 140), favBands, favVenue: (e.favVenue || "").trim().slice(0, 60), photoURL: e.photoURL || "", photoPath: e.photoPath || "", coverURL: e.coverURL || "", coverPath: e.coverPath || "" };
 }
+// Top 5 edited on two phones at once: the spots you changed are yours, the others stay as they are now.
+function mergeTop(was, mine, now){
+  const seen = new Set();
+  return [0, 1, 2, 3, 4].map(i => (mine[i] || "") !== (was[i] || "") ? mine[i] : now[i]).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase()));
+}
+// Read and written in one go, so two saves in the same moment both count. Offline there's nothing to compare with: save as is.
+async function saveTop(patch, was){
+  const me = doc(fdb, "users", ME.uid), put = now => { patch.favBands = mergeTop(was, patch.favBands, favList(now)); patch.favBand = patch.favBands[0] || ""; };
+  const mine = patch.favBands; put(PROFILE);
+  if (navigator.onLine === false) return updateDoc(me, patch);
+  try { await runTransaction(fdb, async t => { const d = await t.get(me); patch.favBands = mine; put(d.data()); t.update(me, patch); }); }
+  catch (e) { if (e && e.code === "permission-denied") throw e; await updateDoc(me, patch); }
+}
 async function saveProfileEdit(){
   const e = PEDIT, name = (e.name || "").trim();
   if (!name) { toast("Add your name"); return; }
@@ -878,7 +892,7 @@ async function saveProfileEdit(){
   const changing = h && h !== oldH;
   if (changing && handleLock()) { toast(`You can change your username again on ${handleLock()}`, 4000); return; }
   if (changing && !HANDLE_RE.test(h)) { toast("Usernames are 3–20 lowercase letters, numbers or _", 4000); return; }
-  if (patch.favBands) patch.favBand = patch.favBands[0] || ""; // older app versions read this one
+  if (patch.favBands) { if (changing) patch.favBands = mergeTop(e.was.favBands, patch.favBands, favList(PROFILE)); patch.favBand = patch.favBands[0] || ""; } // older app versions read favBand
   try {
     if (changing) {
       // The account is keyed by uid everywhere (friends, tags, family), so only the lookup changes.
@@ -891,7 +905,8 @@ async function saveProfileEdit(){
       b.update(doc(fdb, "users", ME.uid), { ...patch, handle: h, handleChangedAt: ts, prevHandles: arrayUnion(oldH) });
       await b.commit();
       Object.assign(patch, { handle: h, handleChangedAt: ts, prevHandles: [...new Set([...(PROFILE.prevHandles || []), oldH])] });
-    } else await updateDoc(doc(fdb, "users", ME.uid), patch);
+    } else if (patch.favBands) await saveTop(patch, e.was.favBands);
+    else await updateDoc(doc(fdb, "users", ME.uid), patch);
     const old = PROFILE.photoPath, oldCover = PROFILE.coverPath; Object.assign(PROFILE, patch);
     if (old && "photoPath" in patch && old !== patch.photoPath) removeFile(old);
     if (oldCover && "coverPath" in patch && oldCover !== patch.coverPath) removeFile(oldCover);

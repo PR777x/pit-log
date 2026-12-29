@@ -6,6 +6,9 @@
    show's id, the rest are "<id>:<row>"). The edit form is renderSheet in 04-show-sheet.js. */
 const svOpen = (k, def) => SL_OPEN.has(k) || (!!def && !SL_OPEN.has("no:" + k)) ? " open" : "";
 document.addEventListener("toggle", e => { const k = e.target && e.target.dataset && e.target.dataset.slopen; if (k) e.target.open ? SL_OPEN.delete("no:" + k) : SL_OPEN.add("no:" + k); }, true);
+// The toggle event comes a moment after the tap. Remember the tap itself too, so a redraw in between doesn't shut the row again.
+document.addEventListener("click", e => { const m = e.target.closest && e.target.closest("summary"), d = m && m.parentElement, k = d && d.dataset && d.dataset.slopen; if (!k || e.defaultPrevented) return;
+  if (d.open) { SL_OPEN.delete(k); SL_OPEN.add("no:" + k); } else { SL_OPEN.add(k); SL_OPEN.delete("no:" + k); } });
 // A row in a box: opens (body), does something (attr), or just says something.
 function svRow({ k, ic, t, s, body, attr, def, dot, cls = "", id = "" }){
   const inner = `<span class="hri">${hic(ic)}</span><span class="svt"><b>${t}</b>${s ? `<span class="s">${s}</span>` : ""}</span>`, go = `${dot ? `<i class="svdot" role="img" aria-label="New messages"></i>` : ""}<span class="svch" aria-hidden="true">›</span>`;

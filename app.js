@@ -1,7 +1,7 @@
 // Pit Log — Firebase edition
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, arrayRemove, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, runTransaction, serverTimestamp, arrayUnion, arrayRemove, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { VENUES } from "./venues.js?v=181";
 const APP_V = "181"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
@@ -564,8 +564,8 @@ const PRIVACY = [
   ["upcoming", "Upcoming shows", "Shows that haven't happened yet, tonight's included, so people can't see where you'll be."],
   ["stats", "Profile stats", "Show, band and venue counts, and your spot in Crew standings."],
   ["tagMe", "Who can tag me", "Who can tag you on their shows. People you block from tagging won't see you in their tag list."],
-  ["searchable", "Find me in search", "Public lets anyone on Pit Log find your profile by name or username. Anything else keeps you out of search."],
-  ["publicShows", "Shows on my public profile", "Public lets people outside your crew see your shows (date, bands, venue) on your profile and in band search. The settings above decide which extra details come with them."],
+  ["searchable", "Find me in search", "Public lets anyone on Pit Log find you by name or username, and by band if your shows are public. Anything else keeps you out of both."],
+  ["publicShows", "Shows on my public profile", "Public lets people outside your crew see your shows (date, bands, venue) on your profile, and in band search if people can find you in search. The settings above decide which extra details come with them."],
 ];
 // Spending, notes, where you stood and upcoming shows start at Crew; everything else Public. People can change any of it.
 // (functions/privacy.js has the same list.)
@@ -2233,7 +2233,9 @@ async function sendRequest(raw){
     const hs = await getDoc(doc(fdb, "handles", h));
     if (!hs.exists()) { toast(`No one is using @${h} yet`); return; }
     const uid = hs.data().uid;
+    if (BLK.mine.has(uid)) { toast(`You blocked @${h}. Unblock them first in Settings → Privacy.`, 4500); return; }
     if (FR[uid]) { toast(`You're already connected with @${h}`); return; }
+    if (await blocksMe(uid)) { toast(`@${h} isn't taking crew requests`); return; }
     if (REQ.out.some(r => r.to === uid)) { toast(`Request to @${h} is already waiting`); return; }
     const back = REQ.in.find(r => r.from === uid);
     if (back) { await acceptRequest(back); return; }
@@ -2264,7 +2266,9 @@ const PUBLIC_FIELDS = { ticketCost: ["ticket", "ticketQty", "ticketTotal"], merc
   ratings: ["rating", "pit", "best"], notes: ["notes", "highlight", "setlist"], wentWith: ["wentWith"], spot: ["spot", "miles"] };
 function publicPayload(sh, set){
   const o = { posterCredit: set.posterCredit === "show", ownerUid: ME.uid, ownerHandle: PROFILE.handle || "", ownerName: outsideName(PROFILE)[0] === "@" ? "" : outsideName(PROFILE), ownerPhoto: PROFILE.photoURL || "", showId: sh.id,
-    date: sh.date || "", lineup: lineup(sh), bandKeys: [...new Set(lineup(sh).map(normBand).filter(Boolean))], venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", tourWords: tourWords(sh.tour), unsure: !!sh.unsure, coHead: !!sh.coHead };
+    date: sh.date || "", lineup: lineup(sh), venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", unsure: !!sh.unsure, coHead: !!sh.coHead };
+  // What band search looks through. Left out when you keep yourself out of search.
+  if (set.searchable === "public") Object.assign(o, { bandKeys: [...new Set(lineup(sh).map(normBand).filter(Boolean))], tourWords: tourWords(sh.tour) });
   for (const [k, fields] of Object.entries(PUBLIC_FIELDS)) if (set[k] === "public") for (const fld of fields) {
     let v = sh[fld]; if (v === undefined) v = null;
     if (fld === "photos" || fld === "merch") v = items(sh, fld).map(m => ({ url: m.url, type: m.type || "image", bands: m.bands || [], ...(m.thumb && m.type !== "video" ? { thumb: m.thumb } : {}) }));
@@ -2345,12 +2349,28 @@ window.addEventListener("unhandledrejection", e => { const r = e.reason; logErro
 /* ---------- Safety: block and report ---------- */
 /* Each block is its own doc at users/{me}/blocks/{them}, which only you can list. Someone you blocked can only find out
    that this profile isn't available to them. */
-const BLK = { mine: new Set(), them: new Map() };
+const BLK = { mine: new Set(), them: new Map(), at: new Map() };
 function watchBlocks(){ BLK.mine = new Set(); BLK.them.clear();
-  UNSUBS.push(onSnapshot(collection(fdb, "users", ME.uid, "blocks"), snap => { BLK.mine = new Set(snap.docs.map(d => d.id)); }, () => {})); }
+  UNSUBS.push(onSnapshot(collection(fdb, "users", ME.uid, "blocks"), snap => { BLK.mine = new Set(snap.docs.map(d => d.id)); drawBlocked(); }, () => {})); }
 const myBlocks = () => [...BLK.mine];
-async function blocksMe(uid){ if (!BLK.them.has(uid)) { try { BLK.them.set(uid, (await getDoc(doc(fdb, "users", uid, "blocks", ME.uid))).exists()); } catch (_) { return false; } } return BLK.them.get(uid); }
+async function blocksMe(uid){ if (!BLK.them.has(uid) || Date.now() - BLK.at.get(uid) > 6e4) { try { BLK.them.set(uid, (await getDoc(doc(fdb, "users", uid, "blocks", ME.uid))).exists()); BLK.at.set(uid, Date.now()); } catch (_) { return BLK.them.get(uid) === true; } } return BLK.them.get(uid); }
 const isBlocked = u => !!u && (BLK.mine.has(u.uid) || BLK.them.get(u.uid) === true);
+// Public show copies from a search, without your own, your crew's, and those of anyone you blocked or who blocked you.
+async function othersPublic(snap){
+  const l = snap.docs.map(d => d.data()).filter(x => x.ownerUid !== ME.uid && !FR[x.ownerUid] && !BLK.mine.has(x.ownerUid));
+  await Promise.all([...new Set(l.map(x => x.ownerUid))].map(blocksMe));
+  return l.filter(x => !isBlocked({ uid: x.ownerUid }));
+}
+// Settings → Privacy: everyone you blocked, so a block can always be undone.
+const BLKP = new Map();
+async function drawBlocked(){
+  if (!$("#blklist")) return;
+  const ids = myBlocks();
+  await Promise.all(ids.filter(u => !BLKP.has(u)).map(async u => { try { const d = await getDoc(doc(fdb, "profiles", u)); BLKP.set(u, d.exists() ? d.data() : {}); } catch (_) {} }));
+  const box = $("#blklist"); if (!box) return;
+  box.innerHTML = !ids.length ? `<div class="ro">You haven't blocked anyone.</div>` : `<div class="ro" style="margin:0 0 10px">They can't find you, see your shows in search or send you a crew request.</div><div class="plist">${ids.map(u => { const p = BLKP.get(u) || {};
+    return `<div class="prow">${avatar(p.photoURL, p.name || p.handle || "?")}<div class="pt"><div class="nm">${esc(p.name || (p.handle ? "@" + p.handle : "Account no longer here"))}</div>${p.name && p.handle ? `<div class="hd">@${esc(p.handle)}</div>` : ""}</div><button class="btn" data-unblock="${esc(u)}" aria-label="Unblock ${esc(p.handle ? "@" + p.handle : "this account")}">Unblock</button></div>`; }).join("")}</div>`;
+}
 const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}">${myBlocks().includes(uid) ? "Unblock" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
 async function blockUser(uid){
   if (!S.blockConfirm || S.blockConfirm !== uid) { S.blockConfirm = uid; toast("Tap Block again to confirm. They'll be removed from your crew and can't find or add you.", 4000); return; }
@@ -2362,7 +2382,7 @@ async function blockUser(uid){
   } catch (e) { handleWriteErr(e); }
 }
 async function unblockUser(uid){
-  try { await deleteDoc(doc(fdb, "users", ME.uid, "blocks", uid)); BLK.mine.delete(uid); toast("Unblocked"); renderTab(); } catch (e) { handleWriteErr(e); }
+  try { await deleteDoc(doc(fdb, "users", ME.uid, "blocks", uid)); BLK.mine.delete(uid); toast("Unblocked. You can find and add each other again."); if ($("#blklist")) drawBlocked(); else renderTab(); } catch (e) { handleWriteErr(e); }
 }
 // item: { path, what, text } when it's about one comment or chat message; support then sees what it said.
 function reportUser(uid, item){
@@ -2431,7 +2451,7 @@ async function searchBands(q){
   for (const f of friendList()) for (const sh of (f.shows || [])) if (hit(sh)) add(sh, { uid: f.uid, handle: f.handle, friend: true, id: sh.id });
   try {
     const snap = await getDocs(query(collection(fdb, "publicShows"), where("bandKeys", "array-contains", key), limit(100)));
-    for (const d of snap.docs) { const x = d.data(); if (x.ownerUid === ME.uid || FR[x.ownerUid]) continue; add({ ...x, id: x.showId }, { uid: x.ownerUid, handle: x.ownerHandle, pub: true, id: x.showId }); }
+    for (const x of await othersPublic(snap)) add({ ...x, id: x.showId }, { uid: x.ownerUid, handle: x.ownerHandle, pub: true, id: x.showId });
   } catch (e) { console.warn("band search", e); }
   if (key.length >= 3) for (const sh of await fetchCatalog("bandKeys", key)) add(sh, { catalog: true });
   const all = [...groups.values()];
@@ -4008,7 +4028,7 @@ async function fetchPublicBand(key, field){
   if (MATCH.pub.has(ck)) return;
   MATCH.pub.set(ck, []);
   try { const snap = await getDocs(query(collection(fdb, "publicShows"), where(field, "array-contains", key), limit(60)));
-    MATCH.pub.set(ck, snap.docs.map(d => d.data()).filter(x => x.ownerUid !== ME.uid && !FR[x.ownerUid]).map(x => ({ ...x, id: x.showId, _who: { uid: x.ownerUid, handle: x.ownerHandle } })));
+    MATCH.pub.set(ck, (await othersPublic(snap)).map(x => ({ ...x, id: x.showId, _who: { uid: x.ownerUid, handle: x.ownerHandle } })));
   } catch (e) { console.warn("match lookup", e); }
 }
 async function updateMatches(askSetlist){
@@ -4864,7 +4884,8 @@ function settingsBody(id){
       ${selectRow("suggestMe", "Suggest me to others", "Show you under People you may know for friends of your crew and people who logged the same show.", [["on", "On"], ["off", "Off"]], set.suggestMe || "on")}
       <h3 class="mh" style="margin-top:18px">Tour posters</h3>
       ${selectRow("posterCredit", "Show my username on posters I share", "When your poster is offered to people outside your crew who logged the same tour, they see your @username and can open your profile. Off: it says someone who was there shared it. Your crew always sees who shared it. Posters are only offered outside your crew when your Tour poster setting above is Public.", [["hide", "Off"], ["show", "On"]], set.posterCredit || "hide")}
-      ${selectRow("posterOffersFrom", "Poster offers for my shows", "Who can offer you a tour poster for a show of yours that doesn't have one.", [["anyone", "Anyone who logged the tour"], ["crew", "Only my crew"]], set.posterOffersFrom || "anyone")}`;
+      ${selectRow("posterOffersFrom", "Poster offers for my shows", "Who can offer you a tour poster for a show of yours that doesn't have one.", [["anyone", "Anyone who logged the tour"], ["crew", "Only my crew"]], set.posterOffersFrom || "anyone")}
+      <h3 class="mh" style="margin-top:18px">Blocked people</h3><div id="blklist" data-async></div>`;
   if (id === "push") return pushBlock() + [
       `<h3 class="mh" style="margin-top:18px">New tour dates near you</h3><div class="ro" style="margin:0 0 6px">Right away means soon after Ticketmaster lists the show, between 8 AM and 10 PM. Weekly is one alert on Sunday, around 10 AM.</div>`,
       selectRow("datesBucket", "Bucket list", "", DATE_OPTS, dateMode("bucket")),
@@ -4926,7 +4947,7 @@ function settingsBody(id){
 function renderSettings(){
   if (!PROFILE) return;
   const sec = SET_SECS.find(x => x[0] === S.setSec);
-  if (sec) { $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-setsec="">‹ Settings</button><section class="sect settings"><h2 class="seth">${esc(sec[1])}</h2>${settingsBody(sec[0])}</section></div>`; return; }
+  if (sec) { $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-setsec="">‹ Settings</button><section class="sect settings"><h2 class="seth">${esc(sec[1])}</h2>${settingsBody(sec[0])}</section></div>`; if (sec[0] === "privacy") drawBlocked(); return; }
   $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-myprofile2>‹ Profile</button><section class="sect settings"><h2 class="seth">Settings</h2>
     <div class="setmenu">${SET_SECS.map(([id, t, sub]) => `<button class="setmi" data-setsec="${id}"><span><b>${esc(t)}</b><span class="ro">${esc(sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("")}</div>
     ${FEAT.admin ? `<button class="setmi" data-admin><span><b>Admin${admPulseCount() ? ` <span class="badge-n">${admPulseCount()}</span>` : ""}</b><span class="ro">People, content, setlists, traffic, reports. Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>` : ""}
@@ -5038,7 +5059,7 @@ async function renderTraffic(){
 }
 const rerenderSettingsish = () => { if (S.tab === "me") renderMe(); else if (S.tab === "settings") renderSettings(); else if (S.tab === "inbox") renderInbox(); };
 // Settings that change what's on your public profile.
-const PUBLIC_KEYS = new Set(["publicShows", "upcoming", "posterCredit", ...Object.keys(PUBLIC_FIELDS)]);
+const PUBLIC_KEYS = new Set(["publicShows", "upcoming", "searchable", "posterCredit", ...Object.keys(PUBLIC_FIELDS)]);
 async function saveSetting(key, val){
   PROFILE.settings = { ...(PROFILE.settings || {}), [key]: val }; cacheProfile();
   if (key === "textSize") applyTextSize(val);
@@ -5244,6 +5265,19 @@ function editPatch(e){
   const favBands = ((seen) => e.favBands.map(b => String(b || "").trim().slice(0, 40)).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase())))(new Set()).slice(0, 5);
   return { tagShow: e.tagShow === "handle" ? "handle" : "name", name: (e.name || "").trim(), bio: (e.bio || "").trim().slice(0, 140), favBands, favVenue: (e.favVenue || "").trim().slice(0, 60), photoURL: e.photoURL || "", photoPath: e.photoPath || "", coverURL: e.coverURL || "", coverPath: e.coverPath || "" };
 }
+// Top 5 edited on two phones at once: the spots you changed are yours, the others stay as they are now.
+function mergeTop(was, mine, now){
+  const seen = new Set();
+  return [0, 1, 2, 3, 4].map(i => (mine[i] || "") !== (was[i] || "") ? mine[i] : now[i]).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase()));
+}
+// Read and written in one go, so two saves in the same moment both count. Offline there's nothing to compare with: save as is.
+async function saveTop(patch, was){
+  const me = doc(fdb, "users", ME.uid), put = now => { patch.favBands = mergeTop(was, patch.favBands, favList(now)); patch.favBand = patch.favBands[0] || ""; };
+  const mine = patch.favBands; put(PROFILE);
+  if (navigator.onLine === false) return updateDoc(me, patch);
+  try { await runTransaction(fdb, async t => { const d = await t.get(me); patch.favBands = mine; put(d.data()); t.update(me, patch); }); }
+  catch (e) { if (e && e.code === "permission-denied") throw e; await updateDoc(me, patch); }
+}
 async function saveProfileEdit(){
   const e = PEDIT, name = (e.name || "").trim();
   if (!name) { toast("Add your name"); return; }
@@ -5253,7 +5287,7 @@ async function saveProfileEdit(){
   const changing = h && h !== oldH;
   if (changing && handleLock()) { toast(`You can change your username again on ${handleLock()}`, 4000); return; }
   if (changing && !HANDLE_RE.test(h)) { toast("Usernames are 3–20 lowercase letters, numbers or _", 4000); return; }
-  if (patch.favBands) patch.favBand = patch.favBands[0] || ""; // older app versions read this one
+  if (patch.favBands) { if (changing) patch.favBands = mergeTop(e.was.favBands, patch.favBands, favList(PROFILE)); patch.favBand = patch.favBands[0] || ""; } // older app versions read favBand
   try {
     if (changing) {
       // The account is keyed by uid everywhere (friends, tags, family), so only the lookup changes.
@@ -5266,7 +5300,8 @@ async function saveProfileEdit(){
       b.update(doc(fdb, "users", ME.uid), { ...patch, handle: h, handleChangedAt: ts, prevHandles: arrayUnion(oldH) });
       await b.commit();
       Object.assign(patch, { handle: h, handleChangedAt: ts, prevHandles: [...new Set([...(PROFILE.prevHandles || []), oldH])] });
-    } else await updateDoc(doc(fdb, "users", ME.uid), patch);
+    } else if (patch.favBands) await saveTop(patch, e.was.favBands);
+    else await updateDoc(doc(fdb, "users", ME.uid), patch);
     const old = PROFILE.photoPath, oldCover = PROFILE.coverPath; Object.assign(PROFILE, patch);
     if (old && "photoPath" in patch && old !== patch.photoPath) removeFile(old);
     if (oldCover && "coverPath" in patch && oldCover !== patch.coverPath) removeFile(oldCover);
@@ -7664,6 +7699,9 @@ document.addEventListener("change", e => { if (e.target.id === "slsort") { SL.so
    show's id, the rest are "<id>:<row>"). The edit form is renderSheet in 04-show-sheet.js. */
 const svOpen = (k, def) => SL_OPEN.has(k) || (!!def && !SL_OPEN.has("no:" + k)) ? " open" : "";
 document.addEventListener("toggle", e => { const k = e.target && e.target.dataset && e.target.dataset.slopen; if (k) e.target.open ? SL_OPEN.delete("no:" + k) : SL_OPEN.add("no:" + k); }, true);
+// The toggle event comes a moment after the tap. Remember the tap itself too, so a redraw in between doesn't shut the row again.
+document.addEventListener("click", e => { const m = e.target.closest && e.target.closest("summary"), d = m && m.parentElement, k = d && d.dataset && d.dataset.slopen; if (!k || e.defaultPrevented) return;
+  if (d.open) { SL_OPEN.delete(k); SL_OPEN.add("no:" + k); } else { SL_OPEN.add(k); SL_OPEN.delete("no:" + k); } });
 // A row in a box: opens (body), does something (attr), or just says something.
 function svRow({ k, ic, t, s, body, attr, def, dot, cls = "", id = "" }){
   const inner = `<span class="hri">${hic(ic)}</span><span class="svt"><b>${t}</b>${s ? `<span class="s">${s}</span>` : ""}</span>`, go = `${dot ? `<i class="svdot" role="img" aria-label="New messages"></i>` : ""}<span class="svch" aria-hidden="true">›</span>`;

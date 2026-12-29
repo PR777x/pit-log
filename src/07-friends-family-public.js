@@ -266,7 +266,9 @@ async function sendRequest(raw){
     const hs = await getDoc(doc(fdb, "handles", h));
     if (!hs.exists()) { toast(`No one is using @${h} yet`); return; }
     const uid = hs.data().uid;
+    if (BLK.mine.has(uid)) { toast(`You blocked @${h}. Unblock them first in Settings → Privacy.`, 4500); return; }
     if (FR[uid]) { toast(`You're already connected with @${h}`); return; }
+    if (await blocksMe(uid)) { toast(`@${h} isn't taking crew requests`); return; }
     if (REQ.out.some(r => r.to === uid)) { toast(`Request to @${h} is already waiting`); return; }
     const back = REQ.in.find(r => r.from === uid);
     if (back) { await acceptRequest(back); return; }
@@ -297,7 +299,9 @@ const PUBLIC_FIELDS = { ticketCost: ["ticket", "ticketQty", "ticketTotal"], merc
   ratings: ["rating", "pit", "best"], notes: ["notes", "highlight", "setlist"], wentWith: ["wentWith"], spot: ["spot", "miles"] };
 function publicPayload(sh, set){
   const o = { posterCredit: set.posterCredit === "show", ownerUid: ME.uid, ownerHandle: PROFILE.handle || "", ownerName: outsideName(PROFILE)[0] === "@" ? "" : outsideName(PROFILE), ownerPhoto: PROFILE.photoURL || "", showId: sh.id,
-    date: sh.date || "", lineup: lineup(sh), bandKeys: [...new Set(lineup(sh).map(normBand).filter(Boolean))], venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", tourWords: tourWords(sh.tour), unsure: !!sh.unsure, coHead: !!sh.coHead };
+    date: sh.date || "", lineup: lineup(sh), venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", unsure: !!sh.unsure, coHead: !!sh.coHead };
+  // What band search looks through. Left out when you keep yourself out of search.
+  if (set.searchable === "public") Object.assign(o, { bandKeys: [...new Set(lineup(sh).map(normBand).filter(Boolean))], tourWords: tourWords(sh.tour) });
   for (const [k, fields] of Object.entries(PUBLIC_FIELDS)) if (set[k] === "public") for (const fld of fields) {
     let v = sh[fld]; if (v === undefined) v = null;
     if (fld === "photos" || fld === "merch") v = items(sh, fld).map(m => ({ url: m.url, type: m.type || "image", bands: m.bands || [], ...(m.thumb && m.type !== "video" ? { thumb: m.thumb } : {}) }));
@@ -378,12 +382,28 @@ window.addEventListener("unhandledrejection", e => { const r = e.reason; logErro
 /* ---------- Safety: block and report ---------- */
 /* Each block is its own doc at users/{me}/blocks/{them}, which only you can list. Someone you blocked can only find out
    that this profile isn't available to them. */
-const BLK = { mine: new Set(), them: new Map() };
+const BLK = { mine: new Set(), them: new Map(), at: new Map() };
 function watchBlocks(){ BLK.mine = new Set(); BLK.them.clear();
-  UNSUBS.push(onSnapshot(collection(fdb, "users", ME.uid, "blocks"), snap => { BLK.mine = new Set(snap.docs.map(d => d.id)); }, () => {})); }
+  UNSUBS.push(onSnapshot(collection(fdb, "users", ME.uid, "blocks"), snap => { BLK.mine = new Set(snap.docs.map(d => d.id)); drawBlocked(); }, () => {})); }
 const myBlocks = () => [...BLK.mine];
-async function blocksMe(uid){ if (!BLK.them.has(uid)) { try { BLK.them.set(uid, (await getDoc(doc(fdb, "users", uid, "blocks", ME.uid))).exists()); } catch (_) { return false; } } return BLK.them.get(uid); }
+async function blocksMe(uid){ if (!BLK.them.has(uid) || Date.now() - BLK.at.get(uid) > 6e4) { try { BLK.them.set(uid, (await getDoc(doc(fdb, "users", uid, "blocks", ME.uid))).exists()); BLK.at.set(uid, Date.now()); } catch (_) { return BLK.them.get(uid) === true; } } return BLK.them.get(uid); }
 const isBlocked = u => !!u && (BLK.mine.has(u.uid) || BLK.them.get(u.uid) === true);
+// Public show copies from a search, without your own, your crew's, and those of anyone you blocked or who blocked you.
+async function othersPublic(snap){
+  const l = snap.docs.map(d => d.data()).filter(x => x.ownerUid !== ME.uid && !FR[x.ownerUid] && !BLK.mine.has(x.ownerUid));
+  await Promise.all([...new Set(l.map(x => x.ownerUid))].map(blocksMe));
+  return l.filter(x => !isBlocked({ uid: x.ownerUid }));
+}
+// Settings → Privacy: everyone you blocked, so a block can always be undone.
+const BLKP = new Map();
+async function drawBlocked(){
+  if (!$("#blklist")) return;
+  const ids = myBlocks();
+  await Promise.all(ids.filter(u => !BLKP.has(u)).map(async u => { try { const d = await getDoc(doc(fdb, "profiles", u)); BLKP.set(u, d.exists() ? d.data() : {}); } catch (_) {} }));
+  const box = $("#blklist"); if (!box) return;
+  box.innerHTML = !ids.length ? `<div class="ro">You haven't blocked anyone.</div>` : `<div class="ro" style="margin:0 0 10px">They can't find you, see your shows in search or send you a crew request.</div><div class="plist">${ids.map(u => { const p = BLKP.get(u) || {};
+    return `<div class="prow">${avatar(p.photoURL, p.name || p.handle || "?")}<div class="pt"><div class="nm">${esc(p.name || (p.handle ? "@" + p.handle : "Account no longer here"))}</div>${p.name && p.handle ? `<div class="hd">@${esc(p.handle)}</div>` : ""}</div><button class="btn" data-unblock="${esc(u)}" aria-label="Unblock ${esc(p.handle ? "@" + p.handle : "this account")}">Unblock</button></div>`; }).join("")}</div>`;
+}
 const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}">${myBlocks().includes(uid) ? "Unblock" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
 async function blockUser(uid){
   if (!S.blockConfirm || S.blockConfirm !== uid) { S.blockConfirm = uid; toast("Tap Block again to confirm. They'll be removed from your crew and can't find or add you.", 4000); return; }
@@ -395,7 +415,7 @@ async function blockUser(uid){
   } catch (e) { handleWriteErr(e); }
 }
 async function unblockUser(uid){
-  try { await deleteDoc(doc(fdb, "users", ME.uid, "blocks", uid)); BLK.mine.delete(uid); toast("Unblocked"); renderTab(); } catch (e) { handleWriteErr(e); }
+  try { await deleteDoc(doc(fdb, "users", ME.uid, "blocks", uid)); BLK.mine.delete(uid); toast("Unblocked. You can find and add each other again."); if ($("#blklist")) drawBlocked(); else renderTab(); } catch (e) { handleWriteErr(e); }
 }
 // item: { path, what, text } when it's about one comment or chat message; support then sees what it said.
 function reportUser(uid, item){

@@ -46,9 +46,11 @@ const stable = v => Array.isArray(v) ? "[" + v.map(stable).join(",") + "]" : v &
 const levels = set => LEVEL_KEYS.map(k => (set || {})[k] || DEFAULTS[k] || "public").join("|");
 // Public copies: the fields each setting covers (the app's PUBLIC_FIELDS has the same list).
 const PUBLIC_FIELDS = { ticketCost: ["ticket", "ticketQty", "ticketTotal"], merchCost: ["merchSpend"], photos: ["photos", "merch"], poster: ["poster"], ratings: ["rating", "pit", "best"], notes: ["notes", "highlight", "setlist"], wentWith: ["wentWith"], spot: ["spot", "miles"] };
+// What band search looks through: only for people who can be found in search.
+const HIDE_FIELDS = { ...PUBLIC_FIELDS, searchable: ["bandKeys", "tourWords"] };
 const isPublic = (set, k) => ((set || {})[k] || DEFAULTS[k] || "public") === "public";
 // Did any setting that feeds the public copies stop being Public?
-const lessPublic = (was, now) => ["publicShows", "upcoming", ...Object.keys(PUBLIC_FIELDS)].some(k => isPublic(was, k) && !isPublic(now, k));
+const lessPublic = (was, now) => ["publicShows", "upcoming", ...Object.keys(HIDE_FIELDS)].some(k => isPublic(was, k) && !isPublic(now, k));
 const hidesUpcoming = set => !ok(set, "upcoming", false) || !ok(set, "upcoming", true);
 
 module.exports = (db, FieldValue, entry) => {
@@ -93,7 +95,7 @@ module.exports = (db, FieldValue, entry) => {
     const on = isPublic(set, "publicShows"), up = isPublic(set, "upcoming"), ends = on && !up ? ((await read(`users/${uid}/meta/showIndex`)).s || {}) : {}, gone = [], trimmed = [], ops = [], cuts = [];
     for (const d of all) { const p = d.data(), id = p.showId || d.id.slice(uid.length + 1);
       if (!on || (!up && lastDay({ date: p.date, endDate: (ends[id] || {}).endDate }) >= today)) { gone.push(id); ops.push(["del", d.ref]); continue; }
-      const hide = Object.entries(PUBLIC_FIELDS).filter(([k]) => !isPublic(set, k)).flatMap(([, fs]) => fs).filter(f => p[f] !== undefined);
+      const hide = Object.entries(HIDE_FIELDS).filter(([k]) => !isPublic(set, k)).flatMap(([, fs]) => fs).filter(f => p[f] !== undefined);
       if (hide.length) { trimmed.push(id); cuts.push([d.ref, Object.fromEntries(hide.map(f => [f, FieldValue.delete()]))]); } }
     if (!ops.length && !cuts.length) return 0;
     const ref = db.doc(`pubRemoved/${uid}`), had = (await read(`pubRemoved/${uid}`)).log || [];
@@ -131,7 +133,7 @@ module.exports = (db, FieldValue, entry) => {
     // The same goes for tonight's, and for anyone who made their shows private and hasn't opened the app since.
     const by = new Map(users.docs.map(u => [u.id, u.data()])), recent = await db.collection("publicShows").where("date", ">=", L.addDays(L.todayET(), -7)).get(), look = new Set(); let removed = 0;
     for (const p of recent.docs) { const o = p.data().ownerUid; if (by.has(o) && !isPublic(by.get(o).settings, "upcoming")) look.add(o); }
-    for (const [uid, x] of by) if (!isPublic(x.settings, "publicShows")) look.add(uid);
+    for (const [uid, x] of by) if (!isPublic(x.settings, "publicShows") || !isPublic(x.settings, "searchable")) look.add(uid);
     for (const uid of look) removed += await cleanPublic(uid, by.get(uid));
     return { people: users.docs.length, built, cards, blocksMoved: blocks, writes, publicRemoved: removed };
   }

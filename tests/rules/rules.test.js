@@ -91,6 +91,8 @@ const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { 
   await yes("switching to one you hold", updateDoc(doc(as("bob"), "users/bob"), { handle: "spare" })); await yes("saving a profile without touching it", updateDoc(doc(as("ann"), "users/ann"), { bio: "hi" })); await yes("an older account without a claim can still save", updateDoc(doc(as("old"), "users/old"), { bio: "hi" }));
   { const f = as("newb"), b = writeBatch(f); b.set(doc(f, "handles/newb"), { uid: "newb" }); b.set(doc(f, "users/newb"), { name: "New", handle: "newb" }); await yes("signing up (username and profile together)", b.commit()); }
   { const f = as("fake"), b = writeBatch(f); b.set(doc(f, "users/fake"), { name: "Fake", handle: "ann" }); await no("signing up as someone else", b.commit()); }
+  // Crew requests: not to someone who blocked you, nor to someone you blocked
+  { const req = (a, b) => setDoc(doc(as(a), `friendRequests/${a}_${b}`), { from: a, to: b, status: "pending" }); await no("asking someone who blocked you", req("zed", "ann")); await no("asking someone you blocked", req("ann", "zed")); await yes("asking anyone else", req("zed", "old")); }
   // Public copies: only yours, only while your shows are set to Public (a second phone can't put them back)
   await seed(async put => { await put("users/priv", { name: "P", handle: "priv", settings: { publicShows: "private" } }); await put("publicShows/priv_s1", { ownerUid: "priv" }); await put("publicShows/ann_s1", { ownerUid: "ann" }); });
   await yes("publishing with the default setting", setDoc(doc(as("ann"), "publicShows/ann_s2"), { ownerUid: "ann" })); await yes("updating one", setDoc(doc(as("ann"), "publicShows/ann_s1"), { ownerUid: "ann", date: "x" }));
