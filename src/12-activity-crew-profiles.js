@@ -554,7 +554,7 @@ function settingsBody(id){
 function renderSettings(){
   if (!PROFILE) return;
   const sec = SET_SECS.find(x => x[0] === S.setSec);
-  if (sec) { $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-setsec="">‹ Settings</button><section class="sect settings"><h2 class="seth">${esc(sec[1])}</h2>${settingsBody(sec[0])}</section></div>`; if (sec[0] === "privacy") drawBlocked(); return; }
+  if (sec) { $("#view").innerHTML = `<div class="crew setscreen">${sec[0] === "privacy" && S.setFrom === "preview" ? `<button class="backlink" data-pvback>‹ Preview</button>` : `<button class="backlink" data-setsec="">‹ Settings</button>`}<section class="sect settings"><h2 class="seth">${esc(sec[1])}</h2>${settingsBody(sec[0])}</section></div>`; if (sec[0] === "privacy") drawBlocked(); return; }
   $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-myprofile2>‹ Profile</button><section class="sect settings"><h2 class="seth">Settings</h2>
     <div class="setmenu">${SET_SECS.map(([id, t, sub]) => `<button class="setmi" data-setsec="${id}"><span><b>${esc(t)}</b><span class="ro">${esc(sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("")}</div>
     ${FEAT.admin ? `<button class="setmi" data-admin><span><b>Admin${admPulseCount() ? ` <span class="badge-n">${admPulseCount()}</span>` : ""}</b><span class="ro">People, content, setlists, traffic, reports. Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>` : ""}
@@ -1017,7 +1017,7 @@ function crewClick(t){
   if (t.dataset.decline) { removeRequest(t.dataset.decline); return true; }
   if (t.dataset.friend) { S.crewSel = t.dataset.friend; S.crewView = "shows"; S.moreKey = ""; S.unfriendConfirm = false; S.famConfirm = false; renderCrew(); window.scrollTo(0, 0); return true; }
   if (t.hasAttribute("data-crewback")) { S.crewSel = null; renderCrew(); return true; }
-  if (t.dataset.crewview) { S.crewView = t.dataset.crewview; renderCrew(); return true; }
+  if (t.dataset.crewview) { S.crewView = t.dataset.crewview; S.tab === "search" ? renderPublicProfile(ME.uid) : renderCrew(); return true; } // search: your own preview
   if (t.dataset.taglink) { const [uid, name] = splitKey(t.dataset.taglink); linkName(name, uid); return true; }
   if (t.dataset.tagunlink) { const [uid, name] = splitKey(t.dataset.tagunlink); unlinkName(name, uid); return true; }
   if (t.dataset.tagadd) { const [uid, id] = splitKey(t.dataset.tagadd); addTaggedShow(uid, id, false); return true; }

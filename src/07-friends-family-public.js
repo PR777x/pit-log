@@ -52,7 +52,7 @@ function togetherChips(s, opts){
   if (s.addedBy && ME && s.addedBy !== ME.uid && !(opts && opts.friend)) h += `<span class="chip fam">Added by ${esc(FR[s.addedBy] ? crewLabel(FR[s.addedBy]) : "family")}</span>`;
   if (opts && opts.friend) {
     if (S.tab !== "crew" && FR[opts.friend]) h += `<span class="chip crewtag">${esc(crewLabel(FR[opts.friend]))}</span>`;
-    return h + youTooChip(s);
+    return opts.friend === ME.uid ? h : h + youTooChip(s); // your own shows in a preview: nothing about you as the one looking
   }
   if (!S.crewOn && S.tab !== "crew") return h;
   return h + togetherWith(s).filter(f => !f.family && !tagsOf(s).some(t => t.uid === f.uid && crew(s).some(n => ieq(n, t.name)))).map(f => `<span class="chip tog">w/ ${esc(crewLabel(f))}</span>`).join("");
@@ -187,7 +187,7 @@ function redactShow(s, set, f){
   const ok = k => canSee(set, k, f), o = { ...s };
   if (!ok("ticketCost")) { o.ticket = null; o.ticketQty = null; o.ticketTotal = null; }
   if (!ok("merchCost")) o.merchSpend = null;
-  if (!ok("photos")) { o.photos = []; o.merch = []; }
+  if (!ok("photos")) { o.photos = []; o.merch = []; o.cover = null; }
   if (!ok("poster") && !(f.family && s.linkId)) o.poster = null;
   delete o.posterOffers; delete o.posterDeclined;
   if (!ok("ratings")) { o.rating = 0; o.pit = 0; o.best = ""; delete o.bandRatings; }
@@ -281,7 +281,7 @@ async function sendRequest(raw){
     if (BLK.mine.has(uid)) { toast(`You blocked @${h}. Unblock them first in Settings → Privacy.`, 4500); return; }
     if (FR[uid]) { toast(`You're already connected with @${h}`); return; }
     if (await blocksMe(uid)) { toast(`@${h} isn't taking crew requests`); return; }
-    if (REQ.out.some(r => r.to === uid)) { toast(`Request to @${h} is already waiting`); return; }
+    if (REQ.out.some(r => r.to === uid)) { toast(`Request to @${h} is already waiting`); return true; }
     const back = REQ.in.find(r => r.from === uid);
     if (back) { await acceptRequest(back); return; }
     const ps = await getDoc(doc(fdb, "profiles", uid)); const p = ps.exists() ? ps.data() : {};
@@ -290,7 +290,7 @@ async function sendRequest(raw){
       fromName: outsideName(PROFILE)[0] === "@" ? "" : outsideName(PROFILE), fromHandle: PROFILE.handle, fromPhoto: PROFILE.photoURL || "",
       toName: p.name || "", toHandle: p.handle || h, toPhoto: p.photoURL || ""
     });
-    S.crewAdd = ""; toast(`Request sent to @${h}`);
+    S.crewAdd = ""; toast(`Request sent to @${h}`); return true;
   } catch (e) { handleWriteErr(e); }
 }
 async function acceptRequest(r){

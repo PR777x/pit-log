@@ -8,7 +8,7 @@ document.addEventListener("click", e => {
     else if (t.hasAttribute("data-lbprev")) { LB.i--; LB.confirm=false; drawLB(); }
     else if (t.hasAttribute("data-lbnext")) { LB.i++; LB.confirm=false; drawLB(); }
     else if (t.hasAttribute("data-lbdel")) lbRemove();
-    else if (t.hasAttribute("data-lbshow")) { const e = LB.list[LB.i], id = e.show.id; if (e.owner) { if (FR[e.owner]) { closeLightbox(); openFriendSheet(e.owner, id); } } else openSheet(id); }
+    else if (t.hasAttribute("data-lbshow")) { const e = LB.list[LB.i], id = e.show.id; if (e.owner) { if (FR[e.owner] || e.owner === ME.uid) { closeLightbox(); openFriendSheet(e.owner, id); } } else openSheet(id); }
     else if (t.dataset.lbtag) retag(t.dataset.lbtag);
     else if (t.dataset.lbppl) retagPerson(t.dataset.lbppl);
     else if (t.hasAttribute("data-lbrot")) rotateMedia();
@@ -41,8 +41,8 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-addband")) { readForm(); S.luExtra = (S.luExtra || 0) + 1; renderSheet(); const ins = document.querySelectorAll(".lu-in"); if (ins.length) ins[ins.length - 1].focus(); }
   else if (t.hasAttribute("data-backup")) downloadBackup();
   else if (t.hasAttribute("data-csv")) downloadCsv();
-  else if (t.hasAttribute("data-viewpublic")) { S.pubView = "public"; openProfile(ME.uid, true); }
-  else if (t.dataset.pubview) { S.pubView = t.dataset.pubview; renderPublicProfile(ME.uid); window.scrollTo(0, 0); }
+  else if (t.hasAttribute("data-viewpublic")) { S.pubView = "public"; S.crewView = "shows"; openProfile(ME.uid, true); }
+  else if (t.dataset.pubview) { S.pubView = t.dataset.pubview; S.crewView = "shows"; S.moreKey = ""; renderPublicProfile(ME.uid); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-slimport")) importSetlistFm();
   else if (t.hasAttribute("data-delacct")) deleteAccountFlow();
   else if (t.hasAttribute("data-mbunlink")) mbUnlink(t);
@@ -66,7 +66,7 @@ document.addEventListener("click", e => {
   else if (searchClick(t)) {}
   else if (t.hasAttribute("data-editprofile")) editProfile();
   else if (t.hasAttribute("data-settings")) { S.tab = "settings"; S.setSec = ""; renderTab(); window.scrollTo(0, 0); }
-  else if (t.dataset.setsec !== undefined) { S.setSec = t.dataset.setsec; renderTab(); window.scrollTo(0, 0); }
+  else if (t.dataset.setsec !== undefined) { S.setSec = t.dataset.setsec; S.setFrom = ""; renderTab(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-signout2")) { try { localStorage.removeItem(profKey(ME.uid)); } catch (_) {} signOut(auth); }
   else if (t.hasAttribute("data-whatsnew2")) showWhatsNew(true);
   else if (t.hasAttribute("data-homearea2")) homeAreaModal();

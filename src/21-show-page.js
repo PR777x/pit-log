@@ -150,14 +150,14 @@ function renderShowView(fresh){
   const key = owner + "__" + id;
   const body = pre ? details + jump + festBox(d, ro, up) + bill + notes + media + crewPics : jump + media + crewPics + festBox(d, ro, up) + bill + details + notes;
 
-  const html = `<div class="panel sview svp">${top}${fam}${hero}${offBox(d, ro)}${ro ? extraBox(d, owner) : ""}${r && !pre ? rates + actRow : actRow + rates}
+  const html = `<div class="panel sview svp">${top}${fam}${hero}${offBox(d, ro)}${ro && S.openFriend !== ME.uid ? extraBox(d, owner) : ""}${r && !pre ? rates + actRow : actRow + rates}
     ${own && !gone ? showNudges(d) + sameDayNote(d) + (pre ? "" : dupOffer(d)) : ""}${own && !d.poster && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
     ${body}
     <section class="svsec svcm quiet" id="vj-cmts"><h3>Comments</h3><div class="svc"><div class="socrow" data-soc="${esc(key)}">${hornsBtn(key, SOC.get(key))}<span class="likers ro"></span></div><div id="cmts"></div>
-      <div class="cform"><input id="cin" maxlength="500" placeholder="${own ? "Add a note for your crew…" : "Say something…"}" aria-label="Write a comment"><button class="btn red" data-cpost>Post</button></div></div></section></div>`;
+      ${S.openFriend === ME.uid ? "" : `<div class="cform"><input id="cin" maxlength="500" placeholder="${own ? "Add a note for your crew…" : "Say something…"}" aria-label="Write a comment"><button class="btn red" data-cpost>Post</button></div>`}</div></section></div>`; // your own show in a preview is for looking only
   const typed = sheet && $("#cin") ? $("#cin").value : "";
   $("#sheetRoot").innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Show details">${html}</div>`;
-  const sh = $("#sheetRoot .sheet"); if (sh && !fresh) { sh.scrollTop = scroll; document.querySelectorAll("#sheetRoot .svstrip").forEach((x, i) => { x.scrollLeft = strips[i] || 0; }); if (typed) $("#cin").value = typed; }
+  const sh = $("#sheetRoot .sheet"); if (sh && !fresh) { sh.scrollTop = scroll; document.querySelectorAll("#sheetRoot .svstrip").forEach((x, i) => { x.scrollLeft = strips[i] || 0; }); if (typed && $("#cin")) $("#cin").value = typed; }
   if (SOC.has(key)) paintSocial(key); // what we already have, so the page doesn't jump while it checks for more
   loadComments(); resolveSpotify(lu);
   if (!up && !gone) fillCrewRatings(d, owner);

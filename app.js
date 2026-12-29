@@ -337,7 +337,7 @@ function ticket(s, firsts, opts){
   const stub = cov
     ? `<div class="stub cov${ci.logo ? " lgc" + picCls(ci) : ""}">${ci.logo && ci.tone !== "own" ? "" : `<img class="cbg" src="${esc(cov)}" alt="" aria-hidden="true" loading="lazy">`}<img class="cimg" src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.classList.add('noimg')"><div class="cdate"><span class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</span><span class="dd num">${p.d||"?"}</span><span class="dw">${DAYS[p.dt.getDay()]}</span></div>${npics ? `<span class="ccount">${npics} photo${npics > 1 ? "s" : ""}</span>` : ""}</div>`
     : `<div class="stub"><div class="mo">${MONTHS[(p.m||1)-1].toUpperCase()}</div><div class="dd num">${p.d||"?"}</div><div class="dw">${DAYS[p.dt.getDay()]}</div></div>`;
-  return `<button class="ticket ${up?'upcoming':''}${cov ? " hascov" : ""}${opts.friend && S.tab!=="crew" ? " crewt" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(lu[0]||'show')}">
+  return `<button class="ticket ${up?'upcoming':''}${cov ? " hascov" : ""}${opts.friend && S.tab!=="crew" && opts.friend !== ME.uid ? " crewt" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(lu[0]||'show')}">
     ${stub}
     <div class="tbody">
       <div class="head">${esc(headline(s)||"Untitled show")}</div>
@@ -1830,7 +1830,7 @@ document.addEventListener("click", e => {
     else if (t.hasAttribute("data-lbprev")) { LB.i--; LB.confirm=false; drawLB(); }
     else if (t.hasAttribute("data-lbnext")) { LB.i++; LB.confirm=false; drawLB(); }
     else if (t.hasAttribute("data-lbdel")) lbRemove();
-    else if (t.hasAttribute("data-lbshow")) { const e = LB.list[LB.i], id = e.show.id; if (e.owner) { if (FR[e.owner]) { closeLightbox(); openFriendSheet(e.owner, id); } } else openSheet(id); }
+    else if (t.hasAttribute("data-lbshow")) { const e = LB.list[LB.i], id = e.show.id; if (e.owner) { if (FR[e.owner] || e.owner === ME.uid) { closeLightbox(); openFriendSheet(e.owner, id); } } else openSheet(id); }
     else if (t.dataset.lbtag) retag(t.dataset.lbtag);
     else if (t.dataset.lbppl) retagPerson(t.dataset.lbppl);
     else if (t.hasAttribute("data-lbrot")) rotateMedia();
@@ -1863,8 +1863,8 @@ document.addEventListener("click", e => {
   else if (t.hasAttribute("data-addband")) { readForm(); S.luExtra = (S.luExtra || 0) + 1; renderSheet(); const ins = document.querySelectorAll(".lu-in"); if (ins.length) ins[ins.length - 1].focus(); }
   else if (t.hasAttribute("data-backup")) downloadBackup();
   else if (t.hasAttribute("data-csv")) downloadCsv();
-  else if (t.hasAttribute("data-viewpublic")) { S.pubView = "public"; openProfile(ME.uid, true); }
-  else if (t.dataset.pubview) { S.pubView = t.dataset.pubview; renderPublicProfile(ME.uid); window.scrollTo(0, 0); }
+  else if (t.hasAttribute("data-viewpublic")) { S.pubView = "public"; S.crewView = "shows"; openProfile(ME.uid, true); }
+  else if (t.dataset.pubview) { S.pubView = t.dataset.pubview; S.crewView = "shows"; S.moreKey = ""; renderPublicProfile(ME.uid); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-slimport")) importSetlistFm();
   else if (t.hasAttribute("data-delacct")) deleteAccountFlow();
   else if (t.hasAttribute("data-mbunlink")) mbUnlink(t);
@@ -1888,7 +1888,7 @@ document.addEventListener("click", e => {
   else if (searchClick(t)) {}
   else if (t.hasAttribute("data-editprofile")) editProfile();
   else if (t.hasAttribute("data-settings")) { S.tab = "settings"; S.setSec = ""; renderTab(); window.scrollTo(0, 0); }
-  else if (t.dataset.setsec !== undefined) { S.setSec = t.dataset.setsec; renderTab(); window.scrollTo(0, 0); }
+  else if (t.dataset.setsec !== undefined) { S.setSec = t.dataset.setsec; S.setFrom = ""; renderTab(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-signout2")) { try { localStorage.removeItem(profKey(ME.uid)); } catch (_) {} signOut(auth); }
   else if (t.hasAttribute("data-whatsnew2")) showWhatsNew(true);
   else if (t.hasAttribute("data-homearea2")) homeAreaModal();
@@ -2035,7 +2035,7 @@ function togetherChips(s, opts){
   if (s.addedBy && ME && s.addedBy !== ME.uid && !(opts && opts.friend)) h += `<span class="chip fam">Added by ${esc(FR[s.addedBy] ? crewLabel(FR[s.addedBy]) : "family")}</span>`;
   if (opts && opts.friend) {
     if (S.tab !== "crew" && FR[opts.friend]) h += `<span class="chip crewtag">${esc(crewLabel(FR[opts.friend]))}</span>`;
-    return h + youTooChip(s);
+    return opts.friend === ME.uid ? h : h + youTooChip(s); // your own shows in a preview: nothing about you as the one looking
   }
   if (!S.crewOn && S.tab !== "crew") return h;
   return h + togetherWith(s).filter(f => !f.family && !tagsOf(s).some(t => t.uid === f.uid && crew(s).some(n => ieq(n, t.name)))).map(f => `<span class="chip tog">w/ ${esc(crewLabel(f))}</span>`).join("");
@@ -2170,7 +2170,7 @@ function redactShow(s, set, f){
   const ok = k => canSee(set, k, f), o = { ...s };
   if (!ok("ticketCost")) { o.ticket = null; o.ticketQty = null; o.ticketTotal = null; }
   if (!ok("merchCost")) o.merchSpend = null;
-  if (!ok("photos")) { o.photos = []; o.merch = []; }
+  if (!ok("photos")) { o.photos = []; o.merch = []; o.cover = null; }
   if (!ok("poster") && !(f.family && s.linkId)) o.poster = null;
   delete o.posterOffers; delete o.posterDeclined;
   if (!ok("ratings")) { o.rating = 0; o.pit = 0; o.best = ""; delete o.bandRatings; }
@@ -2264,7 +2264,7 @@ async function sendRequest(raw){
     if (BLK.mine.has(uid)) { toast(`You blocked @${h}. Unblock them first in Settings → Privacy.`, 4500); return; }
     if (FR[uid]) { toast(`You're already connected with @${h}`); return; }
     if (await blocksMe(uid)) { toast(`@${h} isn't taking crew requests`); return; }
-    if (REQ.out.some(r => r.to === uid)) { toast(`Request to @${h} is already waiting`); return; }
+    if (REQ.out.some(r => r.to === uid)) { toast(`Request to @${h} is already waiting`); return true; }
     const back = REQ.in.find(r => r.from === uid);
     if (back) { await acceptRequest(back); return; }
     const ps = await getDoc(doc(fdb, "profiles", uid)); const p = ps.exists() ? ps.data() : {};
@@ -2273,7 +2273,7 @@ async function sendRequest(raw){
       fromName: outsideName(PROFILE)[0] === "@" ? "" : outsideName(PROFILE), fromHandle: PROFILE.handle, fromPhoto: PROFILE.photoURL || "",
       toName: p.name || "", toHandle: p.handle || h, toPhoto: p.photoURL || ""
     });
-    S.crewAdd = ""; toast(`Request sent to @${h}`);
+    S.crewAdd = ""; toast(`Request sent to @${h}`); return true;
   } catch (e) { handleWriteErr(e); }
 }
 async function acceptRequest(r){
@@ -2535,7 +2535,7 @@ function drawSearchResults(){
 async function openProfile(uid, asPublic){
   if (uid === ME.uid && !asPublic) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); return; }
   if (FR[uid] && !asPublic) { S.tab = "crew"; S.crewSel = uid; S.crewView = "shows"; S.moreKey = ""; renderTab(); window.scrollTo(0, 0); return; }
-  S.tab = "search"; S.search.profile = uid; S.search.pub = null; S.moreKey = ""; renderTab(); window.scrollTo(0, 0);
+  S.tab = "search"; S.search.profile = uid; S.search.pub = null; S.search.sent = ""; S.moreKey = ""; renderTab(); window.scrollTo(0, 0);
   if (uid === ME.uid) return; // your own preview is drawn from your log and settings, so it always matches them
   try {
     const [u, shows] = await Promise.all([getDoc(doc(fdb, "profiles", uid)), getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", uid)))]);
@@ -2554,7 +2554,7 @@ function renderPublicProfile(uid){
   const seg = self ? `<div class="seg big" role="group" aria-label="Preview as"><button data-pubview="public" aria-pressed="${S.pubView !== "crew"}">Public</button><button data-pubview="crew" aria-pressed="${S.pubView === "crew"}">Crew</button></div>` : "";
   if (self && S.pubView === "crew") { renderCrewPreview(back, seg); return; }
   if (!P || P.uid !== uid) { $("#view").innerHTML = `<div class="crew">${back}${seg}${skel("tickets")}</div>`; return; }
-  const u = P.user, set = settingsOf(u), rel = relationOf(uid), worn = wearClean(set.publicShows === "public" ? u : null);
+  const u = P.user, set = settingsOf(u), rel = relationOf(uid) || (S.search.sent === uid ? "sent" : ""), worn = wearClean(set.publicShows === "public" ? u : null);
   if (isBlocked(u)) { $("#view").innerHTML = `<div class="crew">${back}<div class="empty"><h3>Not available</h3><div>${myBlocks().includes(uid) ? `You blocked this account. <button class="linkbtn" data-unblock="${esc(uid)}">Unblock</button>` : "This profile isn't available."}</div></div></div>`; return; }
   const shows = [...P.shows].sort((a, b) => (b.date || "").localeCompare(a.date || "")), done = shows.filter(countsAsShow);
   const top = profileTop({ name: u.name, handle: u.handle, photo: u.photoURL, cover: u.coverURL || "", bio: u.bio, favBands: favList(u), favVenue: u.favVenue || "", patches: set.stats === "public" ? worn.patches : [] }, false, null);
@@ -2563,8 +2563,9 @@ function renderPublicProfile(uid){
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
   const stats = set.stats === "public" && shows.length ? `<div class="tiles">${tile("Shows", done.length)}${tile("Bands seen", bands.length)}${tile("Venues", venues.length)}</div>` : "";
   const list = shows.length ? `<section class="sect"><h3>Shows${set.stats === "public" ? ` <span class="lbl">${shows.length}</span>` : ""}</h3>${dateList(...byDate(shows), pubTicket, uid + "|public")}</section>`
+    : self ? `<div class="empty"><h3>Nothing public yet</h3><div>People outside your crew see no shows yet. ${set.publicShows !== "public" ? "Your privacy settings keep them to your crew." : "Log a show you've been to and it shows up here."}</div></div>`
     : `<div class="empty"><h3>Nothing public</h3><div>@${esc(u.handle || "")} keeps their shows to their crew. Add them to see more once they accept.</div></div>`;
-  const note = self ? `<div class="pubnote"><b>Public preview.</b> This is what people outside your crew see${settingsOf(u).searchable === "public" ? " (and can find in search)" : ". You're hidden from search"}. Change what's shown in Settings → Privacy.</div>` : "";
+  const note = self ? pvNote("Public preview.", `Anyone signed in to Pit Log can always see your name as ${esc(outsideName(PROFILE))}, your username, photo, background, bio, top bands and favorite venue. Your shows and everything else follow your privacy settings.`, set.searchable === "public" ? "" : "You're hidden from search.") : "";
   const pm = shows.some(x => items(x, "photos").length) ? `<section class="sect"><h3>Photos &amp; videos</h3>${mediaGrid(shows, uid, "")}</section>` : "";
   $("#view").innerHTML = `<div class="crew">${back}${seg}${note}<section class="prof">${top}</section>${self ? "" : `<div class="prof-act">${act}</div>`}${stats}${madeBlock(worn.pins, shows, {})}${pm}${list}${self ? "" : safetyRow(uid, u.handle)}</div>`;
   autoMore("[data-datemore]");
@@ -2572,16 +2573,16 @@ function renderPublicProfile(uid){
 // What someone in your crew sees: your log run through your own privacy settings, as a friend would get it.
 function crewPreview(){
   const f = { uid: ME.uid, name: PROFILE.name, handle: PROFILE.handle, photo: PROFILE.photoURL, cover: PROFILE.coverURL || "", bio: PROFILE.bio || "",
-    favBand: PROFILE.favBand || "", favBands: PROFILE.favBands || [], favVenue: PROFILE.favVenue || "", settings: PROFILE.settings || {}, raw: S.shows, family: false, preview: true };
+    favBand: PROFILE.favBand || "", favBands: PROFILE.favBands || [], favVenue: PROFILE.favVenue || "", settings: PROFILE.settings || {}, raw: S.shows, top5: TOP5.mine, family: false, preview: true };
   applyPrivacy(f); return f;
 }
+// The very page your crew gets (friendPage), minus what only makes sense for somebody else looking at it.
 function renderCrewPreview(back, seg){
-  const f = crewPreview(), shows = [...f.shows].sort((a, b) => (b.date || "").localeCompare(a.date || "")), firsts = {};
-  const note = `<div class="pubnote"><b>Crew preview.</b> This is what people in your crew see. Crew Family also sees anything you set to Family. Change what's shown in Settings → Privacy.</div>`;
-  const list = shows.length ? `<section class="sect"><h3>Your shows${f.statsHidden ? "" : ` <span class="lbl">${shows.length}</span>`}</h3><div class="list">${shows.map(s => ticket(s, firsts, { friend: ME.uid })).join("")}</div></section>`
-    : `<div class="empty"><h3>Nothing logged</h3><div>Your crew will see your shows here once you log some.</div></div>`;
-  $("#view").innerHTML = `<div class="crew">${back}${seg}${note}${profileBlock({ uid: ME.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover, bio: f.bio, favBands: favList(f), favVenue: f.favVenue, shows: f.shows }, false, f, { together: "–", shared: "–" })}${list}</div>`;
+  const note = pvNote("Crew preview.", "Your crew can always see your name, username, photo, background, bio, top bands and favorite venue, and the shows you've been to. Upcoming shows and details like ratings and photos follow your privacy settings.", "Not shown here: the shows and bands you have in common with each of them.");
+  $("#view").innerHTML = `<div class="crew">${back}${seg}${note}${S.loaded ? friendPage(crewPreview(), S.crewView || "shows") : skel("tickets")}</div>`;
+  autoMore("[data-datemore]");
 }
+const pvNote = (title, says, more) => `<div class="pubnote"><b>${title}</b> ${says}${more ? `<div class="ro">${more}</div>` : ""}<button class="btn wbtn" data-privgo>Privacy settings</button></div>`;
 // Read-only card for a public show (only the fields its owner made public are present).
 function pubTicket(sh){
   const p = parse(sh.date), lu = lineup(sh), up = isUpcoming(sh), r = Number(sh.rating) || 0;
@@ -2591,7 +2592,7 @@ function pubTicket(sh){
     <div class="tbody"><div class="head">${esc(lu[0] || "Show")}</div>${lu.length > 1 ? `<div class="sup"><b>w/</b> ${esc(lu.slice(1).join(" · "))}</div>` : ""}
       <div class="venue">${esc([sh.venue, sh.city].filter(Boolean).join(" — ") || "Venue unknown")}</div>
       <div class="chips">${up ? `<span class="chip up">Upcoming</span>` : ""}${!up && r ? `<span class="skulls">${[1,2,3,4,5].map(i => SKULLV(r, i)).join("")}</span>` : ""}
-        ${youTooChip(sh)}${sh.spot ? `<span class="chip">${esc(sh.spot)}</span>` : ""}</div>
+        ${sh.ownerUid === ME.uid ? "" : youTooChip(sh)}${sh.spot ? `<span class="chip">${esc(sh.spot)}</span>` : ""}</div>
       ${sh.notes ? `<div class="ro" style="margin-top:6px">${esc(sh.notes)}</div>` : ""}
       ${thumbs.length ? `<div class="thumbs">${thumbs.map(x => `<img src="${esc(x)}" alt="" loading="lazy" onerror="this.remove()">`).join("")}</div>` : ""}</div></div>`;
 }
@@ -2604,7 +2605,8 @@ function searchClick(t){
   if (t.dataset.sband) { S.search.q = t.dataset.sband; renderSearch(); runSearch(); return true; }
   if (t.dataset.catadd !== undefined) { const sh = CAT.list[Number(t.dataset.catadd)]; if (sh) openSheetFrom(sh); return true; }
   if (t.hasAttribute("data-sback")) { S.search.profile = null; renderSearch(); return true; }
-  if (t.dataset.sadd !== undefined) { sendRequest(t.dataset.sadd).then(() => { if (S.search.profile) renderPublicProfile(S.search.profile); }); return true; }
+  if (t.dataset.sadd !== undefined) { const uid = S.search.profile, draw = () => { if (S.tab === "search" && uid && S.search.profile === uid) renderPublicProfile(uid); }; // says so at once, and takes it back if it didn't go through
+    S.search.sent = uid || ""; draw(); sendRequest(t.dataset.sadd).then(ok => { if (!ok && S.search.sent === uid) S.search.sent = ""; draw(); }); return true; }
   if (t.dataset.sacceptfrom) { const r = REQ.in.find(x => x.from === t.dataset.sacceptfrom && x.status === "pending"); if (r) acceptRequest(r); return true; }
   return false;
 }
@@ -4978,7 +4980,7 @@ function settingsBody(id){
 function renderSettings(){
   if (!PROFILE) return;
   const sec = SET_SECS.find(x => x[0] === S.setSec);
-  if (sec) { $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-setsec="">‹ Settings</button><section class="sect settings"><h2 class="seth">${esc(sec[1])}</h2>${settingsBody(sec[0])}</section></div>`; if (sec[0] === "privacy") drawBlocked(); return; }
+  if (sec) { $("#view").innerHTML = `<div class="crew setscreen">${sec[0] === "privacy" && S.setFrom === "preview" ? `<button class="backlink" data-pvback>‹ Preview</button>` : `<button class="backlink" data-setsec="">‹ Settings</button>`}<section class="sect settings"><h2 class="seth">${esc(sec[1])}</h2>${settingsBody(sec[0])}</section></div>`; if (sec[0] === "privacy") drawBlocked(); return; }
   $("#view").innerHTML = `<div class="crew setscreen"><button class="backlink" data-myprofile2>‹ Profile</button><section class="sect settings"><h2 class="seth">Settings</h2>
     <div class="setmenu">${SET_SECS.map(([id, t, sub]) => `<button class="setmi" data-setsec="${id}"><span><b>${esc(t)}</b><span class="ro">${esc(sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("")}</div>
     ${FEAT.admin ? `<button class="setmi" data-admin><span><b>Admin${admPulseCount() ? ` <span class="badge-n">${admPulseCount()}</span>` : ""}</b><span class="ro">People, content, setlists, traffic, reports. Only you can see this</span></span><span class="chev" aria-hidden="true">›</span></button>` : ""}
@@ -5441,7 +5443,7 @@ function crewClick(t){
   if (t.dataset.decline) { removeRequest(t.dataset.decline); return true; }
   if (t.dataset.friend) { S.crewSel = t.dataset.friend; S.crewView = "shows"; S.moreKey = ""; S.unfriendConfirm = false; S.famConfirm = false; renderCrew(); window.scrollTo(0, 0); return true; }
   if (t.hasAttribute("data-crewback")) { S.crewSel = null; renderCrew(); return true; }
-  if (t.dataset.crewview) { S.crewView = t.dataset.crewview; renderCrew(); return true; }
+  if (t.dataset.crewview) { S.crewView = t.dataset.crewview; S.tab === "search" ? renderPublicProfile(ME.uid) : renderCrew(); return true; } // search: your own preview
   if (t.dataset.taglink) { const [uid, name] = splitKey(t.dataset.taglink); linkName(name, uid); return true; }
   if (t.dataset.tagunlink) { const [uid, name] = splitKey(t.dataset.tagunlink); unlinkName(name, uid); return true; }
   if (t.dataset.tagadd) { const [uid, id] = splitKey(t.dataset.tagadd); addTaggedShow(uid, id, false); return true; }
@@ -6045,6 +6047,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 182, date: "2026-12-29", icon: "🩸", t: "Shows that made me", d: "Pin up to three shows to your profile: the nights that made you the fan you are. And wear up to three of your patches next to your name. Who sees them follows your privacy settings.", go: "me" },
   { b: 181, date: "2026-12-29", icon: "🔒", t: "Private means private, right away", d: "If your upcoming shows are hidden, tonight's stays hidden too, until the day after. Changing who sees your shows takes effect at once, even if you close the app, and \"View public profile\" always shows what others see." },
   { b: 174, date: "2026-12-27", icon: "🤘", t: "First names in your crew", d: "Tags, chats and ratings now show first names instead of a mix of names and @usernames. Tap someone under \"Went with\" to open their profile. If you picked username, you still show that way outside your crew. Change it under Edit profile.", go: "crew" },
   { b: 173, date: "2026-12-27", icon: "💬", t: "Show chats stay open", d: "Chats no longer close or clear after the show. Keep talking about the night, or start a chat for a show you've already been to.", go: "shows" },
@@ -6823,10 +6826,10 @@ function top5Notice(){
 // A crew member's profile: their latest top 5, with Compare.
 function top5Friend(f){
   if (!t5Visible(f)) return ""; const y = t5Years(f.top5).find(yy => top5Of(f.uid, yy).length); if (!y) return "";
-  const list = top5Of(f.uid, y), mine = top5Of(ME.uid, y);
+  const list = top5Of(f.uid, y), mine = f.preview ? [] : top5Of(ME.uid, y);
   return `<section class="sect t5prof"><h3>${list.length > 1 ? `Top ${list.length} shows of ${y}` : `Top show of ${y}`}</h3><ol class="t5ol mini">${list.map((s, i) => { const m = mine.length ? t5Match(s, mine) : null;
     return `<li><span class="t5n">${i + 1}</span><span class="t5t"><b>${esc(headline(s))}</b><span class="ro">${esc(t5Line(s))}</span>${m ? `<span class="chip ${m.night ? "tog" : "up"}">${m.night ? "Same night" : "Same band"} · your #${m.rank}</span>` : ""}</span></li>`; }).join("")}</ol>
-    <div class="tagrow"><button class="btn sm" data-t5cmp="${esc(f.uid)}|${y}">${mine.length ? "Compare with yours" : "Compare"}</button></div></section>`;
+    ${f.preview ? "" : `<div class="tagrow"><button class="btn sm" data-t5cmp="${esc(f.uid)}|${y}">${mine.length ? "Compare with yours" : "Compare"}</button></div>`}</section>`;
 }
 // Crew feed: "picked their top 5 of 2026", with the list and how it lines up with yours.
 function top5FeedItems(){
@@ -7887,14 +7890,14 @@ function renderShowView(fresh){
   const key = owner + "__" + id;
   const body = pre ? details + jump + festBox(d, ro, up) + bill + notes + media + crewPics : jump + media + crewPics + festBox(d, ro, up) + bill + details + notes;
 
-  const html = `<div class="panel sview svp">${top}${fam}${hero}${offBox(d, ro)}${ro ? extraBox(d, owner) : ""}${r && !pre ? rates + actRow : actRow + rates}
+  const html = `<div class="panel sview svp">${top}${fam}${hero}${offBox(d, ro)}${ro && S.openFriend !== ME.uid ? extraBox(d, owner) : ""}${r && !pre ? rates + actRow : actRow + rates}
     ${own && !gone ? showNudges(d) + sameDayNote(d) + (pre ? "" : dupOffer(d)) : ""}${own && !d.poster && (!d.posterSkip || posterOffersOf(d).length) ? `<div id="poOffer"></div>` : ""}
     ${body}
     <section class="svsec svcm quiet" id="vj-cmts"><h3>Comments</h3><div class="svc"><div class="socrow" data-soc="${esc(key)}">${hornsBtn(key, SOC.get(key))}<span class="likers ro"></span></div><div id="cmts"></div>
-      <div class="cform"><input id="cin" maxlength="500" placeholder="${own ? "Add a note for your crew…" : "Say something…"}" aria-label="Write a comment"><button class="btn red" data-cpost>Post</button></div></div></section></div>`;
+      ${S.openFriend === ME.uid ? "" : `<div class="cform"><input id="cin" maxlength="500" placeholder="${own ? "Add a note for your crew…" : "Say something…"}" aria-label="Write a comment"><button class="btn red" data-cpost>Post</button></div>`}</div></section></div>`; // your own show in a preview is for looking only
   const typed = sheet && $("#cin") ? $("#cin").value : "";
   $("#sheetRoot").innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Show details">${html}</div>`;
-  const sh = $("#sheetRoot .sheet"); if (sh && !fresh) { sh.scrollTop = scroll; document.querySelectorAll("#sheetRoot .svstrip").forEach((x, i) => { x.scrollLeft = strips[i] || 0; }); if (typed) $("#cin").value = typed; }
+  const sh = $("#sheetRoot .sheet"); if (sh && !fresh) { sh.scrollTop = scroll; document.querySelectorAll("#sheetRoot .svstrip").forEach((x, i) => { x.scrollLeft = strips[i] || 0; }); if (typed && $("#cin")) $("#cin").value = typed; }
   if (SOC.has(key)) paintSocial(key); // what we already have, so the page doesn't jump while it checks for more
   loadComments(); resolveSpotify(lu);
   if (!up && !gone) fillCrewRatings(d, owner);

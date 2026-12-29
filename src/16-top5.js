@@ -143,10 +143,10 @@ function top5Notice(){
 // A crew member's profile: their latest top 5, with Compare.
 function top5Friend(f){
   if (!t5Visible(f)) return ""; const y = t5Years(f.top5).find(yy => top5Of(f.uid, yy).length); if (!y) return "";
-  const list = top5Of(f.uid, y), mine = top5Of(ME.uid, y);
+  const list = top5Of(f.uid, y), mine = f.preview ? [] : top5Of(ME.uid, y);
   return `<section class="sect t5prof"><h3>${list.length > 1 ? `Top ${list.length} shows of ${y}` : `Top show of ${y}`}</h3><ol class="t5ol mini">${list.map((s, i) => { const m = mine.length ? t5Match(s, mine) : null;
     return `<li><span class="t5n">${i + 1}</span><span class="t5t"><b>${esc(headline(s))}</b><span class="ro">${esc(t5Line(s))}</span>${m ? `<span class="chip ${m.night ? "tog" : "up"}">${m.night ? "Same night" : "Same band"} · your #${m.rank}</span>` : ""}</span></li>`; }).join("")}</ol>
-    <div class="tagrow"><button class="btn sm" data-t5cmp="${esc(f.uid)}|${y}">${mine.length ? "Compare with yours" : "Compare"}</button></div></section>`;
+    ${f.preview ? "" : `<div class="tagrow"><button class="btn sm" data-t5cmp="${esc(f.uid)}|${y}">${mine.length ? "Compare with yours" : "Compare"}</button></div>`}</section>`;
 }
 // Crew feed: "picked their top 5 of 2026", with the list and how it lines up with yours.
 function top5FeedItems(){
