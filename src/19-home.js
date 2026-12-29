@@ -368,7 +368,7 @@ function renderRecap(){
 document.addEventListener("click", e => {
   const t = e.target.closest && e.target.closest("[data-hp],[data-hback],[data-hplan],[data-harea],[data-hphilly],[data-hnadd],[data-hfriend],[data-hrate],[data-hbands],[data-hfilter],[data-t5jump],[data-t5go],[data-t5deck]"); if (!t || t.closest("#modalRoot") || !ME) return; const d = t.dataset;
   if (d.hp) openHome(d.hp);
-  else if ("hback" in d) { if (HOME_TABS.has(prevTab())) history.back(); else openHome("home"); }
+  else if ("hback" in d) { if (HOME_TABS.has(prevTab()) || (S.tab === "showday" && ["crew", "me", "shows", "stats", "band", "venue"].includes(prevTab()))) history.back(); else openHome("home"); }
   else if (d.hplan) { S.planId = d.hplan; openHome("whosin"); }
   else if ("harea" in d) { const el = $("#hArea"); if (el) { el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); setTimeout(() => $("#hZip")?.focus({ preventScroll: true }), 350); } else homeAreaModal(); }
   else if ("hphilly" in d) { try { localStorage.setItem(phillyKey(), "1"); localStorage.setItem("pitlog.areaAsk." + ME.uid, String(Date.now() + 14 * 864e5)); } catch (_) {} redrawHome(); }

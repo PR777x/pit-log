@@ -113,7 +113,7 @@ async function openProfile(uid, asPublic){
 }
 // You as people outside your crew see you: the same card and show copies that get published, made fresh.
 function myPublic(){ const set = MY(), n = outsideName(PROFILE);
-  return { uid: ME.uid, user: { name: n[0] === "@" ? "" : n, handle: PROFILE.handle, photoURL: PROFILE.photoURL || "", coverURL: PROFILE.coverURL || "", bio: PROFILE.bio || "", favBand: PROFILE.favBand || "", favBands: PROFILE.favBands || [], favVenue: PROFILE.favVenue || "", settings: PROFILE.settings || {}, uid: ME.uid },
+  return { uid: ME.uid, user: { name: n[0] === "@" ? "" : n, handle: PROFILE.handle, photoURL: PROFILE.photoURL || "", coverURL: PROFILE.coverURL || "", bio: PROFILE.bio || "", favBand: PROFILE.favBand || "", favBands: PROFILE.favBands || [], favVenue: PROFILE.favVenue || "", settings: PROFILE.settings || {}, ...wearPublic(set), uid: ME.uid },
     shows: S.shows.filter(sh => goesPublic(sh, set)).map(sh => ({ ...publicPayload(sh, set), id: sh.id })) }; }
 function renderPublicProfile(uid){
   const self = uid === ME.uid, P = self ? (S.loaded ? myPublic() : null) : S.search.pub;
@@ -121,10 +121,10 @@ function renderPublicProfile(uid){
   const seg = self ? `<div class="seg big" role="group" aria-label="Preview as"><button data-pubview="public" aria-pressed="${S.pubView !== "crew"}">Public</button><button data-pubview="crew" aria-pressed="${S.pubView === "crew"}">Crew</button></div>` : "";
   if (self && S.pubView === "crew") { renderCrewPreview(back, seg); return; }
   if (!P || P.uid !== uid) { $("#view").innerHTML = `<div class="crew">${back}${seg}${skel("tickets")}</div>`; return; }
-  const u = P.user, set = settingsOf(u), rel = relationOf(uid);
+  const u = P.user, set = settingsOf(u), rel = relationOf(uid), worn = wearClean(set.publicShows === "public" ? u : null);
   if (isBlocked(u)) { $("#view").innerHTML = `<div class="crew">${back}<div class="empty"><h3>Not available</h3><div>${myBlocks().includes(uid) ? `You blocked this account. <button class="linkbtn" data-unblock="${esc(uid)}">Unblock</button>` : "This profile isn't available."}</div></div></div>`; return; }
   const shows = [...P.shows].sort((a, b) => (b.date || "").localeCompare(a.date || "")), done = shows.filter(countsAsShow);
-  const top = profileTop({ name: u.name, handle: u.handle, photo: u.photoURL, cover: u.coverURL || "", bio: u.bio, favBands: favList(u), favVenue: u.favVenue || "" }, false, null);
+  const top = profileTop({ name: u.name, handle: u.handle, photo: u.photoURL, cover: u.coverURL || "", bio: u.bio, favBands: favList(u), favVenue: u.favVenue || "", patches: set.stats === "public" ? worn.patches : [] }, false, null);
   const act = rel === "sent" ? `<span class="chip unsure">Request sent</span>` : rel === "asked" ? `<button class="btn red" data-sacceptfrom="${esc(uid)}">Accept their request</button>` : `<button class="btn red" data-sadd="${esc(u.handle || "")}">Add to crew</button>`;
   const bands = counts(done.flatMap(counted)), venues = counts(done.map(x => x.venue || "")).filter(v => v.name);
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
@@ -133,7 +133,7 @@ function renderPublicProfile(uid){
     : `<div class="empty"><h3>Nothing public</h3><div>@${esc(u.handle || "")} keeps their shows to their crew. Add them to see more once they accept.</div></div>`;
   const note = self ? `<div class="pubnote"><b>Public preview.</b> This is what people outside your crew see${settingsOf(u).searchable === "public" ? " (and can find in search)" : ". You're hidden from search"}. Change what's shown in Settings → Privacy.</div>` : "";
   const pm = shows.some(x => items(x, "photos").length) ? `<section class="sect"><h3>Photos &amp; videos</h3>${mediaGrid(shows, uid, "")}</section>` : "";
-  $("#view").innerHTML = `<div class="crew">${back}${seg}${note}<section class="prof">${top}</section>${self ? "" : `<div class="prof-act">${act}</div>`}${stats}${pm}${list}${self ? "" : safetyRow(uid, u.handle)}</div>`;
+  $("#view").innerHTML = `<div class="crew">${back}${seg}${note}<section class="prof">${top}</section>${self ? "" : `<div class="prof-act">${act}</div>`}${stats}${madeBlock(worn.pins, shows, {})}${pm}${list}${self ? "" : safetyRow(uid, u.handle)}</div>`;
   autoMore("[data-datemore]");
 }
 // What someone in your crew sees: your log run through your own privacy settings, as a friend would get it.

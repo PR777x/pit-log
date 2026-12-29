@@ -1909,3 +1909,28 @@ button.hcm{cursor:pointer}
 .nxtog .nxt{flex:1 1 200px;min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}.nxtog b{font-family:var(--f-display);font-weight:400;font-size:26px;line-height:1.05}
 .crew .tagrow .tagbtn{max-width:100%;overflow-wrap:anywhere}
 @media (hover:hover){.nxtog:hover{background:var(--slab)}}
+/* "Shows that made me", worn patches and their pickers (src/22-wear.js). Everything you tap is 48px or more at any text size. */
+.wbtn,.wearlink,.wpat,.wearbox .t5row,.wearbox .t5ic{min-height:max(48px,calc(48px/var(--z,1)))}
+.wbtn{display:inline-flex;align-items:center;justify-content:center;text-align:center}.sect>.wbtn,.pubnote .wbtn,.wearlink{justify-self:start}
+.wearlink{display:inline-flex;align-items:center;padding:0;margin:-6px 0 6px;color:var(--bone);font-size:max(15px,calc(14px/var(--z,1)))}
+.pubnote{overflow-wrap:anywhere}.pubnote .ro{margin-top:6px}.pubnote .wbtn{margin-top:10px}
+/* A patch sewn on: red edge, bone stitching, never quite straight. */
+.prof-top:has(.worn){align-items:flex-start}.worn{display:flex;flex-wrap:wrap;gap:2px 14px;margin:2px 0 2px 3px;min-width:0}
+.wpat{display:inline-flex;align-items:center;min-width:max(48px,calc(48px/var(--z,1)));max-width:100%;padding:4px 0;background:none;border:0;color:var(--bone);text-align:left}
+.wpin{display:flex;align-items:center;gap:7px;min-width:0;padding:4px 9px 4px 7px;border:1.5px dashed rgba(236,228,212,.6);border-radius:3px;background:radial-gradient(circle at 30% 20%,#5a1016,#24090c 75%);box-shadow:0 0 0 3px var(--blood),0 4px 10px rgba(0,0,0,.55);transform:rotate(-1.1deg)}
+.wpat:nth-child(even) .wpin{transform:rotate(.9deg)}.wpin.top{box-shadow:0 0 0 3px #c9a227,0 4px 10px rgba(0,0,0,.55)}
+.wpin i{font-style:normal;font-size:17px;line-height:1}.wpin b{font-family:var(--f-display);font-weight:400;font-size:max(19px,calc(15px/var(--z,1)));line-height:1.05;min-width:0;overflow-wrap:anywhere}
+.wpin em,.wprow em{font-style:normal;font-family:var(--f-label);font-weight:700;font-size:max(13px,calc(12px/var(--z,1)));line-height:1.3;letter-spacing:.06em;padding:0 5px;background:var(--bone);color:#24090c}
+/* The three shows: each one its own poster, lit from behind by it. */
+.made h3 .wbtn{flex:none}.madel{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.madec{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(76px,27%) minmax(0,1fr);gap:14px;align-items:center;width:100%;padding:0 12px 0 0;text-align:left;color:var(--bone);background:linear-gradient(100deg,rgba(181,18,27,.22),var(--crypt) 70%);border:1px solid var(--iron)}
+.madebg{position:absolute;inset:-20px;z-index:-1;width:calc(100% + 40px);height:calc(100% + 40px);max-width:none;object-fit:cover;filter:blur(16px) brightness(.38) saturate(1.2)}
+.madep{position:relative;align-self:stretch;aspect-ratio:4/5;display:grid;place-items:center;background:var(--slab);border-right:1px solid var(--iron);overflow:hidden}
+.madep>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.madep.lgc>img{object-fit:contain;padding:8px;box-sizing:border-box}.madep.lgc.t-own>img{padding:0}.madep.t-bone>.madeno{visibility:hidden}
+.madeno{display:grid;justify-items:center;line-height:1}.madeno .mo{font-family:var(--f-label);font-weight:700;letter-spacing:.18em;text-transform:uppercase;font-size:max(13px,calc(10.5px/var(--z,1)));color:var(--blood-hi)}.madeno .dd{font-family:var(--f-display);font-size:44px}
+.madet{display:grid;gap:3px;min-width:0;padding:12px 30px 12px 0;overflow-wrap:anywhere}.madet b{font-family:var(--f-display);font-weight:400;font-size:28px;line-height:1}.madet .ro{color:#c9beb2}.madet .skulls{margin-top:3px}
+.madern{position:absolute;right:10px;bottom:2px;font-family:var(--f-display);font-size:54px;line-height:1;color:var(--blood-hi);opacity:.55;pointer-events:none}
+/* Pickers */
+.wearbox{max-width:560px}.wearbox .t5ic{width:max(48px,calc(48px/var(--z,1)));height:auto;font-size:max(15px,calc(14px/var(--z,1)))}
+.wslot{display:flex;flex-wrap:wrap;gap:6px 10px}.wslot .t5n{flex:0 0 24px}.wslot .t5t{flex:1 1 120px}.wslot .t5mv{margin-left:auto;gap:max(8px,calc(8px/var(--z,1)))}
+.wearbox .wpmsg{color:var(--bone)}.wearbox #wpq{width:100%;box-sizing:border-box;min-height:max(48px,calc(48px/var(--z,1)))}.wprow b i{font-style:normal;font-size:17px}

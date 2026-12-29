@@ -40,6 +40,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: VIEW=412x860 node tests/browser/profile2.js && VIEW=360x740 node tests/browser/profile2.js
+      - name: Shows that made me, worn patches and the previews
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: VIEW=412x860 node tests/browser/wear.js && VIEW=360x740 node tests/browser/wear.js
       - name: Home for every kind of member
         env:
           OUT: ${{ runner.temp }}/shots

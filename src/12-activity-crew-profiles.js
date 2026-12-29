@@ -306,12 +306,12 @@ const favList = x => (x ? (Array.isArray(x.favBands) && x.favBands.filter(Boolea
 function profileTop(p, isMe, f){
   return `${p.cover ? `<div class="pcover" style="background-image:url('${esc(src(p.cover))}')" role="img" aria-label="Profile background"></div>` : ""}<div class="prof-top${p.cover ? " hascover" : ""}">${avatar(p.photo, p.name, "xl")}
     <div class="prof-id"><div class="pname">${esc(p.name || p.handle || "")}</div>
-      <div class="hd">@${esc(p.handle || "")}${f && f.family ? ` <span class="chip fam">Crew Family</span>` : ""}</div>
+      <div class="hd">@${esc(p.handle || "")}${f && f.family ? ` <span class="chip fam">Crew Family</span>` : ""}</div>${wornRow(p.patches)}
       ${p.bio ? `<p class="pbio">${esc(p.bio)}</p>` : isMe ? `<p class="pbio ro">Add a short bio so your crew knows what you're about.</p>` : ""}
       ${(p.favBands || []).length ? `<div class="pfav"><span class="lbl">${p.favBands.length > 1 ? `Top ${p.favBands.length} bands` : "Favorite band"}</span><ol class="top5">${p.favBands.map((b, i) => `<li><span class="num">${i + 1}</span>${esc(b)}</li>`).join("")}</ol></div>` : ""}
       ${p.favVenue ? `<div class="pfav"><span class="lbl">Favorite venue</span> <b>${esc(p.favVenue)}</b></div>` : ""}
     </div></div>
-    ${isMe ? `<div class="prof-act"><button class="btn red" data-editprofile>Edit profile</button><button class="btn" data-viewpublic>View public profile</button><span class="ro">See what the public or your crew sees.</span></div>` : ""}`;
+    ${isMe ? `<div class="prof-act"><button class="btn red" data-editprofile>Edit profile</button>${S.loaded && WEAR.loaded ? `<button class="btn wbtn" data-wearpick>${WEAR.patches.length ? "Change patches" : "Wear patches"}</button>` : ""}<button class="btn" data-viewpublic>View public profile</button><span class="ro">See what the public or your crew sees.</span></div>` : ""}`;
 }
 function showRow(s, ownerUid, label){
   if (!s) return "";
@@ -335,7 +335,7 @@ function profileBlock(p, isMe, f, extra){
   return `<section class="prof">${profileTop(p, isMe, f)}</section>
     <div class="tiles">
       ${tile("Shows", done.length)}${tile("Bands seen", bands.length)}${tile("Venues", venues.length)}
-      ${isMe ? tile("Crew", friendList().length) + tile("Avg rating", avg) : tile("Together", extra.together) + tile("Shared bands", extra.shared)}
+      ${isMe ? tile("Crew", friendList().length) + tile("Avg rating", avg) : extra.together === undefined ? "" : tile("Together", extra.together) + tile("Shared bands", extra.shared)}
       ${tile("Going since", yrs.length ? Math.min(...yrs) : "–")}
     </div>${extra.under || ""}
     ${bands.filter(b => b.n > 1).length ? `<section class="sect" style="margin-top:0"><h3>Most seen</h3><div class="tagrow">${bands.filter(b => b.n > 1).slice(0, 8).map(b => `<button class="tagbtn" aria-pressed="true" data-bandp="${esc(b.name)}">${esc(b.name)} <span class="num" style="opacity:.75">×${b.n}</span></button>`).join("")}</div></section>` : ""}
@@ -346,7 +346,7 @@ function profileBlock(p, isMe, f, extra){
 function renderMe(){
   if (!PROFILE) return;
   const tq = S.loaded ? tagInbox().length : 0;
-  $("#view").innerHTML = `<div class="crew">${tq ? `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>` : ""}${profileBlock({ uid: ME.uid, name: PROFILE.name, handle: PROFILE.handle, photo: PROFILE.photoURL, cover: PROFILE.coverURL || "", bio: PROFILE.bio, favBands: favList(PROFILE), favVenue: PROFILE.favVenue || "", shows: S.shows }, true, null, {})}${bucketBlock()}${followBlock()}<button class="setgo" data-settings><span><b>Settings</b><span class="ro">Privacy, notifications, email, display, your data</span></span><span class="chev" aria-hidden="true">›</span></button></div>`;
+  $("#view").innerHTML = `<div class="crew">${tq ? `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>` : ""}${profileBlock({ uid: ME.uid, name: PROFILE.name, handle: PROFILE.handle, photo: PROFILE.photoURL, cover: PROFILE.coverURL || "", bio: PROFILE.bio, favBands: favList(PROFILE), favVenue: PROFILE.favVenue || "", patches: WEAR.patches, shows: S.shows }, true, null, { under: madeMine() })}${bucketBlock()}${followBlock()}<button class="setgo" data-settings><span><b>Settings</b><span class="ro">Privacy, notifications, email, display, your data</span></span><span class="chev" aria-hidden="true">›</span></button></div>`;
   drawBucketShows(); drawFollowShows();
 }
 /* ---------- Bucket list: bands you want to see. New dates for them show up in Just announced and the Sunday recap. ---------- */
@@ -952,24 +952,26 @@ function nextTogether(x){
     <span class="chip up">${n < 0 ? "On now" : !n ? "Tonight" : n === 1 ? "Tomorrow" : `In ${n} days`}</span></button>`;
 }
 /* A crew mate's page: everything they let you see of their log. v is the open tab. The buttons that change something
-   (tags, Crew Family, Remove, Block) are added around it by renderFriend, so another screen can show this very page. */
+   (tags, Crew Family, Remove, Block) are added around it by renderFriend, so "View public profile", Crew shows this very page:
+   f is then you (f.preview), and what compares you with yourself is left out. */
 function friendPage(f, v){
-  const theirs = f.shows || [], who = esc(f.name || "@" + f.handle), tog = nightsBoth(f), shared = sharedBands(theirs), soon = nextTogetherOf(f, tog), row = s => ticket(s, {}, { friend: f.uid });
-  const top = { uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", shows: theirs };
+  const pv = !!f.preview, tabs = [["shows", "Shows"], ["media", "Photos"], ...(pv ? [] : [["together", "Together"], ["bands", "Bands"]])]; if (!tabs.some(([k]) => k === v)) v = "shows";
+  const theirs = f.shows || [], who = esc(f.name || "@" + f.handle), tog = pv ? { past: [], next: [] } : nightsBoth(f), shared = pv ? [] : sharedBands(theirs), wear = wearOfFriend(f), soon = nextTogetherOf(f, tog), row = s => ticket(s, {}, { friend: f.uid });
+  const top = { uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", patches: wear.patches, shows: theirs };
   let body = "";
   if (f.err) body = `<div class="empty"><h3>Locked</h3><div>${esc(f.err)}</div></div>`;
-  else if (v === "media") body = mediaGrid(theirs, f.uid, `${who} hasn't added photos or videos yet.`);
+  else if (v === "media") body = mediaGrid(theirs, f.uid, pv ? "Photos and videos you add to your shows go here." : `${who} hasn't added photos or videos yet.`);
   else if (v === "together") body = (tog.past.length ? ratingVs(tog.past, f) : `<div class="empty"><h3>No shows together yet</h3><div>${tog.next.length ? "Your first one is coming up." : "Shows match when you both logged the same date and venue or band."}</div></div>`)
     + dateList(tog.next.map(x => x.o), tog.past.map(x => x.o), s => row(s) + togetherTagRow(s, f), f.uid + "|together", "Coming up together");
   else if (v === "bands") body = `<div class="lbl" style="margin:10px 0 6px">Bands you've both seen</div>` + (shared.length ? `<div class="tagrow">${shared.map(b => `<button class="tagbtn shband" data-bandp="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : `<div class="ro">No bands you've both seen yet.</div>`);
-  else body = theirs.length ? dateList(...byDate(theirs), row, f.uid + "|shows") : `<div class="empty"><h3>Nothing logged</h3><div>${who} hasn't logged any shows yet.</div></div>`;
-  return `${f.err ? `<section class="prof">${profileTop(top, false, f)}</section>` : profileBlock(top, false, f, { together: tog.past.length, shared: shared.length, under: nextTogether(soon), skip: soon && soon.o })}
+  else body = theirs.length ? dateList(...byDate(theirs), row, f.uid + "|shows") : `<div class="empty"><h3>Nothing logged</h3><div>${pv ? "Your crew will see your shows here once you log some." : `${who} hasn't logged any shows yet.`}</div></div>`;
+  return `${f.err ? `<section class="prof">${profileTop(top, false, f)}</section>` : profileBlock(top, false, f, { ...(pv ? {} : { together: tog.past.length, shared: shared.length }), under: nextTogether(soon) + madeBlock(wear.pins, theirs, { uid: f.uid }), skip: soon && soon.o })}
     ${f.err ? "" : top5Friend(f)}
-    <div class="seg big cvseg" role="group" aria-label="View">${[["shows", "Shows"], ["media", "Photos"], ["together", "Together"], ["bands", "Bands"]].map(([k, l]) => `<button data-crewview="${k}" aria-pressed="${v === k}">${l}</button>`).join("")}</div>
+    <div class="seg big cvseg" role="group" aria-label="View">${tabs.map(([k, l]) => `<button data-crewview="${k}" aria-pressed="${v === k}">${l}</button>`).join("")}</div>
     ${body}`;
 }
 function renderFriend(f){
-  ensureFriendFull(f.uid);
+  ensureFriendFull(f.uid); loadWear(f);
   ($("#crewProf") || $("#view")).innerHTML = `<div class="crew">
     <button class="backlink" data-crewback>‹ The crew</button>
     ${friendPage(f, S.crewView || "shows")}

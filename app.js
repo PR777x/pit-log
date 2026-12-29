@@ -679,7 +679,7 @@ function patchesSection(){
       <div class="pt"><div class="t">${esc(on ? l.name : l.t)}</div><div class="d">${on ? `${l.at.toLocaleString()} ${esc(l.unit)}` : `Locked · ${esc(l.unit)}`}</div>
       ${l.next ? `<div class="pbar"><i style="width:${pct}%"></i></div><div class="d">${l.have.toLocaleString()} / ${l.next.toLocaleString()} to <b>${esc(l.nextName)}</b></div>` : `<div class="d">Top tier 🤘</div>`}</div></div>`; }).join("");
   const one = P.single.slice().sort((a, b) => b.on - a.on).map(x => `<div class="patch one${x.on ? " on" : ""}"><div class="pemb"><span class="pic">${x.icon}</span></div><div class="pt"><div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div></div></div>`).join("");
-  return `<section id="patches"><h2>Patches <span class="lbl">${P.earned} of ${P.total}</span></h2><div class="ro" style="margin:-4px 0 10px">Counted across your whole log. Climb a ladder to level up its patch.</div>
+  return `<section id="patches"><h2>Patches <span class="lbl">${P.earned} of ${P.total}</span></h2><div class="ro" style="margin:-4px 0 10px">Counted across your whole log. Climb a ladder to level up its patch.</div><button class="linkbtn wearlink" data-wearpick>Wear on your profile</button>
     <div class="patches">${lad}</div><h3 class="psub">One-offs</h3><div class="patches small">${one}</div></section>`;
 }
 const roman = n => ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][n] || String(n);
@@ -2192,7 +2192,7 @@ function watchMyTags(f){
   if (f.unsubG) return;
   f.unsubG = onSnapshot(doc(fdb, "users", f.uid, "crewTags", ME.uid), d => { f.myTags = (d.exists() && d.data().ids) || null; applyPrivacy(f); rerenderSoft(); }, () => {});
 }
-function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubG && f.unsubG(); f.unsubP && f.unsubP(); f.unsubT && f.unsubT(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
+function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubG && f.unsubG(); f.unsubP && f.unsubP(); f.unsubT && f.unsubT(); f.unsubW && f.unsubW(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
 
 /* Crew data loads light by default: one short index doc with every show (kept by the server), plus the full docs
    for the last 60 days (for the feed and anything recent). The full log loads only when it's needed: opening their
@@ -2546,7 +2546,7 @@ async function openProfile(uid, asPublic){
 }
 // You as people outside your crew see you: the same card and show copies that get published, made fresh.
 function myPublic(){ const set = MY(), n = outsideName(PROFILE);
-  return { uid: ME.uid, user: { name: n[0] === "@" ? "" : n, handle: PROFILE.handle, photoURL: PROFILE.photoURL || "", coverURL: PROFILE.coverURL || "", bio: PROFILE.bio || "", favBand: PROFILE.favBand || "", favBands: PROFILE.favBands || [], favVenue: PROFILE.favVenue || "", settings: PROFILE.settings || {}, uid: ME.uid },
+  return { uid: ME.uid, user: { name: n[0] === "@" ? "" : n, handle: PROFILE.handle, photoURL: PROFILE.photoURL || "", coverURL: PROFILE.coverURL || "", bio: PROFILE.bio || "", favBand: PROFILE.favBand || "", favBands: PROFILE.favBands || [], favVenue: PROFILE.favVenue || "", settings: PROFILE.settings || {}, ...wearPublic(set), uid: ME.uid },
     shows: S.shows.filter(sh => goesPublic(sh, set)).map(sh => ({ ...publicPayload(sh, set), id: sh.id })) }; }
 function renderPublicProfile(uid){
   const self = uid === ME.uid, P = self ? (S.loaded ? myPublic() : null) : S.search.pub;
@@ -2554,10 +2554,10 @@ function renderPublicProfile(uid){
   const seg = self ? `<div class="seg big" role="group" aria-label="Preview as"><button data-pubview="public" aria-pressed="${S.pubView !== "crew"}">Public</button><button data-pubview="crew" aria-pressed="${S.pubView === "crew"}">Crew</button></div>` : "";
   if (self && S.pubView === "crew") { renderCrewPreview(back, seg); return; }
   if (!P || P.uid !== uid) { $("#view").innerHTML = `<div class="crew">${back}${seg}${skel("tickets")}</div>`; return; }
-  const u = P.user, set = settingsOf(u), rel = relationOf(uid);
+  const u = P.user, set = settingsOf(u), rel = relationOf(uid), worn = wearClean(set.publicShows === "public" ? u : null);
   if (isBlocked(u)) { $("#view").innerHTML = `<div class="crew">${back}<div class="empty"><h3>Not available</h3><div>${myBlocks().includes(uid) ? `You blocked this account. <button class="linkbtn" data-unblock="${esc(uid)}">Unblock</button>` : "This profile isn't available."}</div></div></div>`; return; }
   const shows = [...P.shows].sort((a, b) => (b.date || "").localeCompare(a.date || "")), done = shows.filter(countsAsShow);
-  const top = profileTop({ name: u.name, handle: u.handle, photo: u.photoURL, cover: u.coverURL || "", bio: u.bio, favBands: favList(u), favVenue: u.favVenue || "" }, false, null);
+  const top = profileTop({ name: u.name, handle: u.handle, photo: u.photoURL, cover: u.coverURL || "", bio: u.bio, favBands: favList(u), favVenue: u.favVenue || "", patches: set.stats === "public" ? worn.patches : [] }, false, null);
   const act = rel === "sent" ? `<span class="chip unsure">Request sent</span>` : rel === "asked" ? `<button class="btn red" data-sacceptfrom="${esc(uid)}">Accept their request</button>` : `<button class="btn red" data-sadd="${esc(u.handle || "")}">Add to crew</button>`;
   const bands = counts(done.flatMap(counted)), venues = counts(done.map(x => x.venue || "")).filter(v => v.name);
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
@@ -2566,7 +2566,7 @@ function renderPublicProfile(uid){
     : `<div class="empty"><h3>Nothing public</h3><div>@${esc(u.handle || "")} keeps their shows to their crew. Add them to see more once they accept.</div></div>`;
   const note = self ? `<div class="pubnote"><b>Public preview.</b> This is what people outside your crew see${settingsOf(u).searchable === "public" ? " (and can find in search)" : ". You're hidden from search"}. Change what's shown in Settings → Privacy.</div>` : "";
   const pm = shows.some(x => items(x, "photos").length) ? `<section class="sect"><h3>Photos &amp; videos</h3>${mediaGrid(shows, uid, "")}</section>` : "";
-  $("#view").innerHTML = `<div class="crew">${back}${seg}${note}<section class="prof">${top}</section>${self ? "" : `<div class="prof-act">${act}</div>`}${stats}${pm}${list}${self ? "" : safetyRow(uid, u.handle)}</div>`;
+  $("#view").innerHTML = `<div class="crew">${back}${seg}${note}<section class="prof">${top}</section>${self ? "" : `<div class="prof-act">${act}</div>`}${stats}${madeBlock(worn.pins, shows, {})}${pm}${list}${self ? "" : safetyRow(uid, u.handle)}</div>`;
   autoMore("[data-datemore]");
 }
 // What someone in your crew sees: your log run through your own privacy settings, as a friend would get it.
@@ -4730,12 +4730,12 @@ const favList = x => (x ? (Array.isArray(x.favBands) && x.favBands.filter(Boolea
 function profileTop(p, isMe, f){
   return `${p.cover ? `<div class="pcover" style="background-image:url('${esc(src(p.cover))}')" role="img" aria-label="Profile background"></div>` : ""}<div class="prof-top${p.cover ? " hascover" : ""}">${avatar(p.photo, p.name, "xl")}
     <div class="prof-id"><div class="pname">${esc(p.name || p.handle || "")}</div>
-      <div class="hd">@${esc(p.handle || "")}${f && f.family ? ` <span class="chip fam">Crew Family</span>` : ""}</div>
+      <div class="hd">@${esc(p.handle || "")}${f && f.family ? ` <span class="chip fam">Crew Family</span>` : ""}</div>${wornRow(p.patches)}
       ${p.bio ? `<p class="pbio">${esc(p.bio)}</p>` : isMe ? `<p class="pbio ro">Add a short bio so your crew knows what you're about.</p>` : ""}
       ${(p.favBands || []).length ? `<div class="pfav"><span class="lbl">${p.favBands.length > 1 ? `Top ${p.favBands.length} bands` : "Favorite band"}</span><ol class="top5">${p.favBands.map((b, i) => `<li><span class="num">${i + 1}</span>${esc(b)}</li>`).join("")}</ol></div>` : ""}
       ${p.favVenue ? `<div class="pfav"><span class="lbl">Favorite venue</span> <b>${esc(p.favVenue)}</b></div>` : ""}
     </div></div>
-    ${isMe ? `<div class="prof-act"><button class="btn red" data-editprofile>Edit profile</button><button class="btn" data-viewpublic>View public profile</button><span class="ro">See what the public or your crew sees.</span></div>` : ""}`;
+    ${isMe ? `<div class="prof-act"><button class="btn red" data-editprofile>Edit profile</button>${S.loaded && WEAR.loaded ? `<button class="btn wbtn" data-wearpick>${WEAR.patches.length ? "Change patches" : "Wear patches"}</button>` : ""}<button class="btn" data-viewpublic>View public profile</button><span class="ro">See what the public or your crew sees.</span></div>` : ""}`;
 }
 function showRow(s, ownerUid, label){
   if (!s) return "";
@@ -4759,7 +4759,7 @@ function profileBlock(p, isMe, f, extra){
   return `<section class="prof">${profileTop(p, isMe, f)}</section>
     <div class="tiles">
       ${tile("Shows", done.length)}${tile("Bands seen", bands.length)}${tile("Venues", venues.length)}
-      ${isMe ? tile("Crew", friendList().length) + tile("Avg rating", avg) : tile("Together", extra.together) + tile("Shared bands", extra.shared)}
+      ${isMe ? tile("Crew", friendList().length) + tile("Avg rating", avg) : extra.together === undefined ? "" : tile("Together", extra.together) + tile("Shared bands", extra.shared)}
       ${tile("Going since", yrs.length ? Math.min(...yrs) : "–")}
     </div>${extra.under || ""}
     ${bands.filter(b => b.n > 1).length ? `<section class="sect" style="margin-top:0"><h3>Most seen</h3><div class="tagrow">${bands.filter(b => b.n > 1).slice(0, 8).map(b => `<button class="tagbtn" aria-pressed="true" data-bandp="${esc(b.name)}">${esc(b.name)} <span class="num" style="opacity:.75">×${b.n}</span></button>`).join("")}</div></section>` : ""}
@@ -4770,7 +4770,7 @@ function profileBlock(p, isMe, f, extra){
 function renderMe(){
   if (!PROFILE) return;
   const tq = S.loaded ? tagInbox().length : 0;
-  $("#view").innerHTML = `<div class="crew">${tq ? `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>` : ""}${profileBlock({ uid: ME.uid, name: PROFILE.name, handle: PROFILE.handle, photo: PROFILE.photoURL, cover: PROFILE.coverURL || "", bio: PROFILE.bio, favBands: favList(PROFILE), favVenue: PROFILE.favVenue || "", shows: S.shows }, true, null, {})}${bucketBlock()}${followBlock()}<button class="setgo" data-settings><span><b>Settings</b><span class="ro">Privacy, notifications, email, display, your data</span></span><span class="chev" aria-hidden="true">›</span></button></div>`;
+  $("#view").innerHTML = `<div class="crew">${tq ? `<button class="fambanner" data-tagsgo><b>${tq} tag${tq > 1 ? "s" : ""} from your crew.</b> Review ${tq > 1 ? "them" : "it"} in your activity ›</button>` : ""}${profileBlock({ uid: ME.uid, name: PROFILE.name, handle: PROFILE.handle, photo: PROFILE.photoURL, cover: PROFILE.coverURL || "", bio: PROFILE.bio, favBands: favList(PROFILE), favVenue: PROFILE.favVenue || "", patches: WEAR.patches, shows: S.shows }, true, null, { under: madeMine() })}${bucketBlock()}${followBlock()}<button class="setgo" data-settings><span><b>Settings</b><span class="ro">Privacy, notifications, email, display, your data</span></span><span class="chev" aria-hidden="true">›</span></button></div>`;
   drawBucketShows(); drawFollowShows();
 }
 /* ---------- Bucket list: bands you want to see. New dates for them show up in Just announced and the Sunday recap. ---------- */
@@ -5376,24 +5376,26 @@ function nextTogether(x){
     <span class="chip up">${n < 0 ? "On now" : !n ? "Tonight" : n === 1 ? "Tomorrow" : `In ${n} days`}</span></button>`;
 }
 /* A crew mate's page: everything they let you see of their log. v is the open tab. The buttons that change something
-   (tags, Crew Family, Remove, Block) are added around it by renderFriend, so another screen can show this very page. */
+   (tags, Crew Family, Remove, Block) are added around it by renderFriend, so "View public profile", Crew shows this very page:
+   f is then you (f.preview), and what compares you with yourself is left out. */
 function friendPage(f, v){
-  const theirs = f.shows || [], who = esc(f.name || "@" + f.handle), tog = nightsBoth(f), shared = sharedBands(theirs), soon = nextTogetherOf(f, tog), row = s => ticket(s, {}, { friend: f.uid });
-  const top = { uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", shows: theirs };
+  const pv = !!f.preview, tabs = [["shows", "Shows"], ["media", "Photos"], ...(pv ? [] : [["together", "Together"], ["bands", "Bands"]])]; if (!tabs.some(([k]) => k === v)) v = "shows";
+  const theirs = f.shows || [], who = esc(f.name || "@" + f.handle), tog = pv ? { past: [], next: [] } : nightsBoth(f), shared = pv ? [] : sharedBands(theirs), wear = wearOfFriend(f), soon = nextTogetherOf(f, tog), row = s => ticket(s, {}, { friend: f.uid });
+  const top = { uid: f.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover || "", bio: f.bio, favBands: favList(f), favVenue: f.favVenue || "", patches: wear.patches, shows: theirs };
   let body = "";
   if (f.err) body = `<div class="empty"><h3>Locked</h3><div>${esc(f.err)}</div></div>`;
-  else if (v === "media") body = mediaGrid(theirs, f.uid, `${who} hasn't added photos or videos yet.`);
+  else if (v === "media") body = mediaGrid(theirs, f.uid, pv ? "Photos and videos you add to your shows go here." : `${who} hasn't added photos or videos yet.`);
   else if (v === "together") body = (tog.past.length ? ratingVs(tog.past, f) : `<div class="empty"><h3>No shows together yet</h3><div>${tog.next.length ? "Your first one is coming up." : "Shows match when you both logged the same date and venue or band."}</div></div>`)
     + dateList(tog.next.map(x => x.o), tog.past.map(x => x.o), s => row(s) + togetherTagRow(s, f), f.uid + "|together", "Coming up together");
   else if (v === "bands") body = `<div class="lbl" style="margin:10px 0 6px">Bands you've both seen</div>` + (shared.length ? `<div class="tagrow">${shared.map(b => `<button class="tagbtn shband" data-bandp="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : `<div class="ro">No bands you've both seen yet.</div>`);
-  else body = theirs.length ? dateList(...byDate(theirs), row, f.uid + "|shows") : `<div class="empty"><h3>Nothing logged</h3><div>${who} hasn't logged any shows yet.</div></div>`;
-  return `${f.err ? `<section class="prof">${profileTop(top, false, f)}</section>` : profileBlock(top, false, f, { together: tog.past.length, shared: shared.length, under: nextTogether(soon), skip: soon && soon.o })}
+  else body = theirs.length ? dateList(...byDate(theirs), row, f.uid + "|shows") : `<div class="empty"><h3>Nothing logged</h3><div>${pv ? "Your crew will see your shows here once you log some." : `${who} hasn't logged any shows yet.`}</div></div>`;
+  return `${f.err ? `<section class="prof">${profileTop(top, false, f)}</section>` : profileBlock(top, false, f, { ...(pv ? {} : { together: tog.past.length, shared: shared.length }), under: nextTogether(soon) + madeBlock(wear.pins, theirs, { uid: f.uid }), skip: soon && soon.o })}
     ${f.err ? "" : top5Friend(f)}
-    <div class="seg big cvseg" role="group" aria-label="View">${[["shows", "Shows"], ["media", "Photos"], ["together", "Together"], ["bands", "Bands"]].map(([k, l]) => `<button data-crewview="${k}" aria-pressed="${v === k}">${l}</button>`).join("")}</div>
+    <div class="seg big cvseg" role="group" aria-label="View">${tabs.map(([k, l]) => `<button data-crewview="${k}" aria-pressed="${v === k}">${l}</button>`).join("")}</div>
     ${body}`;
 }
 function renderFriend(f){
-  ensureFriendFull(f.uid);
+  ensureFriendFull(f.uid); loadWear(f);
   ($("#crewProf") || $("#view")).innerHTML = `<div class="crew">
     <button class="backlink" data-crewback>‹ The crew</button>
     ${friendPage(f, S.crewView || "shows")}
@@ -5823,10 +5825,10 @@ function startApp(){
     if (!S.open) renderTab(); else if (redraw || busy) renderSheet();
   }, err => { clearTimeout(timer); S.loaded = true; S.error = err.code === "permission-denied" ? "Your log is blocked — the Firestore rules aren't published yet." : "The log couldn't load. Reload to try again."; render(); }));
   const reqs = (field, key) => onSnapshot(query(collection(fdb, "friendRequests"), where(field, "==", ME.uid)), snap => {
-    REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data(), saving: !!(d.metadata && d.metadata.hasPendingWrites) })); syncFriends(); updateCrewBadge();
+    REQ[key + "Ok"] = true; REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data(), saving: !!(d.metadata && d.metadata.hasPendingWrites) })); syncFriends(); updateCrewBadge();
   }, err => console.error("requests", err));
   UNSUBS.push(reqs("to", "in"), reqs("from", "out"));
-  watchActivity(); watchBlocks(); watchPlans(); watchChats(); watchNameAsk(); watchMyTop5(); HOME_READY.p = loadHome();
+  watchActivity(); watchBlocks(); watchPlans(); watchChats(); watchNameAsk(); watchMyTop5(); watchWear(); HOME_READY.p = loadHome();
   setTimeout(claimInvite, 3000); if (S.justJoined) setTimeout(maybeFirst, 400); setTimeout(loadFeatures, 1200);
   if (START_GO) setTimeout(() => goTo(START_GO), 1800);
 }
@@ -7622,7 +7624,7 @@ function renderRecap(){
 document.addEventListener("click", e => {
   const t = e.target.closest && e.target.closest("[data-hp],[data-hback],[data-hplan],[data-harea],[data-hphilly],[data-hnadd],[data-hfriend],[data-hrate],[data-hbands],[data-hfilter],[data-t5jump],[data-t5go],[data-t5deck]"); if (!t || t.closest("#modalRoot") || !ME) return; const d = t.dataset;
   if (d.hp) openHome(d.hp);
-  else if ("hback" in d) { if (HOME_TABS.has(prevTab())) history.back(); else openHome("home"); }
+  else if ("hback" in d) { if (HOME_TABS.has(prevTab()) || (S.tab === "showday" && ["crew", "me", "shows", "stats", "band", "venue"].includes(prevTab()))) history.back(); else openHome("home"); }
   else if (d.hplan) { S.planId = d.hplan; openHome("whosin"); }
   else if ("harea" in d) { const el = $("#hArea"); if (el) { el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); setTimeout(() => $("#hZip")?.focus({ preventScroll: true }), 350); } else homeAreaModal(); }
   else if ("hphilly" in d) { try { localStorage.setItem(phillyKey(), "1"); localStorage.setItem("pitlog.areaAsk." + ME.uid, String(Date.now() + 14 * 864e5)); } catch (_) {} redrawHome(); }
@@ -7984,6 +7986,166 @@ function renderShowDay(){
   </div>`;
   if (typed && $("#sdslIn")) $("#sdslIn").value = typed; if (window.scrollY !== y) window.scrollTo(0, y);
 }
+/* ---------- "Shows that made me" and worn patches ----------
+   Up to three shows and three patches someone puts on their profile. What they picked is theirs alone:
+   users/{uid}/private/wear = { pins: [show id], patches: [{ id, t }], at }, t = the tier of a patch you climb.
+   Other people never read that. The server writes trimmed copies that follow the owner's settings (functions/privacy.js):
+   meta/crewWear for the crew, meta/famWear for Crew Family, and pins/patches on the public card. A pin is only ever drawn from
+   a show the viewer can already see, so a missing or hidden one is simply not there. */
+const WEAR = { pins: [], patches: [], loaded: false, srv: false, fresh: false, wrote: "", timer: 0 };
+const WP = { kind: "", ids: [], q: "", n: 60, all: [] }; // the picker that's open
+const WEAR_MAX = 3, WEAR_NONE = { pins: [], patches: [] };
+const wearRef = () => doc(fdb, "users", ME.uid, "private", "wear");
+// Only what this version knows how to draw, whatever is in the doc.
+function wearClean(d){
+  const pins = [...new Set((d && Array.isArray(d.pins) ? d.pins : []).filter(x => x && typeof x === "string"))].slice(0, WEAR_MAX), out = new Map();
+  for (const p of (d && Array.isArray(d.patches) ? d.patches : [])) { const id = p && p.id; if (typeof id !== "string" || !Object.prototype.hasOwnProperty.call(WEARABLE, id) || out.has(id)) continue;
+    const L = LADDERS.find(l => l.id === id); if (!L) out.set(id, { id }); else if (L.tiers[p.t]) out.set(id, { id, t: p.t }); }
+  return { pins, patches: [...out.values()].slice(0, WEAR_MAX) };
+}
+// What one kind of viewer gets of it. see(k): may they see what setting k covers? The server trims the same way (wearCopy).
+const wearTrim = (w, see) => ({ pins: w.pins, patches: see("stats") ? w.patches.filter(p => WEARABLE[p.id].every(see)) : [] });
+const wearOfFriend = f => { const w = f.preview ? WEAR : f.wear, set = settingsOf(f); return w ? wearTrim(w, k => canSee(set, k, f)) : WEAR_NONE; };
+const wearPublic = set => set.publicShows === "public" ? wearTrim(WEAR, k => set[k] === "public") : WEAR_NONE;
+
+/* Your own picks, live. */
+function watchWear(){
+  Object.assign(WEAR, { pins: [], patches: [], loaded: false, srv: false, fresh: false, wrote: "" }); clearTimeout(WEAR.timer); const uid = ME.uid;
+  UNSUBS.push(onSnapshot(wearRef(), { includeMetadataChanges: true }, snap => { if (!ME || ME.uid !== uid) return;
+    WEAR.srv = !snap.metadata.fromCache; if (!snap.exists() && !WEAR.srv) return; // offline and never read: we don't know yet
+    const was = JSON.stringify([WEAR.loaded, WEAR.pins, WEAR.patches]); Object.assign(WEAR, wearClean(snap.exists() ? snap.data() : null), { loaded: true });
+    if (JSON.stringify([true, WEAR.pins, WEAR.patches]) !== was) wearRedraw(); wearCheckSoon(); }, () => {}));
+  // The same question as the main listener on your shows, so it costs no extra reads. This one also hears when the server has
+  // confirmed the list: worn patches are never changed going by a half-loaded or offline copy.
+  UNSUBS.push(onSnapshot(myShows(), { includeMetadataChanges: true }, snap => { WEAR.fresh = !snap.metadata.fromCache; wearCheckSoon(); }, () => { WEAR.fresh = false; }));
+}
+function wearRedraw(){
+  if (!PROFILE || S.open) return;
+  if (S.tab === "me") patchRender(renderMe); else if (S.tab === "search" && S.search.profile === ME.uid) patchRender(() => renderPublicProfile(ME.uid));
+}
+// Where each worn patch stands now: the tier you've reached, and off if it isn't earned any more. "With the crew" counts people
+// whose logs load on their own time, so until all of them are here it can only go up.
+function wearNow(patches){
+  const P = patchStats(), crewHere = REQ.inOk && REQ.outOk && friendList().every(f => f.loaded && f.live), out = [];
+  for (const p of patches) { const l = P.ladders.find(x => x.id === p.id), up = p.id !== "crew" || crewHere;
+    if (l) { const t = up ? l.tier : Math.max(l.tier, p.t); if (t >= 0) out.push({ id: p.id, t }); } else if (P.single.some(x => x.id === p.id && x.on)) out.push(p); }
+  return out;
+}
+function wearCheckSoon(){ clearTimeout(WEAR.timer); if (WEAR.patches.length) WEAR.timer = setTimeout(wearCheck, 1800); }
+async function wearCheck(){
+  const ready = () => ME && PROFILE && S.loaded && !S.error && S.shows.length && WEAR.fresh && WEAR.srv && WEAR.patches.length;
+  if (!ready() || $("#modalRoot .wearbox")) return;
+  const next = JSON.stringify(wearNow(WEAR.patches)); if (next === JSON.stringify(WEAR.patches) || next === WEAR.wrote) return; // never the same change twice, so two phones can't go back and forth
+  WEAR.wrote = next;
+  try { await runTransaction(fdb, async tx => { const d = await tx.get(wearRef()); if (!d.exists() || !ready()) return; // from what's saved this moment, in case another phone just changed it
+    const had = wearClean(d.data()).patches, now = wearNow(had); if (JSON.stringify(had) !== JSON.stringify(now)) tx.update(wearRef(), { patches: now, at: Date.now() }); }); }
+  catch (e) { console.warn("worn patches", e.code || e); }
+}
+// A crew mate's, read once their profile is open. An old server or a refused read: nothing shows, and it's tried again a minute later at most.
+function loadWear(f){
+  const src = f.family ? "famWear" : "crewWear"; if (f.wearSrc === src && !(f.wearErr && Date.now() - f.wearErr > 6e4)) return;
+  try { f.unsubW && f.unsubW(); } catch (_) {} f.wearSrc = src; f.wearErr = 0; f.wear = null;
+  f.unsubW = onSnapshot(doc(fdb, "users", f.uid, "meta", src), d => { f.wear = d.exists() ? wearClean(d.data()) : null; rerenderSoft(); }, () => { f.wear = null; f.wearErr = Date.now(); rerenderSoft(); });
+}
+
+/* ----- Shows that made me ----- */
+const pinnable = s => !!(s && s.date && !s.cancelled && !upOrToday(s)); // a night that's over
+const pinsOf = (ids, shows) => ids.map(id => (shows || []).find(s => s.id === id)).filter(pinnable);
+// how: { own } opens your show, { uid } a crew mate's, nothing: a plain card.
+function madeCard(s, i, how){
+  const ci = coverInfo(s), p = parse(s.date), r = Number(s.rating) || 0, tag = how.own || how.uid ? "button" : "div", go = how.own ? ` data-open="${esc(s.id)}"` : how.uid ? ` data-fopen="${esc(how.uid)}|${esc(s.id)}"` : "";
+  const date = `<span class="madeno"><span class="mo">${MONTHS[(p.m || 1) - 1]}</span><span class="dd num">${p.d}</span></span>`;
+  return `<${tag} class="madec"${go}>${ci.u && !ci.logo ? `<img class="madebg" src="${esc(ci.u)}" alt="" aria-hidden="true" loading="lazy" onerror="this.remove()">` : ""}
+    <span class="madep${ci.logo ? " lgc" + picCls(ci) : ""}">${date}${ci.u ? `<img src="${esc(ci.u)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+    <span class="madet"><b>${esc(headline(s) || "Show")}</b><span class="ro">${esc(s.venue || "Venue unknown")}</span><span class="ro">${DAYS[p.dt.getDay()]}, ${esc(fmtDate(s.date))}</span>${r ? `<span class="skulls" aria-label="${fmtRating(r)} of 5">${[1, 2, 3, 4, 5].map(n => SKULLV(r, n)).join("")}</span>` : ""}</span>
+    <span class="madern" aria-hidden="true">${roman(i + 1)}</span></${tag}>`;
+}
+function madeBlock(ids, shows, how){
+  const list = pinsOf(ids, shows); if (!list.length) return "";
+  return `<section class="sect made"><h3>${list.length > 1 ? "Shows that made me" : "The show that made me"}${how.own ? `<button class="btn wbtn" data-pinpick>Change</button>` : ""}</h3><div class="madel">${list.map((s, i) => madeCard(s, i, how)).join("")}</div></section>`;
+}
+function madeMine(){
+  if (!S.loaded || !WEAR.loaded) return "";
+  return madeBlock(WEAR.pins, S.shows, { own: true }) || `<section class="sect made none"><h3>Shows that made me</h3><div class="ro">Pin up to three shows that made you the fan you are.</div><button class="btn wbtn" data-pinpick>Choose shows</button></section>`;
+}
+
+/* ----- Worn patches ----- */
+// A patch as it's shown on a profile: never anything from the log itself, like which band.
+const ONEOFF = new Map();
+function patchInfo(p){
+  const L = LADDERS.find(l => l.id === p.id);
+  if (L) { const n = L.tiers[p.t][0], one = n === 1; return { icon: L.icon, name: L.tiers[p.t][1], tier: roman(p.t + 1), top: p.t === L.tiers.length - 1,
+    says: L.id === "repeat" ? `Saw one band ${n} times` : L.id === "rated5" ? `${n} show${one ? "" : "s"} rated 5 skulls` : `${n.toLocaleString()} ${one ? L.unit.replace(/s\b/, "") : L.unit}` }; }
+  if (!ONEOFF.size) for (const x of patchStats().single) ONEOFF.set(x.id, x);
+  const x = ONEOFF.get(p.id); return { icon: x.icon, name: x.t, tier: "", says: p.id === "climb" ? "Saw a band open, then later headline" : x.d };
+}
+const wornRow = list => !(list || []).length ? "" : `<div class="worn" role="group" aria-label="Patches">${list.map(p => { const x = patchInfo(p), what = `${x.name}${x.tier ? " " + x.tier : ""}: ${x.says}`;
+  return `<button class="wpat" data-wsays="${esc(what)}" title="${esc(x.says)}" aria-label="${esc(what)}"><span class="wpin${x.top ? " top" : ""}"><i aria-hidden="true">${x.icon}</i><b>${esc(x.name)}</b>${x.tier ? `<em>${x.tier}</em>` : ""}</span></button>`; }).join("")}</div>`;
+// Earned ones that can be worn, as { id, t }.
+const wearEarned = () => { const P = patchStats(); return [...P.ladders.filter(l => l.tier >= 0).map(l => ({ id: l.id, t: l.tier })), ...P.single.filter(x => x.on).map(x => ({ id: x.id }))].filter(p => WEARABLE[p.id]); };
+
+/* ----- The two pickers ----- */
+function openWearPick(kind){
+  if (!S.loaded || !WEAR.loaded) { toast("Still loading. Try again in a second."); return; }
+  WP.kind = kind; WP.q = ""; WP.n = 60;
+  WP.all = kind === "pins" ? S.shows.filter(pinnable).sort((a, b) => b.date.localeCompare(a.date)) : wearEarned();
+  WP.ids = (kind === "pins" ? WEAR.pins : WEAR.patches.map(p => p.id)).filter(id => WP.all.some(x => x.id === id)); drawWearPick();
+}
+function closeWearPick(){ WP.kind = ""; $("#modalRoot").innerHTML = ""; }
+const wearTop = () => `<div class="lbl wpmsg" role="status">${WP.ids.length >= WEAR_MAX ? "That's three. Take one off to pick another." : WP.ids.length ? `${WP.ids.length} of ${WEAR_MAX} picked` : WP.kind === "pins" ? `Your shows · ${WP.all.length}` : "Your patches"}</div>`;
+function pinRows(){
+  const q = WP.q.trim().toLowerCase().split(/\s+/).filter(Boolean), list = q.length ? WP.all.filter(s => { const t = [headline(s), ...lineup(s), s.venue, s.city, s.tour, fmtDate(s.date)].join(" ").toLowerCase(); return q.every(w => t.includes(w)); }) : WP.all;
+  if (!list.length) return `<div class="ro">No show matches. Try a band, a venue or a year.</div>`;
+  return list.slice(0, WP.n).map(s => { const r = WP.ids.indexOf(s.id);
+    return `<button class="t5row${r >= 0 ? " on" : ""}" data-wtog="${esc(s.id)}" aria-pressed="${r >= 0}"><span class="t5badge">${r >= 0 ? r + 1 : ""}</span><span class="t5t"><b>${esc(headline(s) || "Show")}</b><span class="ro">${esc(t5Line(s))}</span></span></button>`; }).join("")
+    + (list.length > WP.n ? `<button class="btn ghost wbtn" data-wmore>Show older ones (${list.length - WP.n} left)</button>` : "");
+}
+function patchRows(){
+  const set = MY();
+  return WP.all.map(p => { const x = patchInfo(p), r = WP.ids.indexOf(p.id), hid = ![set.stats, ...WEARABLE[p.id].map(k => set[k])].every(v => LV[v || "public"] >= LV.crew);
+    return `<button class="t5row wprow${r >= 0 ? " on" : ""}" data-wtog="${esc(p.id)}" aria-pressed="${r >= 0}"><span class="t5badge">${r >= 0 ? r + 1 : ""}</span><span class="t5t"><b><i aria-hidden="true">${x.icon}</i> ${esc(x.name)}${x.tier ? ` <em>${x.tier}</em>` : ""}</b><span class="ro">${esc(x.says)}${hid ? ". Hidden from your crew by your privacy settings." : ""}</span></span></button>`; }).join("");
+}
+function drawWearPick(){
+  const pins = WP.kind === "pins", empty = !WP.all.length, by = id => WP.all.find(x => x.id === id), had = (pins ? WEAR.pins : WEAR.patches).length;
+  const slot = (id, i) => { const s = by(id), n = esc(headline(s) || "Show");
+    return `<li class="t5slot on wslot"><span class="t5n">${i + 1}</span><span class="t5t"><b>${n}</b><span class="ro">${esc(t5Line(s))}</span></span><span class="t5mv">${i ? `<button class="t5ic" data-wup="${i}" aria-label="Move ${n} up">▲</button>` : ""}<button class="t5ic" data-wrm="${i}" aria-label="Take ${n} off">✕</button></span></li>`; };
+  const title = pins ? "Shows that made me" : "Wear your patches";
+  $("#modalRoot").innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="mbox wearbox"><h3>${title}</h3>
+    ${empty ? `<div class="ro">${pins ? "Only nights that are over can go here. Log a show you've been to, then come back and pin it." : "You haven't earned one yet. Log a show you've been to and the first one is yours: First Blood."}</div>`
+      : `<div class="ro">${pins ? "Pick up to three. Shown to whoever can see the show." : "Pick up to three to wear next to your name. Patches you climb level up by themselves."}</div>
+    ${pins && WP.ids.length ? `<ol class="t5slots">${WP.ids.map(slot).join("")}</ol>` : ""}
+    ${pins && WP.all.length > 8 ? `<input class="search" id="wpq" type="search" autocomplete="off" placeholder="Band, venue or year" aria-label="Find a show" value="${esc(WP.q)}">` : ""}
+    ${wearTop()}<div class="t5rows" id="wrows">${pins ? pinRows() : patchRows()}</div>`}
+    ${pins ? "" : `<div class="ro">Patches about miles, spending, where you stood and family links stay private.</div>`}
+    <div class="mbtns"><button class="btn ghost wbtn" data-wcancel>Cancel</button>${empty ? `<button class="btn red wbtn" data-wlog>Log a show</button>` : `<button class="btn red wbtn" data-wsave ${WP.ids.length || had ? "" : "disabled"}>Save</button>`}</div></div></div>`;
+}
+// Drawn again after a tap, without the list jumping under your finger or the keyboard losing its place.
+function redrawWearPick(key){
+  const at = () => { const r = $("#wrows"); return r ? r.offsetTop : 0; }, y = $("#modalRoot .mbox").scrollTop, was = at(); drawWearPick();
+  const b = $("#modalRoot .mbox"); b.scrollTop = Math.max(0, y + (y > 40 ? at() - was : 0)); const f = key && b.querySelector(key); if (f && !f.disabled) f.focus({ preventScroll: true });
+}
+async function saveWearPick(){
+  const kind = WP.kind, before = WEAR[kind], val = kind === "pins" ? WP.ids.slice(0, WEAR_MAX) : WP.ids.slice(0, WEAR_MAX).map(id => WP.all.find(p => p.id === id));
+  closeWearPick(); if (JSON.stringify(val) === JSON.stringify(before)) return;
+  WEAR[kind] = val; WEAR.wrote = ""; wearRedraw();
+  // Only the list you changed: patches picked on another phone stay when you save your shows here, and the other way round.
+  try { await setDoc(wearRef(), { [kind]: val, at: Date.now() }, { merge: true }); toast(!val.length ? "Taken off your profile" : kind === "pins" ? "Your shows are on your profile" : "Your patches are on your profile"); }
+  catch (e) { WEAR[kind] = before; wearRedraw(); handleWriteErr(e); }
+}
+document.addEventListener("click", e => {
+  if (e.target.classList && e.target.classList.contains("modal") && e.target.querySelector(".wearbox")) { closeWearPick(); return; }
+  const b = e.target.closest && e.target.closest("[data-pinpick],[data-wearpick],[data-wsays],[data-wtog],[data-wup],[data-wrm],[data-wmore],[data-wcancel],[data-wsave],[data-wlog],[data-privgo],[data-pvback]"); if (!b || !ME) return; const d = b.dataset;
+  if ("pinpick" in d) openWearPick("pins"); else if ("wearpick" in d) openWearPick("patches"); else if (d.wsays) toast(d.wsays, 3500);
+  else if ("privgo" in d) { S.tab = "settings"; S.setSec = "privacy"; S.setFrom = "preview"; renderTab(); window.scrollTo(0, 0); }
+  else if ("pvback" in d) { S.setFrom = ""; openProfile(ME.uid, true); }
+  else if (d.wtog) { const i = WP.ids.indexOf(d.wtog); if (i < 0 && WP.ids.length >= WEAR_MAX) { toast("That's three. Take one off first."); return; }
+    i >= 0 ? WP.ids.splice(i, 1) : WP.ids.push(d.wtog); redrawWearPick(`[data-wtog="${CSS.escape(d.wtog)}"]`); }
+  else if (d.wup) { const i = Number(d.wup); [WP.ids[i - 1], WP.ids[i]] = [WP.ids[i], WP.ids[i - 1]]; redrawWearPick(`[data-wup="${i - 1 || i}"]`); }
+  else if (d.wrm) { WP.ids.splice(Number(d.wrm), 1); redrawWearPick(); }
+  else if ("wmore" in d) { WP.n += 100; redrawWearPick(); }
+  else if ("wcancel" in d) closeWearPick(); else if ("wsave" in d) saveWearPick(); else if ("wlog" in d) { closeWearPick(); openSheet("__new"); }
+});
+document.addEventListener("input", e => { if (e.target.id === "wpq") { WP.q = e.target.value; WP.n = 60; const r = $("#wrows"); if (r) r.innerHTML = pinRows(); } });
 
 // Used by the lazy chunks (tools/split.js)
 export { $, ADM, ANNOUNCE, BANDIMG, BANDINFO, FEAT, FR, ME, MONTHS, MY_BUILD, PROFILE, S, SKULL_D, T5_MAX, TOURS, avatar, avatarSource, busy, callAccount, canvasImg, companions, counted, counts, countsAsShow, crew, cropAvatar, dist, distLbl, drawAnnounce, esc, firstWordOf, fmtDate, fmtRating, friendList, headline, isUpcoming, items, limit, lineup, loadImg, money, nameMatches, normBand, orderSpend, outsideLabel, outsideName, parse, person, pid, renderAdmin, renderTab, rid, rowPic, saveTours, setAnnounce, shortDate, slug, src, sref, storage, strip, support, tagDeclined, tagsOf, toast, todayISO, top5Of, tx, uploadBytes };

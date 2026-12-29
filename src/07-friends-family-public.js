@@ -209,7 +209,7 @@ function watchMyTags(f){
   if (f.unsubG) return;
   f.unsubG = onSnapshot(doc(fdb, "users", f.uid, "crewTags", ME.uid), d => { f.myTags = (d.exists() && d.data().ids) || null; applyPrivacy(f); rerenderSoft(); }, () => {});
 }
-function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubG && f.unsubG(); f.unsubP && f.unsubP(); f.unsubT && f.unsubT(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
+function dropFriend(uid){ const f = FR[uid]; if (!f) return; try { f.unsub && f.unsub(); f.unsubG && f.unsubG(); f.unsubP && f.unsubP(); f.unsubT && f.unsubT(); f.unsubW && f.unsubW(); (f.unsubR || []).forEach(u => u()); } catch(_){} delete FR[uid]; }
 
 /* Crew data loads light by default: one short index doc with every show (kept by the server), plus the full docs
    for the last 60 days (for the feed and anything recent). The full log loads only when it's needed: opening their
