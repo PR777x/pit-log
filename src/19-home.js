@@ -37,7 +37,7 @@ const sentence = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 /* ----- What's worth showing ----- */
 const pastShows = () => sorted().filter(countsAsShow).reverse();
-const rateWaiting = () => S.shows.filter(x => countsAsShow(x) && x.date && x.date < todayISO && !(Number(x.rating) > 0) && daysTo(x.date) >= -21).sort((a, b) => b.date.localeCompare(a.date));
+const rateWaiting = () => S.shows.filter(x => onceStarted(x) && x.date && x.date < todayISO && !(Number(x.rating) > 0) && daysTo(x.date) >= -21).sort((a, b) => b.date.localeCompare(a.date));
 function otdList(){ const md = todayISO.slice(5), y = parse(todayISO).y; return S.shows.filter(s => s.date && s.date.slice(5) === md && parse(s.date).y < y && !s.cancelled).sort((a, b) => a.date.localeCompare(b.date)).map(s => ({ s, n: y - parse(s.date).y })); }
 const extraList = () => friendList().flatMap(f => (f.shows || []).filter(s => { const x = extraOf(s); return x && (x.n > 0 || (x.to || []).includes(ME.uid)); }).map(s => ({ f, s, x: extraOf(s) }))).sort((a, b) => a.s.date.localeCompare(b.s.date));
 const festWaiting = () => S.shows.filter(s => festPending(s) && s.date >= L_addDaysISO(todayISO, -180)).sort((a, b) => b.date.localeCompare(a.date))[0] || null;
@@ -251,7 +251,7 @@ function crewFaces(){
 
 /* ----- Your recap: four numbers here, everything else on its own page ----- */
 function recapTiles(){
-  const up = S.shows.filter(s => (isUpcoming(s) || s.date === todayISO) && !s.cancelled), yr = String(parse(todayISO).y), ty = S.shows.filter(s => countsAsShow(s) && (s.date || "").startsWith(yr)), fl = friendList().length;
+  const up = S.shows.filter(toCome), yr = String(parse(todayISO).y), ty = S.shows.filter(s => countsAsShow(s) && (s.date || "").startsWith(yr)), fl = friendList().length;
   const t = (n, l) => `<button type="button" class="kpi" data-hp="recap"><b class="num">${n}</b><span>${l}</span></button>`;
   return `<section class="hrecap"><div class="rechead"><h2 class="hh2">Your recap</h2><button type="button" class="btn ghost" data-hp="recap">Details ${hic("fwd", 15, 2.2)}</button></div>
     <div class="kpis">${t(up.length, "Coming up")}${t(ty.length, "Seen in " + yr)}${t(counts(ty.flatMap(counted)).length, "Bands in " + yr)}${fl ? t(fl, "In your crew") : t(counts(ty.map(s => s.venue || "")).filter(v => v.name).length, "Venues in " + yr)}</div></section>`;
@@ -345,7 +345,7 @@ function renderNewShows(){
 /* ---------- Your recap ---------- */
 function renderRecap(){
   if (!S.loaded) { $("#view").innerHTML = skel("home"); return; }
-  const past = pastShows(), up = sorted().filter(s => (isUpcoming(s) || s.date === todayISO) && !s.cancelled), yr = String(parse(todayISO).y), ty = past.filter(s => (s.date || "").startsWith(yr)), nx = up[0], last = past[0];
+  const past = pastShows(), up = sorted().filter(toCome), yr = String(parse(todayISO).y), ty = past.filter(s => (s.date || "").startsWith(yr)), nx = up[0], last = past[0];
   const card = (tab, title, cta, body) => `<section class="hcard"><div class="hct"><h3>${title}</h3><button type="button" class="hmore" data-gotab="${tab}">${cta}${hic("fwd", 15, 2.2)}</button></div>${body}</section>`;
   const big = (n, l) => `<div class="hnum"><b class="num">${n}</b><span>${l}</span></div>`, line = (a, b, tag) => `<div class="hdline"><span class="ro"><b class="bone">${a}</b> ${b}</span>${tag || ""}</div>`, d = nx ? daysTo(nx.date) : 0;
   const shows = card("shows", "Shows", "All shows", (nx ? `<button type="button" class="hnext" data-open="${esc(nx.id)}"><span class="hcd num">${d || "!"}</span><span><span class="ro">${d === 0 ? "Tonight" : d === 1 ? "Day until next show" : "Days until next show"}</span><b class="hh">${esc(headline(nx))}</b><span class="ro">${esc([dayDate(nx.date), nx.venue].filter(Boolean).join(" · "))}</span></span>${hic("fwd", 18, 2)}</button>` : `<div class="ro">Nothing on the calendar yet.</div>`)

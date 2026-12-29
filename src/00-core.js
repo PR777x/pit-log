@@ -138,8 +138,16 @@ const isCoHead = s => !!(s && s.coHead) && lineup(s).length > 1;
    (watched) count toward stats, and a past festival counts toward nothing until you've marked them. */
 const isFest = s => !!(s && (s.fest || (s.endDate && s.endDate > s.date)));
 const festPending = s => isFest(s) && !isUpcoming(s) && !(s.watched || []).length;
-const counted = s => { const lu = lineup(s); if (!isFest(s)) return lu; const w = new Set((s.watched || []).map(normBand)); return lu.filter(b => w.has(normBand(b))); };
-const countsAsShow = s => !isUpcoming(s) && !festPending(s) && !s.cancelled; // a cancelled night never counts
+// Every band once, however often (or in whatever spelling) it's on the bill: one night is one time seen.
+const billOf = s => { const lu = lineup(s); if (lu.length < 2) return lu; const k = lu.map(bandKey); return new Set(k).size === lu.length ? lu : lu.filter((b, i) => k.indexOf(k[i]) === i); };
+const counted = s => { const lu = billOf(s); if (!isFest(s)) return lu; const w = new Set((s.watched || []).map(normBand)); return lu.filter(b => w.has(normBand(b))); };
+/* What every total goes by. A show counts once its night is over (for a festival: its last day), so tonight's is still to come.
+   A cancelled night is in neither. onceStarted is for things you do on the night itself, like rating it. */
+const countsAsShow = s => !upOrToday(s) && !festPending(s) && !s.cancelled;
+const toCome = s => upOrToday(s) && !s.cancelled;
+const onceStarted = s => !isUpcoming(s) && !festPending(s) && !s.cancelled;
+// "62 seen, 3 coming up", for a list that holds both.
+const seenText = list => { const n = list.filter(countsAsShow).length, up = list.filter(toCome).length; return [n || !up ? `${n.toLocaleString()} seen` : "", up ? `${up} coming up` : ""].filter(Boolean).join(", "); };
 const headline = s => { if (isFest(s) && s.festName) return s.festName; const lu = lineup(s); return isCoHead(s) ? lu[0] + " & " + lu[1] : (lu[0] || ""); };
 const support = s => isFest(s) && s.festName ? (counted(s).length ? counted(s) : lineup(s)).slice(0, 6) : lineup(s).slice(isCoHead(s) ? 2 : 1);
 const crew = s => Array.isArray(s.wentWith) ? s.wentWith.filter(Boolean) : [];
@@ -248,6 +256,11 @@ const listYears = () => [...new Set(S.shows.map(s => parse(s.date).y).filter(Boo
 const yearScroll = () => MY().yearScroll === "on";
 const defListYear = () => { const ys = listYears(), now = new Date().getFullYear(); return String(!ys.length || ys.includes(now) ? now : ys[0]); };
 const inListYear = s => yearScroll() || S.listYear === "all" || parse(s.date).y === Number(S.listYear);
+// Under the year: what the number next to it is made of. Only when it isn't simply nights you've been to.
+function yearSum(){
+  if (!S.loaded) return ""; const list = S.shows.filter(inListYear), up = list.filter(toCome).length, off = list.filter(s => s.cancelled).length, fest = list.filter(s => !s.cancelled && !upOrToday(s) && festPending(s)).length;
+  return up || off || fest ? `<div class="ro yearsum">${[seenText(list), off ? `${off} called off` : "", fest ? `${fest} festival${fest > 1 ? "s" : ""} to tick` : ""].filter(Boolean).join(", ")}</div>` : "";
+}
 function yearBar(){
   if (yearScroll()) return "";
   const yrs = listYears(), n = y => S.shows.filter(s => y === "all" || parse(s.date).y === y).length, cur = S.listYear;
@@ -289,7 +302,7 @@ let FIRSTS = null;
 function firstSightings(){
   if (FIRSTS && FIRSTS.src === S.shows) return FIRSTS.out;
   const seen = new Set(), firsts = {};
-  for (const s of sorted()) { if (isUpcoming(s)) continue; const f = []; for (const b of counted(s)) { const k = b.toLowerCase(); if (!seen.has(k)) { seen.add(k); f.push(b); } } firsts[s.id] = f; }
+  for (const s of sorted()) { if (!countsAsShow(s)) continue; const f = []; for (const b of counted(s)) { const k = b.toLowerCase(); if (!seen.has(k)) { seen.add(k); f.push(b); } } firsts[s.id] = f; }
   FIRSTS = { src: S.shows, out: firsts };
   return firsts;
 }
@@ -306,7 +319,7 @@ document.addEventListener("click", e => { const n = e.target.closest && e.target
 document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.id === "next" && e.target.dataset.nextid) { e.preventDefault(); openNext(e.target.dataset.nextid); } });
 function renderNext(){
   const ys = S.shows.map(s=>parse(s.date).y).filter(Boolean);
-  if (ys.length) $("#yearLabel").textContent = `EST. ${Math.min(...ys)} · ${S.shows.filter(s=>!isUpcoming(s) && !s.cancelled).length} SHOWS DEEP`;
+  if (ys.length) $("#yearLabel").textContent = `EST. ${Math.min(...ys)} · ${S.shows.filter(countsAsShow).length} SHOWS DEEP`;
   const el = $("#next");
   const nx = sorted().find(s => !s.cancelled && (isUpcoming(s) || s.date === todayISO));
   if (!nx || nx.date === todayISO) { el.hidden = true; return; } // tonight has its own card on Home

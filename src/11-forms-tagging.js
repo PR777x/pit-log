@@ -59,7 +59,7 @@ async function updateMatches(askSetlist){
     const who = g.mine ? "In your log" : g.people.length ? (g.people.slice(0, 2).map(p => FR[p.uid] ? crewLabel(FR[p.uid]) : "@" + p.handle).join(", ") + (g.people.length > 2 ? ` +${g.people.length - 2}` : "")) + " logged this" : g.setlistfm ? "From setlist.fm" : "Announced on Ticketmaster";
     const tag = same ? `<span class="chip up">Same date</span>` : g.tour && inp.tour ? `<span class="chip">Same tour</span>` : "";
     return `<div class="mcard"><div class="mm-b"><div class="mm-h">${esc(headline(sh))}</div>${sup.length ? `<div class="ro">w/ ${esc(sup.join(" · "))}</div>` : ""}
-      <div class="ro">${esc(fmtDate(sh.date))}${sh.venue ? " · " + esc([sh.venue, sh.city].filter(Boolean).join(", ")) : ""}${sh.tour ? " · " + esc(sh.tour) : ""}</div>
+      <div class="ro">${esc(shortDates(sh))}${sh.venue ? " · " + esc([sh.venue, sh.city].filter(Boolean).join(", ")) : ""}${sh.tour ? " · " + esc(sh.tour) : ""}</div>
       <div class="ro mm-w">${tag}${esc(who)}</div></div>
       <div class="mm-a">${g.mine && same ? `<button type="button" class="btn" data-open="${esc(g.mine)}">Open it</button>` : `<button type="button" class="btn red" data-matchfill="${i}">Use</button>`}
       <button type="button" class="btn ghost" data-matchskip="${i}" aria-label="Not this show">✕</button></div></div>`; }).join("");
@@ -75,7 +75,7 @@ function applyMatch(i){
   for (const b of typed) if (!lu.some(x => normBand(x) === normBand(b))) lu.push(b);
   draft.lineup = lu; draft.coHead = !!sh.coHead;
   if (sh.tour && (!draft.tour || normBand(sh.tour).includes(normBand(draft.tour)))) draft.tour = sh.tour;
-  if (whole) { draft.date = sh.date; if (sh.venue) draft.venue = sh.venue; if (sh.city) draft.city = sh.city; }
+  if (whole) { draft.date = sh.date; Object.assign(draft, festOf(sh)); if (sh.venue) draft.venue = sh.venue; if (sh.city) draft.city = sh.city; }
   else { if (!draft.venue && sh.venue && inp.date === sh.date) draft.venue = sh.venue; }
   S.luExtra = 0; MATCH.dismissed.add(g.key); renderSheet();
   toast(whole ? "Filled in from the logged show" : "Filled in the lineup and tour — venue and date are yours", 3000);
@@ -202,7 +202,7 @@ function googleCalUrl(s){
 }
 const slug = s => (lineup(s)[0] || "show").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "show";
 function exportMenu(){
-  const mine = sorted(), up = mine.filter(isUpcoming), yr = S.cal.y, inYr = mine.filter(s => parse(s.date).y === yr);
+  const mine = sorted(), up = mine.filter(toCome), yr = S.cal.y, inYr = mine.filter(s => parse(s.date).y === yr);
   const opts = [["up", "Upcoming shows", up], ["year", `All of ${yr}`, inYr], ["all", "Everything I've logged", mine]];
   const root = $("#modalRoot");
   root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Export calendar"><div class="mbox">

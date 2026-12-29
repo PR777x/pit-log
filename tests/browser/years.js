@@ -29,7 +29,7 @@ require('./run.js')(async (p, shot) => {
   await p.click('[data-fpanel]'); await p.waitForSelector('[data-yearscroll]'); await p.check('[data-yearscroll]'); await p.waitForTimeout(400);
   assert.ok(!(await has('.ystep')), 'one-list mode hides the year control');
   const breaks = await p.$$eval('.yearbreak b', a => a.map(b => b.textContent)); assert.ok(breaks.includes('2010') && breaks.includes('2006') && breaks.length === ys.length, 'a break at each year: ' + breaks.join(','));
-  assert.ok(/2 shows/.test(await txt('#yb-2006')), 'year break counts its shows');
+  assert.ok(/2 seen/.test(await txt('#yb-2006')), 'year break counts its shows');
   await shot('years-onelist');
   await p.uncheck('[data-yearscroll]'); await p.waitForTimeout(300); assert.ok(await has('.ystep'), 'stepper back');
   console.log('years ok');

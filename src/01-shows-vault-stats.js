@@ -1,4 +1,5 @@
 /* ---------- Shows tab ---------- */
+const festChip = s => isFest(s) ? `<span class="chip">Festival${multiDay(s) ? ` · ${daysBetweenIso(s.date, s.endDate) + 1} days` : ""}</span>` : "";
 function ticket(s, firsts, opts){
   opts = opts || {};
   const p = parse(s.date), up = isUpcoming(s), lu = lineup(s);
@@ -18,7 +19,7 @@ function ticket(s, firsts, opts){
       ${s.tour ? `<div class="ttour">${esc(s.tour)}</div>` : ""}
       <div class="venue">${esc([s.venue, s.city].filter(Boolean).join(" — ") || "Venue unknown")}</div>
       <div class="chips">
-        ${s.cancelled ? `<span class="chip off">${offWord(s.cancelled)}</span>` : up ? `<span class="chip up">Upcoming</span>` : ""}${(x => x && x.n > 0 ? `<span class="chip tixx">${extraText(x.n)}</span>` : "")(extraOf(s))}${isFest(s) ? `<span class="chip">Festival${s.endDate && s.endDate > s.date ? ` · ${daysBetweenIso(s.date, s.endDate) + 1} days` : ""}</span>${up ? "" : festPending(s) ? `<span class="chip up">Tick who you saw</span>` : `<span class="chip">Saw ${counted(s).length} of ${lineup(s).length}</span>`}` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
+        ${s.cancelled ? `<span class="chip off">${offWord(s.cancelled)}</span>` : upOrToday(s) ? `<span class="chip up">${aheadWord(s)}</span>` : ""}${(x => x && x.n > 0 ? `<span class="chip tixx">${extraText(x.n)}</span>` : "")(extraOf(s))}${isFest(s) ? `${festChip(s)}${up ? "" : festPending(s) ? (opts.friend ? "" : `<span class="chip up">Tick who you saw</span>`) : `<span class="chip">Saw ${counted(s).length} of ${billOf(s).length}</span>`}` : ""}${familyPending(s) ? `<span class="chip unsure">Yours too?</span>` : ""}
         ${s.unsure ? `<span class="chip unsure">Unconfirmed</span>` : ""}
         ${!up && rating ? `<span class="skulls" aria-label="${fmtRating(rating)} of 5">${[1,2,3,4,5].map(i=>SKULLV(rating, i)).join("")}</span>` : ""}
         ${crew(s).map(c=>{ const tg = tagFor(s, c); const h = tg && FR[tg.uid] ? FR[tg.uid].handle : ""; return `<span class="chip crew${tg?" tg":""}"${h?` title="@${esc(h)}"`:""}>${esc(tg ? personLabel(tg.uid, c) : c)}</span>`; }).join("")}
@@ -54,17 +55,17 @@ function sortShows(list){
   const byDateDesc = (a,b) => (b.date||"").localeCompare(a.date||"");
   const k = S.sort;
   if (k === "oldest") return list.sort((a,b) => (a.date||"").localeCompare(b.date||""));
-  if (k === "rating") return list.sort((a,b) => (isUpcoming(a) - isUpcoming(b)) || ((Number(b.rating)||0) - (Number(a.rating)||0)) || byDateDesc(a,b));
+  if (k === "rating") { const ahead = s => isUpcoming(s) || (upOrToday(s) && !Number(s.rating)); return list.sort((a,b) => (ahead(a) - ahead(b)) || ((Number(b.rating)||0) - (Number(a.rating)||0)) || byDateDesc(a,b)); }
   if (k === "venue") return list.sort((a,b) => (!a.venue - !b.venue) || sortKey(a.venue).localeCompare(sortKey(b.venue)) || byDateDesc(a,b));
   if (k === "band") return list.sort((a,b) => sortKey(lineup(a)[0]).localeCompare(sortKey(lineup(b)[0])) || byDateDesc(a,b));
   return list.sort(byDateDesc);
 }
 function groupOf(s){
   const k = S.sort, p = parse(s.date);
-  if (k === "rating") { if (isUpcoming(s)) return ["Upcoming", ""]; const r = Number(s.rating)||0; return r ? [`${fmtRating(r)} skull${r>1?"s":""}`, ""] : ["Unrated", ""]; }
+  if (k === "rating") { if (isUpcoming(s) || (upOrToday(s) && !Number(s.rating))) return ["Upcoming", ""]; const r = Number(s.rating)||0; return r ? [`${fmtRating(r)} skull${r>1?"s":""}`, ""] : ["Unrated", ""]; }
   if (k === "venue") return [s.venue || "Venue unknown", s.city || ""];
   if (k === "band") { const c = sortKey(lineup(s)[0]).charAt(0).toUpperCase(); return [/[A-Z]/.test(c) ? c : "#", ""]; }
-  if (S.lview === "wall" && S.showView !== "cal") return isUpcoming(s) ? ["Upcoming", ""] : [String(p.y||"Undated"), ""];
+  if (S.lview === "wall" && S.showView !== "cal") return upOrToday(s) ? ["Upcoming", ""] : [String(p.y||"Undated"), ""];
   return [MONTHS[(p.m||1)-1], String(p.y||"")];
 }
 
@@ -84,8 +85,8 @@ function renderShows(){
   if (!S.listYear) { if (!S.loaded) S.listYear = String(new Date().getFullYear()); else S.listYear = defListYear(); S.listYearAuto = !S.loaded; }
   else if (S.listYearAuto && S.loaded) { S.listYear = defListYear(); S.listYearAuto = false; }
   let list = [...S.shows, ...(S.crewOn ? crewOverlay() : [])].filter(inListYear);
-  if (S.filter === "attended") list = list.filter(s => !isUpcoming(s));
-  if (S.filter === "upcoming") list = list.filter(isUpcoming);
+  if (S.filter === "attended") list = list.filter(s => !upOrToday(s));
+  if (S.filter === "upcoming") list = list.filter(upOrToday);
   const q = S.q.trim().toLowerCase();
   if (q) list = list.filter(s => [...lineup(s), s.venue, s.city, ...crew(s), s.tour, s._f && FR[s._f] ? crewLabel(FR[s._f]) + " @" + FR[s._f].handle : ""].join(" ").toLowerCase().includes(q));
   sortShows(list);
@@ -107,7 +108,7 @@ function renderShows(){
     <label class="frow fcheck"><input type="checkbox" data-yearscroll ${yearScroll() ? "checked" : ""}> <span>One list, all years, with a break at each year</span></label>
     ${anyOn ? `<button class="btn ghost sm" data-fclear>Clear filters</button>` : ""}
   </div>` : ""}
-  ${yearBar()}
+  ${yearBar()}${yearSum()}
   ${top5Notice()}
   ${anyOn ? `<div class="tagrow fchips">${active.map(([l, a, v]) => `<button class="chip fchip" ${a}="${v}" aria-label="Remove filter ${esc(l)}">${esc(l)} ×</button>`).join("")}${active.length + (S.q.trim() ? 1 : 0) > 1 || (S.q.trim() && !active.length) ? `<button class="linkbtn fclear" data-fclear>Clear all</button>` : ""}</div>` : ""}` + statusBlock();
   const famN = S.shows.filter(familyPending).length;
@@ -122,10 +123,10 @@ function renderShows(){
     const lkey = [S.listYear, S.filter, S.sort, q, S.crewOn].join("|"); if (S.listKey !== lkey) { S.listKey = lkey; S.listN = 30; }
     const shown = list.slice(0, S.listN || 30);
     let lastKey = null, lastY = null; html += `<div class="list${S.lview === "wall" ? " wall" : ""}">`;
-    const breaks = yearScroll() && (S.sort === "newest" || S.sort === "oldest"), perY = {}; if (breaks) for (const s of list) { const y = parse(s.date).y; perY[y] = (perY[y] || 0) + 1; }
+    const breaks = yearScroll() && (S.sort === "newest" || S.sort === "oldest"), perY = {}; if (breaks) for (const s of list) { const y = parse(s.date).y; (perY[y] = perY[y] || []).push(s); }
     for (const s of shown) {
       const [g, sub] = groupOf(s), key = g + "|" + sub;
-      if (breaks && parse(s.date).y !== lastY) { lastY = parse(s.date).y; html += `<div class="yearbreak" id="yb-${lastY}"><b>${lastY}</b><span class="lbl">${perY[lastY]} show${perY[lastY] === 1 ? "" : "s"}</span></div>`; }
+      if (breaks && parse(s.date).y !== lastY) { lastY = parse(s.date).y; html += `<div class="yearbreak" id="yb-${lastY}"><b>${lastY}</b><span class="lbl">${seenText(perY[lastY])}</span></div>`; }
       if (key !== lastKey) { html += `<div class="month">${esc(g)} <span class="lbl" style="font-size:13px">${esc(sub)}${S.sort!=="newest"&&S.sort!=="oldest" ? `${sub?" · ":""}${counts[key]}` : ""}</span></div>`; lastKey = key; }
       html += S.lview === "wall" ? wallTile(s, s._f ? { friend: s._f } : null) : ticket(s, firsts, s._f ? { friend: s._f } : null);
     }
@@ -156,11 +157,11 @@ const ieq = (a,b) => String(a||"").toLowerCase() === String(b||"").toLowerCase()
 // Photos nobody tagged count toward the headliner, so band counts aren't stuck at 0.
 const bandsOf = e => (e.it.bands && e.it.bands.length) ? e.it.bands : e.kind === "poster" ? [] : [lineup(e.show)[0]].filter(Boolean);
 function vaultIndex(){
-  const media = allMedia(), shows = sorted().filter(s=>!isUpcoming(s) || allMedia().some(e=>e.show===s));
+  const media = allMedia(), has = new Set(media.map(e => e.show)), shows = sorted().filter(s => countsAsShow(s) || has.has(s));
   const map = new Map();
   const bump = (name, field, extra) => { if (!name) return; const k = name.toLowerCase(); const r = map.get(k) || { name, shows: new Set(), media: 0, vids: 0 }; if (field === "show") r.shows.add(extra); else { r.media++; if (extra) r.vids++; } map.set(k, r); };
   if (S.vault.by === "band") {
-    for (const s of shows) for (const b of lineup(s)) bump(b, "show", s.id);
+    for (const s of shows) for (const b of countsAsShow(s) ? counted(s) : lineup(s)) bump(b, "show", s.id);
     for (const e of media) for (const b of bandsOf(e)) bump(b, "media", e.it.type==="video");
   } else {
     for (const s of shows) bump(s.venue, "show", s.id);
@@ -208,18 +209,18 @@ function renderVault(){
   const vids = media.filter(e=>e.it.type==="video").length;
   const types = isBand ? ["all","photos","merch"] : ["all","photos","merch","posters"];
   VIEW_LIST = filtered;
-  const attended = shows.filter(s=>!isUpcoming(s)).length;
+  const attended = shows.filter(s => countsAsShow(s) && (!isBand || counted(s).some(b => ieq(b, V.sel)))).length, coming = shows.filter(toCome).length;
   html += `<div class="vhead">
       <button class="backlink back" data-vback>‹ All ${isBand?"bands":"venues"}</button>
       <h2 class="vtitle">${esc(V.sel)}</h2>
-      <div class="vsum">${isBand ? `Seen live ${attended}×` : `${attended} show${attended!==1?"s":""} here`}${shows.length>attended?` · ${shows.length-attended} upcoming`:""} · ${media.length} item${media.length!==1?"s":""}${vids?` · ${vids} video${vids>1?"s":""}`:""}</div>
+      <div class="vsum">${isBand ? `Seen live ${attended}×` : `${attended} show${attended!==1?"s":""} here`}${coming ? ` · ${coming} upcoming` : ""} · ${media.length} item${media.length!==1?"s":""}${vids?` · ${vids} video${vids>1?"s":""}`:""}</div>
     </div>
     <div class="seg" role="group" aria-label="Media type">${types.map(t=>`<button data-vtype="${t}" aria-pressed="${V.type===t}">${t}</button>`).join("")}</div>`;
   let i = 0;
   for (const s of [...shows].reverse()) {
     const here = filtered.filter(e=>e.show.id===s.id);
     const other = isBand ? lineup(s).filter(b=>!ieq(b,V.sel)) : lineup(s);
-    html += `<section class="vgroup"><div class="vgh"><div style="min-width:0"><div class="d">${esc(fmtDate(s.date))}${isUpcoming(s)?` <span class="chip up">Upcoming</span>`:""}</div>
+    html += `<section class="vgroup"><div class="vgh"><div style="min-width:0"><div class="d">${esc(fmtDate(s.date))}${s.cancelled ? ` <span class="chip off">${offWord(s.cancelled)}</span>` : upOrToday(s) ? ` <span class="chip up">${aheadWord(s)}</span>` : ""}</div>
       <div class="w">${isBand ? esc([s.venue, s.city].filter(Boolean).join(" · ") || "Venue unknown") + (other.length?` · w/ ${esc(other.join(", "))}`:"") : esc(other.join(" · "))}</div></div>
       <button data-open="${esc(s.id)}">Open show →</button></div>
       ${here.length ? `<div class="gal">${here.map(e=>{ const idx = VIEW_LIST.indexOf(e); i++;
@@ -349,7 +350,7 @@ function patchesSection(){
   const P = patchStats();
   const lad = P.ladders.map(l => { const on = l.tier >= 0, pct = l.next ? Math.min(100, Math.round(l.have / l.next * 100)) : 100;
     return `<div class="patch ladder${on ? " on" : ""}${!l.next && on ? " maxed" : ""}" title="${esc(l.t)}"><div class="pemb"><span class="pic">${l.icon}</span>${on ? `<span class="ptier">${roman(l.tier + 1)}</span>` : ""}</div>
-      <div class="pt"><div class="t">${esc(on ? l.name : l.t)}</div><div class="d">${on ? `${l.at.toLocaleString()} ${esc(l.unit)}` : `Locked · ${esc(l.unit)}`}</div>
+      <div class="pt"><div class="t">${esc(on ? l.name : l.t)}</div><div class="d">${on ? esc(patchInfo({ id: l.id, t: l.tier }).says) : `Locked · ${esc(l.unit)}`}</div>
       ${l.next ? `<div class="pbar"><i style="width:${pct}%"></i></div><div class="d">${l.have.toLocaleString()} / ${l.next.toLocaleString()} to <b>${esc(l.nextName)}</b></div>` : `<div class="d">Top tier 🤘</div>`}</div></div>`; }).join("");
   const one = P.single.slice().sort((a, b) => b.on - a.on).map(x => `<div class="patch one${x.on ? " on" : ""}"><div class="pemb"><span class="pic">${x.icon}</span></div><div class="pt"><div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div></div></div>`).join("");
   return `<section id="patches"><h2>Patches <span class="lbl">${P.earned} of ${P.total}</span></h2><div class="ro" style="margin:-4px 0 10px">Counted across your whole log. Climb a ladder to level up its patch.</div><button class="linkbtn wearlink" data-wearpick>Wear on your profile</button>
@@ -369,7 +370,7 @@ function checkNewPatches(){
   if (name) toast(`New patch: ${name}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ""}`, 4500);
 }
 function renderStats(){
-  const all = sorted().filter(inYear), done = all.filter(countsAsShow), up = all.filter(isUpcoming);
+  const all = sorted().filter(inYear), done = all.filter(countsAsShow), up = all.filter(toCome);
   if (!S.loaded || !all.length) { $("#view").innerHTML = `<div class="statbar2">${yearPick()}${crewToggle()}</div><div class="empty" style="margin-top:16px"><h3>No stats yet</h3><div>Stats build up as shows are logged.</div></div>`; return; }
   const bands = counts(done.flatMap(counted)), venues = counts(done.map(s=>s.venue||"")), people = counts(done.flatMap(companions));
   const miles = done.reduce((a,s)=>a+(Number(s.miles)||0),0), tix = done.reduce((a,s)=>a+orderSpend(s),0), share = done.reduce((a,s)=>a+(perTicket(s)||0),0), withQty = done.filter(s=>Number(s.ticketQty)>0&&Number(s.ticketTotal)>0), qtySum = withQty.reduce((a,s)=>a+Number(s.ticketQty),0), avgTix = qtySum ? withQty.reduce((a,s)=>a+Number(s.ticketTotal),0)/qtySum : 0, merch = done.reduce((a,s)=>a+(Number(s.merchSpend)||0),0);
@@ -378,7 +379,7 @@ function renderStats(){
   const media = allMedia().filter(e=>inYear(e.show)), vids = media.filter(e=>e.it.type==="video").length;
   const yr = S.year === "all" ? parse(todayISO).y : Number(S.year);
   const byM = Array(12).fill(0), byMf = Array(12).fill(0);
-  for (const s of sorted()){ const p = parse(s.date); if (p.y!==yr) continue; (isUpcoming(s)?byMf:byM)[p.m-1]++; }
+  for (const s of sorted()){ const p = parse(s.date); if (p.y !== yr) continue; if (countsAsShow(s)) byM[p.m-1]++; else if (toCome(s)) byMf[p.m-1]++; }
   const maxM = Math.max(1, ...byM.map((v,i)=>v+byMf[i]));
   const repeats = bands.filter(b=>b.n>1);
   const dates = new Set(done.map(s=>s.date));

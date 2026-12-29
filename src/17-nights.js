@@ -1,6 +1,12 @@
 /* ---------- A night with your crew: extra tickets, show chat, cancelled shows ---------- */
 const dayAfter = (iso, n) => L_addDaysISO(iso, n);
 const lastDayOf = s => (s && s.endDate && s.endDate > s.date ? s.endDate : (s && s.date) || "");
+const multiDay = s => !!(s && s.endDate && s.endDate > s.date);
+// "Dec 28, 2026", or for more than one day "Dec 28 – 30, 2026", "Aug 30 – Sep 1, 2026", "Dec 31, 2026 – Jan 2, 2027".
+function shortDates(s){ if (!multiDay(s)) return fmtDate(s.date); const a = parse(s.date), b = parse(s.endDate);
+  return a.y !== b.y ? `${fmtDate(s.date)} – ${fmtDate(s.endDate)}` : `${MONTHS[a.m - 1]} ${a.d} – ${a.m === b.m ? "" : MONTHS[b.m - 1] + " "}${b.d}, ${b.y}`; }
+// What a show that isn't over says on its card.
+const aheadWord = s => isUpcoming(s) ? "Upcoming" : s.date === todayISO ? "Tonight" : "On now";
 const upOrToday = s => !!(s && s.date && lastDayOf(s) >= todayISO);
 // Your upcoming shows are hidden from your crew by your own setting: extra tickets couldn't reach anyone.
 const crewSeesUpcoming = () => ["public", "crew"].includes(MY().upcoming);
@@ -260,7 +266,7 @@ document.addEventListener("click", async e => {
   else if (t.hasAttribute("data-fadd")) { F.adding = true; renderFirst(); window.scrollTo(0, keep); const had = S.shows.length; PAST.sel = new Map(F.sel); await addSelectedPast(); F.adding = false; const failed = PAST.sel.size > 0; PAST.sel = new Map(); if (failed) { renderFirst(); return; }
     F.sel = new Map(); F.step = 2; for (let i = 0; i < 20 && S.shows.length === had; i++) await new Promise(r => setTimeout(r, 100)); renderFirst(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-fcrew")) { S.tab = "crew"; S.crewSel = null; renderTab(); window.scrollTo(0, 0); }
-  else if (t.hasAttribute("data-frate")) { const p = sorted().filter(countsAsShow).pop(); S.tab = "home"; renderTab(); if (p) { openSheet(p.id); S.editing = true; renderSheet(true); } }
+  else if (t.hasAttribute("data-frate")) { const p = sorted().filter(onceStarted).pop(); S.tab = "home"; renderTab(); if (p) { openSheet(p.id); S.editing = true; renderSheet(true); } }
   else if (t.hasAttribute("data-fmanual")) { S.tab = "home"; renderTab(); openSheet("__new"); }
   else if (t.hasAttribute("data-fskip")) { S.tab = "home"; renderTab(); window.scrollTo(0, 0); }
 });

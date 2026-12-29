@@ -15,7 +15,7 @@ async function resolveSpotify(bands){
 const webUrl = u => { try { const x = new URL(String(u || "").trim()); return /^https?:$/.test(x.protocol) ? x.href : ""; } catch (_) { return ""; } };
 const dateRange = d => { const a = parse(d.date), fmt = x => new Date(x.dt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
   if (!d.endDate || d.endDate <= d.date) return d.date ? fmt(a) : ""; const b = parse(d.endDate);
-  return `${new Date(a.dt).toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${fmt(b)}`; };
+  return `${a.y === b.y ? new Date(a.dt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : fmt(a)} – ${fmt(b)}`; };
 /* ---------- 🤘 likes + comments (show view and Crew feed) ----------
    Likes: showLikes/{owner__showId}/u/{uid}. Comments: showComments/{owner__showId}/c. Cached per show here. */
 const SOC = new Map();
@@ -224,7 +224,7 @@ function friendShowMenu(d){
 function copyFriendShow(d, owner){
   SHOW_MENU = false;
   const keep = { songs: d.songs && Object.keys(d.songs).length ? JSON.parse(JSON.stringify(d.songs)) : {}, ...(webUrl(d.setlistUrl) ? { setlistUrl: webUrl(d.setlistUrl) } : {}),
-    ...(isFest(d) ? { fest: true, festName: d.festName || "", endDate: d.endDate || "", ...(d.bandDay ? { bandDay: { ...d.bandDay } } : {}) } : {}),
+    ...festOf(d),
     ...(d.poster && d.poster.url ? { posterFrom: { url: d.poster.url, uid: owner } } : {}) };
   closeSheet(); openSheetFrom(d);
   Object.assign(draft, { lineup: lineup(d).slice(), coHead: !!d.coHead }, keep); renderSheet();

@@ -104,13 +104,13 @@ function bandCredits(I){
 }
 function renderBand(){
   const name = S.band || "", k = normBand(name);
-  const has = s => (isUpcoming(s) ? lineup(s) : counted(s)).some(b => normBand(b) === k);
-  const mine = S.shows.filter(has).sort((a, b) => (b.date || "").localeCompare(a.date || "")), seen = mine.filter(s => !isUpcoming(s)), coming = mine.filter(isUpcoming);
-  const brs = seen.map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean);
+  const has = s => (upOrToday(s) ? lineup(s) : counted(s)).some(b => normBand(b) === k);
+  const mine = S.shows.filter(has).sort((a, b) => (b.date || "").localeCompare(a.date || "")), seen = mine.filter(countsAsShow), coming = mine.filter(toCome);
+  const brs = mine.filter(onceStarted).map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean);
   const avgB = brs.length ? brs.reduce((a, b) => a + b, 0) / brs.length : 0;
   const head = seen.filter(s => normBand(lineup(s)[0]) === k || (s.coHead && normBand(lineup(s)[1]) === k)).length;
-  const crewSeen = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && has(s)).length })).filter(x => x.n).sort((a, b) => (countsShown(b.f) ? b.n : 1) - (countsShown(a.f) ? a.n : 1)); // the order gives nothing away either
-  const crewGoing = friendList().filter(f => (f.shows || []).some(s => isUpcoming(s) && has(s)));
+  const crewSeen = friendList().map(f => ({ f, n: (f.shows || []).filter(s => countsAsShow(s) && has(s)).length })).filter(x => x.n).sort((a, b) => (countsShown(b.f) ? b.n : 1) - (countsShown(a.f) ? a.n : 1)); // the order gives nothing away either
+  const crewGoing = friendList().filter(f => (f.shows || []).some(s => toCome(s) && has(s)));
   const inBucket = (PROFILE.bucket || []).some(b => normBand(b) === k);
   // Upcoming dates from the Discover catalog (Ticketmaster, PA/NJ/DE/NY).
   const dates = []; for (const r of discRows()) if (r.d >= todayISO && (r.l || []).some(b => normBand(b) === k)) dates.push(r);
@@ -136,7 +136,7 @@ function renderBand(){
     ${I && I.about ? `<section class="sect"><h3>About</h3><p class="babout">${esc(I.about)}</p>${I.wiki ? `<div class="ro">From <a href="${esc(I.wiki)}" target="_blank" rel="noopener">Wikipedia</a>${I.image ? `, photo ${I.imageCredit === "your Vault" ? "from your Vault" : "via " + esc(I.imageCredit || "Wikimedia Commons")}` : ""}.</div>` : ""}</section>` : ready && !I.found ? `<div class="ro" style="margin-top:8px">No profile found for this band yet.</div>` : ""}
     <section class="sect"><h3>You and ${esc((I && I.name) || name)}</h3>
       ${seen.length || coming.length ? `<div class="tiles">${tile("Times seen", seen.length)}${tile("As headliner", head)}${tile("First seen", seen.length ? parse(seen[seen.length - 1].date).y : "–")}${tile("Your rating", avgB ? fmtRating(avgB) : "–")}</div>
-        <div class="plist">${coming.map(s => showRow(s, null, "Coming up")).join("")}${seen.slice(0, 6).map(s => showRow(s, null, "")).join("")}</div>${seen.length > 6 ? `<div class="ro">+${seen.length - 6} more in your log</div>` : ""}`
+        <div class="plist">${coming.map(s => showRow(s, null, isUpcoming(s) ? "Coming up" : aheadWord(s))).join("")}${seen.slice(0, 6).map(s => showRow(s, null, "")).join("")}</div>${seen.length > 6 ? `<div class="ro">+${seen.length - 6} more in your log</div>` : ""}`
         : `<div class="ro">Not in your log yet.${inBucket ? " They're on your bucket list." : ""}</div>`}</section>
     ${crewSeen.length || crewGoing.length ? `<section class="sect"><h3>Your crew</h3>${crewGoing.length ? `<div class="ro">Going: <b class="bone">${crewGoing.map(f => esc(personLabel(f.uid, "@" + f.handle))).join(", ")}</b></div>` : ""}
       ${crewSeen.length ? `<div class="ro">Seen them: ${crewSeen.slice(0, 6).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b>${crewTimes(x.f, x.n)}`).join(" · ")}</div>` : ""}</section>` : ""}
@@ -161,7 +161,7 @@ document.addEventListener("click", e => { const m = e.target.closest && e.target
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-blist]"); if (!b || S.tab !== "disc") return; BANDQ.list = b.dataset.blist; drawBands(); window.scrollTo({ top: 0, behavior: "smooth" }); });
 function bandDirectory(){
   const m = new Map(), add = (name, f) => { const k = normBand(name); if (!k) return; const e = m.get(k) || { name, k, seen: 0, up: 0, crew: new Set(), bucket: false, fol: false, dates: 0 }; f(e); m.set(k, e); };
-  for (const s of S.shows) for (const b of (isUpcoming(s) ? lineup(s) : counted(s))) add(b, e => isUpcoming(s) ? e.up++ : e.seen++);
+  for (const s of S.shows) for (const b of toCome(s) ? billOf(s) : countsAsShow(s) ? counted(s) : []) add(b, e => toCome(s) ? e.up++ : e.seen++);
   for (const b of (PROFILE.bucket || [])) add(b, e => { e.bucket = true; });
   for (const b of followOf(PROFILE)) add(b, e => { e.fol = true; });
   for (const f of friendList()) for (const s of (f.shows || [])) for (const b of lineup(s)) add(b, e => e.crew.add(f.uid));
@@ -469,13 +469,13 @@ function openVenue(name, city){
 }
 function renderVenue(){
   const V = S.venue || { name: "", city: "" };
-  const mine = S.shows.filter(s => atVenue(s, V)).sort((a, b) => (b.date || "").localeCompare(a.date || "")), seen = mine.filter(s => !isUpcoming(s)), coming = mine.filter(isUpcoming);
+  const mine = S.shows.filter(s => atVenue(s, V)).sort((a, b) => (b.date || "").localeCompare(a.date || "")), seen = mine.filter(countsAsShow), coming = mine.filter(toCome);
   const city = V.city || (mine.find(s => s.city) || {}).city || "";
-  const rated = seen.filter(s => Number(s.rating) > 0), avg = rated.length ? rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length : 0;
-  const bands = counts(seen.filter(countsAsShow).flatMap(counted)).slice(0, 10);
-  const crew = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && atVenue(s, { name: V.name, city })).length })).filter(x => x.n).sort((a, b) => (countsShown(b.f) ? b.n : 1) - (countsShown(a.f) ? a.n : 1)); // the order gives nothing away either
+  const been = mine.filter(onceStarted), rated = been.filter(s => Number(s.rating) > 0), avg = rated.length ? rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length : 0;
+  const bands = counts(seen.flatMap(counted)).slice(0, 10);
+  const crew = friendList().map(f => ({ f, n: (f.shows || []).filter(s => countsAsShow(s) && atVenue(s, { name: V.name, city })).length })).filter(x => x.n).sort((a, b) => (countsShown(b.f) ? b.n : 1) - (countsShown(a.f) ? a.n : 1)); // the order gives nothing away either
   const dates = discRows().filter(r => r.d >= todayISO && vkey(r.v) === vkey(V.name) && (!city || cityKey(r.y) === cityKey(city))).sort((a, b) => a.d.localeCompare(b.d));
-  const pics = seen.flatMap(s => items(s, "photos").filter(m => m.type !== "video").map(m => ({ m, s }))).slice(0, 12);
+  const pics = mine.filter(s => !isUpcoming(s)).flatMap(s => items(s, "photos").filter(m => m.type !== "video").map(m => ({ m, s }))).slice(0, 12);
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
   const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([V.name, city].filter(Boolean).join(", "))}`;
   S.venueDates = dates.slice(0, 10);
@@ -485,7 +485,7 @@ function renderVenue(){
       <div class="tagrow"><a class="chip blink" href="${esc(maps)}" target="_blank" rel="noopener">Directions ›</a>${pics.length ? `<button class="chip" data-venuevault>Photos in the Vault ›</button>` : ""}</div></section>
     <section class="sect"><h3>You and ${esc(V.name)}</h3>
       ${mine.length ? `<div class="tiles">${tile("Nights here", seen.length)}${tile("First time", seen.length ? parse(seen[seen.length - 1].date).y : "–")}${tile("Last time", seen.length ? parse(seen[0].date).y : "–")}${tile("Avg rating", avg ? fmtRating(avg) : "–")}</div>
-        <div class="plist">${coming.map(s => showRow(s, null, "Coming up")).join("")}${seen.slice(0, 8).map(s => showRow(s, null, "")).join("")}</div>${seen.length > 8 ? `<div class="ro">+${seen.length - 8} more nights here in your log</div>` : ""}`
+        <div class="plist">${coming.map(s => showRow(s, null, isUpcoming(s) ? "Coming up" : aheadWord(s))).join("")}${seen.slice(0, 8).map(s => showRow(s, null, "")).join("")}</div>${seen.length > 8 ? `<div class="ro">+${seen.length - 8} more nights here in your log</div>` : ""}`
         : `<div class="ro">You haven't logged a show here yet.</div>`}</section>
     ${bands.length ? `<section class="sect"><h3>Bands you've seen here</h3><div class="tagrow">${bands.map(b => `<button class="chip bandlink2" data-bandp="${esc(b.name)}">${esc(b.name)}${b.n > 1 ? ` · ${b.n}×` : ""}</button>`).join("")}</div></section>` : ""}
     ${crew.length ? `<section class="sect"><h3>Your crew here</h3><div class="ro">${crew.slice(0, 8).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b>${crewTimes(x.f, x.n)}`).join(" · ")}</div></section>` : ""}

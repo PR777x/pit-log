@@ -584,6 +584,7 @@ nav.tabs .navarrow.dot::after{content:"";position:absolute;top:-4px;right:-4px;w
 /* ---------- Shows: search + Filter panel ---------- */
 .yearbar{position:relative;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 10px;padding-bottom:2px}
 .yearbar::-webkit-scrollbar{display:none}
+.yearsum{margin:-2px 0 12px}
 .yearbar button{flex:0 0 auto;background:none;border:1px solid var(--iron);padding:6px 12px;font-family:var(--f-label);font-weight:700;letter-spacing:.06em;font-size:14px;color:var(--ash);display:flex;gap:6px;align-items:baseline}
 .yearbar button .yn{font-size:max(11px,calc(10.5px/var(--z,1)));opacity:.7}
 .yearbar button[aria-pressed="true"]{background:var(--blood);border-color:var(--blood);color:var(--bone)}
@@ -1904,7 +1905,7 @@ button.hcm{cursor:pointer}
 /* Blocked people (Settings, Privacy): the button stays beside the name. */
 #blklist .prow{flex-wrap:nowrap}#blklist .pt{min-width:0;overflow-wrap:anywhere}#blklist .btn{flex:0 0 auto;min-height:max(48px,calc(48px/var(--z,1)))}
 /* ===================== Build 182: a crew mate's profile ===================== */
-.shband{display:inline-flex;align-items:center;min-height:max(48px,calc(48px/var(--z,1)));padding:6px 14px;font-size:max(15px,calc(14px/var(--z,1)));color:var(--bone);text-align:left;overflow-wrap:anywhere;min-width:0;max-width:100%}
+.shband,.seenband{display:inline-flex;align-items:center;min-height:max(48px,calc(48px/var(--z,1)));padding:6px 14px;font-size:max(15px,calc(14px/var(--z,1)));color:var(--bone);text-align:left;overflow-wrap:anywhere;min-width:0;max-width:100%}
 .nxtog{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;width:100%;min-height:max(48px,calc(48px/var(--z,1)));padding:12px 14px;text-align:left;color:var(--bone);background:var(--crypt);border:1px solid var(--iron);border-left:3px solid var(--blood)}
 .nxtog .nxt{flex:1 1 200px;min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}.nxtog b{font-family:var(--f-display);font-weight:400;font-size:26px;line-height:1.05}
 .crew .tagrow .tagbtn{max-width:100%;overflow-wrap:anywhere}

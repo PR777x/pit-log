@@ -112,12 +112,12 @@ function dupDismiss(id){
 const SHOW_MILES = new Set([10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000]), BAND_MILES = new Set([3, 5, 10, 15, 20, 25, 30, 40, 50]);
 const ordN = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 function feedMilestone(f, s){
-  if (!s || !s.date || isUpcoming(s) || !f || !countsShown(f)) return "";
-  const upTo = x => x.date && !isUpcoming(x) && (x.date < s.date || (x.date === s.date && String(x.id) <= String(s.id)));
+  if (!s || !s.date || !countsAsShow(s) || !f || !countsShown(f)) return "";
+  const upTo = x => x.date && countsAsShow(x) && (x.date < s.date || (x.date === s.date && String(x.id) <= String(s.id)));
   const past = (f.shows || []).filter(upTo), n = past.length;
   if (SHOW_MILES.has(n)) return `🏆 ${crewLabel(f)}'s ${ordN(n)} show`;
-  const hb = lineup(s)[0]; if (!hb) return "";
-  const m = past.filter(x => lineup(x).some(b => ieq(b, hb))).length;
+  const hb = counted(s)[0]; if (!hb) return "";
+  const m = past.filter(x => counted(x).some(b => ieq(b, hb))).length;
   return BAND_MILES.has(m) ? `🔁 ${crewLabel(f)}'s ${ordN(m)} time seeing ${hb}` : "";
 }
 
@@ -344,11 +344,11 @@ async function fetchBandImages(){
 }
 // Wall view: a gallery of covers. Shows with no picture get a lettered tile with the date.
 function wallTile(s, opts){
-  opts = opts || {}; const p = parse(s.date), up = isUpcoming(s), ci = coverInfo(s), cov = ci.u, r = Number(s.rating) || 0;
+  opts = opts || {}; const p = parse(s.date), up = isUpcoming(s), ahead = up || (upOrToday(s) && !Number(s.rating)), ci = coverInfo(s), cov = ci.u, r = Number(s.rating) || 0;
   const date = `${MONTHS[(p.m || 1) - 1].toUpperCase()} ${p.d || "?"} '${String(p.y).slice(2)}`;
   return `<button class="wtile${up ? " upcoming" : ""}" ${opts.friend ? `data-fopen="${esc(opts.friend)}|${esc(s.id)}"` : `data-open="${esc(s.id)}"`} aria-label="Open ${esc(headline(s) || "show")}">
     <span class="wimg${ci.logo ? " lgc" + picCls(ci) : ""}">${cov ? `${ci.logo && ci.tone !== "own" ? "" : `<img class="cbg" src="${esc(cov)}" alt="" aria-hidden="true" loading="lazy" onerror="this.remove()">`}<img class="fg" src="${esc(cov)}" alt="" loading="lazy" onerror="this.parentNode.querySelectorAll('img').forEach(i=>i.remove())">` : ""}<span class="wfall" aria-hidden="true">${esc((headline(s) || "?").replace(/^the\s+/i, "").charAt(0).toUpperCase())}</span>
-      <span class="wdate">${date}</span>${up ? `<span class="wbadge up">Upcoming</span>` : r ? `<span class="wbadge">${fmtRating(r)} / 5</span>` : ""}</span>
+      <span class="wdate">${date}</span>${s.cancelled ? `<span class="wbadge up">${offWord(s.cancelled)}</span>` : ahead ? `<span class="wbadge up">${aheadWord(s)}</span>` : r ? `<span class="wbadge">${fmtRating(r)} / 5</span>` : ""}</span>
     <span class="wname">${esc(headline(s) || "Untitled show")}</span><span class="wven">${esc(s.venue || s.city || "")}</span></button>`;
 }
 async function setCover(){

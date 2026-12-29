@@ -152,7 +152,7 @@ let MYV = null;
 function myVenues(){
   if (MYV && MYV.src === S.shows) return MYV.list;
   const by = new Map();
-  for (const s of S.shows) { if (isUpcoming(s)) continue; const k = venueKey(s.venue); if (k.length < 3) continue; const pl = placeOf(s.city), id = k + "|" + pl.c + "|" + pl.st;
+  for (const s of S.shows) { if (!countsAsShow(s)) continue; const k = venueKey(s.venue); if (k.length < 3) continue; const pl = placeOf(s.city), id = k + "|" + pl.c + "|" + pl.st;
     const e = by.get(id) || { k, ...pl, n: 0 }; e.n++; by.set(id, e); }
   MYV = { src: S.shows, list: [...by.values()] }; return MYV.list;
 }
