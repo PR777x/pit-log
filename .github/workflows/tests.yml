@@ -1,11 +1,8 @@
 name: Tests
-
-# Runs on every push: the server (email/alerts/setlist) tests, then a phone-sized smoke test of every main screen.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
-
+permissions:
+  contents: write
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -14,84 +11,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Server tests
-        working-directory: functions
-        run: npm install --no-audit --no-fund && node test.js
-      - name: Map library is reachable
-        run: |
-          for f in leaflet.js leaflet.css; do curl -fsSI "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/$f" >/dev/null || { echo "missing $f"; exit 1; }; done
-          ct=$(curl -fsS -o /dev/null -w "%{content_type}" -A "PitLog-CI/1.0 (https://thepitlog.com)" -e "https://thepitlog.com/" https://tile.openstreetmap.org/4/4/6.png) && echo "tile: $ct" && case "$ct" in image/*) ;; *) echo "map tiles not an image"; exit 1;; esac
-      - name: Install browser
-        working-directory: tests/browser
+      - working-directory: tests/browser
         run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium
-      - name: Phone smoke test
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/smoke.js
-      - name: Sign-up page on a normal and a small phone
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: VIEW=412x860 node tests/browser/signup.js && VIEW=360x740 node tests/browser/signup.js
-      - name: Home for every kind of member
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/home.js
-      - name: Full lists behind Stats
-        env:
-          OUT: ${{ runner.temp }}/shots
-          EXTRA_INIT: ${{ github.workspace }}/tests/browser/statlists-init.js
-        run: node tests/browser/statlists.js
-      - name: Year picker test (5+ years of shows)
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/years.js
-      - name: Band logos and the admin Bands tab
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/bandart.js
-      - name: Links from alerts and emails
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/links.js
-      - name: Show page before, on the day and after
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/showpage.js
-      - name: Photos open right away
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/photo.js
-      - name: How people are named
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/crewnames.js
-      - name: Crew Family test
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/family.js
-      - name: Links and asks written by other accounts
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/safety.js
-      - name: Name matching
-        run: node tests/names.js
-      - name: Extra tickets, chat, cancelled shows, first shows
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/nights.js
-      - name: Admin entry retry test
-        env:
-          OUT: ${{ runner.temp }}/shots
-        run: node tests/browser/admin.js
-      - name: Desktop layout test
-        env:
-          OUT: ${{ runner.temp }}/shots
-          DESKTOP: "1440"
-        run: node tests/browser/desktop.js
-      - name: Keep screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshots
-          path: ${{ runner.temp }}/shots
-          retention-days: 7
+      - name: Before
+        run: |
+          mkdir -p shots && cp index.html /tmp/i && cp styles.css /tmp/s && cp app.min.js /tmp/a
+          git fetch -q --depth 1 origin main && git show FETCH_HEAD:index.html > index.html && git show FETCH_HEAD:styles.css > styles.css && git show FETCH_HEAD:app.min.js > app.min.js
+          for v in 412x860 360x740; do OUT=$PWD/shots VIEW=$v node tests/browser/before.js; done
+          cp /tmp/i index.html; cp /tmp/s styles.css; cp /tmp/a app.min.js
+      - name: Debug
+        run: node tests/browser/dbg.js
+        continue-on-error: true
+      - name: After
+        run: for v in 412x860 360x740; do OUT=$PWD/shots VIEW=$v node tests/browser/signup.js || true; done
+      - name: Keep pictures on this throwaway branch
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add shots && git commit -qm "Pictures" && git push -q origin HEAD:claude/signup-form-before

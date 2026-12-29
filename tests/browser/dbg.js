@@ -1,0 +1,12 @@
+process.env.VIEW='412x860'; process.env.EXTRA_INIT = require('path').join(__dirname, 'signup-init.js');
+require('./run.js')(async (p) => { const s = () => p.evaluate(() => [visualViewport.scale, document.querySelector('meta[name=viewport]').content, document.documentElement.className, getComputedStyle(document.documentElement).touchAction, innerWidth, scrollY]);
+  const c = await p.context().newCDPSession(p); console.log('start', await s());
+  const syn = async (x, y, f, o) => { await c.send('Input.synthesizePinchGesture', { x, y, scaleFactor: f, relativeSpeed: 300, ...o }).catch(e => console.log('err', e.message)); await p.waitForTimeout(500); };
+  const two = async (x, y, from, to) => { const pts = d => [{ x: x - d, y, id: 1 }, { x: x + d, y, id: 2 }]; await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(from) }); for (let i = 1; i <= 12; i++) { await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(from + (to - from) * i / 12) }); await p.waitForTimeout(16); } await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(500); };
+  await syn(200, 400, 2, { gestureSourceType: 'touch' }); console.log('syn touch', await s());
+  await syn(200, 400, 2, {}); console.log('syn default', await s());
+  await two(200, 400, 40, 160); console.log('two fingers', await s());
+  await p.evaluate(() => window.__signIn()); await p.waitForTimeout(2000); console.log('signed in', await s());
+  await two(200, 400, 40, 160); console.log('app two fingers', await s());
+  await p.goto('http://app.test/version-history.html'); await p.waitForTimeout(500); await syn(200, 400, 2, { gestureSourceType: 'touch' }); console.log('control syn', await s().catch(e => e.message)); await two(200, 400, 40, 160); console.log('control two', await s());
+});
