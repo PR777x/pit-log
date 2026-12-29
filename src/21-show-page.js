@@ -28,7 +28,7 @@ const svSkulls = v => `<span class="skulls" aria-hidden="true">${[1,2,3,4,5].map
 const svMoney = n => money2(Number(n)).replace(/\.00$/, "");
 
 /* Ratings from everyone else, as one row whatever the size of the group:
-   1 → "Carly gave it"; 2 to 4 → the average with everyone named under it; 5+ → three names and "+N more", tap for all.
+   1 → "Zelda gave it"; 2 to 4 → the average with everyone named under it; 5+ → three names and "+N more", tap for all.
    "Everyone on Pit Log" is inside that list, once two people outside the crew have rated the night too. */
 function crewRatings(d, owner){
   const rows = [], mine = owner === ME.uid ? null : S.shows.find(o => sameShow(o, d));

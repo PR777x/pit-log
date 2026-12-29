@@ -206,7 +206,7 @@ function renderCrew(){
   const fl = friendList();
   let html = `<div class="crew">
     <section class="me-slim">${avatar(PROFILE.photoURL, PROFILE.name)}<div class="pt"><div class="nm">${esc(PROFILE.name || "You")}</div><button type="button" class="hd linkbtn" data-copyhandle aria-label="Copy your username">@${esc(PROFILE.handle)}</button></div>
-      <button class="btn ghost sm" data-myprofile2>Profile</button><button class="btn red sm" data-crewadd>+ Add</button></section>
+      <span class="two"><button class="btn ghost sm" data-myprofile2>Profile</button><button class="btn red sm" data-crewadd>+ Add</button></span></section>
     <div id="pymk" data-async>${pymkBlock()}</div>`;
   if (inc.length) html += `<section class="sect"><h3>Requests <span class="lbl">${inc.length}</span></h3><div class="plist">${inc.map(r => { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)}</div></div>
@@ -266,7 +266,8 @@ function openCrewAdd(){
     <div class="ro" style="margin-top:12px">Your username is <b>@${esc(PROFILE.handle)}</b> <button type="button" class="linkbtn" data-cacopy>Copy</button></div>
     <div class="mbtns"><button type="button" class="btn ghost" data-cax>Done</button></div></div></div>`;
   setTimeout(() => $("#crewAddHandle") && $("#crewAddHandle").focus(), 50);
-  root.onsubmit = async e => { if (e.target.id !== "crewAddForm") return; e.preventDefault(); const v = $("#crewAddHandle").value; S.crewAdd = v; await sendRequest(v); if (!S.crewAdd) close(); };
+  root.onsubmit = async e => { if (e.target.id !== "crewAddForm") return; e.preventDefault(); const v = $("#crewAddHandle").value; S.crewAdd = v; await sendRequest(v); if (!e.target.isConnected) return;
+    if (v.trim() && !S.crewAdd) close(); else $("#crewAddHandle").focus(); }; // not sent: stays open so it can be fixed
   root.onclick = e => { const b = e.target.closest("button"); if (!b) return;
     if (b.hasAttribute("data-cax")) close();
     else if (b.hasAttribute("data-cainv")) { root.onsubmit = null; openInvite(); }
@@ -306,7 +307,7 @@ const favList = x => (x ? (Array.isArray(x.favBands) && x.favBands.filter(Boolea
 function profileTop(p, isMe, f){
   return `${p.cover ? `<div class="pcover" style="background-image:url('${esc(src(p.cover))}')" role="img" aria-label="Profile background"></div>` : ""}<div class="prof-top${p.cover ? " hascover" : ""}">${avatar(p.photo, p.name, "xl")}
     <div class="prof-id"><div class="pname">${esc(p.name || p.handle || "")}</div>
-      <div class="hd">@${esc(p.handle || "")}${f && f.family ? ` <span class="chip fam">Crew Family</span>` : ""}</div>${wornRow(p.patches)}
+      <div class="hd">@${esc(p.handle || "")}${f && f.family ? ` <span class="chip fam">Crew Family</span>` : ""}</div>${wornRow(p.patches)}${isMe && (p.patches || []).length ? wornNote() : ""}
       ${p.bio ? `<p class="pbio">${esc(p.bio)}</p>` : isMe ? `<p class="pbio ro">Add a short bio so your crew knows what you're about.</p>` : ""}
       ${(p.favBands || []).length ? `<div class="pfav"><span class="lbl">${p.favBands.length > 1 ? `Top ${p.favBands.length} bands` : "Favorite band"}</span><ol class="top5">${p.favBands.map((b, i) => `<li><span class="num">${i + 1}</span>${esc(b)}</li>`).join("")}</ol></div>` : ""}
       ${p.favVenue ? `<div class="pfav"><span class="lbl">Favorite venue</span> <b>${esc(p.favVenue)}</b></div>` : ""}
@@ -824,7 +825,7 @@ function cropAvatar(img, opts){
   const aspect = opts.aspect || 1, round = aspect === 1 && !opts.logo; let back = "#0e0b0c";
   return new Promise(resolve => {
     const W = img.width || img.naturalWidth, H = img.height || img.naturalHeight;
-    const VW = Math.round(Math.min(round ? 300 : 360, window.innerWidth - 72)), VH = Math.round(VW / aspect);
+    const VW = Math.round(Math.min(round ? 300 : 360, window.innerWidth / (Number(settingsOf(PROFILE).textSize) || 1) - 72)), VH = Math.round(VW / aspect);
     const base = Math.max(VW / W, VH / H), MAXZ = 5, MINZ = opts.logo ? Math.min(VW / W, VH / H) * .86 / base : 1; // a logo can shrink until all of it fits
     let z = MINZ, ox = 0, oy = 0;
     const root = document.createElement("div"); root.className = "cropmodal";

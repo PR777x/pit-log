@@ -62,7 +62,7 @@ nav.tabs .add:hover{background:var(--blood-hi)}
 .month::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--iron),transparent)}
 
 /* Ticket */
-.list{display:grid;gap:12px}
+.list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 /* The notches at each end of the tear line are cut out of the ticket with a mask, so whatever is behind shows through.
    --stub is the stub's width (where the tear line sits), --edge the outline color, shared by the ticket and its notches. */
 .ticket{--stub:78px;--edge:var(--iron);--cut:#0000 8.5px,#000 9px;-webkit-mask:radial-gradient(circle at var(--stub) 0,var(--cut)) top/100% 51% no-repeat,radial-gradient(circle at var(--stub) 100%,var(--cut)) bottom/100% 51% no-repeat;mask:radial-gradient(circle at var(--stub) 0,var(--cut)) top/100% 51% no-repeat,radial-gradient(circle at var(--stub) 100%,var(--cut)) bottom/100% 51% no-repeat;display:grid;grid-template-columns:var(--stub) 1fr;background:var(--crypt);border:1px solid var(--edge);text-align:left;padding:0;width:100%;position:relative;transition:transform .15s,border-color .15s}
@@ -239,7 +239,7 @@ label.btn{display:inline-block}
 .tagbtn{font-family:var(--f-label);font-size:max(13px,calc(10.5px/var(--z,1)));font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:5px 10px;border:1px solid var(--iron);background:var(--void);color:var(--ash)}
 .tagbtn[aria-pressed="true"]{border-color:var(--blood);background:var(--blood);color:var(--bone)}
 .modal{position:fixed;inset:0;z-index:80;background:rgba(5,3,4,.85);display:grid;place-items:center;padding:16px max(16px,env(safe-area-inset-left,0px))}
-.mbox{background:var(--crypt);border:1px solid var(--blood);width:100%;max-width:440px;padding:18px;display:grid;gap:12px}
+.mbox{background:var(--crypt);border:1px solid var(--blood);width:100%;max-width:440px;padding:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .mbox h3{font-family:var(--f-display);font-weight:400;font-size:30px;margin:0;line-height:1}
 .mbtns{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:var(--slab);border:1px solid var(--blood);padding:8px 16px;z-index:90;font-family:var(--f-label);letter-spacing:.08em;text-transform:uppercase;font-size:max(13px,calc(10.5px/var(--z,1)));max-width:calc(100% - 32px);text-align:center}
@@ -1059,7 +1059,7 @@ nav.tabs .add{transition:transform .2s ease,opacity .2s ease}
 .iwrap{position:relative;display:inline-block;vertical-align:middle;margin-left:6px}
 .ibtn{width:20px;height:20px;border-radius:50%;border:1px solid var(--ash,#a2958d);background:none;color:var(--bone);font:italic 700 13px/1 Georgia,serif;text-transform:none;letter-spacing:0;padding:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .iwrap.open .ibtn,.ibtn:hover{border-color:var(--blood);background:var(--blood)}
-.ipop{display:none;position:absolute;left:-8px;top:calc(100% + 6px);z-index:30;width:min(290px,78vw);padding:10px 12px;background:var(--slab,#1c1a19);border:1px solid var(--iron);box-shadow:0 6px 18px rgba(0,0,0,.5);
+.ipop{display:none;position:absolute;left:-8px;top:calc(100% + 6px);z-index:30;width:min(290px,78vw,calc((100vw - 20px)/var(--z,1)));box-sizing:border-box;padding:10px 12px;background:var(--slab,#1c1a19);border:1px solid var(--iron);box-shadow:0 6px 18px rgba(0,0,0,.5);
   font:400 14px/1.45 var(--f-body,inherit);text-transform:none;letter-spacing:0;color:var(--bone);white-space:normal}
 .ipop a{color:var(--blood-hi)}.ipacts{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;align-items:center}
 .iwrap.open .ipop{display:block}
@@ -1436,6 +1436,8 @@ body:has(#pselbar) nav.tabs .add{display:none!important}
 /* ===================== Build 137: feed sort, poster sharing ===================== */
 .vhid{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .feedsort select{background:var(--crypt);border:1px solid var(--iron);color:var(--bone);padding:7px 28px 7px 10px;font-family:var(--f-label);font-weight:600;font-size:14px;max-width:220px}
+/* A drop-down is as wide as its longest choice unless it's told it may shrink. */
+.hbar>*{min-width:0}.hbar>.backlink{flex:none}.feedsort select{width:100%;min-width:0;text-overflow:ellipsis}
 .tixwarn{font-size:max(13px,calc(10.5px/var(--z,1)));line-height:1.4;color:#e09a5a;border-left:3px solid rgba(201,118,47,.8);background:rgba(201,118,47,.08);padding:6px 10px;margin:6px 0}
 
 /* Follow / Bucket list control (trackBtns): at most one button is lit. Following = solid bone, Bucket list = solid red,
@@ -1969,3 +1971,15 @@ h1.wm,.brandbtn{min-width:0;max-width:100%}.brandbtn img:not(.em-app){min-width:
 /* A setting whose choice doesn't fit beside its text goes under it, instead of cutting the words off. */
 .setrow:has(>select){flex-wrap:wrap}.setrow:has(>select)>.st{flex:1 1 150px}.setrow>select{max-width:100%}
 .hct1>span:last-child{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}
+/* Dialogs opened from those screens (your account menu, Report, Compare, "already in your log?", Reposition and the rest) follow the same rule. */
+:is(.modal,.cropmodal) .btn{min-height:var(--tap);box-sizing:border-box}
+.modal .linkbtn,.modal .tagbtn{min-height:var(--tapchip)}.modal .wcheck,.cropzoom{min-height:var(--tap);box-sizing:border-box}
+:is(.mbox,.cropbox) :is(.mbtns,.tagrow),.cropbtns{gap:var(--tapgap)}.cropbtns{flex-wrap:wrap}
+/* Your own card on Crew: the buttons go under your name when there's no room beside it, so a name never breaks into pieces. */
+.me-slim{flex-wrap:wrap}.me-slim .pt{flex:999 1 84px}.me-slim .two{display:flex;gap:var(--tapgap);flex:1 0 auto}.me-slim .two .btn{flex:1 1 auto}
+/* A top 5 in the crew feed: "In your top 5" goes under the show on a phone instead of squeezing its name away. */
+.t5ol.mini{container-type:inline-size}@container (max-width:300px){.t5ol.mini li{grid-template-columns:34px minmax(0,1fr)}.t5ol.mini li>.chip{grid-column:2;justify-self:start}}
+.wornnote{margin:4px 0 2px}
+:is(.tagrow,.ttrow) .btn{max-width:100%;min-width:0;overflow-wrap:anywhere}
+/* Compare: on a narrow phone with large text the two lists stay inside the box. */
+.t5vs,.t5col,.t5cols>*,.t5crew,.t5p>*{min-width:0}@media (max-width:640px){.t5cols{grid-template-columns:minmax(0,1fr)}}

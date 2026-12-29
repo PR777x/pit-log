@@ -2406,15 +2406,17 @@ async function drawBlocked(){
   box.innerHTML = !ids.length ? `<div class="ro">You haven't blocked anyone.</div>` : `<div class="ro" style="margin:0 0 10px">They can't find you, see your shows in search or send you a crew request.</div><div class="plist">${ids.map(u => { const p = BLKP.get(u) || {};
     return `<div class="prow">${avatar(p.photoURL, p.name || p.handle || "?")}<div class="pt"><div class="nm">${esc(p.name || (p.handle ? "@" + p.handle : "Account no longer here"))}</div>${p.name && p.handle ? `<div class="hd">@${esc(p.handle)}</div>` : ""}</div><button class="btn" data-unblock="${esc(u)}" aria-label="Unblock ${esc(p.handle ? "@" + p.handle : "this account")}">Unblock</button></div>`; }).join("")}</div>`;
 }
-const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}">${myBlocks().includes(uid) ? "Unblock" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
-// "Tap Block again" counts for 4 seconds, on the same screen (navScreen and openProfile clear it when you leave).
+const BLOCK_WAIT = 4000, blockArmed = uid => { const c = S.blockConfirm; return !!c && c.uid === uid && Date.now() - c.at < BLOCK_WAIT; };
+const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}" data-bh="${esc(handle || "")}">${myBlocks().includes(uid) ? "Unblock" : blockArmed(uid) ? "Tap again to block" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
+// The second tap counts for 4 seconds, on the same screen (navScreen and openProfile clear it when you leave). The link says so meanwhile.
+function paintBlock(uid){ document.querySelectorAll("[data-block]").forEach(b => { if (b.dataset.block === uid) b.textContent = `${blockArmed(uid) ? "Tap again to block" : "Block"} @${b.dataset.bh}`; }); }
 async function blockUser(uid){
-  const c = S.blockConfirm; if (!c || c.uid !== uid || Date.now() - c.at >= 4000) { S.blockConfirm = { uid, at: Date.now() }; toast("Tap Block again to confirm. They'll be removed from your crew and can't find or add you.", 4000); return; }
+  if (!blockArmed(uid)) { S.blockConfirm = { uid, at: Date.now() }; paintBlock(uid); setTimeout(() => paintBlock(uid), BLOCK_WAIT + 20); toast("Tap again to block. They'll be removed from your crew and can't find or add you.", BLOCK_WAIT); return; }
   S.blockConfirm = null;
   try {
     await setDoc(doc(fdb, "users", ME.uid, "blocks", uid), { at: Date.now() }); BLK.mine.add(uid);
     for (const r of REQ.in.concat(REQ.out)) if (r.from === uid || r.to === uid) removeRequest(r.id);
-    S.crewSel = null; S.search.profile = null; toast("Blocked"); renderTab(); searchAgain();
+    S.crewSel = null; S.search.profile = null; toast("Blocked. You can undo it in Settings, Privacy.", 4500); renderTab(); searchAgain();
   } catch (e) { handleWriteErr(e); }
 }
 // The search you go back to was made before the block changed: drawn without them at once (drawSearchResults), then run again.
@@ -4649,7 +4651,7 @@ function renderCrew(){
   const fl = friendList();
   let html = `<div class="crew">
     <section class="me-slim">${avatar(PROFILE.photoURL, PROFILE.name)}<div class="pt"><div class="nm">${esc(PROFILE.name || "You")}</div><button type="button" class="hd linkbtn" data-copyhandle aria-label="Copy your username">@${esc(PROFILE.handle)}</button></div>
-      <button class="btn ghost sm" data-myprofile2>Profile</button><button class="btn red sm" data-crewadd>+ Add</button></section>
+      <span class="two"><button class="btn ghost sm" data-myprofile2>Profile</button><button class="btn red sm" data-crewadd>+ Add</button></span></section>
     <div id="pymk" data-async>${pymkBlock()}</div>`;
   if (inc.length) html += `<section class="sect"><h3>Requests <span class="lbl">${inc.length}</span></h3><div class="plist">${inc.map(r => { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)}</div></div>
@@ -4709,7 +4711,8 @@ function openCrewAdd(){
     <div class="ro" style="margin-top:12px">Your username is <b>@${esc(PROFILE.handle)}</b> <button type="button" class="linkbtn" data-cacopy>Copy</button></div>
     <div class="mbtns"><button type="button" class="btn ghost" data-cax>Done</button></div></div></div>`;
   setTimeout(() => $("#crewAddHandle") && $("#crewAddHandle").focus(), 50);
-  root.onsubmit = async e => { if (e.target.id !== "crewAddForm") return; e.preventDefault(); const v = $("#crewAddHandle").value; S.crewAdd = v; await sendRequest(v); if (!S.crewAdd) close(); };
+  root.onsubmit = async e => { if (e.target.id !== "crewAddForm") return; e.preventDefault(); const v = $("#crewAddHandle").value; S.crewAdd = v; await sendRequest(v); if (!e.target.isConnected) return;
+    if (v.trim() && !S.crewAdd) close(); else $("#crewAddHandle").focus(); }; // not sent: stays open so it can be fixed
   root.onclick = e => { const b = e.target.closest("button"); if (!b) return;
     if (b.hasAttribute("data-cax")) close();
     else if (b.hasAttribute("data-cainv")) { root.onsubmit = null; openInvite(); }
@@ -4749,7 +4752,7 @@ const favList = x => (x ? (Array.isArray(x.favBands) && x.favBands.filter(Boolea
 function profileTop(p, isMe, f){
   return `${p.cover ? `<div class="pcover" style="background-image:url('${esc(src(p.cover))}')" role="img" aria-label="Profile background"></div>` : ""}<div class="prof-top${p.cover ? " hascover" : ""}">${avatar(p.photo, p.name, "xl")}
     <div class="prof-id"><div class="pname">${esc(p.name || p.handle || "")}</div>
-      <div class="hd">@${esc(p.handle || "")}${f && f.family ? ` <span class="chip fam">Crew Family</span>` : ""}</div>${wornRow(p.patches)}
+      <div class="hd">@${esc(p.handle || "")}${f && f.family ? ` <span class="chip fam">Crew Family</span>` : ""}</div>${wornRow(p.patches)}${isMe && (p.patches || []).length ? wornNote() : ""}
       ${p.bio ? `<p class="pbio">${esc(p.bio)}</p>` : isMe ? `<p class="pbio ro">Add a short bio so your crew knows what you're about.</p>` : ""}
       ${(p.favBands || []).length ? `<div class="pfav"><span class="lbl">${p.favBands.length > 1 ? `Top ${p.favBands.length} bands` : "Favorite band"}</span><ol class="top5">${p.favBands.map((b, i) => `<li><span class="num">${i + 1}</span>${esc(b)}</li>`).join("")}</ol></div>` : ""}
       ${p.favVenue ? `<div class="pfav"><span class="lbl">Favorite venue</span> <b>${esc(p.favVenue)}</b></div>` : ""}
@@ -5267,7 +5270,7 @@ function cropAvatar(img, opts){
   const aspect = opts.aspect || 1, round = aspect === 1 && !opts.logo; let back = "#0e0b0c";
   return new Promise(resolve => {
     const W = img.width || img.naturalWidth, H = img.height || img.naturalHeight;
-    const VW = Math.round(Math.min(round ? 300 : 360, window.innerWidth - 72)), VH = Math.round(VW / aspect);
+    const VW = Math.round(Math.min(round ? 300 : 360, window.innerWidth / (Number(settingsOf(PROFILE).textSize) || 1) - 72)), VH = Math.round(VW / aspect);
     const base = Math.max(VW / W, VH / H), MAXZ = 5, MINZ = opts.logo ? Math.min(VW / W, VH / H) * .86 / base : 1; // a logo can shrink until all of it fits
     let z = MINZ, ox = 0, oy = 0;
     const root = document.createElement("div"); root.className = "cropmodal";
@@ -6520,11 +6523,13 @@ document.addEventListener("click", e => {
   document.querySelectorAll(".iwrap.open").forEach(w => { if (!b || w !== b.parentElement) { if (inPop && w.contains(inPop)) return; w.classList.remove("open"); w.querySelector("[data-itip]").setAttribute("aria-expanded", "false"); } });
   if (b) { const w = b.parentElement, on = !w.classList.contains("open"); w.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); if (on) fitTip(w); }
 });
-// Keep the tip on screen: slide it left when the icon sits near the right edge.
+// Keep the tip on screen, 10px inside both edges. With another text size the page is zoomed, so a pixel in "left" isn't a pixel on the
+// screen: measure how far 100 of them move it (browsers don't all agree on this).
 function fitTip(w){
-  const pop = w.querySelector(".ipop"); if (!pop) return; pop.style.left = "";
-  const r = pop.getBoundingClientRect(), over = r.right - (document.documentElement.clientWidth - 10);
-  if (over > 0) pop.style.left = `${-8 - over}px`;
+  const pop = w.querySelector(".ipop"); if (!pop) return; pop.style.left = "0px";
+  const r = pop.getBoundingClientRect(); if (!r.width) { pop.style.left = ""; return; }
+  pop.style.left = "100px"; const k = (pop.getBoundingClientRect().left - r.left) / 100 || 1, max = document.documentElement.clientWidth - 10 - r.width;
+  pop.style.left = `${(Math.max(10, Math.min(r.left - 8 * k, max)) - r.left) / k}px`;
   // Near the bottom (or behind the phone's tab bar) it opens upwards instead.
   const nav = document.querySelector("nav.tabs"), nr = nav && getComputedStyle(nav).position === "fixed" ? nav.getBoundingClientRect().top : innerHeight, r2 = pop.getBoundingClientRect(); w.classList.remove("up");
   if (r2.bottom > nr - 6 && w.getBoundingClientRect().top - r2.height > 8) w.classList.add("up");
@@ -7842,7 +7847,7 @@ const svSkulls = v => `<span class="skulls" aria-hidden="true">${[1,2,3,4,5].map
 const svMoney = n => money2(Number(n)).replace(/\.00$/, "");
 
 /* Ratings from everyone else, as one row whatever the size of the group:
-   1 → "Carly gave it"; 2 to 4 → the average with everyone named under it; 5+ → three names and "+N more", tap for all.
+   1 → "Zelda gave it"; 2 to 4 → the average with everyone named under it; 5+ → three names and "+N more", tap for all.
    "Everyone on Pit Log" is inside that list, once two people outside the crew have rated the night too. */
 function crewRatings(d, owner){
   const rows = [], mine = owner === ME.uid ? null : S.shows.find(o => sameShow(o, d));
@@ -8158,6 +8163,8 @@ function patchInfo(p){
 }
 const wornRow = list => !(list || []).length ? "" : `<div class="worn" role="group" aria-label="Patches">${list.map(p => { const x = patchInfo(p), what = `${x.name}${x.tier ? " " + x.tier : ""}: ${x.says}`;
   return `<button class="wpat" data-wsays="${esc(what)}" title="${esc(x.says)}" aria-label="${esc(what)}"><span class="wpin${x.top ? " top" : ""}"><i aria-hidden="true">${x.icon}</i><b>${esc(x.name)}</b>${x.tier ? `<em>${x.tier}</em>` : ""}</span></button>`; }).join("")}</div>`;
+// On your own profile, when "Profile stats" keeps your crew from seeing them.
+const wornNote = () => { const v = MY().stats || "public"; return LV[v] >= LV.crew ? "" : `<div class="ro wornnote">${v === "family" ? "Only you and your Crew Family see these while your profile stats are shared with Crew Family only." : "Only you see these while your profile stats are private."}</div>`; };
 // Earned ones that can be worn, as { id, t }.
 const wearEarned = () => { const P = patchStats(); return [...P.ladders.filter(l => l.tier >= 0).map(l => ({ id: l.id, t: l.tier })), ...P.single.filter(x => x.on).map(x => ({ id: x.id }))].filter(p => WEARABLE[p.id]); };
 

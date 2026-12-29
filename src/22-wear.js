@@ -93,6 +93,8 @@ function patchInfo(p){
 }
 const wornRow = list => !(list || []).length ? "" : `<div class="worn" role="group" aria-label="Patches">${list.map(p => { const x = patchInfo(p), what = `${x.name}${x.tier ? " " + x.tier : ""}: ${x.says}`;
   return `<button class="wpat" data-wsays="${esc(what)}" title="${esc(x.says)}" aria-label="${esc(what)}"><span class="wpin${x.top ? " top" : ""}"><i aria-hidden="true">${x.icon}</i><b>${esc(x.name)}</b>${x.tier ? `<em>${x.tier}</em>` : ""}</span></button>`; }).join("")}</div>`;
+// On your own profile, when "Profile stats" keeps your crew from seeing them.
+const wornNote = () => { const v = MY().stats || "public"; return LV[v] >= LV.crew ? "" : `<div class="ro wornnote">${v === "family" ? "Only you and your Crew Family see these while your profile stats are shared with Crew Family only." : "Only you see these while your profile stats are private."}</div>`; };
 // Earned ones that can be worn, as { id, t }.
 const wearEarned = () => { const P = patchStats(); return [...P.ladders.filter(l => l.tier >= 0).map(l => ({ id: l.id, t: l.tier })), ...P.single.filter(x => x.on).map(x => ({ id: x.id }))].filter(p => WEARABLE[p.id]); };
 
