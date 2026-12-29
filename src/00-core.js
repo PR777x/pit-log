@@ -158,9 +158,11 @@ const familyPending = s => !!(s && s.addedBy && ME && s.addedBy !== ME.uid && !s
 const NOT_YOURS = ["id", "date", "endDate", "lineup", "venue", "city", "tour", "tourAuto", "unsure", "coHead", "linkId", "syncedAt", "poster", "posterOffers", "addedAt", "addedBy", "familySynced", "miles", "songs", "setlistUrl", "setlistAuto", "cancelled"];
 const familyUntouched = s => Object.entries(s).every(([k, v]) => v == null || v === "" || v === 0 || v === false || (typeof v === "object" && !Object.keys(v).length) || (NOT_YOURS.includes(k)
   && !(k === "poster" && String(v.path || "").startsWith(`users/${ME.uid}/`)) && !(k === "cancelled" && v.src === "me")));
-const familyLeaving = uid => { const top = JSON.stringify(TOP5.mine), others = friendList().filter(f => f.family && f.uid !== uid);
-  return S.shows.filter(s => s.addedBy === uid && familyPending(s) && familyUntouched(s) && !WEAR.pins.includes(s.id) && !top.includes(JSON.stringify(s.id))
-    && !(s.linkId && others.some(f => (f.raw || []).some(x => x.linkId === s.linkId && x.addedBy !== uid)))).length; };
+const familyLeaving = uid => { const top = JSON.stringify(TOP5.mine), yes = new Set([...(PROFILE.tagYes || []), ...(PROFILE.mediaYes || [])]), src = (FR[uid] && FR[uid].raw) || [], others = friendList().filter(f => f.family && f.uid !== uid);
+  return S.shows.filter(s => s.addedBy === uid && familyPending(s) && familyUntouched(s) && !WEAR.pins.includes(s.id) && !top.includes(JSON.stringify(s.id)) && !src.some(x => x.linkId === s.linkId && yes.has(uid + "|" + x.id))
+    && !(s.linkId && others.some(f => (f.raw || []).some(x => x.linkId === s.linkId && (!x.addedBy || x.addedBy === f.uid))))).length; };
+// A Crew Family copy you haven't answered but did something with (liked it, commented on it): yours, so it stays when they leave.
+function touchMine(key){ const [who, id] = String(key).split("__"), s = ME && who === ME.uid && S.shows.find(x => x.id === id); if (s && familyPending(s) && !s.ownEdit) updateDoc(myShow(id), { ownEdit: Date.now() }).catch(() => {}); }
 /* Saves a change to one of your shows. If it's a Crew Family copy that was taken out meanwhile (they left while you had no signal), what
    you just did makes it yours: it goes back in, with your change. */
 async function saveMine(id, patch){
@@ -190,14 +192,15 @@ function familyReview(uid){
     <div class="famlist">${list.slice(0, 60).map(x => `<div class="famrow"><div><b>${esc(headline(x))}</b><div class="ro">${esc(fmtDate(x.date))}${x.venue ? " · " + esc(x.venue) : ""}</div></div>
       <span class="tagrow"><button class="btn sm red" data-fy="${esc(x.id)}">Yes</button><button class="btn sm" data-fn="${esc(x.id)}">Not mine</button></span></div>`).join("")}</div>
     <div class="mbtns"><button class="btn ghost" data-mclose>Later</button><button class="btn red" data-fyall>Yes to all ${list.length}</button></div></div></div>`;
-  const root = $("#modalRoot"), left = () => list.filter(x => { const s = S.shows.find(y => y.id === x.id); return s && familyPending(s); }); // still waiting for an answer
+  const root = $("#modalRoot"), done = new Set(), left = () => list.filter(x => { const s = S.shows.find(y => y.id === x.id); return s && familyPending(s) && !done.has(x.id); }); // still waiting for an answer
   root.onclick = async e => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.hasAttribute("data-mclose")) { root.innerHTML = ""; root.onclick = null; return; }
-    if (b.dataset.fy || b.dataset.fn) { b.closest(".famrow").remove(); await familyAnswer(b.dataset.fy || b.dataset.fn, !!b.dataset.fy); const all = root.querySelector("[data-fyall]"); if (all) all.textContent = `Yes to all ${left().length}`; if (!root.querySelector(".famrow")) { root.innerHTML = ""; root.onclick = null; } return; }
-    if (b.hasAttribute("data-fyall")) { b.disabled = true; const ids = left().map(x => x.id);
-      for (let i = 0; i < ids.length; i += 400) { const bt = writeBatch(fdb); ids.slice(i, i + 400).forEach(id => bt.update(myShow(id), { familyOk: true })); try { await bt.commit(); } catch (err) { handleWriteErr(err); } }
-      root.innerHTML = ""; root.onclick = null; toast(`Kept ${ids.length} show${ids.length > 1 ? "s" : ""}`); }
+    if (b.dataset.fy || b.dataset.fn) { done.add(b.dataset.fy || b.dataset.fn); b.closest(".famrow").remove(); await familyAnswer(b.dataset.fy || b.dataset.fn, !!b.dataset.fy); const all = root.querySelector("[data-fyall]"); if (all) all.textContent = `Yes to all ${left().length}`; if (!root.querySelector(".famrow")) { root.innerHTML = ""; root.onclick = null; } return; }
+    if (b.hasAttribute("data-fyall")) { b.disabled = true; const ids = left().map(x => x.id); let kept = 0, bad = null;
+      for (let i = 0; i < ids.length; i += 400) { const bt = writeBatch(fdb); ids.slice(i, i + 400).forEach(id => bt.update(myShow(id), { familyOk: true }));
+        try { await bt.commit(); kept += Math.min(400, ids.length - i); } catch (_) { for (const id of ids.slice(i, i + 400)) try { await saveMine(id, { familyOk: true }); kept++; } catch (err) { bad = err; } } } // one that's gone doesn't hold up the rest
+      root.innerHTML = ""; root.onclick = null; if (bad) handleWriteErr(bad); else toast(`Kept ${kept} show${kept === 1 ? "" : "s"}`); }
   };
 }
 // Who you went with, for Stats (Crew Family on a linked show counts unless they removed it as "not mine"): names typed in "Went with" (matched to crew members whatever the spelling:

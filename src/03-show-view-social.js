@@ -36,7 +36,7 @@ async function toggleLike(key){
   const c = await loadSocial(key), on = likedByMe(c), ref = doc(fdb, "showLikes", key, "u", ME.uid);
   if (on) c.likes = c.likes.filter(l => l.uid !== ME.uid); else c.likes.push({ uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "" });
   paintSocial(key);
-  try { if (on) await deleteDoc(ref); else await setDoc(ref, { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "", at: serverTimestamp() }); }
+  try { if (on) await deleteDoc(ref); else await setDoc(ref, { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "", at: serverTimestamp() }); if (!on) touchMine(key); }
   catch (e) { await loadSocial(key, true); paintSocial(key); handleWriteErr(e); }
 }
 function commentHTML(key, c, mine){
@@ -59,7 +59,7 @@ function paintSocial(key){
 async function postComment2(key, inp){
   const text = (inp && inp.value || "").trim(); if (!text) return;
   inp.value = "";
-  try { await addDoc(collection(fdb, "showComments", key, "c"), { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "", text: text.slice(0, 500), at: serverTimestamp() });
+  try { await addDoc(collection(fdb, "showComments", key, "c"), { uid: ME.uid, name: PROFILE.name || "", handle: PROFILE.handle || "", text: text.slice(0, 500), at: serverTimestamp() }); touchMine(key);
     await loadSocial(key, true); paintSocial(key); }
   catch (e) { handleWriteErr(e); inp.value = text; }
 }

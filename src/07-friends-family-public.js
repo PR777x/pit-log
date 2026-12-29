@@ -135,7 +135,7 @@ async function familySync(){
         if (famNo.has(f.uid + "|" + s.id)) continue;
         const all = f.raw || f.shows;
         // Two shows of mine at one place on one day: a copy that belongs to the other one isn't this one.
-        const p = (s.linkId && all.find(x => x.linkId === s.linkId)) || all.find(x => sameShow(s, x) && !(x.linkId && S.shows.some(o => o.id !== s.id && o.linkId === x.linkId)));
+        const p = (s.linkId && all.find(x => x.linkId === s.linkId)) || all.find(x => sameShow(s, x) && !(x.linkId && S.shows.some(o => o.id !== s.id && o.linkId === x.linkId && (!o.addedBy || o.addedBy === ME.uid))));
         const gone = e => !!e && (e.code === "permission-denied" || e.code === "not-found");
         // This phone may still hold their list from before you two linked up again: if the copy it expects isn't there, make one.
         try { const r = await shareFamShow(f, s.id, p).catch(e => { if (p && gone(e)) return shareFamShow(f, s.id, null); throw e; }); if (r) made++; else if (r === null) later = true; }
@@ -291,7 +291,10 @@ function friendLight(f){
 function ensureFriendFull(uid){ const f = FR[uid]; if (f && !f.full) friendFull(f); }
 function ensureCrewFull(){ for (const f of Object.values(FR)) if (!f.full) friendFull(f); }
 
+let famWas = "";
 function syncFriends(){
+  // Someone linked, left or was removed, on whichever phone: a first tap on Leave, Remove or Block was about how it was before.
+  const fam = REQ.in.concat(REQ.out).map(r => r.id + (r.status === "accepted" ? r.family || "-" : "")).sort().join(); if (fam !== famWas) { famWas = fam; S.famConfirm = S.unfriendConfirm = false; S.blockConfirm = null; }
   const keep = new Set();
   for (const r of REQ.in.concat(REQ.out)) {
     if (r.status !== "accepted") continue;
@@ -473,7 +476,7 @@ const safetyRow = (uid, handle) => `<div data-blocknote="${esc(uid)}">${blockNot
 function paintBlock(uid){ document.querySelectorAll("[data-block]").forEach(b => { if (b.dataset.block === uid) b.textContent = `${blockArmed(uid) ? "Tap again to block" : "Block"} @${b.dataset.bh}`; });
   document.querySelectorAll("[data-blocknote]").forEach(b => { if (b.dataset.blocknote === uid) b.innerHTML = blockNote(uid); }); }
 async function blockUser(uid){
-  if (!blockArmed(uid)) { S.famConfirm = S.unfriendConfirm = false; if (S.crewSel === uid && S.tab === "crew") renderCrew(); S.blockConfirm = { uid, at: Date.now() }; paintBlock(uid); setTimeout(() => paintBlock(uid), blockWait(uid) + 20); toast("Tap again to block. They'll be removed from your crew and can't find or add you.", BLOCK_WAIT); return; }
+  if (!blockArmed(uid)) { S.famConfirm = S.unfriendConfirm = false; if (S.crewSel === uid && S.tab === "crew") renderCrew(); S.blockConfirm = { uid, at: Date.now() }; paintBlock(uid); const bb = document.querySelector("[data-block]"); if (bb && FR[uid] && FR[uid].family) bb.scrollIntoView({ block: "center" }); setTimeout(() => paintBlock(uid), blockWait(uid) + 20); toast("Tap again to block. They'll be removed from your crew and can't find or add you.", BLOCK_WAIT); return; }
   S.blockConfirm = null;
   try {
     await setDoc(doc(fdb, "users", ME.uid, "blocks", uid), { at: Date.now() }); BLK.mine.add(uid);

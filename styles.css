@@ -301,7 +301,7 @@ label.btn{display:inline-block}
 .famcard.on{border-color:var(--rust);background:rgba(201,118,47,.10)}
 .famcard .ft{font-family:var(--f-display);font-size:24px;line-height:1.05}
 .famwhat{margin:8px 0 10px;color:var(--bone)}
-.famwhat .linkbtn{display:block;width:auto;min-height:44px;margin:0;padding:8px 0;text-align:left}
+#view .famwhat .linkbtn{display:flex;align-items:center;justify-content:flex-start;width:fit-content;min-height:44px;margin:0;padding:8px 0;text-align:left}
 .explain .ro{max-width:62ch}
 
 /* Profiles */

@@ -25,12 +25,12 @@ module.exports = (db, FieldValue, logger) => {
   const wait = ms => new Promise(f => setTimeout(f, ms));
 
   // What the owner of a log keeps elsewhere that leans on a show: pinned, in their Top 5, a ticket note, a comment or a like of theirs on it,
-  // or a "Who's in?" for that night they're going to. docs: shows in their log. Answers with the ids to leave alone.
-  async function leaned(uid, docs){
+  // or (plans) a "Who's in?" for that night they're going to. docs: shows in their log. Answers with the ids to leave alone.
+  async function leaned(uid, docs, plans = true){
     if (!docs.length) return new Set();
     const picked = JSON.stringify([await read(`users/${uid}/private/wear`), await read(`users/${uid}/lists/top5`)]);
     const notes = new Set((await db.collection(`users/${uid}/private`).get()).docs.filter(d => d.id.startsWith("tix_") && Object.values(d.data()).some(v => !blank(v))).map(d => d.id.slice(4)));
-    const going = (await db.collection("plans").where("crew", "array-contains", uid).get()).docs.map(d => d.data()).filter(p => p.by === uid || ["going", "maybe"].includes((p.answers || {})[uid]));
+    const going = !plans ? [] : (await db.collection("plans").where("crew", "array-contains", uid).get()).docs.map(d => d.data()).filter(p => p.by === uid || ["going", "maybe"].includes((p.answers || {})[uid]));
     const said = await Promise.all(docs.map(async d => (await db.doc(`showLikes/${uid}__${d.id}/u/${uid}`).get()).exists || (await db.collection(`showComments/${uid}__${d.id}/c`).where("uid", "==", uid).limit(1).get()).docs.length > 0));
     return new Set(docs.filter((d, i) => said[i] || notes.has(d.id) || picked.includes(JSON.stringify(d.id)) || going.some(p => L.sameShow(p, d.data()))).map(d => d.id));
   }
@@ -57,7 +57,7 @@ module.exports = (db, FieldValue, logger) => {
     const theirs = await shared(other, uid), go = await leftovers(uid, other, theirs); if (!go.length) return 0;
     const still = new Map(); // link id → another family member who has shared that night with them
     for (const side of ["from", "to"]) for (const r of (await db.collection("friendRequests").where(side, "==", uid).where("family", "==", "active").get()).docs) { const who = r.data()[side === "from" ? "to" : "from"]; if (!linked(r) || who === other) continue;
-      for (const [l, ds] of await shared(who, uid)) if (ds.some(d => d.data().addedBy !== other || d.data().familyOk)) still.set(l, who); }
+      for (const [l, ds] of await shared(who, uid)) if (ds.some(d => !d.data().addedBy || d.data().addedBy === who || d.data().familyOk)) still.set(l, who); } // logged it, or said yes to it: not just passed on
     let gone = 0, bad = null;
     for (let i = 0; i < go.length; i += CHUNK) {
       const part = go.slice(i, i + CHUNK), src = [...new Set(part.flatMap(d => (theirs.get(d.data().linkId) || []).map(x => x.id)))];
@@ -66,8 +66,8 @@ module.exports = (db, FieldValue, logger) => {
         const [links, mine, own] = [await get(requests(uid, other)), await get(part.map(d => show(uid, d.id))), await get(src.map(id => show(other, id)))];
         if (links.some(linked)) return -1; // linked up again meanwhile
         const out = mine.filter(d => d.exists && d.data().addedBy === other && untouched(d.data(), uid)), ids = new Set(); let k = 0;
-        for (const d of out) { const l = d.data().linkId; if (still.has(l)) { t.update(show(uid, d.id), { addedBy: still.get(l) }); continue; }
-          ids.add(l); k++; t.set(db.doc(`users/${uid}/familyLeft/${d.id}`), { at: Date.now(), from: other, show: d.data() }); t.delete(show(uid, d.id)); t.delete(db.doc(`publicShows/${uid}_${d.id}`)); }
+        for (const d of out) { const l = d.data().linkId; ids.add(l); if (still.has(l)) { t.update(show(uid, d.id), { addedBy: still.get(l) }); continue; }
+          k++; t.set(db.doc(`users/${uid}/familyLeft/${d.id}`), { at: Date.now(), from: other, show: d.data() }); t.delete(show(uid, d.id)); t.delete(db.doc(`publicShows/${uid}_${d.id}`)); }
         for (const d of own) if (d.exists && ids.has(d.data().linkId)) t.update(show(other, d.id), { familySynced: FieldValue.arrayRemove(uid) });
         return k;
       })); if (n < 0) return gone; gone += n; } catch (e) { bad = e; } // the other batches still go
@@ -85,14 +85,14 @@ module.exports = (db, FieldValue, logger) => {
   }
   // The night job: what a failure left, and what's been kept long enough.
   async function nightly(){
-    for (const d of (await db.collection("familyEnds").get()).docs) { const x = d.data(); if (x.at > Date.now() - 6e5) continue; await d.ref.delete(); await over(x.from, x.to); }
+    for (const d of (await db.collection("familyEnds").get()).docs) { const x = d.data(); if (x.at > Date.now() - 6e5) continue; try { if (!(await over(x.from, x.to)).includes(-1)) await d.ref.delete(); } catch (e) { logger.error("crew family, night job", e); } }
     return purge();
   }
 
   /* One of two copies goes, and the shows it came from point at the one that stays, all in one step and only if it's still true at that
      moment: both there, still the same night, and nothing done with the one that goes. It's kept for 30 days like the rest. */
   const drop = (uid, goId, stayId, { to, link = [], same = sameNight } = {}) => db.runTransaction(async t => {
-    const [g, s] = [await t.get(show(uid, goId)), await t.get(show(uid, stayId))], src = await Promise.all(link.map(r => t.get(r)));
+    const [g, s] = [await t.get(show(uid, goId)), await t.get(show(uid, stayId))], src = await Promise.all([...new Map(link.map(r => [r.path, r])).values()].map(r => t.get(r)));
     if (!g.exists || !s.exists || !untouched(g.data(), uid) || !same(g.data(), s.data())) return false;
     const id = to ? to(g.data().linkId, s.data().linkId) : "";
     t.set(db.doc(`users/${uid}/familyLeft/${goId}`), { at: Date.now(), from: g.data().addedBy || "", show: g.data(), twin: true }); t.delete(show(uid, goId));
@@ -115,10 +115,13 @@ module.exports = (db, FieldValue, logger) => {
       const mine = from(now.data().linkId), other = from(x.linkId); if (mine.length && other.some(o => !mine.some(m => m.id === o.id))) continue; // two shows of theirs: both real
       const link = [...mine, ...other].map(o => o.ref);
       if (x.addedBy && x.addedBy !== copy.addedBy && x.addedBy !== uid) link.push(...(await db.collection(`users/${x.addedBy}/shows`).where("linkId", "==", x.linkId || "").get()).docs.map(o => o.ref));
+      // Whoever else has either of them (shared on to a third person) moves to the same link id, so nobody is cut loose.
+      const has = new Map(); for (const o of [d, ...mine, ...other]) for (const who of (o.data().familySynced || []).slice(0, 10)) if (who !== uid) for (const l of [now.data().linkId, x.linkId]) if (l) has.set(who + "|" + l, [who, l]);
+      for (const [who, l] of has.values()) link.push(...(await db.collection(`users/${who}/shows`).where("linkId", "==", l).limit(5).get()).docs.map(o => o.ref));
       if (!x.addedBy || x.addedBy === uid) { // their own: it stays, and both sides agree on one link id whichever copy is looked at first
         if (await drop(uid, showId, d.id, { link, to: (g, s) => [g, s].filter(Boolean).sort()[0] })) return true; continue; }
       // Two copies: the one they've done something with stays, then the one that was there first.
-      const used = await leaned(uid, [now, d]), rank = c => [untouched(c.data(), uid) && !used.has(c.id) ? 1 : 0, Number(c.data().addedAt) || 0, c.id], [a, b] = [rank(now), rank(d)];
+      const used = await leaned(uid, [now, d], false), rank = c => [untouched(c.data(), uid) && !used.has(c.id) ? 1 : 0, Number(c.data().addedAt) || 0, c.id], [a, b] = [rank(now), rank(d)];
       if (!a[0] && !b[0]) continue; // both used: neither is thrown away
       const stay = (a[0] - b[0] || a[1] - b[1] || (a[2] < b[2] ? -1 : 1)) < 0;
       if (await drop(uid, stay ? d.id : showId, stay ? showId : d.id, { link, to: (g, s) => s }) && !stay) return true; }
