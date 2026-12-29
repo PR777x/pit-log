@@ -2451,13 +2451,18 @@ function runSearch(){
     if (seq === searchSeq && S.tab === "search" && !S.search.profile) drawSearchResults();
   }, 300);
 }
+/* A name as the search cards keep it (functions/privacy.js has the same line). Strangers' cards only hold "sam r", so a whole
+   name is looked up by its hash, and only the complete one matches. */
+const nameKey = n => String(n || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim().replace(/[ .]+$/, "");
+async function nameHash(k){ try { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(k)))].map(b => b.toString(16).padStart(2, "0")).join(""); } catch (_) { return ""; } }
 async function searchPeople(q){
-  const h = q.replace(/^@/, "").toLowerCase(), out = new Map();
+  const h = nameKey(q.trim().replace(/^@/, "")), out = new Map(), full = h.includes(" ") ? await nameHash(h) : ""; if (!h) return [];
   const take = snap => snap.docs.forEach(d => out.set(d.id, { uid: d.id, ...d.data() }));
   try {
     await Promise.all([
       getDocs(query(collection(fdb, "profiles"), orderBy("qHandle"), where("qHandle", ">=", h), where("qHandle", "<=", h + "\uf8ff"), limit(12))).then(take),
-      getDocs(query(collection(fdb, "profiles"), orderBy("qName"), where("qName", ">=", h), where("qName", "<=", h + "\uf8ff"), limit(12))).then(take)]);
+      getDocs(query(collection(fdb, "profiles"), orderBy("qName"), where("qName", ">=", h), where("qName", "<=", h + "\uf8ff"), limit(12))).then(take),
+      full && getDocs(query(collection(fdb, "profiles"), where("qFull", "==", full), limit(12))).then(take)]);
     await Promise.all([...out.keys()].filter(u => u !== ME.uid && !FR[u]).map(blocksMe));
   } catch (e) { console.warn("people search", e); }
   // Friends always show up; anyone else only if they allow search.
@@ -2507,7 +2512,7 @@ function drawSearchResults(){
   if (m === "people") {
     const list = S.search.people;
     if (!list) { box.innerHTML = `<div class="ro">Find friends by name or username. Only people who allow search show up, plus your own crew.</div>`; return; }
-    if (!list.length) { box.innerHTML = `<div class="empty"><h3>No one found</h3><div>Check the spelling, or ask them for their username.</div></div>`; return; }
+    if (!list.length) { box.innerHTML = `<div class="empty"><h3>No one found</h3><div>Type their whole name the way they'd write it, or ask them for their username.</div></div>`; return; }
     box.innerHTML = `<div class="plist">${list.map(u => `<button class="prow tap" data-sprof="${esc(u.uid)}">${avatar(u.photoURL, u.name)}<div class="pt"><div class="nm">${esc(u.name || u.handle)}</div><div class="hd">@${esc(u.handle)} ${relChip(relationOf(u.uid))}</div></div></button>`).join("")}</div>`;
     return;
   }

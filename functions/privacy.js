@@ -7,7 +7,7 @@
      users/{uid}/meta/crewWear    pinned shows and worn patches, for the crew      users/{uid}/meta/famWear   the same for Crew Family
      profiles/{uid}               the small card anyone signed in can see (name, username, photo, bio...)
    Fields are listed by name, so a field added later stays private until it's put on a list here. */
-const L = require("./lib");
+const L = require("./lib"), crypto = require("crypto");
 const DEFAULTS = { ticketCost: "crew", merchCost: "crew", notes: "crew", spot: "crew", upcoming: "crew" };
 const LEVEL_KEYS = ["ticketCost", "merchCost", "photos", "poster", "ratings", "notes", "wentWith", "spot", "upcoming"];
 const ok = (set, key, fam) => L.LV[(set || {})[key] || DEFAULTS[key] || "public"] >= (fam ? L.LV.family : L.LV.crew);
@@ -35,11 +35,17 @@ function crewCopy(s, set, fam, today){
 const PUBLIC_SETTINGS = ["searchable", "stats", "publicShows"];
 // How someone appears outside their crew: "First L.", or "" when they picked username (then @username is used).
 const outside = u => { if (!u || u.tagShow === "handle") return ""; const p = String(u.name || "").trim().split(/\s+/).filter(Boolean); return p.length > 1 ? `${p[0]} ${[...p[p.length - 1]][0].toUpperCase()}.` : p[0] || ""; };
+/* Finding someone by name. The card can be read by anyone signed in, so it never holds more of a name than strangers see: qName is
+   "sam r" for Sam Rivera, and qFull is a hash of the whole name, so typing the complete name still finds them. nameKey must
+   match the app's (src/08). */
+const nameKey = n => String(n || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim().replace(/[ .]+$/, "");
+const nameHash = k => crypto.createHash("sha256").update(k, "utf8").digest("hex");
+function nameSearch(u){ if (u.tagShow === "handle") return { qName: "" }; const full = nameKey(u.name); return { qName: nameKey(outside(u)), ...(full.includes(" ") ? { qFull: nameHash(full) } : {}) }; }
 function card(u){
   if (!u || !u.handle) return null;
   const o = { name: outside(u), handle: u.handle, photoURL: u.photoURL || "", coverURL: u.coverURL || "", bio: u.bio || "", favBand: u.favBand || "", favBands: u.favBands || [], favVenue: u.favVenue || "", settings: {} };
   for (const k of PUBLIC_SETTINGS) if ((u.settings || {})[k]) o.settings[k] = u.settings[k];
-  if (((u.settings || {}).searchable || "public") === "public" && !u.suspended) { o.qHandle = String(u.handle).toLowerCase(); o.qName = u.tagShow === "handle" ? "" : String(u.name || "").trim().toLowerCase(); }
+  if (((u.settings || {}).searchable || "public") === "public" && !u.suspended) Object.assign(o, { qHandle: String(u.handle).toLowerCase() }, nameSearch(u));
   return o;
 }
 const same = (a, b) => stable(a) === stable(b);
@@ -196,4 +202,4 @@ module.exports = (db, FieldValue, entry) => {
   }
   return { rebuild, onShow, cleanPublic, saveCard, saveWear, isPinned, moveBlocks, blocksOf, blockedEither, backfill, check };
 };
-Object.assign(module.exports, { crewCopy, card, outside, levels, hidesUpcoming, lessPublic, dayFor, lastDay, ok, DEFAULTS, WEARABLE, TIERS, wearCopy, wearLevels });
+Object.assign(module.exports, { crewCopy, card, outside, nameKey, nameHash, levels, hidesUpcoming, lessPublic, dayFor, lastDay, ok, DEFAULTS, WEARABLE, TIERS, wearCopy, wearLevels });

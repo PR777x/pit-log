@@ -1049,7 +1049,17 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     let u = { name: "Cover", handle: "cover", settings: {}, interested: ["a"], blocked: ["bad1"] }; await uw("cv", null, u);
     assert.ok(store.get("users/cv/blocks/bad1") && !store.get("users/cv").blocked, "old block list moved off the profile doc");
     // Outside your crew: "First L.", or no name at all (and no finding you by it) when you picked username.
-    { const { card } = require("./privacy"), u = { name: "Carly Ann Rosen", handle: "carly" }; assert.deepStrictEqual([card(u).name, card(u).qName], ["Carly R.", "carly ann rosen"]); assert.deepStrictEqual([card({ ...u, tagShow: "handle" }).name, card({ ...u, tagShow: "handle" }).qName, card({ ...u, tagShow: "handle" }).qHandle], ["", "", "carly"]); }
+    { const { card } = require("./privacy"), u = { name: "Carly Ann Rosen", handle: "carly" }; assert.deepStrictEqual([card(u).name, card(u).qName], ["Carly R.", "carly r"]); assert.deepStrictEqual([card({ ...u, tagShow: "handle" }).name, card({ ...u, tagShow: "handle" }).qName, card({ ...u, tagShow: "handle" }).qHandle], ["", "", "carly"]);
+      // Nothing on the card may give away more of a name than strangers see; the whole name only matches when it's typed in full.
+      const PV = require("./privacy"), sha = t => require("crypto").createHash("sha256").update(t).digest("hex"), all = JSON.stringify(card(u)); assert.ok(!/rosen|ann/i.test(all), all);
+      assert.strictEqual(card(u).qFull, sha("carly ann rosen")); assert.strictEqual(card({ ...u, name: "  carly   ANN Rosen " }).qFull, card(u).qFull, "spaces and capitals don't matter");
+      assert.deepStrictEqual([card({ ...u, name: "Bo" }).qName, "qFull" in card({ ...u, name: "Bo" })], ["bo", false], "one word is all there is"); assert.ok(!("qFull" in card({ ...u, tagShow: "handle" })) && !("qFull" in card({ ...u, settings: { searchable: "crew" } })) && !("qName" in card({ ...u, settings: { searchable: "crew" } })));
+      assert.deepStrictEqual([PV.nameKey("Sam R."), PV.nameKey(" Sam  R "), PV.nameKey("Jose\u0301 X")], ["sam r", "sam r", "jos\u00e9 x"]);
+      // The app makes the same key, or nobody would be found.
+      const src = require("fs").readFileSync(require("path").join(__dirname, "../src/08-search-catalog-home.js"), "utf8"), own = require("fs").readFileSync(require("path").join(__dirname, "privacy.js"), "utf8"), line = t => /const nameKey = .*/.exec(t)[0]; assert.strictEqual(line(src), line(own), "same nameKey in the app and on the server");
+      // Cards written before this are replaced by the nightly job.
+      store.set("users/qn1", { name: "Sam Rivera", handle: "qn1", settings: {} }); store.set("profiles/qn1", { ...card(store.get("users/qn1")), qName: "sam rivera" }); delete store.get("profiles/qn1").qFull;
+      await F.crewCopiesBackfill(); assert.deepStrictEqual([store.get("profiles/qn1").qName, store.get("profiles/qn1").qFull], ["sam r", sha("sam rivera")]); const w1 = JSON.stringify(store.get("profiles/qn1")); assert.strictEqual((await F.crewCopiesBackfill()).cards, 0, "and only once"); assert.strictEqual(JSON.stringify(store.get("profiles/qn1")), w1); store.delete("users/qn1"); store.delete("profiles/qn1"); }
     const pc = store.get("profiles/cv"); assert.ok(pc.handle === "cover" && pc.qHandle === "cover" && !("interested" in pc) && !("blocked" in pc) && !pc.settings.tz, "card has public fields only");
     await write("users/cv/shows/s1", null, full); await write("users/cv/shows/s2", null, { ...full, date: next, linkId: "L2", poster: null, extra: { n: 1 } });
     let c = store.get("users/cv/crewShows/s1"); assert.ok(c.notes === "secret note" && c.rating === 4 && c.ticketTotal === 88, "defaults: crew sees it all");
