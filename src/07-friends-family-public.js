@@ -77,7 +77,7 @@ function crewStats(){
   const mine = S.shows.filter(s => inY(s) && !isUpcoming(s));
   const rows = [{ name: "You", n: mine.length, t: null, me: true }].concat(friendList().filter(f => f.loaded && !f.err && !f.statsHidden).map(f => {
     const theirs = (f.shows || []).filter(s => inY(s) && !isUpcoming(s));
-    return { name: "@" + f.handle, n: theirs.length, t: nightsBoth(f).past.filter(x => inY(x.m)).length, family: f.family };
+    return { name: crewLabel(f), n: theirs.length, t: nightsBoth(f).past.filter(x => inY(x.m)).length, family: f.family };
   })).sort((a, b) => b.n - a.n);
   const max = Math.max(1, ...rows.map(r => r.n));
   const top = rows.filter(r => !r.me && !r.family && r.t).sort((a, b) => b.t - a.t)[0];
@@ -95,8 +95,8 @@ async function setFamily(uid, state){
   if (state === "pending") patch.familyBy = ME.uid;
   try {
     await updateDoc(doc(fdb, "friendRequests", r.id), patch);
-    const h = (FR[uid] && FR[uid].handle) || "them";
-    toast(state === "pending" ? `Family invite sent to @${h}` : state === "active" ? `You and @${h} are Crew Family. Syncing your logs…` : "Crew Family turned off", 3500);
+    const h = FR[uid] ? crewLabel(FR[uid]) : "them";
+    toast(state === "pending" ? `Family invite sent to ${h}` : state === "active" ? `You and ${h} are Crew Family. Syncing your logs…` : "Crew Family turned off", 3500);
   } catch (e) { handleWriteErr(e); }
 }
 let famTimer = null, famBusy = false, famAgain = false;

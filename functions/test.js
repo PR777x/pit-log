@@ -606,7 +606,7 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     store.set("friendRequests/rqA_rqB", { from: "rqA", to: "rqB", status: "pending", createdAt: { seconds: (Date.now() - 8 * 864e5) / 1000 } });
     store.set("friendRequests/rqB_rqC", { from: "rqB", to: "rqC", status: "pending", createdAt: { seconds: (Date.now() - 2 * 864e5) / 1000 } });
     const r1 = await F.runRequestReminders(); assert.ok(r1.sent >= 1);
-    assert.ok(store.get("users/rqB/activity/reqrem_rqA"), "reminder in the bell"); assert.ok(store.get("friendRequests/rqA_rqB").reminded);
+    assert.ok(store.get("users/rqB/activity/reqrem_rqA"), "reminder in the bell"); assert.strictEqual(store.get("users/rqB/activity/reqrem_rqA").fromName, require("./privacy").outside(store.get("users/rqA")) || store.get("users/rqA").handle, "a request isn't crew yet: no whole name"); assert.ok(store.get("friendRequests/rqA_rqB").reminded);
     assert.ok(!store.get("friendRequests/rqB_rqC").reminded, "newer requests left alone");
     const r2 = await F.runRequestReminders(); assert.ok(!Object.keys(store.get("users/rqB/activity/reqrem_rqA")).length || r2.sent === 0, "only once"); }
 

@@ -115,10 +115,10 @@ function feedMilestone(f, s){
   if (!s || !s.date || isUpcoming(s) || !f) return "";
   const upTo = x => x.date && !isUpcoming(x) && (x.date < s.date || (x.date === s.date && String(x.id) <= String(s.id)));
   const past = (f.shows || []).filter(upTo), n = past.length;
-  if (SHOW_MILES.has(n)) return `🏆 @${f.handle}'s ${ordN(n)} show`;
+  if (SHOW_MILES.has(n)) return `🏆 ${crewLabel(f)}'s ${ordN(n)} show`;
   const hb = lineup(s)[0]; if (!hb) return "";
   const m = past.filter(x => lineup(x).some(b => ieq(b, hb))).length;
-  return BAND_MILES.has(m) ? `🔁 @${f.handle}'s ${ordN(m)} time seeing ${hb}` : "";
+  return BAND_MILES.has(m) ? `🔁 ${crewLabel(f)}'s ${ordN(m)} time seeing ${hb}` : "";
 }
 
 /* ---------- Setlist → Spotify: every song opens on Spotify; copy the whole set as a list ---------- */

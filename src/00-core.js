@@ -195,17 +195,17 @@ const tagsOf = s => Array.isArray(s && s.tagged) ? s.tagged.filter(t => t && t.u
 const tagFor = (s, name) => tagsOf(s).find(t => String(t.name).toLowerCase() === String(name).toLowerCase());
 const firstName = f => String((f && (f.name || f.handle)) || "").trim().split(/\s+/)[0];
 const initialName = n => { const p = String(n || "").trim().split(/\s+/).filter(Boolean); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0].toUpperCase()}.` : (p[0] || ""); };
-/* How people are named (Build 174). Inside your crew: first name, plus a last initial when two share it, or @username
-   with no name on their profile. Someone who had picked "username" keeps it until they've been told (nameNote).
+/* How people are named (Build 182). Inside your crew: the name exactly as they typed it in their profile, plus @username when two
+   crew members have the same one, or just @username with no name on their profile. Someone who had picked "username" keeps it
+   until they've been told (nameNote). Tags still store the short name typed on the show; only what's shown goes by this.
    Outside someone's crew (share images, public copies, people you're not connected to): what they picked under
    Edit profile, "First L." or @username. */
 const namedToCrew = f => !!(f && firstWordOf(f.name)) && !(f.tagShow === "handle" && !f.nameNote);
 const firstWordOf = n => String(n || "").trim().split(/\s+/)[0] || "";
 function crewLabel(f){
   const h = f.handle ? "@" + f.handle : ""; if (!namedToCrew(f)) return h || firstWordOf(f.name);
-  const same = (a, b) => a.toLowerCase() === b.toLowerCase(), others = friendList().filter(x => x.uid !== f.uid && namedToCrew(x)), first = firstWordOf(f.name), twins = others.filter(x => same(firstWordOf(x.name), first));
-  if (!twins.length) return first; const ini = initialName(f.name);
-  return ini === first || twins.some(x => same(initialName(x.name), ini)) ? (h ? `${first} (${h})` : ini) : ini;
+  const name = String(f.name).trim(), key = n => String(n).trim().replace(/\s+/g, " ").toLowerCase();
+  return h && friendList().some(x => x.uid !== f.uid && namedToCrew(x) && key(x.name) === key(name)) ? `${name} (${h})` : name;
 }
 const outsideName = p => (p.tagShow === "handle" && p.handle ? "@" + p.handle : initialName(p.name) || (p.handle ? "@" + p.handle : ""));
 // Someone outside your crew: their public card, read once. "…" while it loads, so a typed name never flashes first.

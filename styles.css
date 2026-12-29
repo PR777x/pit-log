@@ -787,7 +787,7 @@ nav.tabs .bslot:empty{display:none}
 .fcm.on{border-color:var(--bone);color:var(--bone)}.fcm b{font-family:var(--f-label);font-size:14px}
 .socrow,.fsoc{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 10px}
 .fsoc{grid-column:1/-1;margin:2px 0 0}
-.likers{font-size:max(13px,calc(10.5px/var(--z,1)))}
+.likers{overflow-wrap:anywhere;font-size:max(13px,calc(10.5px/var(--z,1)))}
 .fthread{grid-column:1/-1;display:grid;gap:8px;border-top:1px solid var(--iron);padding-top:10px}
 .fthread .cmlist{display:grid;gap:6px}
 /* pull to refresh (iPhone home-screen app) + update bar */
@@ -1909,3 +1909,7 @@ button.hcm{cursor:pointer}
 .nxtog .nxt{flex:1 1 200px;min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}.nxtog b{font-family:var(--f-display);font-weight:400;font-size:26px;line-height:1.05}
 .crew .tagrow .tagbtn{max-width:100%;overflow-wrap:anywhere}
 @media (hover:hover){.nxtog:hover{background:var(--slab)}}
+/* Crew go by their whole name: a long one wraps and never pushes anything off the phone. */
+.fwho,.fmile,.likers,.prow .lbl,.prow .nm,.rcmp,.svall span,.cmt b,.svwho .chip.svpn,.exask b,.exhead,.hans b,.famcard .ft,.famcard .ro,.nmhead h3,.crewstat .n,.crewstat .ro,.chip.crewtag,.chip.tog,.chip.tixx,.chip.tg,.chip.fam,.tagbtn,.fcheck span,.fampend,.fambanner,.actt{overflow-wrap:anywhere;min-width:0}
+.hgrid>*,.hcard>*{min-width:0}.fmain>*{min-width:0;max-width:100%}.rcmp .rrow{grid-template-columns:minmax(0,1fr) auto 36px}
+.chips .chip.crewtag,.chips .chip.tog,.chips .chip.tg,.hdline .chip.crewtag{white-space:normal;flex:0 1 auto;max-width:100%}
