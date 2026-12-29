@@ -139,7 +139,9 @@ async function familySync(){
         const p = (s.linkId && all.find(x => x.linkId === s.linkId)) || all.find(x => sameShow(s, x) && !(x.linkId && S.shows.some(o => o.id !== s.id && o.linkId === x.linkId && (!o.addedBy || o.addedBy === ME.uid))));
         const gone = e => !!e && (e.code === "permission-denied" || e.code === "not-found");
         // This phone may still hold their list from before you two linked up again: if the copy it expects isn't there, make one.
-        try { const r = await shareFamShow(f, s.id, p).catch(e => { if (p && gone(e)) return shareFamShow(f, s.id, null); throw e; }); if (r) made++; else if (r === null) later = true; }
+        // A connection that hangs doesn't hold up everything after it: given up after 20 seconds and tried again (it can't land twice).
+        const share = q => Promise.race([shareFamShow(f, s.id, q), new Promise((_, no) => setTimeout(() => no(Object.assign(new Error("slow"), { code: "slow" })), 20000))]);
+        try { const r = await share(p).catch(e => { if (p && gone(e)) return share(null); throw e; }); if (r) made++; else if (r === null) later = true; }
         catch (e) { if (!gone(e)) throw e; if (e.code === "not-found") later = true; else famNo.add(f.uid + "|" + s.id); console.warn("family sync", s.id, e.code); }
       }
     }
@@ -149,7 +151,7 @@ async function familySync(){
       const p = (f.raw || f.shows).find(x => x.linkId === s.linkId);
       if (p && !p.poster && !(Array.isArray(p.posterCleared) && p.posterCleared.includes(s.poster.url))) await updateDoc(doc(fdb, "users", f.uid, "shows", p.id), { poster: s.poster });
     }
-  } catch (e) { later = true; console.error("family sync", e); }
+  } catch (e) { later = true; (e && e.code === "slow" ? console.warn : console.error)("family sync", e); }
   if (made) toast(`Shared ${made} show${made > 1 ? "s" : ""} with your Crew Family`, 3000);
   famBusy = false;
   if (famAgain) { famAgain = false; scheduleFamilySync(); }
