@@ -124,7 +124,7 @@ module.exports = (db, FieldValue, entry) => {
     const set = (user && user.settings) || {}, all = (await db.collection("publicShows").where("ownerUid", "==", uid).get()).docs; if (!all.length) return 0;
     const on = isPublic(set, "publicShows"), up = isPublic(set, "upcoming"), ends = on && !up ? ((await read(`users/${uid}/meta/showIndex`)).s || {}) : {}, gone = [], trimmed = [], ops = [], cuts = [];
     for (const d of all) { const p = d.data(), id = p.showId || d.id.slice(uid.length + 1);
-      if (!on || (!up && lastDay({ date: p.date, endDate: (ends[id] || {}).endDate }) >= today)) { gone.push(id); ops.push(["del", d.ref]); continue; }
+      if (!on || (!up && lastDay({ date: p.date, endDate: p.endDate || (ends[id] || {}).endDate }) >= today)) { gone.push(id); ops.push(["del", d.ref]); continue; }
       const hide = Object.entries(HIDE_FIELDS).filter(([k]) => !isPublic(set, k)).flatMap(([, fs]) => fs).filter(f => p[f] !== undefined);
       if (hide.length) { trimmed.push(id); cuts.push([d.ref, Object.fromEntries(hide.map(f => [f, FieldValue.delete()]))]); } }
     if (!ops.length && !cuts.length) return 0;

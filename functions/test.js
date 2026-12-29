@@ -1110,7 +1110,12 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     // Every night: leftovers of people whose app never came back, and nothing else.
     user("cpD", { publicShows: "private" }); seed("cpD"); user("cpF", { searchable: "crew" }); pub("cpF", "a", { bandKeys: ["alcest"] }); user("cpE", {}); seed("cpE"); await F.crewCopiesBackfill();
     assert.deepStrictEqual([all("cpD"), all("cpE"), all("cpB")], ["", "old", "fest,old,soon,tonight"]); assert.ok(store.has("publicShows/cpF_a") && !("bandKeys" in store.get("publicShows/cpF_a")), "left over search words go too");
-    assert.strictEqual((await F.crewCopiesBackfill()).publicRemoved, 0, "a second run finds nothing"); }
+    assert.strictEqual((await F.crewCopiesBackfill()).publicRemoved, 0, "a second run finds nothing");
+    // A festival's copy says when its last day is, so it comes down while the festival is on even without the show index. A one-day copy and a finished festival stay.
+    user("cpG", { upcoming: "public" }); pub("cpG", "run", { date: day(-1), endDate: day(1), fest: true, festName: "Doom Fest", watched: [] }); pub("cpG", "past", { date: day(-5), endDate: day(-3), fest: true, festName: "Mud Fest", watched: ["Alcest"] }); pub("cpG", "one", { date: day(-1) });
+    await uw("cpG", { upcoming: "crew" }); assert.strictEqual(all("cpG"), "one,past"); assert.deepStrictEqual(store.get("publicShows/cpG_past").watched, ["Alcest"]); }
+  // One band, once per night, however often it's on the bill (the app's counted does the same).
+  assert.deepStrictEqual(L.counted({ lineup: ["Opeth", "Gojira", "opeth", "The Opeth"] }), ["Opeth", "Gojira"]); assert.deepStrictEqual(L.counted({ fest: true, lineup: ["Opeth", "Opeth", "Гражданская оборона", "Кино"], watched: ["Opeth", "Кино"] }), ["Opeth", "Кино"]);
 
   // 60. Replies: everyone in the thread hears about it once; the commenter, people outside the crew and blocked people don't.
   { const put = (k, v) => store.set(k, v), today = L.todayET();

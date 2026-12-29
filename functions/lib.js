@@ -13,7 +13,9 @@ const prefs = user => ({ ...EMAIL_DEFAULTS, ...((user && user.settings) || {}) }
 const lineup = s => (Array.isArray(s && s.lineup) ? s.lineup.filter(Boolean) : []);
 // Festivals: only the bands marked as seen count (an unmarked festival counts for nothing).
 const isFest = s => !!(s && (s.fest || (s.endDate && s.endDate > s.date)));
-const counted = s => { const lu = lineup(s); if (!isFest(s)) return lu; const w = new Set((Array.isArray(s.watched) ? s.watched : []).map(b => String(b).toLowerCase())); return lu.filter(b => w.has(String(b).toLowerCase())); };
+// Every band once, however often it's on the bill (the app's billOf does the same).
+const billOf = s => { const lu = lineup(s), k = lu.map(b => String(b).toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, "") || String(b).trim().toLowerCase()); return lu.filter((b, i) => k.indexOf(k[i]) === i); };
+const counted = s => { const lu = billOf(s); if (!isFest(s)) return lu; const w = new Set((Array.isArray(s.watched) ? s.watched : []).map(b => String(b).toLowerCase())); return lu.filter(b => w.has(String(b).toLowerCase())); };
 const ieq = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
 function sameShow(a, b){
   if (!a.date || a.date !== b.date) return false;
