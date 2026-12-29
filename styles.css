@@ -1901,3 +1901,5 @@ button.hcm{cursor:pointer}
 #join .field input{min-height:var(--tap);padding:8px 12px;font-size:var(--read);background:#1a1516;border-color:var(--edge)}
 #join .field input::placeholder{color:var(--dim);opacity:1}
 #join .linkbtn{min-height:var(--tap);padding:8px 16px;font-size:var(--read)}
+/* Blocked people (Settings, Privacy): the button stays beside the name. */
+#blklist .prow{flex-wrap:nowrap}#blklist .pt{min-width:0;overflow-wrap:anywhere}#blklist .btn{flex:0 0 auto;min-height:max(48px,calc(48px/var(--z,1)))}
