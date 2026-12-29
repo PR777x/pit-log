@@ -15,13 +15,13 @@ require('./run.js')(async (p, shot) => {
   await p.click('#tab-shows'); await w(700); await p.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-open', 'nm1'); document.body.appendChild(b); b.click(); b.remove(); }); await w(900);
   if (!(await p.$('#vj-crew .svd[open]'))) await p.click('#vj-crew .svd > summary'); await w(200);
   const chips = await p.$$eval('#vj-crew .svwho > *', l => l.map(x => [x.innerText.replace(/ · waiting|›/g, '').trim(), x.dataset.crewp || '']));
-  assert.deepStrictEqual(chips.sort((a, b) => a[1].localeCompare(b[1])), [['Cousin Ed', ''], ['Carly Rosen', 'nmA'], ['Carly Mills', 'nmB'], ['Stacie Bacon', 'nmC'], ['@merchbabe', 'nmD'], ['Gill Dead', 'nmE'], ['@noname', 'nmF'], ['@outsider', 'nmX'], ['Dana P.', 'nmY']]);
+  assert.deepStrictEqual(chips.sort((a, b) => a[1].localeCompare(b[1])), [['Cousin Ed', ''], ['Zelda Rosen', 'nmA'], ['Zelda Mills', 'nmB'], ['Roxanne Vandal', 'nmC'], ['@merchbabe', 'nmD'], ['Oscar Ghoul', 'nmE'], ['@noname', 'nmF'], ['@outsider', 'nmX'], ['Dana P.', 'nmY']]);
   assert.ok(!/Secret|Parker/.test(await text('#sheetRoot')), 'typed names of people outside the crew never show');
   assert.ok(await p.$$eval('#vj-crew .svpn', l => l.every(x => x.getBoundingClientRect().height >= 44))); await p.evaluate(() => document.querySelector('#vj-crew').scrollIntoView()); await shot('nm-who');
   // Tapping a name opens their profile.
-  await p.click('#vj-crew [data-crewp="nmC"]'); await w(700); assert.ok(!(await p.$('#sheetRoot .svp')) && /@stacie/.test(await text('#view')), 'profile opens'); await shot('nm-profile');
+  await p.click('#vj-crew [data-crewp="nmC"]'); await w(700); assert.ok(!(await p.$('#sheetRoot .svp')) && /@roxanne/.test(await text('#view')), 'profile opens'); await shot('nm-profile');
   // Share images use what each person picked, never the crew name.
   const drawn = await p.evaluate(async () => { const o = [], f = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (t, ...a) { o.push(String(t)); return f.call(this, t, ...a); }; window.__drawn = o; const b = document.createElement('button'); b.setAttribute('data-open', 'nm1'); document.body.appendChild(b); b.click(); b.remove(); return 1; });
-  await w(700); await p.click('#sheetRoot [data-share]'); await w(3500); const img = (await p.evaluate(() => window.__drawn)).join(' '); assert.ok(/I WENT WITH/.test(img) && /Carly R\./.test(img) && !/Secret|Parker|Merch\b|Gilly/.test(img), img);
+  await w(700); await p.click('#sheetRoot [data-share]'); await w(3500); const img = (await p.evaluate(() => window.__drawn)).join(' '); assert.ok(/I WENT WITH/.test(img) && /Zelda R\./.test(img) && !/Secret|Parker|Merch\b|Ozzie/.test(img), img);
   console.log('crewnames ok');
 });
