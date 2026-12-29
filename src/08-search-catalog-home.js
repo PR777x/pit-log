@@ -129,7 +129,7 @@ function renderPublicProfile(uid){
   const bands = counts(done.flatMap(counted)), venues = counts(done.map(x => x.venue || "")).filter(v => v.name);
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
   const stats = set.stats === "public" && shows.length ? `<div class="tiles">${tile("Shows", done.length)}${tile("Bands seen", bands.length)}${tile("Venues", venues.length)}</div>` : "";
-  const list = shows.length ? `<section class="sect"><h3>Shows <span class="lbl">${shows.length}</span></h3><div class="list">${shows.map(pubTicket).join("")}</div></section>`
+  const list = shows.length ? `<section class="sect"><h3>Shows${set.stats === "public" ? ` <span class="lbl">${shows.length}</span>` : ""}</h3><div class="list">${shows.map(pubTicket).join("")}</div></section>`
     : `<div class="empty"><h3>Nothing public</h3><div>@${esc(u.handle || "")} keeps their shows to their crew. Add them to see more once they accept.</div></div>`;
   const note = self ? `<div class="pubnote"><b>Public preview.</b> This is what people outside your crew see${settingsOf(u).searchable === "public" ? " (and can find in search)" : ". You're hidden from search"}. Change what's shown in Settings → Privacy.</div>` : "";
   const pm = shows.some(x => items(x, "photos").length) ? `<section class="sect"><h3>Photos &amp; videos</h3>${mediaGrid(shows, uid, "")}</section>` : "";
@@ -144,7 +144,7 @@ function crewPreview(){
 function renderCrewPreview(back, seg){
   const f = crewPreview(), shows = [...f.shows].sort((a, b) => (b.date || "").localeCompare(a.date || "")), firsts = {};
   const note = `<div class="pubnote"><b>Crew preview.</b> This is what people in your crew see. Crew Family also sees anything you set to Family. Change what's shown in Settings → Privacy.</div>`;
-  const list = shows.length ? `<section class="sect"><h3>Your shows <span class="lbl">${shows.length}</span></h3><div class="list">${shows.map(s => ticket(s, firsts, { friend: ME.uid })).join("")}</div></section>`
+  const list = shows.length ? `<section class="sect"><h3>Your shows${f.statsHidden ? "" : ` <span class="lbl">${shows.length}</span>`}</h3><div class="list">${shows.map(s => ticket(s, firsts, { friend: ME.uid })).join("")}</div></section>`
     : `<div class="empty"><h3>Nothing logged</h3><div>Your crew will see your shows here once you log some.</div></div>`;
   $("#view").innerHTML = `<div class="crew">${back}${seg}${note}${profileBlock({ uid: ME.uid, name: f.name, handle: f.handle, photo: f.photo, cover: f.cover, bio: f.bio, favBands: favList(f), favVenue: f.favVenue, shows: f.shows }, false, f, { together: "–", shared: "–" })}${list}</div>`;
 }

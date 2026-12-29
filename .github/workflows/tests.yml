@@ -32,6 +32,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: VIEW=412x860 node tests/browser/signup.js && VIEW=360x740 node tests/browser/signup.js
+      - name: Profile, privacy and two phones at once
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: VIEW=412x860 node tests/browser/profile.js && VIEW=360x740 node tests/browser/profile.js
       - name: Home for every kind of member
         env:
           OUT: ${{ runner.temp }}/shots

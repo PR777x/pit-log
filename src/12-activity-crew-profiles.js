@@ -248,7 +248,7 @@ function crewRows(fl){
   if (!list.length) return `<div class="ro" style="padding:10px 2px">No one in your crew matches "${esc(S.crewQ)}".</div>`;
   return list.map(({ f, tog }) => {
       return `<button class="prow tap" data-friend="${esc(f.uid)}">${avatar(f.photo, f.name)}<div class="pt"><div class="nm">${esc(f.name || f.handle)}</div><div class="hd">@${esc(f.handle)}${f.family ? ` <span class="chip fam">Family</span>` : f.famState === "pending" ? ` <span class="chip unsure">Family pending</span>` : ""}</div>
-        <div class="ro">${f.err ? esc(f.err) : !f.loaded ? "Loading…" : f.family ? `${f.shows.filter(s=>!isUpcoming(s)).length} shows · logs linked` : (n => !n ? "No shows logged yet" : `${n} show${n > 1 ? "s" : ""}${tog ? ` · ${tog} together` : ""}`)(f.shows.filter(s=>!isUpcoming(s)).length)}</div></div><span class="ct">${tog || ""}</span></button>`; }).join("");
+        <div class="ro">${f.err ? esc(f.err) : !f.loaded ? "Loading…" : f.statsHidden ? (tog ? `${tog} together` : "Keeps their stats private") : f.family ? `${f.shows.filter(s=>!isUpcoming(s)).length} shows · logs linked` : (n => !n ? "No shows logged yet" : `${n} show${n > 1 ? "s" : ""}${tog ? ` · ${tog} together` : ""}`)(f.shows.filter(s=>!isUpcoming(s)).length)}</div></div><span class="ct">${tog || ""}</span></button>`; }).join("");
 }
 function crewHowTip(){
   return `<span class="iwrap"><button type="button" class="ibtn" data-itip aria-expanded="false" aria-label="How the crew works">i</button><span class="ipop" role="tooltip">
