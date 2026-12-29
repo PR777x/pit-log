@@ -1456,8 +1456,9 @@ body:has(#pselbar) nav.tabs .add{display:none!important}
 .ylbtns .track{flex:1}.ylbtns .track .btn{flex:1}
 .folrow .track{flex:none}
 
-/* No page zoom (pinch or double-tap); photos, videos and tickets zoom on their own (data-zoom). */
-html{touch-action:pan-x pan-y}
+/* No page zoom (pinch or double-tap) once you're past the signed-out page (showOnly sets nozoom); photos, videos and
+   tickets zoom on their own (data-zoom). */
+html.nozoom{touch-action:pan-x pan-y}
 [data-zoom]{transform-origin:center;touch-action:none;will-change:transform}
 .tixview [data-zoom]{touch-action:pan-y}.tixview [data-zoom].zoomed{touch-action:none}
 .lbimg{overflow:hidden}
@@ -1885,3 +1886,17 @@ button.hcm{cursor:pointer}
 .lbimg.wait::after{content:"";position:absolute;left:50%;bottom:14px;width:26px;height:26px;margin-left:-13px;border-radius:50%;border:3px solid rgba(236,228,212,.3);border-top-color:var(--bone);animation:lbspin .8s linear infinite;pointer-events:none}
 @keyframes lbspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.lbimg.wait::after{animation-duration:3s}}
+/* ===================== Build 180: sign-up form you can read and tap ===================== */
+/* 48px targets, edges at 3:1 or better on the dark page, and 16px boxes so iPhones don't zoom in when you tap one.
+   The /var(--z) half keeps those sizes when someone has picked a smaller text size (Settings, Display). */
+#join{--edge:#6e6260;--tap:max(48px,calc(48px/var(--z,1)));--read:max(16px,calc(16px/var(--z,1)))}
+#join #signinBtn{display:flex;align-items:center;justify-content:center;gap:12px;min-height:52px}
+/* Google's rules: its G keeps its own colors and sits on white, never straight on a colored button. */
+.gmark{flex:none;display:grid;place-items:center;width:28px;height:28px;background:#fff}.gmark svg{display:block}
+#join .authseg{justify-self:stretch;flex-wrap:nowrap;border-color:var(--edge)}
+#join .authseg button{flex:1 1 0;min-width:0;min-height:var(--tap);padding:6px 4px;font-size:var(--read)}
+#join .authseg button+button{border-left:1px solid var(--edge)}
+#join .authseg button[aria-pressed="true"]{background:#2b2224}
+#join .field .lbl{font-size:15px;color:#cfc3b6}
+#join .field input{min-height:var(--tap);padding:8px 12px;font-size:var(--read);background:#1a1516;border-color:var(--edge)}
+#join .linkbtn{min-height:var(--tap);padding:8px 16px;font-size:var(--read)}

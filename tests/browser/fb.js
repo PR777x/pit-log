@@ -7,7 +7,8 @@ const fire = () => setTimeout(() => L.forEach(f => f()), 0); window.__fireAll = 
 export const initializeApp = () => ({});
 const user = { uid: "me", email: "me@test.com", emailVerified: true, displayName: "Pat", providerData: [{ providerId: "password" }], getIdToken: async () => "tok" };
 export const getAuth = () => ({ currentUser: user }); export class GoogleAuthProvider {}
-export const onAuthStateChanged = (a, cb) => setTimeout(() => cb(user), 0);
+// Signed in from the start, unless a test sets __SIGNED_OUT first; then __signIn() finishes a sign-in.
+export const onAuthStateChanged = (a, cb) => { window.__signIn = () => cb(user); setTimeout(() => cb(window.__SIGNED_OUT ? null : user), 0); };
 export const signInWithPopup = async () => {}, signInWithRedirect = async () => {}, getRedirectResult = async () => null, signOut = async () => {}, createUserWithEmailAndPassword = async () => {}, signInWithEmailAndPassword = async () => {}, sendPasswordResetEmail = async () => {}, updateProfile = async () => {}, applyActionCode = async () => {};
 export const initializeFirestore = () => ({}), persistentLocalCache = () => ({}), persistentMultipleTabManager = () => ({}), persistentSingleTabManager = () => ({}), memoryLocalCache = () => ({});
 export const doc = (a, ...p) => { // doc(db, ...path), doc(collectionRef, id), or doc(collectionRef) for a new id

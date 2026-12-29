@@ -432,7 +432,7 @@ function ptsAdd(i){
 document.addEventListener("change", e => { if (e.target.id !== "ptsFiles") return; const files = [...(e.target.files || [])]; e.target.value = ""; photosToShows(files); });
 
 /* ---------- Pinch to zoom on photos, videos and saved tickets ----------
-   The app itself doesn't zoom (viewport meta + touch-action), so screens stay put. Media marked data-zoom gets its own
+   The app itself doesn't zoom (viewport meta + touch-action, both set in showOnly), so screens stay put. Media marked data-zoom gets its own
    pinch-zoom: two fingers to zoom (up to 5×), one finger to pan while zoomed, double-tap to jump to 2.5× and back.
    The touch listeners sit on the viewer roots only, never on document: a non-passive touch listener on the whole page
    makes iPhone Safari wait on the app before every scroll, which feels laggy. */
@@ -473,5 +473,7 @@ onZoomRoots("touchmove", e => {
 }, { passive: false });
 onZoomRoots("touchend", e => { if (ZG && e.touches.length === 0) { zoomSet(ZG.el, zoomOf(ZG.el)); ZG = null; } }, { passive: true });
 // iPhone Safari ignores user-scalable=no; its pinch gestures are stopped here (media zoom above uses touch events).
-document.addEventListener("gesturestart", e => e.preventDefault());
-document.addEventListener("gesturechange", e => e.preventDefault());
+// Not on the signed-out page, which zooms like any website.
+const stopPinch = e => { if (document.documentElement.classList.contains("nozoom")) e.preventDefault(); };
+document.addEventListener("gesturestart", stopPinch);
+document.addEventListener("gesturechange", stopPinch);

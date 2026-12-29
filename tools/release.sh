@@ -8,7 +8,7 @@ set -euo pipefail
 N="$1"; cd "$(dirname "$0")/.."
 if [ -f tools/.appjs.sha ] && [ "$(sha256sum app.js | cut -d' ' -f1)" != "$(cat tools/.appjs.sha)" ]; then
   echo "app.js was edited directly. Make the change in src/ instead (app.js is rebuilt from src/)." >&2; exit 1; fi
-sed -i -E "s/styles\.css\?v=[0-9]+/styles.css?v=$N/; s/app\.min\.js\?v=[0-9]+/app.min.js?v=$N/; s/<!-- app\.js\?v=[0-9]+/<!-- app.js?v=$N/; s/build [0-9]+<\/p>/build $N<\/p>/" index.html
+sed -i -E "s/styles\.css\?v=[0-9]+/styles.css?v=$N/; s/app\.min\.js\?v=[0-9]+/app.min.js?v=$N/; s/<!-- app\.js\?v=[0-9]+/<!-- app.js?v=$N/" index.html
 sed -i -E "s/venues\.js\?v=[0-9]+/venues.js?v=$N/; s/^const APP_V = \"[0-9]+\";/const APP_V = \"$N\";/" src/*.js src/lazy/*.js
 sed -i -E "s/^const V = \"[0-9]+\";/const V = \"$N\";/; s/pitlog-v[0-9]+/pitlog-v$N/" sw.js
 rm -f lazy-*.js lazy-*.min.js

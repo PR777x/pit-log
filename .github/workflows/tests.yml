@@ -28,6 +28,10 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/shots
         run: node tests/browser/smoke.js
+      - name: Sign-up page on a normal and a small phone
+        env:
+          OUT: ${{ runner.temp }}/shots
+        run: VIEW=412x860 node tests/browser/signup.js && VIEW=360x740 node tests/browser/signup.js
       - name: Home for every kind of member
         env:
           OUT: ${{ runner.temp }}/shots

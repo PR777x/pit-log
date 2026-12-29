@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Pit Log · Concert Tracker & Show Diary for Metal, Rock and Punk Fans</title>
 <meta name="description" content="Pit Log is a free concert tracker for metal, rock and punk fans. Log every show you've been to, rate the bands and the pit, save posters and photos, see stats, and get alerts when your bands announce tour dates.">
 <link rel="canonical" href="https://thepitlog.com/">
@@ -31,7 +31,7 @@
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js">
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js">
 <link rel="preload" href="/fonts/pirata-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="styles.css?v=179">
+<link rel="stylesheet" href="styles.css?v=180">
 </head>
 <body>
 
@@ -118,7 +118,7 @@
     <img class="wm-join" src="brand/wordmark-180.webp" alt="Pit Log" width="376" height="180">
     <h2 class="gh2 join-h">Grab your wristband</h2>
     <p class="gtag">Every show. Every pit. Every night you were there.</p>
-    <button class="btn red gbtn" id="signinBtn">Sign in with Google</button>
+    <button class="btn red gbtn" id="signinBtn"><span class="gmark" aria-hidden="true"><svg viewBox="0 0 48 48" width="20" height="20" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg></span>Continue with Google</button>
     <div class="or"><span>or use email</span></div>
     <div class="seg authseg" role="group" aria-label="Email sign-in mode">
       <button type="button" data-authmode="in" aria-pressed="true">Sign in</button>
@@ -136,7 +136,6 @@
     <p class="ro" id="signinMsg" role="alert"></p>
     <p class="ro">You choose who sees what. By signing up you agree to the <a class="suplink" href="terms.html">Terms</a>, <a class="suplink" href="rules.html">Community rules</a> and <a class="suplink" href="privacy.html">Privacy policy</a>.</p>
     <p class="ro">Trouble signing in? Email <a class="suplink" href="mailto:support@thepitlog.com?subject=Pit%20Log%20sign-in%20help">support@thepitlog.com</a></p>
-    <p class="ro" style="opacity:.5">build 179</p>
     <p class="ro" id="inapp" hidden>Opened inside another app? Use ⋮ → <b>Open in Chrome</b> (or Safari on iPhone) for sign-in to work.</p>
   </div>
   <footer class="lfoot"><span>Pit Log · Every show. Every pit.</span><span><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="rules.html">Rules</a> · <a href="mailto:support@thepitlog.com">support@thepitlog.com</a></span></footer>
@@ -207,7 +206,7 @@
 <div id="modalRoot"></div>
 <div id="toastRoot"></div>
 
-<!-- app.js?v=179 (marker for older versions checking for updates) -->
+<!-- app.js?v=180 (marker for older versions checking for updates) -->
 <script>
 /* If the app can't start (bad connection, stale cache, a crash while loading), show a way out instead of a stuck screen. */
 (function(){
@@ -233,6 +232,6 @@
   setTimeout(function(){ fail("timeout"); }, 20000);
 })();
 </script>
-<script type="module" src="app.min.js?v=179"></script>
+<script type="module" src="app.min.js?v=180"></script>
 </body>
 </html>

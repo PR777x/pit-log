@@ -66,7 +66,14 @@ async function importCosts(costs){
 }
 
 /* ---------- Auth + profile ---------- */
-function showOnly(id){ for (const x of ["boot", "gate", "setup", "verify", "appRoot"]) $("#"+x).hidden = x !== id; }
+// The signed-out page can be pinch-zoomed like any website. Everything after it stays put, as before: the lock goes on
+// here (viewport, plus nozoom for styles.css and the iPhone gesture handler), which also undoes any zoom left over.
+const VIEWPORT = document.querySelector('meta[name="viewport"]'), VIEWPORT_OPEN = VIEWPORT.content;
+function showOnly(id){
+  for (const x of ["boot", "gate", "setup", "verify", "appRoot"]) $("#"+x).hidden = x !== id;
+  const lock = id !== "gate"; document.documentElement.classList.toggle("nozoom", lock);
+  VIEWPORT.content = VIEWPORT_OPEN + (lock ? ",maximum-scale=1,user-scalable=no" : "");
+}
 // The last profile seen on this device, so a refresh can open the app right away
 // instead of waiting on the network (it's refreshed from the server straight after).
 const profKey = uid => "pitlog.profile." + uid;

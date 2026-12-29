@@ -2,8 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=179";
-const APP_V = "179"; // build number (tools/release.sh keeps it in step)
+import { VENUES } from "./venues.js?v=180";
+const APP_V = "180"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -1760,7 +1760,7 @@ function ptsAdd(i){
 document.addEventListener("change", e => { if (e.target.id !== "ptsFiles") return; const files = [...(e.target.files || [])]; e.target.value = ""; photosToShows(files); });
 
 /* ---------- Pinch to zoom on photos, videos and saved tickets ----------
-   The app itself doesn't zoom (viewport meta + touch-action), so screens stay put. Media marked data-zoom gets its own
+   The app itself doesn't zoom (viewport meta + touch-action, both set in showOnly), so screens stay put. Media marked data-zoom gets its own
    pinch-zoom: two fingers to zoom (up to 5×), one finger to pan while zoomed, double-tap to jump to 2.5× and back.
    The touch listeners sit on the viewer roots only, never on document: a non-passive touch listener on the whole page
    makes iPhone Safari wait on the app before every scroll, which feels laggy. */
@@ -1801,8 +1801,10 @@ onZoomRoots("touchmove", e => {
 }, { passive: false });
 onZoomRoots("touchend", e => { if (ZG && e.touches.length === 0) { zoomSet(ZG.el, zoomOf(ZG.el)); ZG = null; } }, { passive: true });
 // iPhone Safari ignores user-scalable=no; its pinch gestures are stopped here (media zoom above uses touch events).
-document.addEventListener("gesturestart", e => e.preventDefault());
-document.addEventListener("gesturechange", e => e.preventDefault());
+// Not on the signed-out page, which zooms like any website.
+const stopPinch = e => { if (document.documentElement.classList.contains("nozoom")) e.preventDefault(); };
+document.addEventListener("gesturestart", stopPinch);
+document.addEventListener("gesturechange", stopPinch);
 /* ---------- Events ---------- */
 document.addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) return;
@@ -5492,7 +5494,14 @@ async function importCosts(costs){
 }
 
 /* ---------- Auth + profile ---------- */
-function showOnly(id){ for (const x of ["boot", "gate", "setup", "verify", "appRoot"]) $("#"+x).hidden = x !== id; }
+// The signed-out page can be pinch-zoomed like any website. Everything after it stays put, as before: the lock goes on
+// here (viewport, plus nozoom for styles.css and the iPhone gesture handler), which also undoes any zoom left over.
+const VIEWPORT = document.querySelector('meta[name="viewport"]'), VIEWPORT_OPEN = VIEWPORT.content;
+function showOnly(id){
+  for (const x of ["boot", "gate", "setup", "verify", "appRoot"]) $("#"+x).hidden = x !== id;
+  const lock = id !== "gate"; document.documentElement.classList.toggle("nozoom", lock);
+  VIEWPORT.content = VIEWPORT_OPEN + (lock ? ",maximum-scale=1,user-scalable=no" : "");
+}
 // The last profile seen on this device, so a refresh can open the app right away
 // instead of waiting on the network (it's refreshed from the server straight after).
 const profKey = uid => "pitlog.profile." + uid;
