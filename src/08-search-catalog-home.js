@@ -103,6 +103,7 @@ async function openProfile(uid, asPublic){
   if (uid === ME.uid && !asPublic) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); return; }
   if (FR[uid] && !asPublic) { S.tab = "crew"; S.crewSel = uid; S.crewView = "shows"; renderTab(); window.scrollTo(0, 0); return; }
   S.tab = "search"; S.search.profile = uid; S.search.pub = null; renderTab(); window.scrollTo(0, 0);
+  if (uid === ME.uid) return; // your own preview is drawn from your log and settings, so it always matches them
   try {
     const [u, shows] = await Promise.all([getDoc(doc(fdb, "profiles", uid)), getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", uid)))]);
     if (uid !== ME.uid) await blocksMe(uid);
@@ -110,9 +111,12 @@ async function openProfile(uid, asPublic){
   } catch (e) { S.search.pub = { uid, user: {}, shows: [], err: true }; }
   if (S.search.profile === uid) renderPublicProfile(uid);
 }
+// You as people outside your crew see you: the same card and show copies that get published, made fresh.
+function myPublic(){ const set = MY(), n = outsideName(PROFILE);
+  return { uid: ME.uid, user: { name: n[0] === "@" ? "" : n, handle: PROFILE.handle, photoURL: PROFILE.photoURL || "", coverURL: PROFILE.coverURL || "", bio: PROFILE.bio || "", favBand: PROFILE.favBand || "", favBands: PROFILE.favBands || [], favVenue: PROFILE.favVenue || "", settings: PROFILE.settings || {}, uid: ME.uid },
+    shows: S.shows.filter(sh => goesPublic(sh, set)).map(sh => ({ ...publicPayload(sh, set), id: sh.id })) }; }
 function renderPublicProfile(uid){
-  const P = S.search.pub;
-  const self = uid === ME.uid;
+  const self = uid === ME.uid, P = self ? (S.loaded ? myPublic() : null) : S.search.pub;
   const back = self ? `<button class="backlink" data-myprofile>‹ My profile</button>` : `<button class="backlink" data-sback>‹ Search</button>`;
   const seg = self ? `<div class="seg big" role="group" aria-label="Preview as"><button data-pubview="public" aria-pressed="${S.pubView !== "crew"}">Public</button><button data-pubview="crew" aria-pressed="${S.pubView === "crew"}">Crew</button></div>` : "";
   if (self && S.pubView === "crew") { renderCrewPreview(back, seg); return; }

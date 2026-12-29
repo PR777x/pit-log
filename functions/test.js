@@ -1076,6 +1076,31 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     store.set("users/cv/shows/mine", { date: next, lineup: ["Thornhill"], venue: "TLA" }); await write("users/cv/shows/Lz", null, { date: next, lineup: ["Thornhill"], venue: "TLA", linkId: "Lz", addedBy: "cvF" });
     assert.ok(!store.get("users/cv/shows/Lz") && store.get("users/cv/shows/mine").linkId === "Lz", "no duplicate from family sync"); }
 
+  // 59b. Tonight's show is still upcoming, and public copies come down when a setting stops being Public, even with the app closed.
+  { const PV = require("./privacy"), day = n => L.addDays(L.todayET(), n), s = { date: "2026-12-28", lineup: ["Alcest"], venue: "TLA" }, see = (set, d, fam) => !!PV.crewCopy(s, set, fam, d);
+    for (const d of ["2026-12-27", "2026-12-28"]) { assert.ok(!see({ upcoming: "private" }, d) && !see({ upcoming: "private" }, d, true) && !see({ upcoming: "family" }, d) && see({ upcoming: "family" }, d, true) && see({ upcoming: "crew" }, d) && see({}, d), "hidden through the night: " + d); }
+    assert.ok(see({ upcoming: "private" }, "2026-12-29"), "shown once it's over");
+    const fest = { ...s, endDate: "2026-12-30" }; assert.ok(!PV.crewCopy(fest, { upcoming: "private" }, false, "2026-12-30") && PV.crewCopy(fest, { upcoming: "private" }, false, "2026-12-31"), "a festival counts until its last day is over");
+    assert.ok(PV.dayFor({ settings: { tz: "Pacific/Kiritimati" } }) >= PV.dayFor({ settings: { tz: "Pacific/Honolulu" } }) && PV.dayFor({ settings: { tz: "nonsense" } }) === L.todayET(), "the owner's own day");
+    const pub = (u, id, more) => store.set(`publicShows/${u}_${id}`, { ownerUid: u, showId: id, date: day(-30), lineup: ["Alcest"], venue: "TLA", rating: 4, pit: 2, best: "", photos: [], merch: [], wentWith: ["Sam R."], ...more });
+    const all = u => [...store.keys()].filter(k => k.startsWith(`publicShows/${u}_`)).map(k => k.split("_").pop()).sort().join();
+    const user = (u, settings) => { const x = { name: u, handle: u.toLowerCase(), settings }; store.set("users/" + u, x); return x; };
+    const uw = async (u, settings) => { const was = clone(store.get("users/" + u)), now = user(u, settings); await F.onUserWrite({ params: { uid: u }, data: { before: snap(true, was), after: snap(true, now) } }); };
+    const seed = u => { pub(u, "old"); pub(u, "tonight", { date: day(0) }); pub(u, "soon", { date: day(9) }); pub(u, "fest", { date: day(-1) }); store.set(`users/${u}/meta/showIndex`, { v: 2, s: { fest: { date: day(-1), endDate: day(1) } } }); };
+    user("cpA", { upcoming: "public" }); seed("cpA"); user("cpB", { upcoming: "public" }); seed("cpB"); const other = JSON.stringify([...store].filter(([k]) => k.startsWith("publicShows/cpB_")));
+    await uw("cpA", { upcoming: "public", stats: "private", currency: "£" }); assert.strictEqual(all("cpA"), "fest,old,soon,tonight", "other settings leave public copies alone"); assert.ok(!store.get("pubRemoved/cpA"));
+    await uw("cpA", { upcoming: "crew" }); assert.strictEqual(all("cpA"), "old", "upcoming, tonight and a running festival come down");
+    await uw("cpA", { upcoming: "crew", ratings: "crew" }); let c = store.get("publicShows/cpA_old"); assert.ok(!("rating" in c) && !("pit" in c) && !("best" in c) && c.wentWith.length === 1 && c.venue === "TLA", "only the fields made private go");
+    await uw("cpA", { publicShows: "crew" }); assert.strictEqual(all("cpA"), "", "going private takes the rest down");
+    const log = store.get("pubRemoved/cpA").log; assert.deepStrictEqual(log.map(x => [x.why, x.gone.slice().sort().join(), x.trimmed.join()]), [["settings", "fest,soon,tonight", ""], ["settings", "", "old"], ["publicShows", "old", ""]], "a list of what came down");
+    assert.strictEqual(JSON.stringify([...store].filter(([k]) => k.startsWith("publicShows/cpB_"))), other, "nobody else's copies are touched");
+    // They changed their mind before the server got to it: what they have now decides.
+    user("cpC", { publicShows: "public" }); pub("cpC", "x"); await F.onUserWrite({ params: { uid: "cpC" }, data: { before: snap(true, { handle: "cpc", settings: {} }), after: snap(true, { handle: "cpc", settings: { publicShows: "private" } }) } }); assert.strictEqual(all("cpC"), "x");
+    // Every night: leftovers of people whose app never came back, and nothing else.
+    user("cpD", { publicShows: "private" }); seed("cpD"); user("cpE", {}); seed("cpE"); await F.crewCopiesBackfill();
+    assert.deepStrictEqual([all("cpD"), all("cpE"), all("cpB")], ["", "old", "fest,old,soon,tonight"]);
+    assert.strictEqual((await F.crewCopiesBackfill()).publicRemoved, 0, "a second run finds nothing"); }
+
   // 60. Replies: everyone in the thread hears about it once; the commenter, people outside the crew and blocked people don't.
   { const put = (k, v) => store.set(k, v), today = L.todayET();
     for (const u of ["tA", "tB", "tC", "tD", "tE"]) { put("users/" + u, { name: u, handle: u.toLowerCase(), settings: {} }); put(`users/${u}/push/p`, { token: "t-" + u }); }

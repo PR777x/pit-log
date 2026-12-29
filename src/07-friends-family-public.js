@@ -187,7 +187,7 @@ function redactShow(s, set, f){
 function applyPrivacy(f){
   if (!f.raw) return;
   const set = settingsOf(f);
-  f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !isUpcoming(s)).map(s => redactShow(f.myTags && f.myTags[s.id] && !tagsOf(s).length ? { ...s, tagged: [{ uid: ME.uid, name: ((PROFILE && PROFILE.name) || "").split(" ")[0] || "You" }], taggedUids: [ME.uid] } : s, set, f));
+  f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !upOrToday(s)).map(s => redactShow(f.myTags && f.myTags[s.id] && !tagsOf(s).length ? { ...s, tagged: [{ uid: ME.uid, name: ((PROFILE && PROFILE.name) || "").split(" ")[0] || "You" }], taggedUids: [ME.uid] } : s, set, f));
   f.statsHidden = !canSee(set, "stats", f);
 }
 // Someone who hides "Who you went with" still lets you see where they tagged you: just those shows' ids.
@@ -302,36 +302,44 @@ function publicPayload(sh, set){
     let v = sh[fld]; if (v === undefined) v = null;
     if (fld === "photos" || fld === "merch") v = items(sh, fld).map(m => ({ url: m.url, type: m.type || "image", bands: m.bands || [], ...(m.thumb && m.type !== "video" ? { thumb: m.thumb } : {}) }));
     // Crew you tagged appear the way they chose to be seen outside their crew, not as you typed them.
-    if (fld === "wentWith") v = crew(sh).map(n => { const t = tagFor(sh, n); return !t ? n : tagDeclined(sh, t.uid, ME.uid) ? "" : FR[t.uid] ? outsideName(FR[t.uid]) : "Someone"; }).filter(Boolean);
+    // Names you only typed stay in your log: those people never agreed to be listed outside your crew.
+    if (fld === "wentWith") v = crew(sh).map(n => { const t = tagFor(sh, n); return !t || tagDeclined(sh, t.uid, ME.uid) ? "" : FR[t.uid] ? outsideName(FR[t.uid]) : "Someone"; }).filter(Boolean);
     if (fld === "poster") v = sh.poster ? { url: pid(sh.poster) } : null;
     o[fld] = v;
   }
   return o;
 }
 const stable = v => Array.isArray(v) ? "[" + v.map(stable).join(",") + "]" : v && typeof v === "object" ? "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + stable(v[k])).join(",") + "}" : JSON.stringify(v ?? null);
+// Which of your shows have a public copy at all. A show counts as upcoming until its last day is over, so a hidden
+// "Upcoming shows" also hides where you are tonight.
+const goesPublic = (sh, set) => set.publicShows === "public" && (set.upcoming === "public" || !upOrToday(sh));
 let pubTimer = null, pubBusy = false, pubAgain = false, pubForce = false, PUBH = null;
 const PUBMEMO = new WeakMap();
 const fnv = str => { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + str.length.toString(36); };
-function schedulePublish(force){ if (force) pubForce = true; clearTimeout(pubTimer); pubTimer = setTimeout(publishAll, 2500); }
+// force: read what's really out there first. ms: 0 for a privacy change, which can't wait (the server also takes copies down
+// by itself, in case the app is closed before this runs).
+function schedulePublish(force, ms = 2500){ if (force) pubForce = true; clearTimeout(pubTimer); pubTimer = setTimeout(publishAll, ms); }
 async function publishAll(){
   if (!ME || !PROFILE || !S.loaded) return;
   if (pubBusy) { pubAgain = true; return; }
-  if (MY().wentWith === "public" && friendList().some(f => !f.live) && (publishAll.waits = (publishAll.waits || 0) + 1) < 12) { clearTimeout(pubTimer); pubTimer = setTimeout(publishAll, 3000); return; } // names need everyone's own setting
+  // Names need everyone's own setting: until your crew has loaded, only take copies down.
+  const hold = MY().wentWith === "public" && friendList().some(f => !f.live) && (publishAll.waits = (publishAll.waits || 0) + 1) < 12;
+  if (hold) { clearTimeout(pubTimer); pubTimer = setTimeout(publishAll, 3000); }
   pubBusy = true;
   try {
     // What's already published is remembered (as small hashes) on this device, so an edit no longer
     // re-reads every public show from the database; a full re-check happens at most once a week.
     const set = MY(), sig = stable(set) + "|" + (PROFILE.handle || "") + "|" + outsideName(PROFILE) + "|" + (PROFILE.photoURL || "") + (set.wentWith === "public" ? "|" + friendList().map(f => f.uid + outsideName(f) + (f.tagNo || []).length).join() : "");
     const want = new Map();
-    if (set.publicShows === "public") for (const sh of S.shows) {
-      if (isUpcoming(sh) && set.upcoming !== "public") continue;
+    for (const sh of S.shows) {
+      if (!goesPublic(sh, set)) continue;
       let c = PUBMEMO.get(sh); if (!c || c.sig !== sig) { const data = publicPayload(sh, set); c = { sig, data, h: fnv(stable(data)) }; PUBMEMO.set(sh, c); }
       want.set(ME.uid + "_" + sh.id, c);
     }
     if (!PUBH) { try { const c = JSON.parse(localStorage.getItem("pitlog.pub." + ME.uid) || "null"); if (c && c.h && Date.now() - c.at < 7 * 864e5) { PUBH = new Map(Object.entries(c.h)); PUBH.at = c.at; } } catch (_) {} }
     if (!PUBH || pubForce) { const snap = await getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", ME.uid))); PUBH = new Map(snap.docs.map(d => [d.id, fnv(stable(d.data()))])); PUBH.at = Date.now(); }
     const ops = [];
-    for (const [id, c] of want) if (pubForce || PUBH.get(id) !== c.h) ops.push(["set", id, c]);
+    if (!hold) for (const [id, c] of want) if (PUBH.get(id) !== c.h) ops.push(["set", id, c]);
     for (const id of PUBH.keys()) if (!want.has(id)) ops.push(["del", id]);
     for (let i = 0; i < ops.length; i += 400) {
       const b = writeBatch(fdb), chunk = ops.slice(i, i + 400);
@@ -341,7 +349,7 @@ async function publishAll(){
     }
     try { localStorage.setItem("pitlog.pub." + ME.uid, JSON.stringify({ at: PUBH.at || Date.now(), h: Object.fromEntries(PUBH) })); } catch (_) {}
     pubForce = false;
-  } catch (e) { console.warn("public profile sync", e.code || e); }
+  } catch (e) { console.warn("public profile sync", e.code || e); pubForce = true; } // next time, check what's really there
   pubBusy = false;
   if (pubAgain) { pubAgain = false; schedulePublish(); }
 }

@@ -323,6 +323,9 @@ exports.onUserWrite = onDocumentWritten({ document: "users/{uid}", database: DB_
   if (Array.isArray(a.blocked)) await CC.moveBlocks(uid, a);
   await CC.saveCard(uid, a);
   if (b && PV.levels(b.settings) !== PV.levels(a.settings)) await CC.rebuild(uid, a);
+  // Something stopped being public: take it off the public copies now, even if their app is closed. Goes by the settings as
+  // they are at this moment, in case they've changed them back.
+  if (b && PV.lessPublic(b.settings, a.settings)) { const now = await userDoc(uid); if (now) await CC.cleanPublic(uid, now); }
 });
 /* ---------- shows: tags and crew activity (both queued for the daily digest) ---------- */
 exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}", database: DB_ID, secrets: [MERCHBABES_SYNC_SECRET] }, async event => {
@@ -734,6 +737,7 @@ async function deleteAccount(uid){
   await wipe(db.collection(`users/${uid}/lists`));
   for (const c of ["crewShows", "famShows", "crewTags", "blocks", "meta"]) await wipe(db.collection(`users/${uid}/${c}`));
   await db.doc(`profiles/${uid}`).delete().catch(() => {});
+  await db.doc(`pubRemoved/${uid}`).delete().catch(() => {});
   await N.dropPerson(uid).catch(e => logger.warn("chats", e.message));
   // Comments and 🤘s: theirs on other people's shows, and everyone's on theirs.
   for (const [group, root] of [["c", "showComments/"], ["u", "showLikes/"], ["u", "ticketAsks/"]]) {

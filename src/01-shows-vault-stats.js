@@ -234,7 +234,7 @@ const PRIVACY = [
   ["notes", "Notes and setlists", "Notes, highlight moment and setlist notes."],
   ["wentWith", "Who you went with", "Names under Went with. Anyone you tag still sees their own tag."],
   ["spot", "Where you stood and miles", "Your spot in the crowd and miles driven."],
-  ["upcoming", "Upcoming shows", "Shows that haven't happened yet, so people can't see where you'll be."],
+  ["upcoming", "Upcoming shows", "Shows that haven't happened yet, tonight's included, so people can't see where you'll be."],
   ["stats", "Profile stats", "Show, band and venue counts, and your spot in Crew standings."],
   ["tagMe", "Who can tag me", "Who can tag you on their shows. People you block from tagging won't see you in their tag list."],
   ["searchable", "Find me in search", "Public lets anyone on Pit Log find your profile by name or username. Anything else keeps you out of search."],

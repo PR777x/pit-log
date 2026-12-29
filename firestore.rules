@@ -126,8 +126,11 @@ service cloud.firestore {
 
     match /publicShows/{id} {
       allow read: if signedIn();
-      allow create, update: if signedIn() && verifiedOk() && request.resource.data.ownerUid == me() && id.matches(me() + '_.+');
-      allow delete: if signedIn() && resource.data.ownerUid == me();
+      // Only while "Shows on my public profile" is Public, so another phone that hasn't heard about a change can't put them back.
+      allow create, update: if signedIn() && verifiedOk() && request.resource.data.ownerUid == me() && id.matches(me() + '_.+')
+        && levelOf(me(), 'publicShows') == 'public';
+      // Deleting one that's already gone is fine (the server may have got there first).
+      allow delete: if signedIn() && (resource == null ? id.matches(me() + '_.+') : resource.data.ownerUid == me());
     }
 
     match /handles/{handle} {

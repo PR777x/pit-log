@@ -91,6 +91,14 @@ const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { 
   await yes("switching to one you hold", updateDoc(doc(as("bob"), "users/bob"), { handle: "spare" })); await yes("saving a profile without touching it", updateDoc(doc(as("ann"), "users/ann"), { bio: "hi" })); await yes("an older account without a claim can still save", updateDoc(doc(as("old"), "users/old"), { bio: "hi" }));
   { const f = as("newb"), b = writeBatch(f); b.set(doc(f, "handles/newb"), { uid: "newb" }); b.set(doc(f, "users/newb"), { name: "New", handle: "newb" }); await yes("signing up (username and profile together)", b.commit()); }
   { const f = as("fake"), b = writeBatch(f); b.set(doc(f, "users/fake"), { name: "Fake", handle: "ann" }); await no("signing up as someone else", b.commit()); }
+  // Public copies: only yours, only while your shows are set to Public (a second phone can't put them back)
+  await seed(async put => { await put("users/priv", { name: "P", handle: "priv", settings: { publicShows: "private" } }); await put("publicShows/priv_s1", { ownerUid: "priv" }); await put("publicShows/ann_s1", { ownerUid: "ann" }); });
+  await yes("publishing with the default setting", setDoc(doc(as("ann"), "publicShows/ann_s2"), { ownerUid: "ann" })); await yes("updating one", setDoc(doc(as("ann"), "publicShows/ann_s1"), { ownerUid: "ann", date: "x" }));
+  await no("publishing while private", setDoc(doc(as("priv"), "publicShows/priv_s2"), { ownerUid: "priv" })); await no("updating while private", setDoc(doc(as("priv"), "publicShows/priv_s1"), { ownerUid: "priv", date: "x" }));
+  await yes("taking one down while private", deleteDoc(doc(as("priv"), "publicShows/priv_s1"))); await yes("taking down one that's already gone", deleteDoc(doc(as("priv"), "publicShows/priv_s1")));
+  await no("taking down someone else's", deleteDoc(doc(as("bob"), "publicShows/ann_s1"))); await no("someone else's that isn't there", deleteDoc(doc(as("bob"), "publicShows/ann_nope"))); await no("publishing under someone else's name", setDoc(doc(as("bob"), "publicShows/bob_x"), { ownerUid: "ann" }));
+  { const f = as("ann"), b = writeBatch(f); for (let i = 0; i < 400; i++) b.set(doc(f, "publicShows/ann_n" + i), { ownerUid: "ann", date: "2026-01-01" }); await yes("a whole log at once (400 copies)", b.commit()); }
+  for (const who of ["ann", "bob"]) await no(who + " reads the list of removed copies", getDoc(doc(as(who), "pubRemoved/ann")));
   // Error reports stay small
   const er = more => ({ msg: "x", where: "", build: "170", ua: "t", at: serverTimestamp(), ...more });
   await yes("signed-out visitor reports an app error", addDoc(collection(guest, "errors"), er())); await no("a huge field in an error report", addDoc(collection(guest, "errors"), er({ build: "x".repeat(500) }))); await no("a made-up time in one", addDoc(collection(guest, "errors"), er({ at: "x".repeat(500) })));
