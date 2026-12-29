@@ -16,93 +16,127 @@ const plain = x => String(x || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")
 const bill = s => [...new Set(L.lineup(s).map(plain))].sort().join("|");
 // The very same night, not just one that looks like it: same date, same place, same bands.
 const sameNight = (a, b) => !!a.date && a.date === b.date && plain(a.venue) === plain(b.venue) && !!bill(a) && bill(a) === bill(b);
-const KEEP_DAYS = 30, CHUNK = 80;
+const KEEP_DAYS = 30, CHUNK = 80, RETRY = { ms: 800 };
 
 module.exports = (db, FieldValue, logger) => {
   const show = (uid, id) => db.doc(`users/${uid}/shows/${id}`), requests = (a, b) => [db.doc(`friendRequests/${a}_${b}`), db.doc(`friendRequests/${b}_${a}`)];
-  const linked = d => d.exists && d.data().status === "accepted" && d.data().family === "active";
+  const linked = d => d.exists !== false && d.data().status === "accepted" && d.data().family === "active";
   const read = async path => { const d = await db.doc(path).get(); return d.exists ? d.data() : null; };
   const wait = ms => new Promise(f => setTimeout(f, ms));
 
-  // Shows of `other`'s in this log that can go: never answered, nothing done with them, and nothing of the owner's kept elsewhere leans on them.
-  async function leftovers(uid, other){
-    const all = (await db.collection(`users/${uid}/shows`).where("addedBy", "==", other).get()).docs.filter(d => untouched(d.data(), uid)); if (!all.length) return [];
-    // Pinned on their profile or in their Top 5: they picked it. A ticket note or a comment of theirs: same.
+  // What the owner of a log keeps elsewhere that leans on a show: pinned, in their Top 5, a ticket note, a comment or a like of theirs on it,
+  // or a "Who's in?" for that night they're going to. docs: shows in their log. Answers with the ids to leave alone.
+  async function leaned(uid, docs){
+    if (!docs.length) return new Set();
     const picked = JSON.stringify([await read(`users/${uid}/private/wear`), await read(`users/${uid}/lists/top5`)]);
     const notes = new Set((await db.collection(`users/${uid}/private`).get()).docs.filter(d => d.id.startsWith("tix_") && Object.values(d.data()).some(v => !blank(v))).map(d => d.id.slice(4)));
-    const out = [];
-    for (const d of all) if (!picked.includes(JSON.stringify(d.id)) && !notes.has(d.id)) out.push(d);
-    const said = await Promise.all(out.map(async d => (await db.collection(`showComments/${uid}__${d.id}/c`).where("uid", "==", uid).limit(1).get()).docs.length > 0));
-    return out.filter((_, i) => !said[i]);
+    const going = (await db.collection("plans").where("crew", "array-contains", uid).get()).docs.map(d => d.data()).filter(p => p.by === uid || ["going", "maybe"].includes((p.answers || {})[uid]));
+    const said = await Promise.all(docs.map(async d => (await db.doc(`showLikes/${uid}__${d.id}/u/${uid}`).get()).exists || (await db.collection(`showComments/${uid}__${d.id}/c`).where("uid", "==", uid).limit(1).get()).docs.length > 0));
+    return new Set(docs.filter((d, i) => said[i] || notes.has(d.id) || picked.includes(JSON.stringify(d.id)) || going.some(p => L.sameShow(p, d.data()))).map(d => d.id));
   }
+  // Someone's own shows that were shared with uid, by link id.
+  async function shared(who, uid){
+    const m = new Map(); for (const d of (await db.collection(`users/${who}/shows`).where("familySynced", "array-contains", uid).get()).docs) { const l = d.data().linkId; if (l) (m.get(l) || m.set(l, []).get(l)).push(d); } return m;
+  }
+  // Shows of `other`'s in this log that can go: never answered, nothing done with them, and nothing of the owner's leans on them.
+  async function leftovers(uid, other, theirs){
+    const all = (await db.collection(`users/${uid}/shows`).where("addedBy", "==", other).get()).docs.filter(d => untouched(d.data(), uid)); if (!all.length) return [];
+    const src = theirs || await shared(other, uid), me = (await read(`users/${uid}`)) || {}, yes = new Set([...(me.tagYes || []), ...(me.mediaYes || [])]);
+    const free = all.filter(d => { const from = src.get(d.data().linkId) || [], mi = d.data().miles;
+      return !from.some(x => yes.has(`${other}|${x.id}`)) // they said yes to a tag or photo on it
+        && !(mi != null && from.length && from.every(x => x.data().miles !== mi)); }); // miles they typed over the ones that came along
+    const lean = await leaned(uid, free); return free.filter(d => !lean.has(d.id));
+  }
+  // Again when the database is busy; a third failure is the caller's.
+  async function again(f){ for (let i = 1; ; i++) { try { return await f(); } catch (e) { if (i >= 3) throw e; await wait(RETRY.ms * i); } } }
   /* Takes them out. Everything is read again in the same step that deletes: a "Yes" from their phone a moment ago counts, and so does
      linking up again. What goes is kept for 30 days in users/{uid}/familyLeft (server only), and the other person's own show forgets
-     it was shared, so linking up again brings it back. Never touches files, or a show the owner logged themselves. */
+     it was shared, so linking up again brings it back. A show that someone else they're still linked with shared too stays, as that
+     person's. Never touches files, or a show the owner logged themselves. */
   async function clear(uid, other){
-    const go = await leftovers(uid, other); if (!go.length) return 0;
-    const theirs = new Map(); for (const d of (await db.collection(`users/${other}/shows`).where("familySynced", "array-contains", uid).get()).docs) { const l = d.data().linkId; if (l) (theirs.get(l) || theirs.set(l, []).get(l)).push(d.id); }
-    let gone = 0;
+    const theirs = await shared(other, uid), go = await leftovers(uid, other, theirs); if (!go.length) return 0;
+    const still = new Map(); // link id → another family member who has shared that night with them
+    for (const side of ["from", "to"]) for (const r of (await db.collection("friendRequests").where(side, "==", uid).where("family", "==", "active").get()).docs) { const who = r.data()[side === "from" ? "to" : "from"]; if (!linked(r) || who === other) continue;
+      for (const [l, ds] of await shared(who, uid)) if (ds.some(d => d.data().addedBy !== other || d.data().familyOk)) still.set(l, who); }
+    let gone = 0, bad = null;
     for (let i = 0; i < go.length; i += CHUNK) {
-      const part = go.slice(i, i + CHUNK), src = [...new Set(part.flatMap(d => theirs.get(d.data().linkId) || []))];
-      const n = await db.runTransaction(async t => {
+      const part = go.slice(i, i + CHUNK), src = [...new Set(part.flatMap(d => (theirs.get(d.data().linkId) || []).map(x => x.id)))];
+      try { const n = await again(() => db.runTransaction(async t => {
         const get = refs => Promise.all(refs.map(r => t.get(r)));
         const [links, mine, own] = [await get(requests(uid, other)), await get(part.map(d => show(uid, d.id))), await get(src.map(id => show(other, id)))];
         if (links.some(linked)) return -1; // linked up again meanwhile
-        const out = mine.filter(d => d.exists && d.data().addedBy === other && untouched(d.data(), uid)), ids = new Set(out.map(d => d.data().linkId));
-        for (const d of out) { t.set(db.doc(`users/${uid}/familyLeft/${d.id}`), { at: Date.now(), from: other, show: d.data() }); t.delete(show(uid, d.id)); t.delete(db.doc(`publicShows/${uid}_${d.id}`)); }
+        const out = mine.filter(d => d.exists && d.data().addedBy === other && untouched(d.data(), uid)), ids = new Set(); let k = 0;
+        for (const d of out) { const l = d.data().linkId; if (still.has(l)) { t.update(show(uid, d.id), { addedBy: still.get(l) }); continue; }
+          ids.add(l); k++; t.set(db.doc(`users/${uid}/familyLeft/${d.id}`), { at: Date.now(), from: other, show: d.data() }); t.delete(show(uid, d.id)); t.delete(db.doc(`publicShows/${uid}_${d.id}`)); }
         for (const d of own) if (d.exists && ids.has(d.data().linkId)) t.update(show(other, d.id), { familySynced: FieldValue.arrayRemove(uid) });
-        return out.length;
-      });
-      if (n < 0) break; gone += n;
+        return k;
+      })); if (n < 0) return gone; gone += n; } catch (e) { bad = e; } // the other batches still go
     }
-    return gone;
+    if (bad) throw bad; return gone;
   }
-  // The link is off for both, so both logs are looked at. One that fails doesn't stop the other.
+  // The link is off for both, so both logs are looked at. One that fails doesn't stop the other, and stays on a list for the night job.
   async function over(a, b){
     if ((await Promise.all(requests(a, b).map(r => r.get()))).some(linked)) return [0, 0];
+    const todo = db.doc(`familyEnds/${a}_${b}`); await todo.set({ from: a, to: b, at: Date.now() });
     const out = []; for (const [uid, other] of [[a, b], [b, a]]) { try { out.push(await clear(uid, other)); } catch (e) { logger.error("crew family ended", e); out.push(-1); } }
+    if (!out.includes(-1)) await todo.delete();
     if (out.some(Boolean)) logger.info(`crew family ended: ${out.join(" and ")} unanswered shows taken out`);
     return out;
   }
+  // The night job: what a failure left, and what's been kept long enough.
+  async function nightly(){
+    for (const d of (await db.collection("familyEnds").get()).docs) { const x = d.data(); if (x.at > Date.now() - 6e5) continue; await d.ref.delete(); await over(x.from, x.to); }
+    return purge();
+  }
 
-  // One of two copies goes, if it's still true at that moment that it's untouched and the other one is there. The other person's own
-  // show then points at the one that stayed, so later edits still arrive.
-  const drop = (uid, goId, stayId) => db.runTransaction(async t => { const [g, s] = [await t.get(show(uid, goId)), await t.get(show(uid, stayId))];
-    if (!g.exists || !s.exists || !untouched(g.data(), uid)) return false; t.delete(show(uid, goId)); return true; });
-  const relink = async (docs, to) => { for (const d of docs) if (d.data().linkId !== to) await d.ref.update({ linkId: to }).catch(() => {}); };
+  /* One of two copies goes, and the shows it came from point at the one that stays, all in one step and only if it's still true at that
+     moment: both there, still the same night, and nothing done with the one that goes. It's kept for 30 days like the rest. */
+  const drop = (uid, goId, stayId, { to, link = [], same = sameNight } = {}) => db.runTransaction(async t => {
+    const [g, s] = [await t.get(show(uid, goId)), await t.get(show(uid, stayId))], src = await Promise.all(link.map(r => t.get(r)));
+    if (!g.exists || !s.exists || !untouched(g.data(), uid) || !same(g.data(), s.data())) return false;
+    const id = to ? to(g.data().linkId, s.data().linkId) : "";
+    t.set(db.doc(`users/${uid}/familyLeft/${goId}`), { at: Date.now(), from: g.data().addedBy || "", show: g.data(), twin: true }); t.delete(show(uid, goId));
+    if (id) { if (s.data().linkId !== id) t.update(show(uid, stayId), { linkId: id }); for (const d of src) if (d.exists && d.data().linkId !== id && [g.data().linkId, s.data().linkId].includes(d.data().linkId)) t.update(d.ref, { linkId: id }); }
+    return true; });
   /* 1. A Crew Family member's app added a show this person already logged themselves (it can't always see that one, e.g. upcoming
         shows kept private): keep their own, link the two, and drop the copy.
-     2. The same night arrived twice under two link ids: from two phones open at once (versions before 184), or because both people
-        logged it in the same moment. A short wait lets both phones finish, then one stays. Two real shows on one day (each with
-        its own show in the other person's log) are left alone. */
+     2. The same night arrived twice under two link ids: from two phones open at once (versions before 184), because both people
+        logged it in the same moment, or from two family members at once. A short wait lets the phones finish, then one stays. Two real
+        shows on one day (each with its own show in the other person's log) are left alone. */
   async function duplicate(uid, showId, copy, { settle = 2500 } = {}){
-    const day = async () => (await db.collection(`users/${uid}/shows`).where("date", "==", copy.date || "").get()).docs.filter(d => d.id !== showId);
-    const others = await day(), own = others.find(d => L.sameShow(copy, d.data()) && (!d.data().linkId || d.data().linkId === copy.linkId));
-    if (own) {
-      if (!await drop(uid, showId, own.id)) return false;
-      if (copy.linkId && !own.data().linkId) await own.ref.update({ linkId: copy.linkId });
-      return true;
-    }
-    const twin = d => { const x = d.data(); return sameNight(copy, x) && (!x.addedBy || x.addedBy === uid || x.addedBy === copy.addedBy); };
-    if (!copy.linkId || !others.some(twin)) return false;
+    const day = async () => (await db.collection(`users/${uid}/shows`).where("date", "==", copy.date || "").get()).docs;
+    const others = (await day()).filter(d => d.id !== showId), own = others.find(d => L.sameShow(copy, d.data()) && (!d.data().linkId || d.data().linkId === copy.linkId));
+    if (own) return drop(uid, showId, own.id, { same: L.sameShow, to: (g, s) => s || g });
+    if (!copy.linkId || !others.some(d => sameNight(copy, d.data()))) return false;
     await wait(settle);
+    const all = await day(), now = all.find(d => d.id === showId); if (!now) return true;
     const src = (await db.collection(`users/${copy.addedBy}/shows`).where("date", "==", copy.date).get()).docs, from = id => src.filter(d => d.data().linkId === id && d.data().addedBy !== uid);
-    for (const d of (await day()).filter(twin)) { const x = d.data(), mine = from(copy.linkId), other = from(x.linkId);
-      if (mine.length && other.some(o => !mine.some(m => m.id === o.id))) continue; // two shows of theirs: both real
-      if (x.addedBy !== copy.addedBy) { // their own: it stays, and both sides agree on one link id whichever copy is looked at first
-        if (!await drop(uid, showId, d.id)) return false;
-        const to = [copy.linkId, x.linkId].sort()[0]; await relink([d, ...mine], to); return true; }
-      // Two copies: the one they've done something with stays, then the one the other person's show points at, then the lower id.
-      const rank = (id, s, from) => [untouched(s, uid) ? 1 : 0, from.length ? 0 : 1, id], [a, b] = [rank(showId, copy, mine), rank(d.id, x, other)];
-      const now = await show(uid, showId).get(); if (!now.exists) return true; a[0] = untouched(now.data(), uid) ? 1 : 0;
+    for (const d of all) { const x = d.data(); if (d.id === showId || !sameNight(now.data(), x)) continue;
+      const mine = from(now.data().linkId), other = from(x.linkId); if (mine.length && other.some(o => !mine.some(m => m.id === o.id))) continue; // two shows of theirs: both real
+      const link = [...mine, ...other].map(o => o.ref);
+      if (x.addedBy && x.addedBy !== copy.addedBy && x.addedBy !== uid) link.push(...(await db.collection(`users/${x.addedBy}/shows`).where("linkId", "==", x.linkId || "").get()).docs.map(o => o.ref));
+      if (!x.addedBy || x.addedBy === uid) { // their own: it stays, and both sides agree on one link id whichever copy is looked at first
+        if (await drop(uid, showId, d.id, { link, to: (g, s) => [g, s].filter(Boolean).sort()[0] })) return true; continue; }
+      // Two copies: the one they've done something with stays, then the one that was there first.
+      const used = await leaned(uid, [now, d]), rank = c => [untouched(c.data(), uid) && !used.has(c.id) ? 1 : 0, Number(c.data().addedAt) || 0, c.id], [a, b] = [rank(now), rank(d)];
+      if (!a[0] && !b[0]) continue; // both used: neither is thrown away
       const stay = (a[0] - b[0] || a[1] - b[1] || (a[2] < b[2] ? -1 : 1)) < 0;
-      if (await drop(uid, stay ? d.id : showId, stay ? showId : d.id)) { await relink(stay ? other : mine, stay ? copy.linkId : x.linkId); if (!stay) return true; } }
+      if (await drop(uid, stay ? d.id : showId, stay ? showId : d.id, { link, to: (g, s) => s }) && !stay) return true; }
+    return false;
+  }
+  // An older phone can still point a show at the copy that just went. When a show's link id changes, it goes back if nobody has the new one.
+  async function heal(uid, showId, before, after){
+    if (!before || !after || !before.linkId || !after.linkId || before.linkId === after.linkId) return false;
+    const has = async (who, l) => (await db.collection(`users/${who}/shows`).where("linkId", "==", l).limit(1).get()).docs.length > 0, all = new Set(after.familySynced || []);
+    for (const side of ["from", "to"]) for (const r of (await db.collection("friendRequests").where(side, "==", uid).where("family", "==", "active").get()).docs) all.add(r.data()[side === "from" ? "to" : "from"]);
+    for (const who of all) if (await has(who, after.linkId)) return false;
+    for (const who of all) if (await has(who, before.linkId)) return db.runTransaction(async t => { const d = await t.get(show(uid, showId)); if (!d.exists || d.data().linkId !== after.linkId) return false; t.update(show(uid, showId), { linkId: before.linkId }); return true; });
     return false;
   }
 
   // Puts back what leaving took out (support, or undoing the release): only what isn't there now, exactly as it was.
   async function restore(uid, other){
-    let n = 0; for (const d of (await db.collection(`users/${uid}/familyLeft`).get()).docs) { const x = d.data(); if (!x.show || (other && x.from !== other)) continue;
+    let n = 0; for (const d of (await db.collection(`users/${uid}/familyLeft`).get()).docs) { const x = d.data(); if (!x.show || x.twin || (other && x.from !== other)) continue;
       if (!(await show(uid, d.id).get()).exists) { await show(uid, d.id).set(x.show); n++; } await d.ref.delete(); }
     return n;
   }
@@ -119,6 +153,6 @@ module.exports = (db, FieldValue, logger) => {
       out.leftBehind += left; out.doubles += twice; if (left) out.logs++; if (twice) out.doubleLogs++; }
     return out;
   }
-  return { over, clear, census, leftovers, duplicate, restore, purge };
+  return { over, clear, census, leftovers, duplicate, heal, restore, purge, nightly };
 };
-Object.assign(module.exports, { untouched, sameNight, NOT_THEIRS });
+Object.assign(module.exports, { untouched, sameNight, NOT_THEIRS, RETRY });

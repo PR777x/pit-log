@@ -168,7 +168,7 @@ async function fetchSetlists(d){
   const missing = lineup(d).slice(0, 6).filter(b => !Object.keys(out).some(k => normBand(k) === normBand(b) && !from[k]));
   if (!Object.keys(out).length) { if (msg) msg.innerHTML = `No setlists on setlist.fm for that date yet. ${missing.map(b => `<a href="${esc(slSearch(b))}" target="_blank" rel="noopener">Add ${esc(b)} ↗</a> <button type="button" class="linkbtn" data-slnear="${esc(b)}">or use another night from the tour</button>`).join(" · ")}`; return; }
   if (!added) { if (msg) msg.textContent = "Still nothing new on setlist.fm."; return; }
-  try { await updateDoc(myShow(d.id), { songs: out, setlistUrl: url, slFrom: from }); SL_OPEN.add(d.id); draft.songs = out; draft.setlistUrl = url; draft.slFrom = from; renderSheet();
+  try { await updateDoc(myShow(d.id), { songs: out, setlistUrl: url, slFrom: from, ...(d.addedBy && d.addedBy !== ME.uid && !d.familyOk ? { ownEdit: Date.now() } : {}) }); SL_OPEN.add(d.id); draft.songs = out; draft.setlistUrl = url; draft.slFrom = from; renderSheet();
     toast(missing.length ? `Setlist added. ${missing.join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} on setlist.fm yet.` : "Setlist added", missing.length ? 4500 : 2500); } catch (e) { handleWriteErr(e); }
 }
 

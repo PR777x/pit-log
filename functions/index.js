@@ -343,6 +343,7 @@ exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}"
   try { await CC.onShow(uid, showId, owner); } catch (e) { logger.error("crew copy", e); }
   try { if (await CC.isPinned(uid, showId)) await CC.saveWear(uid); } catch (e) { logger.error("pinned shows", e); }
   if (!after) return;
+  if (before && before.linkId !== after.linkId) { try { await FAM.heal(uid, showId, before, after); } catch (e) { logger.error("crew family link", e); } }
   if (!before && after.addedBy && after.addedBy !== uid && await FAM.duplicate(uid, showId, after, { settle: FAM_SETTLE.ms })) return;
   const today = L.todayET();
   const show = L.showSummary(after, showId);
@@ -1485,7 +1486,7 @@ async function runIndexBackfill(limit = 300){
       await rebuildShowIndex(u.id); built++; } catch (e) { logger.error(`show index: ${u.id}`, e); } } // one bad account doesn't stop the rest
   return built;
 }
-exports.showIndexBackfill = onSchedule({ schedule: "47 3 * * *", timeZone: "America/New_York", timeoutSeconds: 540 }, async () => { const n = await runIndexBackfill(); logger.info(`show index backfill: ${n}`); logger.info("crew copies", await CC.backfill()); await FAM.purge().catch(e => logger.error("crew family, older than 30 days", e)); });
+exports.showIndexBackfill = onSchedule({ schedule: "47 3 * * *", timeZone: "America/New_York", timeoutSeconds: 540 }, async () => { await FAM.nightly().catch(e => logger.error("crew family, night job", e)); const n = await runIndexBackfill(); logger.info(`show index backfill: ${n}`); logger.info("crew copies", await CC.backfill()); });
 module.exports.crewCopiesBackfill = CC.backfill; module.exports.crewCopiesCheck = CC.check; module.exports.CC = CC; module.exports.N = N;
 module.exports.updateShowIndex = updateShowIndex; module.exports.rebuildShowIndex = rebuildShowIndex; module.exports.showIndexEntry = showIndexEntry; module.exports.runIndexBackfill = runIndexBackfill; module.exports.IDX_V = IDX_V;
 

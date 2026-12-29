@@ -220,12 +220,13 @@ async function save(){
   // When the rating changes, note it for your crew's feed ("rated").
   if (Number(part.rating) > 0 && (!prev || Number(prev.rating) !== Number(part.rating))) part.ratedAt = Date.now();
   if (prev && part.date && prev.date !== part.date) { part.cancelled = null; part.stillOn = null; } // moved to a new date: it's on again
+  if (ch && Object.keys(part).length && prev.addedBy && prev.addedBy !== ME.uid && !prev.familyOk) part.ownEdit = Date.now(); // a Crew Family copy you've worked on stays when they leave
   if (ch) { const { id, ...now } = prev; body = { ...now, ...part }; }
   try {
     if (mine.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); mine.id = ref.id; if (draft === mine) S.open = ref.id; delete mine.posterFrom; toast("Show added"); if (posterFrom) finishCopiedPoster(ref.id, posterFrom); }
     else {
       if (!ch) await setDoc(myShow(mine.id), body); // deleted on another phone meanwhile: what you typed brings it back
-      else if (Object.keys(part).length) { await updateDoc(myShow(mine.id), part); pushShared(body); }
+      else if (Object.keys(part).length) { await saveMine(mine.id, part); pushShared(body); }
       for (const k of Object.keys(mine)) if (k !== "id" && !(k in body)) delete mine[k]; // the show as it's stored now, so the next Edit starts from that
       Object.assign(mine, body); ch && ch.clash ? toast("Saved. It was changed somewhere else too. Yours is the one kept.", 4500) : toast("Saved"); if (!ch) pushShared(body);
     }

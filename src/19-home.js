@@ -374,7 +374,7 @@ document.addEventListener("click", e => {
   else if ("hphilly" in d) { try { localStorage.setItem(phillyKey(), "1"); localStorage.setItem("pitlog.areaAsk." + ME.uid, String(Date.now() + 14 * 864e5)); } catch (_) {} redrawHome(); }
   else if (d.hnadd) { const r = homeNew().list.find(x => x.k === d.hnadd); if (r) openSheetFrom(r.sh); }
   else if (d.hfriend) { S.tab = "crew"; S.crewSel = d.hfriend; S.crewView = "shows"; renderTab(); window.scrollTo(0, 0); }
-  else if (d.hrate) { const i = d.hrate.lastIndexOf("|"), s = S.shows.find(x => x.id === d.hrate.slice(0, i)); if (!s) return; const rating = stepRating(Number(s.rating) || 0, Number(d.hrate.slice(i + 1))), patch = { rating, ...(rating ? { ratedAt: Date.now() } : {}) }; HRATE.id = s.id; Object.assign(s, patch); redrawHome(); updateDoc(myShow(s.id), patch).catch(handleWriteErr); }
+  else if (d.hrate) { const i = d.hrate.lastIndexOf("|"), s = S.shows.find(x => x.id === d.hrate.slice(0, i)); if (!s) return; const rating = stepRating(Number(s.rating) || 0, Number(d.hrate.slice(i + 1))), patch = { rating, ...(rating ? { ratedAt: Date.now() } : {}) }; HRATE.id = s.id; Object.assign(s, patch); redrawHome(); saveMine(s.id, patch).catch(handleWriteErr); }
   else if ("hbands" in d) { S.disc.view = "bands"; openHome("disc"); }
   else if ("hfilter" in d) { S.disc.view = "up"; openHome("disc"); }
   else if (d.t5jump) { Object.assign(T5D, { uid: d.t5jump, dx: 0, out: 0, drag: false }); deckPaint(); }

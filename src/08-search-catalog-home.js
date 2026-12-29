@@ -296,7 +296,7 @@ async function sdSave(patch, quiet){
   const x = S.shows.find(y => y.id === S.showDayId); if (!x) return;
   if (Object.entries(patch).every(([k, v]) => JSON.stringify(x[k]) === JSON.stringify(v))) return;
   Object.assign(x, patch); if (!quiet) renderShowDay(); else toast("Saved");
-  try { await updateDoc(myShow(x.id), patch); } catch (e) { handleWriteErr(e); }
+  try { await saveMine(x.id, patch); } catch (e) { handleWriteErr(e); }
 }
 function showDayClick(t){
   if (t.dataset.showday !== undefined) { S.showDayId = t.dataset.showday; S.tab = "showday"; renderTab(); window.scrollTo(0, 0); return true; }

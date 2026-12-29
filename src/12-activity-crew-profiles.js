@@ -1119,12 +1119,12 @@ function crewClick(t){
   if (t.dataset.famprop) { setFamily(t.dataset.famprop, "pending"); return true; }
   if (t.dataset.famok) { setFamily(t.dataset.famok, "active"); return true; }
   if (t.dataset.famno) { setFamily(t.dataset.famno, "off"); return true; }
-  if (t.dataset.famleave) { if (!S.famConfirm) { S.famConfirm = true; renderCrew(); return true; } S.famConfirm = false; setFamily(t.dataset.famleave, "off"); return true; }
+  if (t.dataset.famleave) { if (!S.famConfirm) { S.famConfirm = true; S.unfriendConfirm = false; S.blockConfirm = null; renderCrew(); return true; } S.famConfirm = false; setFamily(t.dataset.famleave, "off"); return true; }
   if (t.dataset.block) { blockUser(t.dataset.block); return true; }
   if (t.dataset.unblock) { unblockUser(t.dataset.unblock); return true; }
   if (t.dataset.report) { reportUser(t.dataset.report); return true; }
   if (t.dataset.unfriend) {
-    if (!S.unfriendConfirm) { S.unfriendConfirm = true; renderCrew(); return true; }
+    if (!S.unfriendConfirm) { S.unfriendConfirm = true; S.famConfirm = false; S.blockConfirm = null; renderCrew(); return true; }
     const uid = t.dataset.unfriend; S.unfriendConfirm = false; S.crewSel = null;
     for (const r of REQ.in.concat(REQ.out)) if (r.from === uid || r.to === uid) removeRequest(r.id);
     toast("Removed from your crew"); return true;

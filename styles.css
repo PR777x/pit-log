@@ -1306,7 +1306,7 @@ body:not(.tab-home) header.hero{gap:0;padding-block:4px 10px}
 .chip{font-size:max(12.5px,calc(10.5px/var(--z,1)));font-weight:600}
 .vtour,.tourhead .tn,.ticket .ttour{font-size:14px}
 /* Messages: bottom left, above the tab bar, clear of the + button; normal case, one or two lines. */
-.toast{left:max(16px,env(safe-area-inset-left,0px));right:auto;transform:none;max-width:min(460px,calc(100% - 112px));text-align:left;font-family:var(--f-body);font-size:14px;line-height:1.35;padding:10px 14px;border:1px solid var(--iron);border-left:3px solid var(--blood);box-shadow:0 8px 24px rgba(0,0,0,.55);animation:toastin .18s ease-out;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.toast{left:max(16px,env(safe-area-inset-left,0px));right:auto;transform:none;max-width:min(460px,calc(100% - 112px));text-align:left;font-family:var(--f-body);font-size:14px;line-height:1.35;padding:10px 14px;border:1px solid var(--iron);border-left:3px solid var(--blood);box-shadow:0 8px 24px rgba(0,0,0,.55);animation:toastin .18s ease-out;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
 .toast.undo{display:flex;-webkit-line-clamp:unset;overflow:visible}
 .toast.undo button{font-family:var(--f-label);font-weight:700;font-size:14px}
 @keyframes toastin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}

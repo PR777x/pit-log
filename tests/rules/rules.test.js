@@ -65,6 +65,8 @@ const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { 
   const share = (who, to, id) => { const d = as(who); return runTransaction(d, async t => { await t.get(doc(d, `users/${who}/shows/own`)); t.set(doc(d, `users/${to}/shows/${id}`), { ...copy, linkId: id, addedBy: who, addedAt: Date.now() }); t.update(doc(d, `users/${who}/shows/own`), { linkId: id, familySynced: arrayUnion(to) }); }); };
   await seed(async put => { for (const u of ["ann", "bob", "fay"]) await put(`users/${u}/shows/own`, { date: "2020-02-02", lineup: ["B"] }); });
   await yes("family shares a show in one go", share("fay", "ann", "L77")); await no("crew shares a show", share("bob", "ann", "L78")); await no("family writes over a copy that's there", share("fay", "ann", "L77"));
+  await yes("family writes the same link id again", updateDoc(doc(as("fay"), "users/ann/shows/L77"), { linkId: "L77" })); await no("family writes a link id to a copy that's gone", updateDoc(doc(as("fay"), "users/ann/shows/Lgone"), { linkId: "Lgone" }));
+  for (const who of ["ann", "fay", "sam"]) await no(`${who} reads the list of links that ended`, getDoc(doc(as(who), "familyEnds/ann_fay")));
   // What leaving Crew Family took out is kept for 30 days, for nobody but the server
   await seed(put => put("users/ann/familyLeft/L1", { at: 1, from: "fay", show: copy }));
   for (const who of ["ann", "bob", "fay", "sam"]) { await no(`${who} reads what leaving took out`, getDoc(doc(as(who), "users/ann/familyLeft/L1"))); await no(`${who} writes there`, setDoc(doc(as(who), "users/ann/familyLeft/L2"), { at: 1 })); }

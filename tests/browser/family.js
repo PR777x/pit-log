@@ -23,6 +23,12 @@ require('./run.js')(async (p, shot) => {
   // One show the server turns down doesn't hold up the rest.
   await p.evaluate(() => { window.__refuse = /^users\/fr2\/shows\/Lrefused/; window.__STORE['users/me/shows/zz1'] = { date: '2024-01-02', lineup: ['Refused Band'], venue: 'Reverb', linkId: 'Lrefused', addedAt: 1 }; });
   await add('After Refused Band', false, '2025-03-09'); assert.strictEqual(await theirs('Refused Band'), 0); assert.strictEqual(await theirs('After Refused Band'), 1, 'the next one still arrives');
+  // This phone still has their list from before (a copy that isn't there any more): it makes one, and doesn't call it shared without.
+  await p.evaluate(() => { const S = window.__STORE, k = 'users/fr2/shows/Lstale'; S[k] = { date: '2024-02-03', lineup: ['Stale Band'], venue: 'Reverb', linkId: 'Lstale', addedBy: 'me', addedAt: 1 }; window.__fireAll(); }); await p.waitForTimeout(300);
+  await p.evaluate(() => { const S = window.__STORE; window.__meanwhile = S => { delete S['users/fr2/shows/Lstale']; window.__hit2 = 1; }; S['users/me/shows/zz2'] = { date: '2024-02-03', lineup: ['Stale Band'], venue: 'Reverb', linkId: 'Lstale', addedAt: 1 }; });
+  await add('After Stale Band', false, '2025-03-10'); assert.strictEqual(await theirs('Stale Band'), 1, 'made again'); assert.ok(await p.evaluate(() => window.__hit2 && window.__STORE['users/fr2/shows/Lstale'].wentWith), 'and it is a new one'); assert.deepStrictEqual((await mineOf('Stale Band')).familySynced, ['fr2']);
+  // Two shows of mine at one place on one day: both reach them.
+  await add('Early Show Band', false, '2025-03-11'); await add('Late Show Band', false, '2025-03-11'); assert.deepStrictEqual([await theirs('Early Show Band'), await theirs('Late Show Band')], [1, 1]); assert.notStrictEqual((await mineOf('Early Show Band')).linkId, (await mineOf('Late Show Band')).linkId);
   await p.evaluate(() => { window.__refuse = null; delete window.__STORE['users/me/shows/zz1']; });
   // Discover → Past shows multi-add: the same tick in the bar.
   const mine = () => p.evaluate(() => Object.keys(window.__STORE).filter(k => k.startsWith('users/me/shows/')).length);
@@ -53,15 +59,24 @@ require('./run.js')(async (p, shot) => {
   console.log('copy show ok');
   // Leaving: says what goes and what stays before you do, lets you go through them first, and changes nothing until the second tap.
   await p.evaluate(() => { const S = window.__STORE, c = (id, x) => { S['users/me/shows/' + id] = { date: '2023-0' + (Object.keys(S).length % 8 + 1) + '-11', lineup: ['Their ' + id], venue: 'Union Transfer', addedBy: 'fr2', linkId: id, addedAt: 1, rating: 0, photos: [], poster: null, miles: 3, ...x }; };
-    c('q1'); c('q2', { songs: { a: ['b'] }, setlistUrl: 'https://s' }); c('q3', { rating: 4 }); c('q4', { familyOk: true }); });
+    c('q1'); c('q2', { songs: { a: ['b'] }, setlistUrl: 'https://s' }); c('q3', { rating: 4 }); c('q4', { familyOk: true }); c('q5'); window.__fireAll(); });
   await p.evaluate(() => { window.__fireAll(); }); if (await p.$('#sheetRoot [data-close]')) await p.click('#sheetRoot [data-close]'); await p.waitForTimeout(300);
   await p.click('#tab-crew'); await p.waitForTimeout(400); if (await p.$('[data-crewback]')) await p.click('[data-crewback]'); await p.click('[data-friend="fr2"]'); await p.waitForSelector('[data-famleave]');
+  // They left while your change was on its way: the copy was taken out, and what you typed brings it back as yours.
+  await p.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-open', 'q5'); document.body.appendChild(b); b.click(); b.remove(); }); await p.waitForSelector('#sheetRoot [data-editmode]'); await p.click('#sheetRoot [data-editmode]'); await p.waitForSelector('#f-notes', { state: 'attached' });
+  await p.evaluate(() => { const n = document.querySelector('#f-notes'); n.closest('details') && (n.closest('details').open = true); n.value = 'Best night'; n.dispatchEvent(new Event('input', { bubbles: true })); window.__hold = new Promise(f => { window.__go = f; }); }); await p.click('#sheetRoot [data-save]'); await p.waitForTimeout(200);
+  await p.evaluate(() => { delete window.__STORE['users/me/shows/q5']; window.__go(); window.__hold = null; }); await p.waitForTimeout(500); const q5 = await p.evaluate(() => window.__STORE['users/me/shows/q5']); assert.ok(q5 && q5.notes === 'Best night' && q5.ownEdit > 1 && q5.linkId === 'q5' && q5.lineup[0] === 'Their q5', 'back, whole, with the note: ' + JSON.stringify(q5));
+  await p.evaluate(() => { delete window.__STORE['users/me/shows/q5']; window.__fireAll(); }); if (await p.$('#sheetRoot [data-close]')) await p.click('#sheetRoot [data-close]'); await p.waitForTimeout(300); await p.click('#tab-crew'); await p.waitForTimeout(400); if (!(await p.$('[data-famleave]'))) { await p.click('[data-friend="fr2"]'); await p.waitForSelector('[data-famleave]'); }
   assert.ok(!(await p.$('.famwhat')), 'nothing said until you tap'); await p.click('[data-famleave]'); await p.waitForSelector('.famwhat');
   const said = await p.textContent('.famwhat'); assert.match(said, /^2 shows from .+'s log that you never answered go out of yours\. Shows you kept, rated or added anything to stay\. Their log works the same way\./); await shot('family-leave');
   const st = () => p.evaluate(() => Object.entries(window.__STORE).find(([k]) => /^friendRequests\/.*fr2/.test(k))[1].family); assert.strictEqual(await st(), 'active', 'one tap changes nothing');
   await p.click('.famwhat [data-famreview]'); await p.waitForSelector('.famrev'); assert.strictEqual(await p.$$eval('.famrow', a => a.length), 3, 'the ones waiting for an answer'); await p.click('[data-fy="q1"]'); await p.waitForTimeout(300); await p.click('.famrev [data-mclose]'); await p.waitForTimeout(500);
   assert.match(await p.textContent('.famwhat'), /^1 show from .+ goes out of yours/, 'the count follows your answer');
-  await p.click('[data-famleave]'); await p.waitForTimeout(400); assert.strictEqual(await st(), 'off'); assert.match(await p.textContent('#toastRoot'), /^You left Crew Family with .+\. Taking 1 show you never answered out of your log…$/);
+  // Block and Remove say the same on the page (not in a message that's cut off), one first tap at a time.
+  await p.click('[data-block="fr2"]'); await p.waitForTimeout(300); assert.match(await p.textContent('[data-blocknote="fr2"]'), /^1 show from .+ goes out of yours/); assert.match(await p.textContent('[data-block="fr2"]'), /^Tap again/); assert.strictEqual(await p.textContent('[data-famleave]'), 'Leave Crew Family'); await shot('family-block');
+  await p.click('[data-unfriend]'); await p.waitForTimeout(300); assert.strictEqual(await p.$$eval('.famwhat', a => a.length), 1); assert.match(await p.textContent('[data-block="fr2"]'), /^Block/); assert.match(await p.textContent('[data-unfriend]'), /^Tap again/);
+  await p.click('[data-famleave]'); await p.waitForTimeout(300); assert.strictEqual(await p.textContent('[data-unfriend]'), 'Remove from crew'); assert.strictEqual(await p.$$eval('.famwhat', a => a.length), 1);
+  await p.click('[data-famleave]'); await p.waitForTimeout(400); assert.strictEqual(await st(), 'off'); assert.match(await p.textContent('#toastRoot'), /^You left Crew Family\. Taking 1 show out of your log…$/);
   assert.ok(await p.evaluate(() => ['q1', 'q2', 'q3', 'q4'].every(id => window.__STORE['users/me/shows/' + id])), 'the app itself deletes nothing: the server does');
   console.log('family ok');
 });

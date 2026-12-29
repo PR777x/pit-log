@@ -158,7 +158,16 @@ const familyPending = s => !!(s && s.addedBy && ME && s.addedBy !== ME.uid && !s
 const NOT_YOURS = ["id", "date", "endDate", "lineup", "venue", "city", "tour", "tourAuto", "unsure", "coHead", "linkId", "syncedAt", "poster", "posterOffers", "addedAt", "addedBy", "familySynced", "miles", "songs", "setlistUrl", "setlistAuto", "cancelled"];
 const familyUntouched = s => Object.entries(s).every(([k, v]) => v == null || v === "" || v === 0 || v === false || (typeof v === "object" && !Object.keys(v).length) || (NOT_YOURS.includes(k)
   && !(k === "poster" && String(v.path || "").startsWith(`users/${ME.uid}/`)) && !(k === "cancelled" && v.src === "me")));
-const familyLeaving = uid => S.shows.filter(s => s.addedBy === uid && familyPending(s) && familyUntouched(s) && !WEAR.pins.includes(s.id)).length;
+const familyLeaving = uid => { const top = JSON.stringify(TOP5.mine), others = friendList().filter(f => f.family && f.uid !== uid);
+  return S.shows.filter(s => s.addedBy === uid && familyPending(s) && familyUntouched(s) && !WEAR.pins.includes(s.id) && !top.includes(JSON.stringify(s.id))
+    && !(s.linkId && others.some(f => (f.raw || []).some(x => x.linkId === s.linkId && x.addedBy !== uid)))).length; };
+/* Saves a change to one of your shows. If it's a Crew Family copy that was taken out meanwhile (they left while you had no signal), what
+   you just did makes it yours: it goes back in, with your change. */
+async function saveMine(id, patch){
+  const had = S.shows.find(x => x.id === id), was = had && had.addedBy && had.addedBy !== ME.uid ? { ...had } : null;
+  try { await updateDoc(myShow(id), patch); }
+  catch (e) { if (!was || !e || e.code !== "not-found") throw e; delete was.id; await setDoc(myShow(id), { ...was, ...patch }); }
+}
 // The line under a button that ends Crew Family with someone.
 function leaveNote(uid){
   const n = familyLeaving(uid), h = esc(FR[uid] ? crewLabel(FR[uid]) : "them");
@@ -168,7 +177,7 @@ function leaveNote(uid){
 async function familyAnswer(id, went){
   const s = S.shows.find(x => x.id === id); if (!s) return;
   try {
-    if (went) await updateDoc(myShow(id), { familyOk: true });
+    if (went) await saveMine(id, { familyOk: true });
     else { await deleteDoc(myShow(id)); if (S.open === id) closeSheet(); }
     toast(went ? "Kept in your log" : "Removed from your log (theirs is untouched)");
   } catch (e) { handleWriteErr(e); }
@@ -181,12 +190,12 @@ function familyReview(uid){
     <div class="famlist">${list.slice(0, 60).map(x => `<div class="famrow"><div><b>${esc(headline(x))}</b><div class="ro">${esc(fmtDate(x.date))}${x.venue ? " · " + esc(x.venue) : ""}</div></div>
       <span class="tagrow"><button class="btn sm red" data-fy="${esc(x.id)}">Yes</button><button class="btn sm" data-fn="${esc(x.id)}">Not mine</button></span></div>`).join("")}</div>
     <div class="mbtns"><button class="btn ghost" data-mclose>Later</button><button class="btn red" data-fyall>Yes to all ${list.length}</button></div></div></div>`;
-  const root = $("#modalRoot");
+  const root = $("#modalRoot"), left = () => list.filter(x => { const s = S.shows.find(y => y.id === x.id); return s && familyPending(s); }); // still waiting for an answer
   root.onclick = async e => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.hasAttribute("data-mclose")) { root.innerHTML = ""; root.onclick = null; return; }
-    if (b.dataset.fy || b.dataset.fn) { b.closest(".famrow").remove(); await familyAnswer(b.dataset.fy || b.dataset.fn, !!b.dataset.fy); if (!root.querySelector(".famrow")) { root.innerHTML = ""; root.onclick = null; } return; }
-    if (b.hasAttribute("data-fyall")) { b.disabled = true; const ids = list.map(x => x.id);
+    if (b.dataset.fy || b.dataset.fn) { b.closest(".famrow").remove(); await familyAnswer(b.dataset.fy || b.dataset.fn, !!b.dataset.fy); const all = root.querySelector("[data-fyall]"); if (all) all.textContent = `Yes to all ${left().length}`; if (!root.querySelector(".famrow")) { root.innerHTML = ""; root.onclick = null; } return; }
+    if (b.hasAttribute("data-fyall")) { b.disabled = true; const ids = left().map(x => x.id);
       for (let i = 0; i < ids.length; i += 400) { const bt = writeBatch(fdb); ids.slice(i, i + 400).forEach(id => bt.update(myShow(id), { familyOk: true })); try { await bt.commit(); } catch (err) { handleWriteErr(err); } }
       root.innerHTML = ""; root.onclick = null; toast(`Kept ${ids.length} show${ids.length > 1 ? "s" : ""}`); }
   };
@@ -1095,7 +1104,7 @@ async function fetchSetlists(d){
   const missing = lineup(d).slice(0, 6).filter(b => !Object.keys(out).some(k => normBand(k) === normBand(b) && !from[k]));
   if (!Object.keys(out).length) { if (msg) msg.innerHTML = `No setlists on setlist.fm for that date yet. ${missing.map(b => `<a href="${esc(slSearch(b))}" target="_blank" rel="noopener">Add ${esc(b)} ↗</a> <button type="button" class="linkbtn" data-slnear="${esc(b)}">or use another night from the tour</button>`).join(" · ")}`; return; }
   if (!added) { if (msg) msg.textContent = "Still nothing new on setlist.fm."; return; }
-  try { await updateDoc(myShow(d.id), { songs: out, setlistUrl: url, slFrom: from }); SL_OPEN.add(d.id); draft.songs = out; draft.setlistUrl = url; draft.slFrom = from; renderSheet();
+  try { await updateDoc(myShow(d.id), { songs: out, setlistUrl: url, slFrom: from, ...(d.addedBy && d.addedBy !== ME.uid && !d.familyOk ? { ownEdit: Date.now() } : {}) }); SL_OPEN.add(d.id); draft.songs = out; draft.setlistUrl = url; draft.slFrom = from; renderSheet();
     toast(missing.length ? `Setlist added. ${missing.join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} on setlist.fm yet.` : "Setlist added", missing.length ? 4500 : 2500); } catch (e) { handleWriteErr(e); }
 }
 
@@ -1386,12 +1395,13 @@ async function save(){
   // When the rating changes, note it for your crew's feed ("rated").
   if (Number(part.rating) > 0 && (!prev || Number(prev.rating) !== Number(part.rating))) part.ratedAt = Date.now();
   if (prev && part.date && prev.date !== part.date) { part.cancelled = null; part.stillOn = null; } // moved to a new date: it's on again
+  if (ch && Object.keys(part).length && prev.addedBy && prev.addedBy !== ME.uid && !prev.familyOk) part.ownEdit = Date.now(); // a Crew Family copy you've worked on stays when they leave
   if (ch) { const { id, ...now } = prev; body = { ...now, ...part }; }
   try {
     if (mine.id === "__new") { body.addedAt = Date.now(); const ref = await addDoc(myShows(), body); mine.id = ref.id; if (draft === mine) S.open = ref.id; delete mine.posterFrom; toast("Show added"); if (posterFrom) finishCopiedPoster(ref.id, posterFrom); }
     else {
       if (!ch) await setDoc(myShow(mine.id), body); // deleted on another phone meanwhile: what you typed brings it back
-      else if (Object.keys(part).length) { await updateDoc(myShow(mine.id), part); pushShared(body); }
+      else if (Object.keys(part).length) { await saveMine(mine.id, part); pushShared(body); }
       for (const k of Object.keys(mine)) if (k !== "id" && !(k in body)) delete mine[k]; // the show as it's stored now, so the next Edit starts from that
       Object.assign(mine, body); ch && ch.clash ? toast("Saved. It was changed somewhere else too. Yours is the one kept.", 4500) : toast("Saved"); if (!ch) pushShared(body);
     }
@@ -2155,10 +2165,11 @@ async function setFamily(uid, state){
   const r = reqWith(uid); if (!r) return;
   const patch = { family: state, familyAt: serverTimestamp() }, left = state === "off" && !!(FR[uid] && FR[uid].family), n = left ? familyLeaving(uid) : 0;
   if (state === "pending") patch.familyBy = ME.uid;
+  S.famConfirm = S.unfriendConfirm = false; S.blockConfirm = null;
   try {
     await updateDoc(doc(fdb, "friendRequests", r.id), patch);
     const h = FR[uid] ? crewLabel(FR[uid]) : "them";
-    toast(state === "pending" ? `Family invite sent to ${h}` : state === "active" ? `You and ${h} are Crew Family. Syncing your logs…` : !left ? "Crew Family turned off" : `You left Crew Family with ${h}. ${n ? `Taking ${n} show${n > 1 ? "s" : ""} you never answered out of your log…` : "Every show in your log stays."}`, left ? 5000 : 3500);
+    toast(state === "pending" ? `Family invite sent to ${h}` : state === "active" ? `You and ${h} are Crew Family. Syncing your logs…` : !left ? "Crew Family turned off" : `You left Crew Family. ${n ? `Taking ${n} show${n > 1 ? "s" : ""} out of your log…` : "Every show in your log stays."}`, left ? 5000 : 3500);
   } catch (e) { handleWriteErr(e); }
 }
 /* One show into a family member's log, once, however many phones are open: my show and their copy are read and written in one go, so
@@ -2168,7 +2179,7 @@ async function shareFamShow(f, id, p){
     const d = await t.get(myShow(id)); if (!d.exists()) return null;
     const s = d.data(), has = k => Array.isArray(s[k]) && s[k].includes(f.uid); if (has("familySynced") || has("familySkip")) return false;
     const lid = s.linkId || (p && p.linkId) || ("L" + rid()), theirs = x => doc(fdb, "users", f.uid, "shows", x);
-    if (p) { if (p.linkId !== lid) t.update(theirs(p.id), { linkId: lid }); }
+    if (p) t.update(theirs(p.id), { linkId: lid }); // also when it's the same: if theirs is gone, this fails and nothing is marked as shared
     else {
       const copy = { addedAt: Date.now(), linkId: lid, addedBy: ME.uid, wentWith: [], rating: 0, pit: 0, spot: "", best: "", highlight: "", setlist: "", notes: "", ticket: null, ticketQty: null, ticketTotal: null, merchSpend: null, miles: s.miles ?? null, poster: s.poster || null, photos: [], merch: [] };
       for (const k of SHARED) copy[k] = s[k] ?? (k === "lineup" ? [] : k === "unsure" || k === "coHead" ? false : "");
@@ -2195,9 +2206,12 @@ async function familySync(){
         if (s.addedBy === f.uid && s.linkId) { await updateDoc(myShow(s.id), { familySynced: arrayUnion(f.uid) }); continue; } // it came from their log
         if (famNo.has(f.uid + "|" + s.id)) continue;
         const all = f.raw || f.shows;
-        const p = (s.linkId && all.find(x => x.linkId === s.linkId)) || all.find(x => sameShow(s, x));
-        try { const r = await shareFamShow(f, s.id, p); if (r) made++; else if (r === null) later = true; }
-        catch (e) { if (!e || (e.code !== "permission-denied" && e.code !== "not-found")) throw e; if (e.code === "not-found") later = true; else famNo.add(f.uid + "|" + s.id); console.warn("family sync", s.id, e.code); }
+        // Two shows of mine at one place on one day: a copy that belongs to the other one isn't this one.
+        const p = (s.linkId && all.find(x => x.linkId === s.linkId)) || all.find(x => sameShow(s, x) && !(x.linkId && S.shows.some(o => o.id !== s.id && o.linkId === x.linkId)));
+        const gone = e => !!e && (e.code === "permission-denied" || e.code === "not-found");
+        // This phone may still hold their list from before you two linked up again: if the copy it expects isn't there, make one.
+        try { const r = await shareFamShow(f, s.id, p).catch(e => { if (p && gone(e)) return shareFamShow(f, s.id, null); throw e; }); if (r) made++; else if (r === null) later = true; }
+        catch (e) { if (!gone(e)) throw e; if (e.code === "not-found") later = true; else famNo.add(f.uid + "|" + s.id); console.warn("family sync", s.id, e.code); }
       }
     }
     // Tour posters are shared across linked logs: fill in any linked copy that's missing yours.
@@ -2523,13 +2537,15 @@ async function drawBlocked(){
   box.innerHTML = !ids.length ? `<div class="ro">You haven't blocked anyone.</div>` : `<div class="ro" style="margin:0 0 10px">They can't find you, see your shows in search or send you a crew request.</div><div class="plist">${ids.map(u => { const p = BLKP.get(u) || {};
     return `<div class="prow">${avatar(p.photoURL, p.name || p.handle || "?")}<div class="pt"><div class="nm">${esc(p.name || (p.handle ? "@" + p.handle : "Account no longer here"))}</div>${p.name && p.handle ? `<div class="hd">@${esc(p.handle)}</div>` : ""}</div><button class="btn" data-unblock="${esc(u)}" aria-label="Unblock ${esc(p.handle ? "@" + p.handle : "this account")}">Unblock</button></div>`; }).join("")}</div>`;
 }
-const BLOCK_WAIT = 4000, blockArmed = uid => { const c = S.blockConfirm; return !!c && c.uid === uid && Date.now() - c.at < BLOCK_WAIT; };
-const safetyRow = (uid, handle) => `<div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}" data-bh="${esc(handle || "")}">${myBlocks().includes(uid) ? "Unblock" : blockArmed(uid) ? "Tap again to block" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
+const BLOCK_WAIT = 4000, blockWait = uid => FR[uid] && FR[uid].family ? 20000 : BLOCK_WAIT; // Crew Family: there's more to read first
+const blockArmed = uid => { const c = S.blockConfirm; return !!c && c.uid === uid && Date.now() - c.at < blockWait(uid); };
+const blockNote = uid => blockArmed(uid) && FR[uid] && FR[uid].family ? leaveNote(uid) : "";
+const safetyRow = (uid, handle) => `<div data-blocknote="${esc(uid)}">${blockNote(uid)}</div><div class="safety"><button class="linkbtn" data-${myBlocks().includes(uid) ? "unblock" : "block"}="${esc(uid)}" data-bh="${esc(handle || "")}">${myBlocks().includes(uid) ? "Unblock" : blockArmed(uid) ? "Tap again to block" : "Block"} @${esc(handle || "")}</button> · <button class="linkbtn" data-report="${esc(uid)}">Report</button></div>`;
 // The second tap counts for 4 seconds, on the same screen (navScreen and openProfile clear it when you leave). The link says so meanwhile.
-function paintBlock(uid){ document.querySelectorAll("[data-block]").forEach(b => { if (b.dataset.block === uid) b.textContent = `${blockArmed(uid) ? "Tap again to block" : "Block"} @${b.dataset.bh}`; }); }
+function paintBlock(uid){ document.querySelectorAll("[data-block]").forEach(b => { if (b.dataset.block === uid) b.textContent = `${blockArmed(uid) ? "Tap again to block" : "Block"} @${b.dataset.bh}`; });
+  document.querySelectorAll("[data-blocknote]").forEach(b => { if (b.dataset.blocknote === uid) b.innerHTML = blockNote(uid); }); }
 async function blockUser(uid){
-  if (!blockArmed(uid)) { S.blockConfirm = { uid, at: Date.now() }; paintBlock(uid); setTimeout(() => paintBlock(uid), BLOCK_WAIT + 20); const n = familyLeaving(uid);
-    toast(`Tap again to block. They'll be removed from your crew and can't find or add you.${n ? ` ${n} of their shows you never answered go${n > 1 ? "" : "es"} out of your log.` : ""}`, BLOCK_WAIT); return; }
+  if (!blockArmed(uid)) { S.famConfirm = S.unfriendConfirm = false; if (S.crewSel === uid && S.tab === "crew") renderCrew(); S.blockConfirm = { uid, at: Date.now() }; paintBlock(uid); setTimeout(() => paintBlock(uid), blockWait(uid) + 20); toast("Tap again to block. They'll be removed from your crew and can't find or add you.", BLOCK_WAIT); return; }
   S.blockConfirm = null;
   try {
     await setDoc(doc(fdb, "users", ME.uid, "blocks", uid), { at: Date.now() }); BLK.mine.add(uid);
@@ -2859,7 +2875,7 @@ async function sdSave(patch, quiet){
   const x = S.shows.find(y => y.id === S.showDayId); if (!x) return;
   if (Object.entries(patch).every(([k, v]) => JSON.stringify(x[k]) === JSON.stringify(v))) return;
   Object.assign(x, patch); if (!quiet) renderShowDay(); else toast("Saved");
-  try { await updateDoc(myShow(x.id), patch); } catch (e) { handleWriteErr(e); }
+  try { await saveMine(x.id, patch); } catch (e) { handleWriteErr(e); }
 }
 function showDayClick(t){
   if (t.dataset.showday !== undefined) { S.showDayId = t.dataset.showday; S.tab = "showday"; renderTab(); window.scrollTo(0, 0); return true; }
@@ -5686,12 +5702,12 @@ function crewClick(t){
   if (t.dataset.famprop) { setFamily(t.dataset.famprop, "pending"); return true; }
   if (t.dataset.famok) { setFamily(t.dataset.famok, "active"); return true; }
   if (t.dataset.famno) { setFamily(t.dataset.famno, "off"); return true; }
-  if (t.dataset.famleave) { if (!S.famConfirm) { S.famConfirm = true; renderCrew(); return true; } S.famConfirm = false; setFamily(t.dataset.famleave, "off"); return true; }
+  if (t.dataset.famleave) { if (!S.famConfirm) { S.famConfirm = true; S.unfriendConfirm = false; S.blockConfirm = null; renderCrew(); return true; } S.famConfirm = false; setFamily(t.dataset.famleave, "off"); return true; }
   if (t.dataset.block) { blockUser(t.dataset.block); return true; }
   if (t.dataset.unblock) { unblockUser(t.dataset.unblock); return true; }
   if (t.dataset.report) { reportUser(t.dataset.report); return true; }
   if (t.dataset.unfriend) {
-    if (!S.unfriendConfirm) { S.unfriendConfirm = true; renderCrew(); return true; }
+    if (!S.unfriendConfirm) { S.unfriendConfirm = true; S.famConfirm = false; S.blockConfirm = null; renderCrew(); return true; }
     const uid = t.dataset.unfriend; S.unfriendConfirm = false; S.crewSel = null;
     for (const r of REQ.in.concat(REQ.out)) if (r.from === uid || r.to === uid) removeRequest(r.id);
     toast("Removed from your crew"); return true;
@@ -7876,7 +7892,7 @@ document.addEventListener("click", e => {
   else if ("hphilly" in d) { try { localStorage.setItem(phillyKey(), "1"); localStorage.setItem("pitlog.areaAsk." + ME.uid, String(Date.now() + 14 * 864e5)); } catch (_) {} redrawHome(); }
   else if (d.hnadd) { const r = homeNew().list.find(x => x.k === d.hnadd); if (r) openSheetFrom(r.sh); }
   else if (d.hfriend) { S.tab = "crew"; S.crewSel = d.hfriend; S.crewView = "shows"; renderTab(); window.scrollTo(0, 0); }
-  else if (d.hrate) { const i = d.hrate.lastIndexOf("|"), s = S.shows.find(x => x.id === d.hrate.slice(0, i)); if (!s) return; const rating = stepRating(Number(s.rating) || 0, Number(d.hrate.slice(i + 1))), patch = { rating, ...(rating ? { ratedAt: Date.now() } : {}) }; HRATE.id = s.id; Object.assign(s, patch); redrawHome(); updateDoc(myShow(s.id), patch).catch(handleWriteErr); }
+  else if (d.hrate) { const i = d.hrate.lastIndexOf("|"), s = S.shows.find(x => x.id === d.hrate.slice(0, i)); if (!s) return; const rating = stepRating(Number(s.rating) || 0, Number(d.hrate.slice(i + 1))), patch = { rating, ...(rating ? { ratedAt: Date.now() } : {}) }; HRATE.id = s.id; Object.assign(s, patch); redrawHome(); saveMine(s.id, patch).catch(handleWriteErr); }
   else if ("hbands" in d) { S.disc.view = "bands"; openHome("disc"); }
   else if ("hfilter" in d) { S.disc.view = "up"; openHome("disc"); }
   else if (d.t5jump) { Object.assign(T5D, { uid: d.t5jump, dx: 0, out: 0, drag: false }); deckPaint(); }
