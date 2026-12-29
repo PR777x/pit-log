@@ -1913,3 +1913,24 @@ button.hcm{cursor:pointer}
 .fwho,.fmile,.likers,.prow .lbl,.prow .nm,.rcmp,.svall span,.cmt b,.svwho .chip.svpn,.exask b,.exhead,.hans b,.famcard .ft,.famcard .ro,.nmhead h3,.crewstat .n,.crewstat .ro,.chip.crewtag,.chip.tog,.chip.tixx,.chip.tg,.chip.fam,.tagbtn,.fcheck span,.fampend,.fambanner,.actt{overflow-wrap:anywhere;min-width:0}
 .hgrid>*,.hcard>*{min-width:0}.fmain>*{min-width:0;max-width:100%}.rcmp .rrow{grid-template-columns:minmax(0,1fr) auto 36px}
 .chips .chip.crewtag,.chips .chip.tog,.chips .chip.tg,.hdline .chip.crewtag{white-space:normal;flex:0 1 auto;max-width:100%}
+/* ---------- Big enough to tap at every text size ----------
+   48px on the screen even at 80% text (that's the /var(--z) half), for the profile, Edit profile, Settings, Crew and Search screens.
+   Chips inside a line of text get 32px. New buttons on these screens get it by themselves. */
+:root{--tap:max(48px,calc(48px/var(--z,1)));--tapchip:max(32px,calc(32px/var(--z,1)));--tapgap:max(8px,calc(8px/var(--z,1)))}
+body:is([data-tab="me"],[data-tab="settings"],[data-tab="crew"],[data-tab="search"]) #view :is(.btn,.linkbtn,.backlink,.tagbtn,.fambanner,.seg button,.setrow select,.search,.bkadd input,.fol-list .linkbtn,summary,.chip.catadd,a.chip.tix),
+:is(.modal[aria-label="Edit profile"],.leaveask,.modal[aria-label="Add to your crew"]) :is(.btn,.linkbtn,input:not([type=file]),select){min-height:var(--tap);box-sizing:border-box}
+body:is([data-tab="me"],[data-tab="settings"],[data-tab="crew"],[data-tab="search"]) #view :is(.linkbtn,.btn,.backlink){min-width:var(--tap)}
+body:is([data-tab="me"],[data-tab="settings"],[data-tab="crew"],[data-tab="search"]) #view button.chip:not(.catadd){min-height:var(--tapchip)}
+body:is([data-tab="me"],[data-tab="settings"],[data-tab="crew"],[data-tab="search"]) #view :is(a.chip,button.chip,a.btn,label.btn),.modal[aria-label="Edit profile"] label.btn{display:inline-flex;align-items:center;justify-content:center}
+body:is([data-tab="me"],[data-tab="settings"],[data-tab="crew"],[data-tab="search"]) #view :is(.tagrow,.prof-act,.crewtools),.modal[aria-label="Edit profile"] :is(.avbtns,.top5edit),:is(.modal[aria-label="Edit profile"],.leaveask) .mbtns{gap:var(--tapgap)}
+/* In a sentence, and where a row would grow for nothing: the reach goes past the text instead of pushing the lines apart. */
+body:is([data-tab="me"],[data-tab="settings"]) #view .ro>.linkbtn{min-height:var(--tapchip);padding-block:0}
+#view .me-slim .hd.linkbtn{margin-block:-12px;text-align:left}#view .me-slim{padding-block:14px}
+#view .safety{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--tapgap)}
+#view .crewhd .ibtn{width:var(--tap);height:var(--tap);margin:-14px -14px -14px 0;border:0;border-radius:0;background:none;position:relative;z-index:0}
+#view .crewhd .ibtn::before{content:"";position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-11px 0 0 -11px;border:1px solid var(--ash);border-radius:50%;z-index:-1}
+#view .crewhd .iwrap.open .ibtn::before{border-color:var(--blood);background:var(--blood)}
+.hbtn{width:max(40px,calc(48px/var(--z,1)));height:max(40px,calc(48px/var(--z,1)))}.hbtn{align-content:center}.hbtn svg{width:20px;height:20px}
+.modal[aria-label="Edit profile"] .field .avbtns{flex-direction:row;flex-wrap:wrap}.modal[aria-label="Edit profile"] .field .avbtns .btn{flex:1 1 auto}
+#acct{width:max(40px,calc(48px/var(--z,1)));height:max(40px,calc(48px/var(--z,1)))}.brandbtn{min-height:var(--tap)}
+@media (max-width:759px){nav.tabs .tabscroll button,nav.tabs .navhome{min-height:var(--tap)}nav.tabs .add{min-width:var(--tap);min-height:var(--tap)}}
