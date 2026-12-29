@@ -84,4 +84,12 @@ require('./run.js')(async (p, shot0) => {
   await step('a request to someone who blocked you a moment ago', async () => {
     await p.click('[data-sprof="q6"]'); await w(400); await p.evaluate(() => { window.__STORE['users/q6/blocks/me'] = { at: 1 }; }); await p.click('[data-sadd]'); await w(300); assert.ok(/@pitfan_six isn't taking crew requests/.test(await toastText()), await toastText()); assert.ok(!(await stored('friendRequests/me_q6')));
     await elsewhere("delete S['users/q6/blocks/me']"); await p.click('#searchBtn'); await find('pitfan_one'); await p.click('[data-sprof="q1"]'); await w(400); await p.evaluate(() => { window.__refuse = /^friendRequests\//; }); await p.click('[data-sadd]'); await w(300); assert.ok(/@pitfan_one isn't taking crew requests/.test(await toastText()), 'the server said no: ' + await toastText()); await p.evaluate(() => { window.__refuse = null; }); });
+
+  // 5. Private stats
+  await step('private stats: no milestones, no counts on band and venue pages', async () => {
+    const see = async () => { await p.click('#navHome'); await w(400); await go('[data-hp="crewfeed"]'); const feed = await text(); const o = { mile: (feed.match(/.*'s \d+(th|st|nd|rd) (show|time).*/g) || []).join(), band: '', venue: '' }; assert.ok(/Dana Quill/.test(feed));
+      await p.evaluate(() => { const b = document.createElement('button'); b.dataset.bandp = 'Lacuna Coil'; document.body.appendChild(b); b.click(); b.remove(); }); await w(400); o.band = (await text()).match(/Seen them:.*/)[0]; await p.evaluate(() => { const b = document.createElement('button'); b.dataset.venuep = 'Reverb'; b.dataset.vcity = 'Reading, PA'; document.body.appendChild(b); b.click(); b.remove(); }); await w(400); const v = await text(); o.venue = (v.match(/your crew here\s+(.*)/i) || [])[1] || v.slice(0, 300); return o; };
+    let o = await see(); assert.ok(/Dana Quill's 10th show/.test(o.mile) && /Dana Quill 1×/.test(o.band) && /Dana Quill \d×/.test(o.venue), JSON.stringify(o));
+    await elsewhere("S['users/fr1'].settings = { stats: 'private' }"); o = await see(); assert.ok(!/Dana/.test(o.mile), o.mile); assert.ok(/Dana Quill/.test(o.band) && !/Dana Quill \d/.test(o.band), o.band); assert.ok(/Dana Quill/.test(o.venue) && !/Dana Quill \d/.test(o.venue), o.venue);
+    await p.click('#tab-stats'); await w(300); assert.ok(!/Dana Quill/.test(await text('.crewstat')), 'standings'); await elsewhere("S['users/fr1'].settings = {}"); });
 });

@@ -112,7 +112,7 @@ function dupDismiss(id){
 const SHOW_MILES = new Set([10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000]), BAND_MILES = new Set([3, 5, 10, 15, 20, 25, 30, 40, 50]);
 const ordN = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 function feedMilestone(f, s){
-  if (!s || !s.date || isUpcoming(s) || !f) return "";
+  if (!s || !s.date || isUpcoming(s) || !f || !countsShown(f)) return "";
   const upTo = x => x.date && !isUpcoming(x) && (x.date < s.date || (x.date === s.date && String(x.id) <= String(s.id)));
   const past = (f.shows || []).filter(upTo), n = past.length;
   if (SHOW_MILES.has(n)) return `🏆 ${crewLabel(f)}'s ${ordN(n)} show`;

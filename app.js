@@ -2188,6 +2188,10 @@ function applyPrivacy(f){
   f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !upOrToday(s)).map(s => redactShow(f.myTags && f.myTags[s.id] && !tagsOf(s).length ? { ...s, tagged: [{ uid: ME.uid, name: ((PROFILE && PROFILE.name) || "").split(" ")[0] || "You" }], taggedUids: [ME.uid] } : s, set, f));
   f.statsHidden = !canSee(set, "stats", f);
 }
+// Whether a crew mate lets you see how much they've seen (their Profile stats setting). Not until their settings have loaded.
+// Every number about someone's whole log asks this first; single shows and nights together go by their own settings.
+const countsShown = f => !!f.live && !f.statsHidden;
+const crewTimes = (f, n) => countsShown(f) ? ` ${n}×` : "";
 // Someone who hides "Who you went with" still lets you see where they tagged you: just those shows' ids.
 function watchMyTags(f){
   const hidden = !canSee(settingsOf(f), "wentWith", f);
@@ -2980,7 +2984,7 @@ function renderBand(){
   const brs = seen.map(s => Number((s.bandRatings || {})[lineup(s).find(b => normBand(b) === k)]) || 0).filter(Boolean);
   const avgB = brs.length ? brs.reduce((a, b) => a + b, 0) / brs.length : 0;
   const head = seen.filter(s => normBand(lineup(s)[0]) === k || (s.coHead && normBand(lineup(s)[1]) === k)).length;
-  const crewSeen = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && has(s)).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
+  const crewSeen = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && has(s)).length })).filter(x => x.n).sort((a, b) => (countsShown(b.f) ? b.n : 1) - (countsShown(a.f) ? a.n : 1)); // the order gives nothing away either
   const crewGoing = friendList().filter(f => (f.shows || []).some(s => isUpcoming(s) && has(s)));
   const inBucket = (PROFILE.bucket || []).some(b => normBand(b) === k);
   // Upcoming dates from the Discover catalog (Ticketmaster, PA/NJ/DE/NY).
@@ -3010,7 +3014,7 @@ function renderBand(){
         <div class="plist">${coming.map(s => showRow(s, null, "Coming up")).join("")}${seen.slice(0, 6).map(s => showRow(s, null, "")).join("")}</div>${seen.length > 6 ? `<div class="ro">+${seen.length - 6} more in your log</div>` : ""}`
         : `<div class="ro">Not in your log yet.${inBucket ? " They're on your bucket list." : ""}</div>`}</section>
     ${crewSeen.length || crewGoing.length ? `<section class="sect"><h3>Your crew</h3>${crewGoing.length ? `<div class="ro">Going: <b class="bone">${crewGoing.map(f => esc(personLabel(f.uid, "@" + f.handle))).join(", ")}</b></div>` : ""}
-      ${crewSeen.length ? `<div class="ro">Seen them: ${crewSeen.slice(0, 6).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b> ${x.n}×`).join(" · ")}</div>` : ""}</section>` : ""}
+      ${crewSeen.length ? `<div class="ro">Seen them: ${crewSeen.slice(0, 6).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b>${crewTimes(x.f, x.n)}`).join(" · ")}</div>` : ""}</section>` : ""}
     <section class="sect"><h3>Upcoming dates <span class="lbl">${dates.length}</span></h3>
       ${tours.length ? `<div class="ro" style="margin-bottom:6px">${esc(tours.slice(0, 2).join(" · "))}</div>` : ""}
       ${dates.length ? `<div class="tdates">${dates.slice(0, 8).map((r, i) => { const p = parse(r.d), inLog = S.shows.some(o => sameShow(o, { date: r.d, venue: r.v, lineup: r.l }));
@@ -3344,7 +3348,7 @@ function renderVenue(){
   const city = V.city || (mine.find(s => s.city) || {}).city || "";
   const rated = seen.filter(s => Number(s.rating) > 0), avg = rated.length ? rated.reduce((a, s) => a + Number(s.rating), 0) / rated.length : 0;
   const bands = counts(seen.filter(countsAsShow).flatMap(counted)).slice(0, 10);
-  const crew = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && atVenue(s, { name: V.name, city })).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
+  const crew = friendList().map(f => ({ f, n: (f.shows || []).filter(s => !isUpcoming(s) && atVenue(s, { name: V.name, city })).length })).filter(x => x.n).sort((a, b) => (countsShown(b.f) ? b.n : 1) - (countsShown(a.f) ? a.n : 1)); // the order gives nothing away either
   const dates = discRows().filter(r => r.d >= todayISO && vkey(r.v) === vkey(V.name) && (!city || cityKey(r.y) === cityKey(city))).sort((a, b) => a.d.localeCompare(b.d));
   const pics = seen.flatMap(s => items(s, "photos").filter(m => m.type !== "video").map(m => ({ m, s }))).slice(0, 12);
   const tile = (l, v) => `<div class="tile"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
@@ -3359,7 +3363,7 @@ function renderVenue(){
         <div class="plist">${coming.map(s => showRow(s, null, "Coming up")).join("")}${seen.slice(0, 8).map(s => showRow(s, null, "")).join("")}</div>${seen.length > 8 ? `<div class="ro">+${seen.length - 8} more nights here in your log</div>` : ""}`
         : `<div class="ro">You haven't logged a show here yet.</div>`}</section>
     ${bands.length ? `<section class="sect"><h3>Bands you've seen here</h3><div class="tagrow">${bands.map(b => `<button class="chip bandlink2" data-bandp="${esc(b.name)}">${esc(b.name)}${b.n > 1 ? ` · ${b.n}×` : ""}</button>`).join("")}</div></section>` : ""}
-    ${crew.length ? `<section class="sect"><h3>Your crew here</h3><div class="ro">${crew.slice(0, 8).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b> ${x.n}×`).join(" · ")}</div></section>` : ""}
+    ${crew.length ? `<section class="sect"><h3>Your crew here</h3><div class="ro">${crew.slice(0, 8).map(x => `<b class="bone">${esc(personLabel(x.f.uid, "@" + x.f.handle))}</b>${crewTimes(x.f, x.n)}`).join(" · ")}</div></section>` : ""}
     ${pics.length ? `<section class="sect"><h3>Your photos here</h3><div class="vpgal">${pics.map(({ m, s }) => `<button class="vpic" data-venueshow="${esc(s.id)}" aria-label="Open ${esc(headline(s))}, ${esc(fmtDate(s.date))}"><img src="${esc(src(m.thumb || m.id))}" alt="" loading="lazy"></button>`).join("")}</div></section>` : ""}
     <section class="sect"><h3>Coming up here <span class="lbl">${dates.length}</span></h3>
       ${dates.length ? `<div class="tdates">${dates.slice(0, 10).map((r, i) => { const p = parse(r.d), inLog = S.shows.some(o => sameShow(o, { date: r.d, venue: r.v, lineup: r.l }));
@@ -6403,7 +6407,7 @@ function dupDismiss(id){
 const SHOW_MILES = new Set([10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000]), BAND_MILES = new Set([3, 5, 10, 15, 20, 25, 30, 40, 50]);
 const ordN = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 function feedMilestone(f, s){
-  if (!s || !s.date || isUpcoming(s) || !f) return "";
+  if (!s || !s.date || isUpcoming(s) || !f || !countsShown(f)) return "";
   const upTo = x => x.date && !isUpcoming(x) && (x.date < s.date || (x.date === s.date && String(x.id) <= String(s.id)));
   const past = (f.shows || []).filter(upTo), n = past.length;
   if (SHOW_MILES.has(n)) return `🏆 ${crewLabel(f)}'s ${ordN(n)} show`;

@@ -202,6 +202,10 @@ function applyPrivacy(f){
   f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !upOrToday(s)).map(s => redactShow(f.myTags && f.myTags[s.id] && !tagsOf(s).length ? { ...s, tagged: [{ uid: ME.uid, name: ((PROFILE && PROFILE.name) || "").split(" ")[0] || "You" }], taggedUids: [ME.uid] } : s, set, f));
   f.statsHidden = !canSee(set, "stats", f);
 }
+// Whether a crew mate lets you see how much they've seen (their Profile stats setting). Not until their settings have loaded.
+// Every number about someone's whole log asks this first; single shows and nights together go by their own settings.
+const countsShown = f => !!f.live && !f.statsHidden;
+const crewTimes = (f, n) => countsShown(f) ? ` ${n}×` : "";
 // Someone who hides "Who you went with" still lets you see where they tagged you: just those shows' ids.
 function watchMyTags(f){
   const hidden = !canSee(settingsOf(f), "wentWith", f);
