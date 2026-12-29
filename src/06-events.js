@@ -142,7 +142,7 @@ document.addEventListener("change", e => {
 });
 document.addEventListener("toggle", e => { const d = e.target; if (d && d.dataset && d.dataset.fsec && S.formOpen) S.formOpen.set(d.dataset.fsec, d.open); }, true);
 document.addEventListener("keydown", e => {
-  if ($("#modalRoot").innerHTML) { if (e.key === "Escape") $("#modalRoot").innerHTML = ""; return; }
+  if ($("#modalRoot").innerHTML) { if (e.key === "Escape") { if (editOpen()) leaveEdit(); else $("#modalRoot").innerHTML = ""; } return; }
   if (LB) {
     if (e.key === "Escape") closeLightbox();
     else if (e.key === "ArrowLeft" && LB.i > 0) { LB.i--; LB.confirm=false; drawLB(); }

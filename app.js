@@ -844,7 +844,7 @@ function render(){ renderNext(); renderTab(); if (S.open) renderSheet(); }
    Every screen change and every overlay (show, photo viewer, pop-up) gets a history entry, so Android's back
    button (and swipe-back) steps back one layer at a time instead of leaving the app. */
 const NAV = { ov: 0, skip: 0, pend: [], stack: [], cur: null, popping: false, y: {}, at: 0 } /* y: how far down each screen was when you left it */;
-const overlayCount = () => ["#lbRoot", "#sheetRoot", "#modalRoot"].filter(sel => { const el = $(sel); return el && el.innerHTML.trim(); }).length + document.querySelectorAll("body > .sharemodal, body > .cropmodal").length;
+const overlayCount = () => ["#lbRoot", "#sheetRoot", "#modalRoot"].filter(sel => { const el = $(sel); return el && el.innerHTML.trim(); }).length + document.querySelectorAll("body > .sharemodal, body > .cropmodal").length + editSpare();
 function navPush(kind){ if (NAV.skip) { NAV.pend.push(kind); return; } try { history.pushState({ pl: kind }, ""); } catch (_) {} }
 function navSync(){
   const n = overlayCount();
@@ -862,6 +862,7 @@ function closeTopOverlay(){
   const crop = document.querySelector("body > .cropmodal"); if (crop) { crop.querySelector("[data-cc]")?.click(); return; }
   const sh = document.querySelector("body > .sharemodal"); if (sh) { sh.querySelector("[data-shx]")?.click(); return; }
   if (LB) { closeLightbox(); return; }
+  if (editOpen()) { PEDIT.spare--; leaveEdit(); return; } // may stay open and ask first
   const m = $("#modalRoot"); if (m && m.innerHTML.trim()) { m.innerHTML = ""; m.onclick = null; return; }
   if (S.open) closeSheet();
 }
@@ -869,10 +870,11 @@ window.addEventListener("popstate", () => {
   if (NAV.skip) { NAV.skip--; NAV.pend.splice(0).forEach(k => navPush(k)); return; }
   NAV.popping = true;
   try {
-    if (overlayCount()) { closeTopOverlay(); NAV.ov = overlayCount(); }
+    if (overlayCount() || editOpen()) { const form = editOpen(); closeTopOverlay(); NAV.ov = form ? NAV.ov - 1 : overlayCount(); }
     else if (NAV.stack.length) { const prev = JSON.parse(NAV.stack.pop()); S.tab = prev[0]; if (prev[1]) { if (prev[0] === "chat") S.chatId = prev[1]; else if (prev[0] === "whosin") S.planId = prev[1]; else if (prev[0] === "statlist") { const i = prev[1].indexOf("|"); S.statList = prev[1].slice(0, i); S.statBand = prev[1].slice(i + 1); } else if (prev[0] === "venue") { if ((S.venue || {}).name !== prev[1]) S.venue = { name: prev[1], city: "" }; } else S.band = prev[1]; } S.crewSel = prev[2] || null; S.setSec = prev[3] || ""; NAV.cur = JSON.stringify(prev); renderTab(); window.scrollTo(0, HOME_TABS.has(S.tab) || ["stats", "statlist", "band", "venue"].includes(S.tab) ? NAV.y[NAV.cur] || 0 : 0); } // Home, Stats and the pages behind them reopen where you left them
   } catch (e) { console.error("back", e); }
-  NAV.popping = false;
+  NAV.popping = false; if (editSpare() < 0) refillEdit(); // out of spare entries, many Backs in a row
+  if (NAV.ov !== overlayCount()) navSync(); // Edit profile closed: its spare entries go too
 });
 new MutationObserver(() => navSync()).observe(document.body, { childList: true });
 for (const id of ["lbRoot", "sheetRoot", "modalRoot"]) { const el = document.getElementById(id); if (el) new MutationObserver(() => navSync()).observe(el, { childList: true }); }
@@ -1964,7 +1966,7 @@ document.addEventListener("change", e => {
 });
 document.addEventListener("toggle", e => { const d = e.target; if (d && d.dataset && d.dataset.fsec && S.formOpen) S.formOpen.set(d.dataset.fsec, d.open); }, true);
 document.addEventListener("keydown", e => {
-  if ($("#modalRoot").innerHTML) { if (e.key === "Escape") $("#modalRoot").innerHTML = ""; return; }
+  if ($("#modalRoot").innerHTML) { if (e.key === "Escape") { if (editOpen()) leaveEdit(); else $("#modalRoot").innerHTML = ""; } return; }
   if (LB) {
     if (e.key === "Escape") closeLightbox();
     else if (e.key === "ArrowLeft" && LB.i > 0) { LB.i--; LB.confirm=false; drawLB(); }
@@ -5150,7 +5152,7 @@ function downloadBackup(){
 let PEDIT = null;
 function editProfile(){
   PEDIT = { tagShow: PROFILE.tagShow || "name", name: PROFILE.name || "", handle: PROFILE.handle || "", bio: PROFILE.bio || "", favBands: [...favList(PROFILE), "", "", "", "", ""].slice(0, 5), favVenue: PROFILE.favVenue || "", photoURL: PROFILE.photoURL || "", photoPath: PROFILE.photoPath || "", coverURL: PROFILE.coverURL || "", coverPath: PROFILE.coverPath || "", busy: false };
-  PEDIT.was = editPatch(PEDIT);
+  PEDIT.was = editPatch(PEDIT); PEDIT.spare = SPARE;
   drawEdit();
 }
 function drawEdit(){
@@ -5177,10 +5179,10 @@ function drawEdit(){
     <label class="field"><span class="lbl">Username</span><div class="hrow"><span>@</span><input id="pf-handle" maxlength="20" value="${esc(e.handle)}" autocapitalize="none" spellcheck="false" ${handleLock() ? "disabled" : ""}></div></label>
     <div class="ro">${handleLock() ? `You changed your username recently. You can change it again on ${handleLock()}.` : `Changing it keeps your shows, crew and tags. Your old username keeps pointing to you, so friends who type it still find you. You can change it once every ${HANDLE_COOLDOWN_DAYS} days.`}</div>
     <div class="ro" style="opacity:.6">Account ID: <span class="num">${esc(ME.uid)}</span> (never changes)</div>
-    <div class="mbtns"><button class="btn ghost" data-pcancel>Cancel</button><button class="btn red" data-psave ${e.busy ? "disabled" : ""}>Save</button></div>
+    <div class="mbtns"><button class="btn ghost" data-pcancel>Cancel</button><button class="btn red" data-psave ${e.busy || e.coverBusy ? "disabled" : ""}>Save</button></div>
   </div></div>`;
-  const keep = () => { PEDIT.handle = $("#pf-handle").value; PEDIT.name = $("#pf-name").value; PEDIT.bio = $("#pf-bio").value; PEDIT.favBands = [0,1,2,3,4].map(i => $("#pf-fav" + i).value); PEDIT.favVenue = $("#pf-venue").value; };
-  root.querySelector("[data-pcancel]").onclick = () => { if (PEDIT.photoPath && PEDIT.photoPath !== PROFILE.photoPath) removeFile(PEDIT.photoPath); if (PEDIT.coverPath && PEDIT.coverPath !== PROFILE.coverPath) removeFile(PEDIT.coverPath); PEDIT = null; root.innerHTML = ""; };
+  const keep = keepEdit;
+  root.querySelector("[data-pcancel]").onclick = leaveEdit; guardEdit(root.querySelector(".modal"));
   const ca = root.querySelector("[data-coveradjust]"); if (ca) ca.onclick = async () => {
     keep(); const img = PEDIT.coverSrc || await canvasImg(PEDIT.coverURL);
     if (!img) { toast("Couldn't load your background. Choose it again with Change background.", 4000); return; }
@@ -5196,6 +5198,51 @@ function drawEdit(){
   };
   const nb = root.querySelector("[data-avnone]"); if (nb) nb.onclick = () => { keep(); dropPendingAvatar(); PEDIT.photoURL = ""; PEDIT.photoPath = ""; drawEdit(); };
   $("#pf-bio").oninput = ev => { $("#pf-count").textContent = ev.target.value.length + "/140"; };
+}
+// What's typed right now, read from the form.
+function keepEdit(){ const e = PEDIT; if (!e || !$("#pf-name")) return; Object.assign(e, { handle: $("#pf-handle").value, name: $("#pf-name").value, bio: $("#pf-bio").value, favBands: [0,1,2,3,4].map(i => $("#pf-fav" + i).value), favVenue: $("#pf-venue").value }); }
+/* Leaving Edit profile: Cancel, Escape, a tap outside and the phone's back button all come through leaveEdit, which asks first when
+   something isn't saved. Back uses up a history entry each time and Chrome skips entries made without a tap, so the form holds a few
+   spare ones (counted in overlayCount) and refills them at the next tap or key. */
+const SPARE = 3;
+function editOpen(){ return !!(PEDIT && $("#pf-name")); }
+function editSpare(){ return editOpen() ? PEDIT.spare : 0; }
+function refillEdit(){ if (editOpen() && PEDIT.spare < SPARE) { PEDIT.spare = SPARE; navSync(); } }
+function editChanged(){ keepEdit(); const e = PEDIT, now = editPatch(e); return !!(e.busy || e.coverBusy || e.handle.trim().replace(/^@/, "").toLowerCase() !== PROFILE.handle || Object.keys(now).some(k => stable(now[k]) !== stable(e.was[k]))); }
+function guardEdit(m){
+  let down = null; m.addEventListener("pointerdown", ev => { down = ev.target; });
+  m.addEventListener("click", ev => { if (ev.target === m && down === m) leaveEdit(); else refillEdit(); });
+  m.addEventListener("keydown", ev => { if (ev.key !== "Escape") refillEdit(); });
+  m.addEventListener("focusin", ev => { if (PEDIT && ev.target.id && ev.target.type !== "file") PEDIT.at = ev.target.id; });
+}
+function leaveEdit(){
+  const e = PEDIT; if (!e) return;
+  if ($("#modalRoot .leaveask")) return keepEditing();
+  // A save that's on its way finishes by itself. Offline that can take long, so then the form may close: the phone sends it later.
+  if (e.saving) { if (navigator.onLine !== false && Date.now() - e.saving < 1e4) return toast("Still saving. One moment."); toast("Your changes save when you're back online.", 4000); return closeEdit(true); }
+  editChanged() ? askLeave() : closeEdit();
+}
+function askLeave(){
+  const root = $("#modalRoot"), form = root.querySelector(".modal"), up = PEDIT.busy || PEDIT.coverBusy; form.inert = true;
+  root.insertAdjacentHTML("beforeend", `<div class="modal leaveask" role="alertdialog" aria-modal="true" aria-labelledby="lv-h" aria-describedby="lv-t"><div class="mbox"><h3 id="lv-h">Leave without saving?</h3><div class="ro" id="lv-t">${up ? "Your picture is still uploading, and your changes aren't saved yet." : "Your changes to your profile aren't saved yet."}</div>
+    <div class="mbtns"><button type="button" class="btn ghost" data-lvgo>Leave without saving</button><button type="button" class="btn red" data-lvkeep>Keep editing</button></div></div></div>`);
+  const m = root.querySelector(".leaveask"); m.onclick = ev => { if (ev.target.closest("[data-lvgo]")) closeEdit(); else if (ev.target === m || ev.target.closest("[data-lvkeep]")) { keepEditing(); refillEdit(); } };
+  m.querySelector("[data-lvkeep]").focus();
+}
+function keepEditing(){
+  const root = $("#modalRoot"), q = root.querySelector(".leaveask"); if (q) q.remove(); const form = root.querySelector(".modal"); if (form) form.inert = false;
+  const f = PEDIT && PEDIT.at && document.getElementById(PEDIT.at); if (f) f.focus({ preventScroll: true });
+}
+// Closes the form. A picture that was uploaded but not saved goes too, unless a save that needs it is still on its way.
+function closeEdit(sent){
+  const e = PEDIT; if (!e) return; if (!sent) for (const k of ["photoPath", "coverPath"]) if (e[k] && e[k] !== PROFILE[k] && e[k] !== e.was[k]) removeFile(e[k]);
+  PEDIT = null; $("#modalRoot").innerHTML = "";
+}
+// Drawn again when a picture is done, without losing what was typed meanwhile, the place in the form or an open question.
+function redrawEdit(){
+  keepEdit(); const box = $("#modalRoot .mbox"), y = box ? box.scrollTop : 0, asking = $("#modalRoot .leaveask"), a = document.activeElement, id = a && /^pf-/.test(a.id) ? a.id : "", pos = id && a.setSelectionRange ? a.selectionStart : null;
+  drawEdit(); $("#modalRoot .mbox").scrollTop = y; if (asking) return askLeave();
+  const f = id && document.getElementById(id); if (f) { f.focus({ preventScroll: true }); if (pos !== null) f.setSelectionRange(pos, pos); }
 }
 function dropPendingAvatar(){ if (PEDIT.photoPath && PEDIT.photoPath !== PROFILE.photoPath) removeFile(PEDIT.photoPath); }
 async function avatarSource(file){
@@ -5251,41 +5298,42 @@ function cropAvatar(img, opts){
 const COVER_ASPECT = 3;   // profile background is shown at 3:1 everywhere, so what you frame is what people see
 async function uploadCover(file){
   if (!PEDIT) return;
-  PEDIT.name = $("#pf-name").value; PEDIT.bio = $("#pf-bio").value; PEDIT.favBands = [0,1,2,3,4].map(i => $("#pf-fav" + i).value); PEDIT.favVenue = $("#pf-venue").value;
+  const e = PEDIT; keepEdit();
   let blob;
   try {
     const img = file instanceof Blob ? await avatarSource(file) : file;
-    if (file instanceof Blob) PEDIT.coverSrc = img;
+    if (file instanceof Blob) e.coverSrc = img;
     blob = await cropAvatar(img, { aspect: COVER_ASPECT, outW: 1500, title: "Position your background", ok: "Use background" });
   } catch (e) { console.error(e); toast("Couldn't open that image. Try a JPG or PNG.", 4000); return; }
-  if (!blob || !PEDIT) return;
-  PEDIT.coverBusy = true; drawEdit();
+  if (!blob || PEDIT !== e) return;
+  e.coverBusy = true; redrawEdit();
   try {
     const path = `users/${ME.uid}/cover-${rid()}.jpg`, r = sref(storage, path);
     await uploadBytes(r, blob, { contentType: blob.type || "image/jpeg", cacheControl: "public,max-age=31536000" });
-    if (PEDIT.coverPath && PEDIT.coverPath !== PROFILE.coverPath) removeFile(PEDIT.coverPath);
-    PEDIT.coverURL = await getDownloadURL(r); PEDIT.coverPath = path;
-  } catch (e) { console.error(e); toast("Couldn't use that image. Try a JPG or PNG.", 4000); }
-  if (PEDIT) { PEDIT.coverBusy = false; drawEdit(); }
+    const url = await getDownloadURL(r); if (PEDIT !== e) return removeFile(path); // they left meanwhile
+    if (e.coverPath && e.coverPath !== PROFILE.coverPath) removeFile(e.coverPath);
+    e.coverURL = url; e.coverPath = path;
+  } catch (err) { console.error(err); toast("Couldn't use that image. Try a JPG or PNG.", 4000); }
+  if (PEDIT === e) { e.coverBusy = false; redrawEdit(); }
 }
 async function uploadAvatar(file){
   if (!PEDIT) return;
-  PEDIT.name = $("#pf-name").value; PEDIT.bio = $("#pf-bio").value; PEDIT.favBands = [0,1,2,3,4].map(i => $("#pf-fav" + i).value); PEDIT.favVenue = $("#pf-venue").value;
+  const e = PEDIT; keepEdit();
   let blob;
   try {
     const img = file instanceof Blob ? await avatarSource(file) : file;
-    if (file instanceof Blob) PEDIT.avSrc = img;
+    if (file instanceof Blob) e.avSrc = img;
     blob = await cropAvatar(img);
   } catch (e) { console.error(e); toast("Couldn't open that image. Try a JPG or PNG.", 4000); return; }
-  if (!blob || !PEDIT) return;
-  PEDIT.busy = true; drawEdit();
+  if (!blob || PEDIT !== e) return;
+  e.busy = true; redrawEdit();
   try {
     const path = `users/${ME.uid}/avatar-${rid()}.jpg`, r = sref(storage, path);
     await uploadBytes(r, blob, { contentType: "image/jpeg", cacheControl: "public,max-age=31536000" });
-    dropPendingAvatar();
-    PEDIT.photoURL = await getDownloadURL(r); PEDIT.photoPath = path;
-  } catch (e) { console.error(e); toast(e && e.code === "storage/unauthorized" ? "Upload blocked: check the Storage rules" : "Couldn't use that image. Try a JPG or PNG.", 4000); }
-  if (PEDIT) { PEDIT.busy = false; drawEdit(); }
+    const url = await getDownloadURL(r); if (PEDIT !== e) return removeFile(path); // they left meanwhile
+    dropPendingAvatar(); e.photoURL = url; e.photoPath = path;
+  } catch (err) { console.error(err); toast(err && err.code === "storage/unauthorized" ? "Upload blocked: check the Storage rules" : "Couldn't use that image. Try a JPG or PNG.", 4000); }
+  if (PEDIT === e) { e.busy = false; redrawEdit(); }
 }
 const HANDLE_COOLDOWN_DAYS = 30;
 // Date the next username change is allowed, or "" if it's allowed now.
@@ -5315,7 +5363,7 @@ async function saveTop(patch, was){
   catch (e) { if (e && e.code === "permission-denied") throw e; await updateDoc(me, patch); }
 }
 async function saveProfileEdit(){
-  const e = PEDIT, name = (e.name || "").trim();
+  const e = PEDIT, name = (e.name || "").trim(); if (e.saving) return;
   if (!name) { toast("Add your name"); return; }
   const now = editPatch(e), patch = { nameNote: Date.now() };
   for (const k of Object.keys(now)) if (stable(now[k]) !== stable(e.was[k])) patch[k] = now[k];
@@ -5324,6 +5372,7 @@ async function saveProfileEdit(){
   if (changing && handleLock()) { toast(`You can change your username again on ${handleLock()}`, 4000); return; }
   if (changing && !HANDLE_RE.test(h)) { toast("Usernames are 3–20 lowercase letters, numbers or _", 4000); return; }
   if (patch.favBands) { if (changing) patch.favBands = mergeTop(e.was.favBands, patch.favBands, favList(PROFILE)); patch.favBand = patch.favBands[0] || ""; } // older app versions read favBand
+  const btn = $("#modalRoot [data-psave]"); e.saving = Date.now(); if (btn) btn.disabled = true;
   try {
     if (changing) {
       // The account is keyed by uid everywhere (friends, tags, family), so only the lookup changes.
@@ -5341,10 +5390,11 @@ async function saveProfileEdit(){
     const old = PROFILE.photoPath, oldCover = PROFILE.coverPath; Object.assign(PROFILE, patch);
     if (old && "photoPath" in patch && old !== patch.photoPath) removeFile(old);
     if (oldCover && "coverPath" in patch && oldCover !== patch.coverPath) removeFile(oldCover);
-    PEDIT = null; $("#modalRoot").innerHTML = "";
+    if (PEDIT === e) { PEDIT = null; $("#modalRoot").innerHTML = ""; }
     $("#acct").innerHTML = avatar(PROFILE.photoURL, PROFILE.name);
     toast(changing ? `You're now @${patch.handle}` : "Profile saved"); renderTab(); syncSearchFields(); schedulePublish(true); cacheProfile();
   } catch (err) { handleWriteErr(err); }
+  finally { e.saving = 0; if (btn) btn.disabled = false; }
 }
 
 // Every photo and video someone added (not posters), newest show first, as one grid.
