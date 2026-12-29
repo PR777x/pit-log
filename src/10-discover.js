@@ -641,8 +641,7 @@ async function addPast(x){
   toast("Getting the full bill…", 2500);
   const nb = await loadBill(x), night = nb && nb !== "loading" ? nb : null;
   const { bands, coHead } = billOrder(x, night);
-  openSheetFrom({ date: x.date, lineup: bands, coHead, venue: x.venue, city: x.city, tour: (night && night.tour) || x.tour || "" });
-  if (draft && night && night.songs && Object.keys(night.songs).length) { draft.songs = night.songs; if (night.url) draft.setlistUrl = night.url; renderSheet(); }
+  openSheetFrom({ date: x.date, lineup: bands, coHead, venue: x.venue, city: x.city, tour: (night && night.tour) || x.tour || "" }, night && night.songs && Object.keys(night.songs).length ? { songs: night.songs, ...(night.url ? { setlistUrl: night.url } : {}) } : null);
 }
 document.addEventListener("click", e => {
   if (S.tab !== "disc") return;

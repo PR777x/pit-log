@@ -166,7 +166,7 @@ async function doUpload(kind, files, tags){
   const old = s.poster;
   const patch = kind === "poster" ? { poster: { url: out[0].url, path: out[0].path }, posterAt: Date.now() } : { [kind]: [...items(s,kind), ...out], ...(kind === "photos" ? { photosAt: Date.now() } : {}) };
   try {
-    await updateDoc(myShow(s.id), patch); if (draft && draft.id === s.id) { Object.assign(draft, patch); renderSheet(); }
+    await updateDoc(myShow(s.id), patch); if (draft && draft.id === s.id) { readForm(); Object.assign(draft, patch); renderSheet(); }
     const saved = before > after ? ` · ${fmtBytes(before)} → ${fmtBytes(after)}` : "";
     toast(skipped ? `Added ${out.length}${saved}. Skipped ${why || `${skipped} that couldn't upload`}.` : `Added ${out.length}${saved}`, skipped ? 6000 : 3500);
     if (kind === "poster") { await pushPoster(s, patch.poster); if (old && old.path) await removeFile(old.path); }
@@ -425,6 +425,7 @@ function ptsModal(){
     else if (b.hasAttribute("data-ptsloose")) { const id = ($("#ptsSel") || {}).value; if (!id) return; PTS.groups.push([id, PTS.loose]); PTS.loose = []; ptsAdd(PTS.groups.length - 1); } };
 }
 function ptsAdd(i){
+  if (holdForm(() => ptsAdd(i))) return;
   const g = PTS.groups[i]; if (!g) return; PTS.groups.splice(i, 1);
   const root = $("#modalRoot"); root.innerHTML = ""; root.onclick = null;
   openSheet(g[0]); setTimeout(() => { if (draft && draft.id === g[0]) handleFiles("photos", g[1]); }, 120);

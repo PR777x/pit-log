@@ -113,7 +113,7 @@ async function openProfile(uid, asPublic){
   if (uid === ME.uid) return; // your own preview is drawn from your log and settings, so it always matches them
   try {
     const [u, shows] = await Promise.all([getDoc(doc(fdb, "profiles", uid)), getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", uid)))]);
-    if (uid !== ME.uid) await blocksMe(uid);
+    if (uid !== ME.uid) await blocksMe(uid, true);
     S.search.pub = { uid, user: { ...(u.exists() ? u.data() : {}), uid }, shows: shows.docs.map(d => ({ ...d.data(), id: d.data().showId || d.id })) };
   } catch (e) { S.search.pub = { uid, user: {}, shows: [], err: true }; }
   if (S.search.profile === uid) renderPublicProfile(uid);
@@ -227,14 +227,15 @@ async function drawJustAnnounced(){
 // What makes a night a festival, for a copy of someone's show: its name, last day and which band plays when. Never who they saw.
 const festOf = s => isFest(s) ? { fest: true, festName: s.festName || "", endDate: multiDay(s) ? s.endDate : "", ...(s.bandDay && Object.keys(s.bandDay).length ? { bandDay: { ...s.bandDay } } : {}) } : {};
 // Open a new show already filled in from an announced (or someone else's) show.
-function openSheetFrom(sh){
-  if (holdForm(() => openSheetFrom(sh))) return;
+function openSheetFrom(sh, more){ // more: anything else to fill in (a setlist, say)
+  if (holdForm(() => openSheetFrom(sh, more))) return;
   openSheet("__new");
   Object.assign(draft, { date: sh.date, lineup: lineup(sh).slice(), coHead: !!sh.coHead, venue: sh.venue || "", city: sh.city || "", tour: sh.tour || "", ...(webUrl(sh.url || sh.ticketUrl) ? { ticketUrl: webUrl(sh.url || sh.ticketUrl) } : {}) });
   // A festival listing (the festival's name among the "bands", or a huge bill) is logged as a festival.
   const fname = lineup(sh).find(b => FEST_RE.test(b)) || (FEST_RE.test(sh.tour || "") ? sh.tour : "");
   if (isFest(sh)) Object.assign(draft, { ...festOf(sh), coHead: false });
   else if (fname || lineup(sh).length >= 8) Object.assign(draft, { fest: true, festName: fname || "", lineup: lineup(sh).filter(b => b !== fname), coHead: false });
+  if (more) Object.assign(draft, more);
   MATCH.dateTouched = true; $("#sheetRoot").innerHTML = ""; S.formWas = null; renderSheet(); // filled in for you, so nothing you typed yet
 }
 const ticketLink = url => url ? `<a class="chip tix" href="${esc(url)}" target="_blank" rel="noopener">Tickets ›</a>` : "";
@@ -310,7 +311,7 @@ function showDayClick(t){
   if (t.dataset.sdslundo !== undefined) { sdSong("", Number(t.dataset.sdslundo)); return true; }
   if (t.dataset.sdall) { const nv = stepRating(Number(x.rating) || 0, Number(t.dataset.sdall)); sdSave({ rating: nv, ...(nv ? { ratedAt: Date.now() } : {}) }); return true; }
   if (t.dataset.sdpit) { sdSave({ pit: stepRating(Number(x.pit) || 0, Number(t.dataset.sdpit)) }); return true; }
-  if (t.hasAttribute("data-sdphotos")) { openSheet(x.id); svAdd(); return true; }
+  if (t.hasAttribute("data-sdphotos")) { openSheet(x.id, false, svAdd); return true; }
   if (t.hasAttribute("data-sdshare")) { shareShow(x); return true; }
   return false;
 }
@@ -368,7 +369,7 @@ async function gsHide(){ PROFILE.gsHidden = true; cacheProfile(); redrawHome(); 
   try { await updateDoc(doc(fdb, "users", ME.uid), { gsHidden: true }); } catch (_) {} }
 function gsGo(k){
   if (k === "show") firstShowChoice();
-  else if (k === "rate") { const p = sorted().filter(x => !isUpcoming(x)).pop(); if (p) { openSheet(p.id); S.editing = true; renderSheet(true); } else openSheet("__new"); }
+  else if (k === "rate") { const p = sorted().filter(x => !isUpcoming(x)).pop(); if (p) { openSheet(p.id, true); } else openSheet("__new"); }
   else if (k === "photo") editProfile();
   else if (k === "crew") { S.tab = "crew"; S.crewSel = null; renderTab(); window.scrollTo(0, 0); }
   else if (k === "bucket") { S.tab = "me"; renderTab(); setTimeout(() => { const i = $("#bk-in"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 60); }

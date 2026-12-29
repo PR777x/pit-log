@@ -125,7 +125,7 @@ function resetState(){
   UNSUBS.forEach(u => { try { u(); } catch(_){} }); UNSUBS = [];
   for (const uid of Object.keys(FR)) dropFriend(uid);
   REQ = { in: [], out: [] }; ACT = []; S.home = null; PUBH = null; S.shows = []; S.loaded = false; S.tab = "home"; S.crewSel = null;
-  closeLightbox(); if (S.open) closeSheet(); $("#modalRoot").innerHTML = "";
+  closeLightbox(); dropAsk(true); if (S.open) closeSheet(); $("#modalRoot").innerHTML = "";
   ME = null; PROFILE = null; db = null; assets = null;
 }
 
@@ -173,7 +173,7 @@ function loadFeatures(){
       try { if (FEAT.admin) localStorage.setItem("pitlog.adm", ME.uid); else localStorage.removeItem("pitlog.adm"); } catch (_) {} }
     catch (_) { if (FEAT.setlist === null) FEAT.setlist = false; if (++FEAT_TRY < 6) setTimeout(loadFeatures, Math.min(60000, 3000 * 2 ** FEAT_TRY)); }
     finally { FEAT_BUSY = null; }
-    if (S.tab !== "home" || S.open) { try { if (S.open) renderSheet(); else renderTab(); } catch (_) {} }
+    if (S.tab !== "home" || S.open) { try { if (S.open) { readForm(); renderSheet(); } else renderTab(); } catch (_) {} }
     return FEAT; })();
   return FEAT_BUSY;
 }
@@ -272,7 +272,7 @@ function startApp(){
     // Only redraw an open show when its photos/poster changed underneath it; otherwise leave
     // the form alone so nothing being typed gets lost or loses focus.
     let redraw = false;
-    if (S.open && !S.openFriend && S.open !== "__new" && draft && !busy) {
+    if (S.open && !S.openFriend && S.open !== "__new" && draft && !busy()) {
       const fresh = S.shows.find(x => x.id === S.open);
       if (fresh && ["poster","photos","merch"].some(k => JSON.stringify(fresh[k] ?? null) !== JSON.stringify(draft[k] ?? null))) {
         readForm(); for (const k of ["poster","photos","merch"]) draft[k] = fresh[k]; redraw = true;
@@ -280,7 +280,7 @@ function startApp(){
     }
     renderNext(); updateAcctBadge(); if (!WN_DONE) setTimeout(maybeWhatsNew, 1500); clearTimeout(checkNewPatches.t); checkNewPatches.t = setTimeout(checkNewPatches, 1600);
     schedulePublish();
-    if (!S.open) renderTab(); else if (redraw || busy) renderSheet();
+    if (!S.open) renderTab(); else if (redraw || busy()) renderSheet();
   }, err => { clearTimeout(timer); S.loaded = true; S.error = err.code === "permission-denied" ? "Your log is blocked — the Firestore rules aren't published yet." : "The log couldn't load. Reload to try again."; render(); }));
   const reqs = (field, key) => onSnapshot(query(collection(fdb, "friendRequests"), where(field, "==", ME.uid)), snap => {
     REQ[key + "Ok"] = true; REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data(), saving: !!(d.metadata && d.metadata.hasPendingWrites) })); syncFriends(); updateCrewBadge();

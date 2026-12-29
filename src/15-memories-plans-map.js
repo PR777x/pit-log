@@ -400,7 +400,7 @@ document.addEventListener("click", async e => {
   if (b.dataset.sdopen) { openSheet(b.dataset.sdopen); return; }
   const d = S.shows.find(x => x.id === b.dataset.sdok); if (!d) return; b.disabled = true;
   const ids = [d.id, ...sameDayOthers(d).map(x => x.id)];
-  try { const bt = writeBatch(fdb); ids.forEach(id => bt.update(myShow(id), { dupOk: true })); await bt.commit(); ids.forEach(id => { const s = S.shows.find(x => x.id === id); if (s) s.dupOk = true; }); toast("Got it. Both stay."); if (S.open) renderSheet(); }
+  try { const bt = writeBatch(fdb); ids.forEach(id => bt.update(myShow(id), { dupOk: true })); await bt.commit(); ids.forEach(id => { const s = S.shows.find(x => x.id === id); if (s) s.dupOk = true; }); toast("Got it. Both stay."); if (S.open) { readForm(); renderSheet(); } }
   catch (err) { handleWriteErr(err); }
 });
 

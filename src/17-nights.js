@@ -266,7 +266,7 @@ document.addEventListener("click", async e => {
   else if (t.hasAttribute("data-fadd")) { F.adding = true; renderFirst(); window.scrollTo(0, keep); const had = S.shows.length; PAST.sel = new Map(F.sel); await addSelectedPast(); F.adding = false; const failed = PAST.sel.size > 0; PAST.sel = new Map(); if (failed) { renderFirst(); return; }
     F.sel = new Map(); F.step = 2; for (let i = 0; i < 20 && S.shows.length === had; i++) await new Promise(r => setTimeout(r, 100)); renderFirst(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-fcrew")) { S.tab = "crew"; S.crewSel = null; renderTab(); window.scrollTo(0, 0); }
-  else if (t.hasAttribute("data-frate")) { const p = sorted().filter(onceStarted).pop(); S.tab = "home"; renderTab(); if (p) { openSheet(p.id); S.editing = true; renderSheet(true); } }
+  else if (t.hasAttribute("data-frate")) { const p = sorted().filter(onceStarted).pop(); S.tab = "home"; renderTab(); if (p) openSheet(p.id, true); }
   else if (t.hasAttribute("data-fmanual")) { S.tab = "home"; renderTab(); openSheet("__new"); }
   else if (t.hasAttribute("data-fskip")) { S.tab = "home"; renderTab(); window.scrollTo(0, 0); }
 });

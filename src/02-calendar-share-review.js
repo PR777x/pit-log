@@ -79,7 +79,7 @@ function navSync(){
 function navScreen(){
   navSync();
   const key = JSON.stringify([S.tab, S.tab === "band" ? S.band || "" : S.tab === "chat" ? S.chatId || "" : S.tab === "whosin" ? S.planId || "" : S.tab === "statlist" ? `${S.statList || "bands"}|${S.statBand || ""}` : S.tab === "venue" ? (S.venue || {}).name || "" : "", S.tab === "crew" ? S.crewSel || "" : "", S.tab === "settings" ? S.setSec || "" : ""]);
-  if (key !== NAV.cur) S.blockConfirm = null;
+  if (key !== NAV.cur) { S.blockConfirm = null; S.famConfirm = S.unfriendConfirm = false; } // "Tap again" doesn't wait for you
   if (NAV.cur && key !== NAV.cur && !NAV.popping) { NAV.y[NAV.cur] = NAV.at; NAV.stack.push(NAV.cur); if (NAV.stack.length > 40) NAV.stack.shift(); navPush("scr"); }
   NAV.cur = key;
 }

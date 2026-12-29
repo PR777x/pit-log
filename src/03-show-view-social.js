@@ -226,15 +226,14 @@ function copyFriendShow(d, owner){
   const keep = { songs: d.songs && Object.keys(d.songs).length ? JSON.parse(JSON.stringify(d.songs)) : {}, ...(webUrl(d.setlistUrl) ? { setlistUrl: webUrl(d.setlistUrl) } : {}),
     ...festOf(d),
     ...(d.poster && d.poster.url ? { posterFrom: { url: d.poster.url, uid: owner } } : {}) };
-  closeSheet(); openSheetFrom(d);
-  Object.assign(draft, { lineup: lineup(d).slice(), coHead: !!d.coHead }, keep); $("#sheetRoot").innerHTML = ""; S.formWas = null; renderSheet();
+  closeSheet(); openSheetFrom(d, { lineup: lineup(d).slice(), coHead: !!d.coHead, ...keep });
   toast(`Copied from ${FR[owner] ? crewLabel(FR[owner]) : "your crew"}. Add your own rating, then Add show.`, 4500);
 }
 // After the copy is saved: bring their tour poster over as your own copy.
 async function finishCopiedPoster(showId, pf){
   try { const m = await copyMedia({ url: pf.url, type: "image" }, showId, "poster", pf.uid);
     await updateDoc(myShow(showId), { poster: { url: m.url, path: m.path, ...(m.sharedFrom ? { sharedFrom: m.sharedFrom } : {}) }, posterAt: Date.now() });
-    if (draft && draft.id === showId) { draft.poster = { url: m.url, path: m.path }; renderSheet(); } }
+    if (draft && draft.id === showId) { readForm(); draft.poster = { url: m.url, path: m.path }; renderSheet(); } }
   catch (e) { console.warn("poster copy", e); }
 }
 document.addEventListener("click", e => { if (SHOW_MENU && !(e.target.closest && e.target.closest(".shmenu"))) { SHOW_MENU = false; if (draft) renderSheet(); } }, true);

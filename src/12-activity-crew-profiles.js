@@ -149,8 +149,9 @@ async function copyMedia(m, showId, kind, owner){
     return { url: m.url, path: "", type: m.type || "image", bands: m.bands || [], sharedFrom: owner };
   }
 }
+let COPYING = false; // one show with its photos at a time
 async function addTaggedShow(uid, id, full){
-  const f = FR[uid]; const s = f && (f.shows || []).find(x => x.id === id); if (!s || busy) return;
+  const f = FR[uid]; const s = f && (f.shows || []).find(x => x.id === id); if (!s || COPYING) return;
   if (sameAny(s, S.shows)) { toast("That show is already in your log"); return; }
   // Tags are one-to-one: your copy is tagged back to the person who tagged you, nobody else on their show.
   const tagged = [{ name: firstName(f), uid }];
@@ -161,7 +162,7 @@ async function addTaggedShow(uid, id, full){
   for (const k of SHARED) body[k] = s[k] ?? (k === "lineup" ? [] : k === "unsure" || k === "coHead" ? false : "");
   Object.assign(body, festOf(s)); // a festival stays one, and you're asked who you saw
   const newId = rid();
-  busy = true;
+  COPYING = true;
   try {
     if (full) {
       for (const k of PERSONAL) if (s[k] != null) body[k] = s[k];
@@ -178,7 +179,7 @@ async function addTaggedShow(uid, id, full){
     body.addedAt = Date.now(); await setDoc(myShow(newId), body);
     toast(`Added ${headline(s) || "the show"} to your log${full ? " with their details" : ""}${isFest(s) && !isUpcoming(s) ? ". Open it to tick who you saw" : ""}`, 3500);
   } catch (e) { handleWriteErr(e); }
-  busy = false;
+  COPYING = false;
 }
 async function dismissTag(key){
   PROFILE.tagSeen = [...new Set([...(PROFILE.tagSeen || []), key])];
@@ -817,14 +818,14 @@ function redrawEdit(){
 }
 /* The same question for the show form and the pickers for your shows and patches. The question sits on top of everything (HOLD.box),
    so a redraw underneath can't take it away. Spare history entries work as above; they're made once there is something to lose. */
-const HOLD = { spare: 0, box: null, at: "" };
+const HOLD = { spare: 0, box: null, at: null };
 function formOpen(){ return !!(S.open && draft && S.formWas && $("#f-date")); }
-const formDirty = () => formOpen() && !busy && formNow() !== S.formWas;
+const formDirty = () => formOpen() && !busy() && formNow() !== S.formWas;
 function held(){ return editOpen() || pickOpen() || formOpen(); }
 function heldSpare(){ return editOpen() ? PEDIT.spare : pickOpen() || formOpen() ? HOLD.spare : 0; }
 function refillHeld(){ if (editOpen()) return refillEdit(); if (HOLD.spare < SPARE && (pickOpen() ? pickChanged() : formDirty())) { HOLD.spare = SPARE; navSync(); } }
 for (const ev of ["input", "change", "click", "keydown"]) document.addEventListener(ev, e => { if (e.key !== "Escape" && !editOpen() && HOLD.spare < SPARE && held()) setTimeout(refillHeld, 0); });
-document.addEventListener("focusin", e => { if (!HOLD.box && e.target.id && held()) HOLD.at = e.target.id; });
+document.addEventListener("focusin", e => { if (!HOLD.box && held() && e.target.matches("input,textarea,select")) HOLD.at = { el: e.target, id: e.target.id, i: [...document.querySelectorAll(".lu-in")].indexOf(e.target) }; }); // band rows have no id: their place in the list
 // Leaves the show form (go does the leaving), after asking when something you filled in isn't saved.
 function leaveForm(go){
   if (HOLD.box) return dropAsk(); if (!formDirty()) return go();
@@ -841,7 +842,7 @@ function askFirst(says, go, stay = "Keep editing"){
 // Takes the question away again: back to what you were typing, unless the form is closing.
 function dropAsk(closing){
   if (!HOLD.box) return; HOLD.box.remove(); HOLD.box = null; for (const id of ["sheetRoot", "modalRoot"]) $("#" + id).inert = false;
-  const f = !closing && HOLD.at && document.getElementById(HOLD.at); if (f) f.focus({ preventScroll: true });
+  const a = HOLD.at, f = !closing && a && (a.el.isConnected ? a.el : a.id ? document.getElementById(a.id) : document.querySelectorAll(".lu-in")[a.i]); if (f) f.focus({ preventScroll: true });
 }
 // While a question is up: Tab stays on its two buttons, Escape goes back to the form.
 function askTab(e){
