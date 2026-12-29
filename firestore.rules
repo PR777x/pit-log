@@ -75,7 +75,7 @@ service cloud.firestore {
         allow create, update: if signedIn() && me() == uid && request.resource.data.keys().hasOnly(['y']);
         allow delete: if signedIn() && me() == uid;
       }
-      // Private to the owner only (ticket files and where they were bought). Crew can read shows, never this.
+      // Private to the owner only (ticket files, where they were bought, and what they picked to wear on their profile). Crew can read shows, never this.
       match /private/{id} {
         allow read, write: if signedIn() && me() == uid;
       }
@@ -87,8 +87,9 @@ service cloud.firestore {
       }
 
       // Short indexes of every show (written by the server): the full one for the owner, crewIndex (trimmed) for their crew.
+      // crewWear and famWear: pinned shows and worn patches, trimmed for the crew and for Crew Family.
       match /meta/{docId} {
-        allow read: if signedIn() && (me() == uid || (docId == 'crewIndex' && friends(me(), uid)));
+        allow read: if signedIn() && (me() == uid || (docId in ['crewIndex', 'crewWear'] && friends(me(), uid)) || (docId == 'famWear' && family(me(), uid)));
       }
       // The full shows, with everything on them: only their owner. Crew read crewShows, Crew Family famShows (above).
       match /shows/{showId} {

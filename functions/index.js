@@ -322,11 +322,14 @@ exports.onUserWrite = onDocumentWritten({ document: "users/{uid}", database: DB_
   if (!a) { await CC.saveCard(uid, null); return; }
   if (Array.isArray(a.blocked)) await CC.moveBlocks(uid, a);
   await CC.saveCard(uid, a);
+  if (b && PV.wearLevels(b.settings) !== PV.wearLevels(a.settings)) await CC.saveWear(uid);
   if (b && PV.levels(b.settings) !== PV.levels(a.settings)) await CC.rebuild(uid, a);
   // Something stopped being public: take it off the public copies now, even if their app is closed. Goes by the settings as
   // they are at this moment, in case they've changed them back.
   if (b && PV.lessPublic(b.settings, a.settings)) { const now = await userDoc(uid); if (now) await CC.cleanPublic(uid, now); }
 });
+// Pinned shows and worn patches picked in the app: the trimmed copies other people see. (Ticket notes live in private/ too: not ours.)
+exports.onWearWrite = onDocumentWritten({ document: "users/{uid}/private/{id}", database: DB_ID }, async event => { if (event.params.id === "wear") await CC.saveWear(event.params.uid); });
 /* ---------- shows: tags and crew activity (both queued for the daily digest) ---------- */
 exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}", database: DB_ID, secrets: [MERCHBABES_SYNC_SECRET] }, async event => {
   const { uid, showId } = event.params;
@@ -337,6 +340,7 @@ exports.onShowWrite = onDocumentWritten({ document: "users/{uid}/shows/{showId}"
   try { await updateShowIndex(uid, showId, after); } catch (e) { logger.error("show index", e); }
   const owner = await userDoc(uid); if (!owner) return;
   try { await CC.onShow(uid, showId, owner); } catch (e) { logger.error("crew copy", e); }
+  try { if (await CC.isPinned(uid, showId)) await CC.saveWear(uid); } catch (e) { logger.error("pinned shows", e); }
   if (!after) return;
   if (!before && after.addedBy && after.addedBy !== uid && await familyDuplicate(uid, showId, after)) return;
   const today = L.todayET();
@@ -728,6 +732,7 @@ module.exports.artistLinks = artistLinks;
 // Deletes everything a person owns: their shows, photos, public copies, username, crew links and login.
 async function deleteAccount(uid){
   const wipe = async q => { for (;;) { const snap = await q.limit(400).get(); if (!snap.docs.length) return; const b = db.batch(); snap.docs.forEach(d => b.delete(d.ref)); await b.commit(); if (snap.docs.length < 400) return; } };
+  await db.doc(`users/${uid}/private/wear`).delete().catch(() => {}); // first, so deleting their shows can't write new copies of it
   await wipe(db.collection(`users/${uid}/shows`));
   await wipe(db.collection(`users/${uid}/inbox`));
   await wipe(db.collection(`users/${uid}/activity`));

@@ -1198,6 +1198,47 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     await adm({ action: "adminBandArt", band: "Varials", kind: "bg", op: "takedown" }); assert.strictEqual((await imgs()).imgs.Varials, ""); await adm({ action: "adminBandArt", band: "Varials", kind: "logo", op: "auto" }); await adm({ action: "adminBandArt", band: "Varials", kind: "bg", op: "auto" }); r = await imgs(); assert.ok(/vl\.png/.test(r.logos.Varials.u) && /vs\.jpg/.test(r.imgs.Varials), "automatic again");
     const l = (await adm({ action: "adminBands" })).out.bands; assert.ok(l.length > 5 && l.every((b, i) => !i || l[i - 1].people >= b.people)); }
 
+  // 66. "Shows that made me" and worn patches: what each kind of viewer gets, and when it goes away again.
+  { const PV = require("./privacy"), fs = require("fs"), path = require("path"), today = L.todayET(), day = n => L.addDays(today, n), get = k => clone(store.get(k) || null);
+    // One allow list on both sides, the same tiers as the app's ladders, and everything left out is left out on purpose.
+    const dir = path.join(__dirname, "../src"), app = fs.readdirSync(dir).filter(f => f.endsWith(".js")).map(f => fs.readFileSync(path.join(dir, f), "utf8")).join("\n"), lit = re => new Function("return " + app.match(re)[1])();
+    assert.deepStrictEqual(lit(/const WEARABLE = (\{[\s\S]*?\});/), PV.WEARABLE, "the app and the server have the same list");
+    const ladders = lit(/const LADDERS = (\[[\s\S]*?\n\]);/), singles = [...app.matchAll(/\{ id: "(\w+)", icon: "[^"]*", t: "[^"]*", d: /g)].map(m => m[1]), all = [...ladders.map(l => l.id), ...singles];
+    assert.ok(ladders.length >= 14 && singles.length >= 13); assert.deepStrictEqual(PV.TIERS, Object.fromEntries(ladders.filter(l => PV.WEARABLE[l.id]).map(l => [l.id, l.tiers.length])));
+    assert.deepStrictEqual(all.filter(id => !PV.WEARABLE[id]).sort(), ["family", "far", "merch", "miles", "pack", "rail"], "never on a profile"); assert.ok(Object.keys(PV.WEARABLE).every(id => all.includes(id)));
+    // Every patch against every setting it depends on, at every level.
+    const sees = (id, set, who) => PV.wearCopy({ patches: [{ id, t: 0 }] }, {}, set, who, today).patches.length === 1, open = { notes: "public" };
+    for (const [id, deps] of Object.entries(PV.WEARABLE)) { for (const who of ["family", "crew", "public"]) assert.ok(sees(id, open, who), id + " " + who);
+      for (const k of ["stats", ...deps]) for (const [lv, fam, crew, pub] of [["private", 0, 0, 0], ["family", 1, 0, 0], ["crew", 1, 1, 0], ["public", 1, 1, 1], ["whatever", 0, 0, 0]]) assert.deepStrictEqual(["family", "crew", "public"].map(w => +sees(id, { ...open, [k]: lv }, w)), [fam, crew, pub], [id, k, lv].join());
+      assert.ok(!sees(id, { ...open, publicShows: "crew" }, "public") && sees(id, { ...open, publicShows: "private" }, "crew")); }
+    assert.ok(sees("songs", {}, "crew") && !sees("songs", {}, "public"), "setlists start at Crew, so that patch does too");
+    const odd = p => PV.wearCopy(p, {}, open, "public", today); // whatever ends up in the doc, only good picks go out
+    assert.deepStrictEqual(odd({ patches: [{ id: "miles", t: 1 }, { id: "rail" }, { id: "constructor" }, { id: "nope" }, null, "shows", { id: "shows" }, { id: "shows", t: 8 }, { id: "shows", t: -1 }, { id: "shows", t: 1.5 }, { id: "bands", t: "2" }, { id: "nye", t: 4 }, { id: "nye" }] }).patches, [{ id: "nye" }]);
+    assert.strictEqual(odd({ patches: ["b2b", "nye", "tiny", "arena"].map(id => ({ id })) }).patches.length, 3); for (const w of [null, {}, { pins: "x", patches: 5 }, { pins: [1, null, "a/b", "..", ""] }]) assert.deepStrictEqual(odd(w), { pins: [], patches: [] });
+    const pins = (list, more, d = today) => PV.wearCopy({ pins: list }, { a: { date: day(-9) }, b: { date: day(-3) }, c: { date: day(-20) }, d: { date: day(-30) }, now: { date: today }, soon: { date: day(5) }, fest: { date: day(-2), endDate: today }, off: { date: day(-4), cancelled: { at: 1 } } }, more || {}, "crew", d).pins;
+    assert.deepStrictEqual(pins(["b", "a", "b", "c", "d"]), ["b", "a", "c"], "their order, once each, three at most"); assert.deepStrictEqual([pins(["now", "soon", "a"]), pins(["fest", "off", "gone"]), pins(["now", "fest"], {}, day(1))], [["a"], [], ["now", "fest"]], "only nights that are over");
+    // The real thing: picked, shown, hidden, changed, deleted.
+    const wear = async (uid, v) => { const k = `users/${uid}/private/wear`, b = get(k); v ? store.set(k, clone(v)) : store.delete(k); await F.onWearWrite({ params: { uid, id: "wear" }, data: { before: snap(!!b, b), after: snap(!!v, v) } }); };
+    const settings = async (uid, set) => { const k = "users/" + uid, b = get(k), a = { ...b, settings: set }; store.set(k, clone(a)); await F.onUserWrite({ params: { uid }, data: { before: snap(true, b), after: snap(true, a) } }); };
+    const seen = uid => { const c = get("profiles/" + uid) || {}, f = v => v ? [(v.pins || []).join(), (v.patches || []).map(p => p.id + (p.t === undefined ? "" : p.t)).join()].join("/") : "-"; return [f(get(`users/${uid}/meta/crewWear`)), f(get(`users/${uid}/meta/famWear`)), c.pins || c.patches ? f(c) : "-"]; };
+    store.set("users/wA", { name: "Wear A", handle: "weara", settings: {} }); await F.CC.saveCard("wA", get("users/wA")); for (const [id, n] of [["s1", -10], ["s2", -40], ["s3", 0]]) await write(`users/wA/shows/${id}`, null, { date: day(n), lineup: ["X"], venue: "V" });
+    const pick = { pins: ["s2", "s1", "s3"], patches: [{ id: "shows", t: 2 }, { id: "songs", t: 0 }, { id: "miles", t: 1 }, { id: "crew", t: 1 }], at: 1 }; await wear("wA", pick);
+    assert.deepStrictEqual(seen("wA"), ["s2,s1/shows2,songs0,crew1", "s2,s1/shows2,songs0,crew1", "s2,s1/shows2,crew1"]); assert.ok(!JSON.stringify([...store].filter(([k]) => /^(profiles\/wA|users\/wA\/meta\/\w+Wear)$/.test(k))).includes("miles")); assert.ok(get("profiles/wA").handle === "weara");
+    { const was = JSON.stringify([...store]); await F.onWearWrite({ params: { uid: "wA", id: "wear" } }); assert.strictEqual(await F.CC.saveWear("wA"), 0, "nothing changed, nothing written"); assert.strictEqual(JSON.stringify([...store]), was); }
+    await F.onWearWrite({ params: { uid: "wB", id: "tix_1" } }); assert.ok(!store.has("users/wB/meta/crewWear"), "tickets are left alone");
+    await settings("wA", { bio: 1 }); store.set("users/wA", { ...get("users/wA"), bio: "new" }); await F.CC.saveCard("wA", get("users/wA")); assert.ok(get("profiles/wA").bio === "new" && seen("wA")[2] === "s2,s1/shows2,crew1", "saving a profile keeps them on the card");
+    await settings("wA", { wentWith: "family", stats: "crew" }); assert.deepStrictEqual(seen("wA"), ["s2,s1/shows2,songs0", "s2,s1/shows2,songs0,crew1", "s2,s1/"]);
+    await settings("wA", { stats: "private", publicShows: "crew" }); assert.deepStrictEqual(seen("wA"), ["s2,s1/", "s2,s1/", "-"]); assert.ok(!("pins" in get("profiles/wA")) && !("patches" in get("profiles/wA")));
+    { const b = { ...get("users/wA"), settings: {} }; await F.onUserWrite({ params: { uid: "wA" }, data: { before: snap(true, get("users/wA")), after: snap(true, b) } }); assert.deepStrictEqual(seen("wA"), ["s2,s1/", "s2,s1/", "-"], "a late trigger goes by the settings they have now"); }
+    await settings("wA", {}); assert.deepStrictEqual(seen("wA")[2], "s2,s1/shows2,crew1", "and back");
+    const s2 = get("users/wA/shows/s2"), s1 = get("users/wA/shows/s1"); await write("users/wA/shows/s2", s2, { ...s2, cancelled: { status: "cancelled" } }); assert.deepStrictEqual(seen("wA").map(x => x.split("/")[0]), ["s1", "s1", "s1"]); await write("users/wA/shows/s2", get("users/wA/shows/s2"), s2);
+    await write("users/wA/shows/s1", s1, { ...s1, date: day(4) }); assert.ok(seen("wA").every(x => /^s2\//.test(x)), "moved to a later date"); await write("users/wA/shows/s1", get("users/wA/shows/s1"), null); assert.ok(seen("wA").every(x => /^s2\//.test(x))); assert.deepStrictEqual(get("users/wA/private/wear"), pick, "their own list isn't touched");
+    // Overnight: the show that was tonight is over; people who never picked anything get nothing written.
+    store.set("users/wA/shows/s3", { ...get("users/wA/shows/s3"), date: day(-1) }); const r = await F.crewCopiesBackfill(); assert.ok(r.worn >= 1); assert.ok(seen("wA").every(x => /^s2,s3\//.test(x)), seen("wA").join()); assert.strictEqual((await F.crewCopiesBackfill()).worn, 0);
+    assert.deepStrictEqual([...store.keys()].filter(k => /\/meta\/(crew|fam)Wear$/.test(k)).sort(), ["users/wA/meta/crewWear", "users/wA/meta/famWear"]);
+    await wear("wA", { pins: [], patches: [], at: 2 }); assert.deepStrictEqual(seen("wA"), ["-", "-", "-"], "taken off everywhere"); assert.ok(store.has("profiles/wA"));
+    await wear("wA", pick); await F.deleteAccount("wA"); await F.onWearWrite({ params: { uid: "wA", id: "wear" } }); assert.deepStrictEqual([...store.keys()].filter(k => /^(users|profiles)\/wA(\/|$)/.test(k)), [], "nothing left of a deleted account"); }
+
   // Safety: whole-address origin checks, one-step unsubscribe, clean titles, foldable calendar lines, full account deletion.
   { const okO = o => F.ORIGINS.some(r => r.test(o));
     for (const o of ["https://thepitlog.com", "https://www.thepitlog.com", "http://localhost:5000", "https://pr777x.github.io"]) assert.ok(okO(o), "allowed: " + o);

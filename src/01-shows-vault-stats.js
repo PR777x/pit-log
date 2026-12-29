@@ -306,6 +306,10 @@ const LADDERS = [
   { id: "rated5", icon: "💀", t: "Five-skull nights", unit: "5-skull shows", tiers: [[1, "Perfect Night"], [5, "Spoiled"], [10, "Connoisseur"]] },
   { id: "fest", icon: "⛺", t: "Festivals", unit: "festivals", tiers: [[1, "Festival Survivor"], [3, "Mud Veteran"], [5, "Field General"]] },
 ];
+/* The only patches that can be worn on a profile, and the privacy settings each one gives something away about, on top of "stats".
+   functions/privacy.js has the same list (functions/test.js compares them). Never miles, far, merch, rail, family or pack. */
+const WEARABLE = { shows: [], bands: [], venues: [], states: [], repeat: [], regular: [], year: [], fest: [], b2b: [], triple: [], halloween: [], nye: [], valentine: [], arena: [], tiny: [], climb: [],
+  crew: ["wentWith"], vault: ["photos", "poster"], posters: ["poster"], songs: ["notes"], setlist: ["notes"], rated5: ["ratings"], pit5: ["ratings"] };
 function patchStats(){
   const done = S.shows.filter(s => countsAsShow(s) && s.date).sort((a, b) => a.date.localeCompare(b.date));
   const bandN = counts(done.flatMap(counted)), venueN = counts(done.map(s => s.venue || "")).filter(v => v.name);

@@ -19,7 +19,7 @@ const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { 
     await put("users/ann/blocks/zed", { at: 1 }); await put("profiles/ann", { handle: "ann" });
     await put("users/ann/shows/s1", { date: "2026-01-01", lineup: ["A"], addedBy: "ann" });
     await put("users/ann/crewShows/s1", { date: "2026-01-01" }); await put("users/ann/famShows/s1", { date: "2026-01-01" });
-    await put("users/ann/meta/crewIndex", { v: 3, s: {} }); await put("users/ann/meta/showIndex", { v: 2, s: {} }); await put("users/ann/crewTags/bob", { ids: { s1: 1 } });
+    await put("users/ann/meta/crewIndex", { v: 3, s: {} }); await put("users/ann/meta/showIndex", { v: 2, s: {} }); await put("users/ann/meta/crewWear", { pins: ["s1"], patches: [] }); await put("users/ann/meta/famWear", { pins: ["s1"], patches: [] }); await put("users/ann/private/wear", { pins: ["s1"], patches: [], at: 1 }); await put("users/ann/crewTags/bob", { ids: { s1: 1 } });
     await put("users/ann/lists/top5", { y: {} }); await put("users/ann/private/tix_s1", { from: "x" }); await put("showComments/ann__s1/c/c1", { uid: "bob", text: "hi" });
     if (extra) await extra(put);
   });
@@ -35,6 +35,11 @@ const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { 
   await yes("crew reads the crew index", getDoc(doc(as("bob"), "users/ann/meta/crewIndex"))); await no("stranger reads the crew index", getDoc(doc(as("sam"), "users/ann/meta/crewIndex")));
   for (const p of ["crewShows/s1", "famShows/s1", "crewTags/bob", "meta/crewIndex"]) await no("owner writes " + p, setDoc(doc(as("ann"), "users/ann/" + p), { x: 1 }));
   await yes("tagged person reads their own tag list", getDoc(doc(as("bob"), "users/ann/crewTags/bob"))); await no("someone else reads it", getDoc(doc(as("fay"), "users/ann/crewTags/bob")));
+  // Pinned shows and worn patches: the crew's copy for the crew, the family's for Crew Family, the owner's own picks for nobody else
+  for (const [who, crew, fam] of [["ann", 1, 1], ["bob", 1, 0], ["fay", 1, 1], ["pip", 0, 0], ["sam", 0, 0], ["zed", 0, 0]]) { await (crew ? yes : no)(`${who} reads crewWear`, getDoc(doc(as(who), "users/ann/meta/crewWear"))); await (fam ? yes : no)(`${who} reads famWear`, getDoc(doc(as(who), "users/ann/meta/famWear"))); }
+  for (const who of ["bob", "fay", "pip", "sam"]) { await no(`${who} reads the owner's picks`, getDoc(doc(as(who), "users/ann/private/wear"))); await no(`${who} writes the owner's picks`, setDoc(doc(as(who), "users/ann/private/wear"), { pins: [] })); await no(`${who} lists meta`, getDocs(collection(as(who), "users/ann/meta"))); }
+  await no("signed-out visitor reads crewWear", getDoc(doc(guest, "users/ann/meta/crewWear"))); await yes("owner picks", setDoc(doc(as("ann"), "users/ann/private/wear"), { pins: ["s1"], patches: [{ id: "shows", t: 1 }], at: 2 })); await yes("owner reads their picks", getDoc(doc(as("ann"), "users/ann/private/wear")));
+  for (const who of ["ann", "bob", "fay"]) for (const id of ["crewWear", "famWear"]) { await no(`${who} writes ${id}`, setDoc(doc(as(who), "users/ann/meta/" + id), { pins: [] })); await no(`${who} deletes ${id}`, deleteDoc(doc(as(who), "users/ann/meta/" + id))); }
   // Crew Family writes
   await yes("family adds a show", setDoc(doc(as("fay"), "users/ann/shows/f1"), { ...copy, addedBy: "fay" }));
   await no("crew adds a show", setDoc(doc(as("bob"), "users/ann/shows/b1"), { ...copy, addedBy: "bob" }));

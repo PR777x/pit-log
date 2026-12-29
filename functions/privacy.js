@@ -4,6 +4,7 @@
      users/{uid}/crewShows/{id}   for the crew          users/{uid}/famShows/{id}   for Crew Family
      users/{uid}/meta/crewIndex   every crew copy in short form, in one small doc
      users/{uid}/crewTags/{who}   when "Who you went with" is hidden: the shows where that one person is tagged
+     users/{uid}/meta/crewWear    pinned shows and worn patches, for the crew      users/{uid}/meta/famWear   the same for Crew Family
      profiles/{uid}               the small card anyone signed in can see (name, username, photo, bio...)
    Fields are listed by name, so a field added later stays private until it's put on a list here. */
 const L = require("./lib");
@@ -51,6 +52,29 @@ const HIDE_FIELDS = { ...PUBLIC_FIELDS, searchable: ["bandKeys", "tourWords"] };
 const isPublic = (set, k) => ((set || {})[k] || DEFAULTS[k] || "public") === "public";
 // Did any setting that feeds the public copies stop being Public?
 const lessPublic = (was, now) => ["publicShows", "upcoming", ...Object.keys(HIDE_FIELDS)].some(k => isPublic(was, k) && !isPublic(now, k));
+/* "Shows that made me" and worn patches. What someone picked is theirs alone (users/{uid}/private/wear = { pins: [show id], patches:
+   [{ id, t }] }, t = the tier for a patch you climb). Others get trimmed copies: meta/crewWear, meta/famWear and the public card.
+   WEARABLE: the only patches that can be worn, and the settings each one gives something away about, on top of "stats" (the app has the
+   same list; test.js compares them). Never add miles, far, merch, rail, family or pack: they tell what you spend, where you stood, how
+   far you live or who you're linked with. TIERS: how many tiers each ladder has. */
+const WEARABLE = { shows: [], bands: [], venues: [], states: [], repeat: [], regular: [], year: [], fest: [], b2b: [], triple: [], halloween: [], nye: [], valentine: [], arena: [], tiny: [], climb: [],
+  crew: ["wentWith"], vault: ["photos", "poster"], posters: ["poster"], songs: ["notes"], setlist: ["notes"], rated5: ["ratings"], pit5: ["ratings"] };
+const TIERS = { shows: 8, bands: 6, venues: 5, states: 4, repeat: 4, regular: 4, year: 5, crew: 5, vault: 4, posters: 4, songs: 4, rated5: 3, fest: 3 };
+const WEAR_MAX = 3, WEAR_KEYS = ["stats", "publicShows", "tz", ...new Set(Object.values(WEARABLE).flat())];
+const wearLevels = set => WEAR_KEYS.map(k => (set || {})[k] || DEFAULTS[k] || "public").join("|"); // the settings that decide what goes out
+const wearPins = w => [...new Set((w && Array.isArray(w.pins) ? w.pins : []).filter(id => typeof id === "string" && /^[^/]{1,200}$/.test(id) && !/^(\.\.?|__.*__)$/.test(id)))].slice(0, WEAR_MAX);
+function wearPatches(w){
+  const out = new Map();
+  for (const p of (w && Array.isArray(w.patches) ? w.patches : [])) { const id = p && p.id; if (typeof id !== "string" || !Object.hasOwn(WEARABLE, id) || out.has(id)) continue;
+    if (!TIERS[id]) out.set(id, { id }); else if (Number.isInteger(p.t) && p.t >= 0 && p.t < TIERS[id]) out.set(id, { id, t: p.t }); }
+  return [...out.values()].slice(0, WEAR_MAX);
+}
+// What one kind of viewer ("family", "crew" or "public") gets. shows: the pinned shows by id. A pin counts once that night is over.
+function wearCopy(w, shows, set, who, today){
+  const see = who === "public" ? k => isPublic(set, k) : k => ok(set, k, who === "family"), none = who === "public" && !isPublic(set, "publicShows");
+  return { pins: none ? [] : wearPins(w).filter(id => { const s = shows[id]; return !!s && !!s.date && !s.cancelled && lastDay(s) < today; }),
+    patches: none || !see("stats") ? [] : wearPatches(w).filter(p => WEARABLE[p.id].every(see)) };
+}
 const hidesUpcoming = set => !ok(set, "upcoming", false) || !ok(set, "upcoming", true);
 
 module.exports = (db, FieldValue, entry) => {
@@ -105,9 +129,31 @@ module.exports = (db, FieldValue, entry) => {
     for (let i = 0; i < cuts.length; i += 50) await Promise.all(cuts.slice(i, i + 50).map(([r, v]) => r.update(v).catch(e => { if (e.code !== 5) throw e; })));
     return ops.length + cuts.length;
   }
-  async function saveCard(uid, user){
+  // Always goes by their settings and shows as they are now, so a late trigger can't bring back something they've just hidden. null: nothing picked.
+  async function wearOf(uid, today){
+    const d = await db.doc(`users/${uid}/private/wear`).get(); if (!d.exists) return null;
+    const u = await db.doc(`users/${uid}`).get(); if (!u.exists) return null;
+    const w = d.data(), user = u.data(), set = user.settings || {}, day = today || dayFor(user), shows = {};
+    for (const id of wearPins(w)) { const s = await db.doc(`users/${uid}/shows/${id}`).get(); if (s.exists) shows[id] = s.data(); }
+    return { crew: wearCopy(w, shows, set, "crew", day), fam: wearCopy(w, shows, set, "family", day), pub: wearCopy(w, shows, set, "public", day) };
+  }
+  const isPinned = async (uid, showId) => { const d = await db.doc(`users/${uid}/private/wear`).get(); return d.exists && wearPins(d.data()).includes(showId); };
+  // Brings all three copies in line, and only writes what's different. The card is only touched up, never made here, so an account
+  // that's being deleted doesn't get one back.
+  async function saveWear(uid, today, has){
+    const none = { pins: [], patches: [] }, w = has || (await wearOf(uid, today)) || { crew: none, fam: none, pub: none }; let n = 0;
+    for (const [id, v] of [["crewWear", w.crew], ["famWear", w.fam]]) { const ref = db.doc(`users/${uid}/meta/${id}`), cur = await ref.get(), any = v.pins.length + v.patches.length;
+      if (!any && cur.exists) { await ref.delete(); n++; } else if (any && !(cur.exists && same(cur.data(), v))) { await ref.set(v); n++; } }
+    const ref = db.doc(`profiles/${uid}`), cur = await ref.get(); if (!cur.exists) return n;
+    const c = cur.data(), diff = Object.keys(none).filter(k => !same(c[k] || [], w.pub[k])); if (!diff.length) return n;
+    await ref.update(Object.fromEntries(diff.map(k => [k, w.pub[k].length ? w.pub[k] : FieldValue.delete()]))).catch(e => { if (e.code !== 5) throw e; }); // 5 = gone meanwhile
+    return n + 1;
+  }
+  // The whole card is compared and written, so what they wear has to be on it.
+  async function saveCard(uid, user, has){
     const ref = db.doc(`profiles/${uid}`), c = card(user), cur = await ref.get();
     if (!c) { if (cur.exists) await ref.delete(); return 0; }
+    const w = has === undefined ? await wearOf(uid) : has; if (w) for (const [k, v] of Object.entries(w.pub)) if (v.length) c[k] = v;
     if (cur.exists && same(cur.data(), c)) return 0;
     await ref.set(c); return 1;
   }
@@ -121,9 +167,9 @@ module.exports = (db, FieldValue, entry) => {
   const blocksOf = async uid => new Set((await db.collection(`users/${uid}/blocks`).get()).docs.map(d => d.id));
   const blockedEither = async (a, b) => (await Promise.all([db.doc(`users/${a}/blocks/${b}`).get(), db.doc(`users/${b}/blocks/${a}`).get()])).some(d => d.exists);
   async function backfill({ force = false, limit = 300 } = {}){
-    const users = await db.collection("users").get(); let built = 0, cards = 0, blocks = 0, writes = 0;
+    const users = await db.collection("users").get(); let built = 0, cards = 0, blocks = 0, writes = 0, worn = 0;
     for (const u of users.docs) {
-      const x = u.data(); blocks += await moveBlocks(u.id, x); cards += await saveCard(u.id, x);
+      const x = u.data(), w = await wearOf(u.id); blocks += await moveBlocks(u.id, x); cards += await saveCard(u.id, x, w); if (w) worn += await saveWear(u.id, undefined, w);
       if (built >= limit) continue;
       const ix = await db.doc(`users/${u.id}/meta/crewIndex`).get();
       if (!force && ix.exists && ix.data().v === 3 && !hidesUpcoming(x.settings)) continue; // hidden upcoming shows appear once they've happened
@@ -135,7 +181,7 @@ module.exports = (db, FieldValue, entry) => {
     for (const p of recent.docs) { const o = p.data().ownerUid; if (by.has(o) && !isPublic(by.get(o).settings, "upcoming")) look.add(o); }
     for (const [uid, x] of by) if (!isPublic(x.settings, "publicShows") || !isPublic(x.settings, "searchable")) look.add(uid);
     for (const uid of look) removed += await cleanPublic(uid, by.get(uid));
-    return { people: users.docs.length, built, cards, blocksMoved: blocks, writes, publicRemoved: removed };
+    return { people: users.docs.length, built, cards, blocksMoved: blocks, writes, worn, publicRemoved: removed };
   }
   // Compares every copy with what it should be. Totals only.
   async function check(){
@@ -148,6 +194,6 @@ module.exports = (db, FieldValue, entry) => {
         if (!f && ix.exists && Object.keys(ix.data().s || {}).length !== all.filter(d => crewCopy(d.data(), x.settings, false, today)).length) wrong++; } }
     return { people: users.docs.length, shows, crewCopies: crew, famCopies: fam, wrong, noIndex, noCard, legacyBlocks };
   }
-  return { rebuild, onShow, cleanPublic, saveCard, moveBlocks, blocksOf, blockedEither, backfill, check };
+  return { rebuild, onShow, cleanPublic, saveCard, saveWear, isPinned, moveBlocks, blocksOf, blockedEither, backfill, check };
 };
-Object.assign(module.exports, { crewCopy, card, outside, levels, hidesUpcoming, lessPublic, dayFor, lastDay, ok, DEFAULTS });
+Object.assign(module.exports, { crewCopy, card, outside, levels, hidesUpcoming, lessPublic, dayFor, lastDay, ok, DEFAULTS, WEARABLE, TIERS, wearCopy, wearLevels });
