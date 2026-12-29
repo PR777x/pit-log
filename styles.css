@@ -705,7 +705,7 @@ nav.tabs .bslot:empty{display:none}
 .pcover{aspect-ratio:3/1;width:calc(100% + 4px);margin:-4px -2px 0;background:#000 center/cover no-repeat;border:1px solid var(--iron);border-bottom:0;position:relative}
 .pcover::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,11,12,0) 40%,rgba(14,11,12,.85))}
 .prof-top.hascover{margin-top:-58px;position:relative;z-index:1;padding-left:12px;flex-direction:column;align-items:flex-start;gap:10px}
-.prof-top.hascover .prof-id{padding-left:0}
+.prof-top.hascover .prof-id{padding-left:0;flex:0 0 auto;width:100%} /* stacked under the picture: as tall as what is in it */
 .prof-top.hascover .av-xl,.prof-top.hascover .avatar{box-shadow:0 0 0 4px var(--void)}
 .coveredit{aspect-ratio:3/1;border:1px dashed var(--iron);background:#000 center/cover no-repeat;display:grid;place-items:center;text-align:center;padding:10px;margin-bottom:8px}
 .coveredit:not(.empty){border-style:solid}
@@ -1074,7 +1074,7 @@ nav.tabs .add{transition:transform .2s ease,opacity .2s ease}
 .ylname .ro{font-size:14px;line-height:1.4}.ylname .skulls{font-size:max(12px,calc(10.5px/var(--z,1)));white-space:nowrap}
 .ylbtns{display:flex;gap:8px;align-items:center}.ylbtns .btn{flex:1}
 .ylx{width:40px;height:36px;flex:none;background:none;border:1px solid var(--iron);color:var(--ash,#a2958d);font-size:16px;cursor:pointer}.ylx:hover{color:var(--bone);border-color:var(--blood)}
-.fol-list{display:flex;flex-direction:column;gap:6px}.folrow{display:flex;align-items:center;gap:8px;background:var(--crypt);border:1px solid var(--iron);padding:6px 6px 6px 12px}.folrow .folname{flex:1;min-width:0;text-align:left;font-weight:600;color:var(--bone);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.folrow .btn{flex:none}
+.fol-list{display:flex;flex-direction:column;gap:6px}.folrow{display:flex;align-items:center;gap:8px;background:var(--crypt);border:1px solid var(--iron);padding:6px 6px 6px 12px}.folrow .folname,.folrow .folname .linkbtn{text-align:left;white-space:normal;overflow-wrap:anywhere}.folrow .folname{flex:1;min-width:0;font-weight:600;color:var(--bone)}.folrow .btn{flex:none}
 .likehid .tagrow{margin-top:8px}
 .ttrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:-4px 0 12px;padding:8px 10px;background:var(--crypt);border:1px solid var(--iron);border-top:0;font-size:14px}
 .ttok{color:var(--bone);font-weight:700}
@@ -1440,13 +1440,13 @@ body:has(#pselbar) nav.tabs .add{display:none!important}
 
 /* Follow / Bucket list control (trackBtns): at most one button is lit. Following = solid bone, Bucket list = solid red,
    unlit = dim outline, so the state reads at a glance. */
-.track{display:inline-flex;gap:6px;align-items:stretch;flex-wrap:nowrap}
+.track{display:inline-flex;gap:6px;align-items:stretch;flex-wrap:nowrap}.track.mini{gap:8px}
 .track .btn.tkb{white-space:nowrap;text-align:center;justify-content:center;color:var(--ash);border-color:var(--iron)}
 .track .tkb.on{background:var(--bone);border-color:var(--bone);color:#140f10}
 .track .tkb.bk.on{background:var(--blood);border-color:var(--blood);color:#fff}
-.track.mini .tkb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:60px;min-height:48px;padding:4px 2px;background:none;border:1px dashed var(--iron);color:var(--ash);font:inherit;cursor:pointer}
+.track.mini .tkb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:max(60px,calc(60px/var(--z,1)));min-height:max(48px,calc(48px/var(--z,1)));padding:4px 2px;background:none;border:1px dashed var(--iron);color:var(--ash);font:inherit;cursor:pointer}
 .track.mini .tkb i{font-style:normal;font-size:18px;line-height:1}
-.track.mini .tkb span{font-family:var(--f-label);font-size:max(10px,calc(10px/var(--z,1)));letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.track.mini .tkb span{font-family:var(--f-label);font-size:max(12px,calc(12px/var(--z,1)));letter-spacing:.02em;text-transform:uppercase;white-space:nowrap}
 .track.mini .tkb.on{background:var(--bone);border:1px solid var(--bone);color:#140f10}
 .track.mini .tkb.bk.on{background:var(--blood);border-color:var(--blood);color:#fff}
 .bandcard{display:flex;align-items:center;gap:8px;cursor:default}

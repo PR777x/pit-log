@@ -45,7 +45,7 @@ function trackBtns(name, v){
   const fa = f ? `Stop following ${n}` : b ? `Move ${n} from your bucket list to Following` : `Follow ${n}`, ba = b ? `Take ${n} off your bucket list` : `Add ${n} to your bucket list`;
   if (v === "mini") return `<span class="track mini st-${st || "none"}" data-tband="${n}" data-tv="mini" role="group" aria-label="${n}">
     <button type="button" class="tkb${f ? " on" : ""}" data-trk="follow" aria-pressed="${f}" aria-label="${fa}"><i>${f ? "★" : "☆"}</i><span>${f ? "Following" : "Follow"}</span></button>
-    <button type="button" class="tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${ba}"><i>${b ? "✓" : "+"}</i><span>${b ? "Bucket list" : "Bucket"}</span></button></span>`;
+    <button type="button" class="tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${ba}"><i>${b ? "✓" : "+"}</i><span>Bucket</span></button></span>`;
   return `<span class="track st-${st || "none"}" data-tband="${n}" data-tv="${v || "full"}" role="group" aria-label="${n}">
     <button type="button" class="btn sm tkb${f ? " on" : ""}" data-trk="follow" aria-pressed="${f}" aria-label="${fa}">${f ? "★ Following" : "☆ Follow"}</button>
     <button type="button" class="btn sm tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${ba}">${b ? "✓ Bucket list" : "+ Bucket list"}</button></span>`;
