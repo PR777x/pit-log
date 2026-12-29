@@ -50,6 +50,20 @@ function trackBtns(name, v){
     <button type="button" class="btn sm tkb${f ? " on" : ""}" data-trk="follow" aria-pressed="${f}" aria-label="${fa}">${f ? "★ Following" : "☆ Follow"}</button>
     <button type="button" class="btn sm tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${ba}">${b ? "✓ Bucket list" : "+ Bucket list"}</button></span>`;
 }
+/* Saving band lists: only what you added or removed is sent, so a change made on another phone in the meantime stays.
+   The whole list is written only when something goes back into the middle of it (Undo), from the list as it is now. */
+async function saveLists(next){
+  const uni = {}, rem = {}, whole = {};
+  for (const [f, list] of Object.entries(next)) { const cur = Array.isArray(PROFILE[f]) ? PROFILE[f] : [], add = list.filter(x => !cur.includes(x)), gone = cur.filter(x => !list.includes(x));
+    if (!add.length && !gone.length && cur.length === list.length) continue;
+    if (stable([...cur.filter(x => list.includes(x)), ...add]) !== stable(list)) { whole[f] = list; continue; }
+    if (gone.length) rem[f] = arrayRemove(...gone); if (add.length) uni[f] = arrayUnion(...add); }
+  Object.assign(PROFILE, next); cacheProfile();
+  const parts = [rem, { ...uni, ...whole }].filter(x => Object.keys(x).length); if (!parts.length) return;
+  const b = writeBatch(fdb); for (const x of parts) b.update(doc(fdb, "users", ME.uid), x); await b.commit();
+}
+// Puts one band back where it was, in the list as it is now.
+const putBack = (now, old, k, keyOf = normBand) => { const i = old.findIndex(b => keyOf(b) === k), l = now.filter(b => keyOf(b) !== k); if (i >= 0) l.splice(Math.min(i, l.length), 0, old[i]); return l; };
 const TRACK_HELP = "Following: new tour dates near you, once a week. Bucket list: a step up. You hear right away, and they go to the top of every list and the On sale now tracker.";
 async function setTrack(name, next, quiet){
   const k = normBand(name), old = { bucket: bucketOf(PROFILE).slice(), follow: (PROFILE.follow || []).slice(), followOff: (PROFILE.followOff || []).slice() };
@@ -58,15 +72,14 @@ async function setTrack(name, next, quiet){
   if (next === "bucket") { if (bucket.length >= 50) { toast("Bucket list is full (50 bands)"); return; } bucket.push(name); }
   else if (next === "follow") follow.push(name);
   const v = { bucket, follow: follow.slice(-300), followOff: off.slice(-300) };
-  const put = async val => { Object.assign(PROFILE, val); cacheProfile(); refreshTrack(name);
-    try { await updateDoc(doc(fdb, "users", ME.uid), val); } catch (e) { handleWriteErr(e); } };
+  const put = async val => { const p = saveLists(val); refreshTrack(name); try { await p; } catch (e) { handleWriteErr(e); } };
   await put(v);
   if (quiet) return;
   const where = dateWhere(next === "bucket" ? "bucket" : "follow");
   const msg = next === "bucket" ? (was === "follow" ? `${name} moved up to your bucket list` : `${name} is on your bucket list. ${where}.`)
     : next === "follow" ? (was === "bucket" ? `${name} moved from your bucket list to Following` : `Following ${name}. ${where}.`)
     : was === "bucket" ? `${name} is off your bucket list` : `Not following ${name}`;
-  toastUndo(msg, () => put(old));
+  toastUndo(msg, () => put({ bucket: putBack(bucketOf(PROFILE), old.bucket, k), follow: putBack(PROFILE.follow || [], old.follow, k), followOff: putBack(PROFILE.followOff || [], old.followOff, k, x => x) }));
 }
 // Redraw every control for that band in place (keeps scroll), then the screens whose lists depend on it.
 function refreshTrack(name){

@@ -100,7 +100,7 @@ nav.tabs .add:hover{background:var(--blood-hi)}
 
 /* Stats */
 .stats{display:grid;gap:22px;margin-top:16px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0;border:solid var(--iron);border-width:1px 0 0 1px}.tiles>*{border:solid var(--iron);border-width:0 1px 1px 0} /* lines drawn per tile, so an odd tile count leaves no grey gap */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,50%),1fr));gap:0;border:solid var(--iron);border-width:1px 0 0 1px}.tiles>*{border:solid var(--iron);border-width:0 1px 1px 0} /* lines drawn per tile, so an odd tile count leaves no grey gap */
 .tile{background:var(--crypt);padding:14px}
 .tile .v{font-family:var(--f-display);font-size:44px;line-height:1}
 .tile .v small{font-size:20px;color:var(--ash)}
@@ -191,7 +191,7 @@ h2{font-family:var(--f-display);font-weight:400;font-size:32px;margin:0 0 10px;l
 .btn:disabled{opacity:.5;cursor:default}
 .ptitle{margin:16px 0 4px;font-family:var(--f-display);font-size:clamp(38px,9vw,56px);line-height:.95;overflow-wrap:anywhere}
 .psub{color:var(--ash);font-family:var(--f-label);font-size:16px;letter-spacing:.04em;text-transform:uppercase}
-.sect{margin-top:22px;display:grid;gap:10px}
+.sect{margin-top:22px;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
 .sect h3{font-family:var(--f-display);font-weight:400;font-size:26px;margin:0;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
 .field{display:grid;gap:4px;min-width:0}
@@ -260,7 +260,7 @@ label.btn{display:inline-block}
 .av{width:40px;height:40px;border-radius:50%;object-fit:cover;flex:none;display:grid;place-items:center;background:var(--slab);border:1px solid var(--iron);font-family:var(--f-display);font-size:22px;color:var(--bone)}
 .acct .av{border:0}
 .av.lg{width:56px;height:56px;font-size:30px}
-.crew{margin-top:14px;display:grid;gap:14px}
+.crew{margin-top:14px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)} /* never wider than the phone, whatever is inside */
 .me-card{display:flex;align-items:center;gap:12px;border:1px solid var(--iron);background:var(--crypt);padding:12px 14px}
 .me-card > div{flex:1}
 .me-card .nm,.prow .nm{font-family:var(--f-display);font-size:26px;line-height:1.05;overflow-wrap:anywhere}
@@ -1074,7 +1074,7 @@ nav.tabs .add{transition:transform .2s ease,opacity .2s ease}
 .ylname .ro{font-size:14px;line-height:1.4}.ylname .skulls{font-size:max(12px,calc(10.5px/var(--z,1)));white-space:nowrap}
 .ylbtns{display:flex;gap:8px;align-items:center}.ylbtns .btn{flex:1}
 .ylx{width:40px;height:36px;flex:none;background:none;border:1px solid var(--iron);color:var(--ash,#a2958d);font-size:16px;cursor:pointer}.ylx:hover{color:var(--bone);border-color:var(--blood)}
-.fol-list{display:flex;flex-direction:column;gap:6px}.folrow{display:flex;align-items:center;gap:8px;background:var(--crypt);border:1px solid var(--iron);padding:6px 6px 6px 12px}.folrow .folname,.folrow .folname .linkbtn{text-align:left;white-space:normal;overflow-wrap:anywhere}.folrow .folname{flex:1;min-width:0;font-weight:600;color:var(--bone)}.folrow .btn{flex:none}
+.fol-list{display:flex;flex-direction:column;gap:6px}.folrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--crypt);border:1px solid var(--iron);padding:6px 6px 6px 12px}.folrow .folname,.folrow .folname .linkbtn{text-align:left;white-space:normal;overflow-wrap:anywhere}.folrow .folname{flex:1 1 110px;min-width:0;font-weight:600;color:var(--bone)}.folrow .btn{flex:none}
 .likehid .tagrow{margin-top:8px}
 .ttrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:-4px 0 12px;padding:8px 10px;background:var(--crypt);border:1px solid var(--iron);border-top:0;font-size:14px}
 .ttok{color:var(--bone);font-weight:700}
@@ -1454,7 +1454,7 @@ body:has(#pselbar) nav.tabs .add{display:none!important}
 .bandcard.any{display:grid;cursor:pointer}
 .btrack{display:grid;gap:6px;margin:10px 0 4px}.btrack .ro{font-size:14px}
 .ylbtns .track{flex:1}.ylbtns .track .btn{flex:1}
-.folrow .track{flex:none}
+.folrow .track{flex:none;margin-left:auto}
 
 /* No page zoom (pinch or double-tap) once you're past the signed-out page (showOnly sets nozoom); photos, videos and
    tickets zoom on their own (data-zoom). */

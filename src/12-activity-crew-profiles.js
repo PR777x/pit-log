@@ -438,9 +438,9 @@ async function drawFollowShows(){
 // A band added to the bucket list stops being "followed": the bucket list already covers its alerts.
 async function saveBucket(list){
   const fk = new Set(list.map(normBand)), fol = Array.isArray(PROFILE.follow) ? PROFILE.follow : [], nf = fol.filter(b => !fk.has(normBand(b))), patch = { bucket: list };
-  if (nf.length !== fol.length) { PROFILE.follow = nf; patch.follow = nf; }
-  PROFILE.bucket = list; cacheProfile(); if (S.tab === "me") renderMe();
-  try { await updateDoc(doc(fdb, "users", ME.uid), patch); } catch (e) { console.warn(e); toast("Couldn't save your bucket list. Check your connection."); }
+  if (nf.length !== fol.length) patch.follow = nf;
+  const p = saveLists(patch); if (S.tab === "me") renderMe();
+  try { await p; } catch (e) { console.warn(e); toast("Couldn't save your bucket list. Check your connection."); }
 }
 function addBucket(){
   const inp = $("#bk-in"); if (!inp) return;
@@ -454,7 +454,7 @@ document.addEventListener("click", e => {
   const a = e.target.closest && e.target.closest("[data-bkadd]"); if (a) { addBucket(); return; }
   const c = e.target.closest && e.target.closest("[data-bkcat]"); if (c) { const sh = BK.list[Number(c.dataset.bkcat)]; if (sh) openSheetFrom(sh); return; }
   const fc = e.target.closest && e.target.closest("[data-folcat]"); if (fc) { const sh = FS.list[Number(fc.dataset.folcat)]; if (sh) openSheetFrom(sh); return; }
-  const d = e.target.closest && e.target.closest("[data-bkdel]"); if (d) { const old = bucketOf(PROFILE).slice(), l = old.slice(), [gone] = l.splice(Number(d.dataset.bkdel), 1); saveBucket(l); toastUndo(`${gone} off your bucket list`, () => saveBucket(old)); }
+  const d = e.target.closest && e.target.closest("[data-bkdel]"); if (d) { const old = bucketOf(PROFILE).slice(), l = old.slice(), [gone] = l.splice(Number(d.dataset.bkdel), 1); saveBucket(l); toastUndo(`${gone} off your bucket list`, () => saveBucket(putBack(bucketOf(PROFILE), old, normBand(gone)))); }
 });
 document.addEventListener("keydown", e => { if (e.key !== "Enter") return; if (e.target.dataset && e.target.dataset.fin) { e.preventDefault(); postComment2(e.target.dataset.fin, e.target); } else if (e.target.id === "cin") { e.preventDefault(); postComment(); } });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "bk-in") { const box = e.target.parentElement.querySelector(".acbox"); if (box) box.hidden = true; e.preventDefault(); addBucket(); } });
@@ -718,6 +718,7 @@ function downloadBackup(){
 let PEDIT = null;
 function editProfile(){
   PEDIT = { tagShow: PROFILE.tagShow || "name", name: PROFILE.name || "", handle: PROFILE.handle || "", bio: PROFILE.bio || "", favBands: [...favList(PROFILE), "", "", "", "", ""].slice(0, 5), favVenue: PROFILE.favVenue || "", photoURL: PROFILE.photoURL || "", photoPath: PROFILE.photoPath || "", coverURL: PROFILE.coverURL || "", coverPath: PROFILE.coverPath || "", busy: false };
+  PEDIT.was = editPatch(PEDIT);
   drawEdit();
 }
 function drawEdit(){
@@ -862,15 +863,22 @@ function handleLock(){
   const next = ms + HANDLE_COOLDOWN_DAYS * 864e5;
   return Date.now() < next ? new Date(next).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
 }
+// The form as it would be saved. PEDIT.was is the same thing from when the form opened: only what's different gets written,
+// so an edit from another phone isn't undone by a field you didn't touch.
+function editPatch(e){
+  const favBands = ((seen) => e.favBands.map(b => String(b || "").trim().slice(0, 40)).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase())))(new Set()).slice(0, 5);
+  return { tagShow: e.tagShow === "handle" ? "handle" : "name", name: (e.name || "").trim(), bio: (e.bio || "").trim().slice(0, 140), favBands, favVenue: (e.favVenue || "").trim().slice(0, 60), photoURL: e.photoURL || "", photoPath: e.photoPath || "", coverURL: e.coverURL || "", coverPath: e.coverPath || "" };
+}
 async function saveProfileEdit(){
   const e = PEDIT, name = (e.name || "").trim();
   if (!name) { toast("Add your name"); return; }
-  const patch = { tagShow: e.tagShow === "handle" ? "handle" : "name", nameNote: Date.now(), name, bio: (e.bio || "").trim().slice(0, 140), favBands: ((seen) => e.favBands.map(b => String(b || "").trim().slice(0, 40)).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase())))(new Set()).slice(0, 5), favVenue: (e.favVenue || "").trim().slice(0, 60), photoURL: e.photoURL || "", photoPath: e.photoPath || "", coverURL: e.coverURL || "", coverPath: e.coverPath || "" };
+  const now = editPatch(e), patch = { nameNote: Date.now() };
+  for (const k of Object.keys(now)) if (stable(now[k]) !== stable(e.was[k])) patch[k] = now[k];
   const h = String(e.handle || "").trim().replace(/^@/, "").toLowerCase(), oldH = PROFILE.handle;
   const changing = h && h !== oldH;
   if (changing && handleLock()) { toast(`You can change your username again on ${handleLock()}`, 4000); return; }
   if (changing && !HANDLE_RE.test(h)) { toast("Usernames are 3–20 lowercase letters, numbers or _", 4000); return; }
-  patch.favBand = patch.favBands[0] || ""; // older app versions read this one
+  if (patch.favBands) patch.favBand = patch.favBands[0] || ""; // older app versions read this one
   try {
     if (changing) {
       // The account is keyed by uid everywhere (friends, tags, family), so only the lookup changes.
@@ -885,8 +893,8 @@ async function saveProfileEdit(){
       Object.assign(patch, { handle: h, handleChangedAt: ts, prevHandles: [...new Set([...(PROFILE.prevHandles || []), oldH])] });
     } else await updateDoc(doc(fdb, "users", ME.uid), patch);
     const old = PROFILE.photoPath, oldCover = PROFILE.coverPath; Object.assign(PROFILE, patch);
-    if (old && old !== patch.photoPath) removeFile(old);
-    if (oldCover && oldCover !== patch.coverPath) removeFile(oldCover);
+    if (old && "photoPath" in patch && old !== patch.photoPath) removeFile(old);
+    if (oldCover && "coverPath" in patch && oldCover !== patch.coverPath) removeFile(oldCover);
     PEDIT = null; $("#modalRoot").innerHTML = "";
     $("#acct").innerHTML = avatar(PROFILE.photoURL, PROFILE.name);
     toast(changing ? `You're now @${patch.handle}` : "Profile saved"); renderTab(); syncSearchFields(); schedulePublish(true); cacheProfile();

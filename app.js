@@ -1,9 +1,9 @@
 // Pit Log — Firebase edition
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, applyActionCode } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { VENUES } from "./venues.js?v=180";
-const APP_V = "180"; // build number (tools/release.sh keeps it in step)
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, memoryLocalCache, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, arrayRemove, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { VENUES } from "./venues.js?v=181";
+const APP_V = "181"; // build number (tools/release.sh keeps it in step)
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getStorage, ref as sref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -561,7 +561,7 @@ const PRIVACY = [
   ["notes", "Notes and setlists", "Notes, highlight moment and setlist notes."],
   ["wentWith", "Who you went with", "Names under Went with. Anyone you tag still sees their own tag."],
   ["spot", "Where you stood and miles", "Your spot in the crowd and miles driven."],
-  ["upcoming", "Upcoming shows", "Shows that haven't happened yet, so people can't see where you'll be."],
+  ["upcoming", "Upcoming shows", "Shows that haven't happened yet, tonight's included, so people can't see where you'll be."],
   ["stats", "Profile stats", "Show, band and venue counts, and your spot in Crew standings."],
   ["tagMe", "Who can tag me", "Who can tag you on their shows. People you block from tagging won't see you in their tag list."],
   ["searchable", "Find me in search", "Public lets anyone on Pit Log find your profile by name or username. Anything else keeps you out of search."],
@@ -2154,7 +2154,7 @@ function redactShow(s, set, f){
 function applyPrivacy(f){
   if (!f.raw) return;
   const set = settingsOf(f);
-  f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !isUpcoming(s)).map(s => redactShow(f.myTags && f.myTags[s.id] && !tagsOf(s).length ? { ...s, tagged: [{ uid: ME.uid, name: ((PROFILE && PROFILE.name) || "").split(" ")[0] || "You" }], taggedUids: [ME.uid] } : s, set, f));
+  f.shows = f.raw.filter(s => canSee(set, "upcoming", f) || !upOrToday(s)).map(s => redactShow(f.myTags && f.myTags[s.id] && !tagsOf(s).length ? { ...s, tagged: [{ uid: ME.uid, name: ((PROFILE && PROFILE.name) || "").split(" ")[0] || "You" }], taggedUids: [ME.uid] } : s, set, f));
   f.statsHidden = !canSee(set, "stats", f);
 }
 // Someone who hides "Who you went with" still lets you see where they tagged you: just those shows' ids.
@@ -2269,36 +2269,44 @@ function publicPayload(sh, set){
     let v = sh[fld]; if (v === undefined) v = null;
     if (fld === "photos" || fld === "merch") v = items(sh, fld).map(m => ({ url: m.url, type: m.type || "image", bands: m.bands || [], ...(m.thumb && m.type !== "video" ? { thumb: m.thumb } : {}) }));
     // Crew you tagged appear the way they chose to be seen outside their crew, not as you typed them.
-    if (fld === "wentWith") v = crew(sh).map(n => { const t = tagFor(sh, n); return !t ? n : tagDeclined(sh, t.uid, ME.uid) ? "" : FR[t.uid] ? outsideName(FR[t.uid]) : "Someone"; }).filter(Boolean);
+    // Names you only typed stay in your log: those people never agreed to be listed outside your crew.
+    if (fld === "wentWith") v = crew(sh).map(n => { const t = tagFor(sh, n); return !t || tagDeclined(sh, t.uid, ME.uid) ? "" : FR[t.uid] ? outsideName(FR[t.uid]) : "Someone"; }).filter(Boolean);
     if (fld === "poster") v = sh.poster ? { url: pid(sh.poster) } : null;
     o[fld] = v;
   }
   return o;
 }
 const stable = v => Array.isArray(v) ? "[" + v.map(stable).join(",") + "]" : v && typeof v === "object" ? "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + stable(v[k])).join(",") + "}" : JSON.stringify(v ?? null);
+// Which of your shows have a public copy at all. A show counts as upcoming until its last day is over, so a hidden
+// "Upcoming shows" also hides where you are tonight.
+const goesPublic = (sh, set) => set.publicShows === "public" && (set.upcoming === "public" || !upOrToday(sh));
 let pubTimer = null, pubBusy = false, pubAgain = false, pubForce = false, PUBH = null;
 const PUBMEMO = new WeakMap();
 const fnv = str => { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + str.length.toString(36); };
-function schedulePublish(force){ if (force) pubForce = true; clearTimeout(pubTimer); pubTimer = setTimeout(publishAll, 2500); }
+// force: read what's really out there first. ms: 0 for a privacy change, which can't wait (the server also takes copies down
+// by itself, in case the app is closed before this runs).
+function schedulePublish(force, ms = 2500){ if (force) pubForce = true; clearTimeout(pubTimer); pubTimer = setTimeout(publishAll, ms); }
 async function publishAll(){
   if (!ME || !PROFILE || !S.loaded) return;
   if (pubBusy) { pubAgain = true; return; }
-  if (MY().wentWith === "public" && friendList().some(f => !f.live) && (publishAll.waits = (publishAll.waits || 0) + 1) < 12) { clearTimeout(pubTimer); pubTimer = setTimeout(publishAll, 3000); return; } // names need everyone's own setting
+  // Names need everyone's own setting: until your crew has loaded, only take copies down.
+  const hold = MY().wentWith === "public" && friendList().some(f => !f.live) && (publishAll.waits = (publishAll.waits || 0) + 1) < 12;
+  if (hold) { clearTimeout(pubTimer); pubTimer = setTimeout(publishAll, 3000); }
   pubBusy = true;
   try {
     // What's already published is remembered (as small hashes) on this device, so an edit no longer
     // re-reads every public show from the database; a full re-check happens at most once a week.
     const set = MY(), sig = stable(set) + "|" + (PROFILE.handle || "") + "|" + outsideName(PROFILE) + "|" + (PROFILE.photoURL || "") + (set.wentWith === "public" ? "|" + friendList().map(f => f.uid + outsideName(f) + (f.tagNo || []).length).join() : "");
     const want = new Map();
-    if (set.publicShows === "public") for (const sh of S.shows) {
-      if (isUpcoming(sh) && set.upcoming !== "public") continue;
+    for (const sh of S.shows) {
+      if (!goesPublic(sh, set)) continue;
       let c = PUBMEMO.get(sh); if (!c || c.sig !== sig) { const data = publicPayload(sh, set); c = { sig, data, h: fnv(stable(data)) }; PUBMEMO.set(sh, c); }
       want.set(ME.uid + "_" + sh.id, c);
     }
     if (!PUBH) { try { const c = JSON.parse(localStorage.getItem("pitlog.pub." + ME.uid) || "null"); if (c && c.h && Date.now() - c.at < 7 * 864e5) { PUBH = new Map(Object.entries(c.h)); PUBH.at = c.at; } } catch (_) {} }
     if (!PUBH || pubForce) { const snap = await getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", ME.uid))); PUBH = new Map(snap.docs.map(d => [d.id, fnv(stable(d.data()))])); PUBH.at = Date.now(); }
     const ops = [];
-    for (const [id, c] of want) if (pubForce || PUBH.get(id) !== c.h) ops.push(["set", id, c]);
+    if (!hold) for (const [id, c] of want) if (PUBH.get(id) !== c.h) ops.push(["set", id, c]);
     for (const id of PUBH.keys()) if (!want.has(id)) ops.push(["del", id]);
     for (let i = 0; i < ops.length; i += 400) {
       const b = writeBatch(fdb), chunk = ops.slice(i, i + 400);
@@ -2308,7 +2316,7 @@ async function publishAll(){
     }
     try { localStorage.setItem("pitlog.pub." + ME.uid, JSON.stringify({ at: PUBH.at || Date.now(), h: Object.fromEntries(PUBH) })); } catch (_) {}
     pubForce = false;
-  } catch (e) { console.warn("public profile sync", e.code || e); }
+  } catch (e) { console.warn("public profile sync", e.code || e); pubForce = true; } // next time, check what's really there
   pubBusy = false;
   if (pubAgain) { pubAgain = false; schedulePublish(); }
 }
@@ -2480,6 +2488,7 @@ async function openProfile(uid, asPublic){
   if (uid === ME.uid && !asPublic) { S.tab = "me"; renderTab(); window.scrollTo(0, 0); return; }
   if (FR[uid] && !asPublic) { S.tab = "crew"; S.crewSel = uid; S.crewView = "shows"; renderTab(); window.scrollTo(0, 0); return; }
   S.tab = "search"; S.search.profile = uid; S.search.pub = null; renderTab(); window.scrollTo(0, 0);
+  if (uid === ME.uid) return; // your own preview is drawn from your log and settings, so it always matches them
   try {
     const [u, shows] = await Promise.all([getDoc(doc(fdb, "profiles", uid)), getDocs(query(collection(fdb, "publicShows"), where("ownerUid", "==", uid)))]);
     if (uid !== ME.uid) await blocksMe(uid);
@@ -2487,9 +2496,12 @@ async function openProfile(uid, asPublic){
   } catch (e) { S.search.pub = { uid, user: {}, shows: [], err: true }; }
   if (S.search.profile === uid) renderPublicProfile(uid);
 }
+// You as people outside your crew see you: the same card and show copies that get published, made fresh.
+function myPublic(){ const set = MY(), n = outsideName(PROFILE);
+  return { uid: ME.uid, user: { name: n[0] === "@" ? "" : n, handle: PROFILE.handle, photoURL: PROFILE.photoURL || "", coverURL: PROFILE.coverURL || "", bio: PROFILE.bio || "", favBand: PROFILE.favBand || "", favBands: PROFILE.favBands || [], favVenue: PROFILE.favVenue || "", settings: PROFILE.settings || {}, uid: ME.uid },
+    shows: S.shows.filter(sh => goesPublic(sh, set)).map(sh => ({ ...publicPayload(sh, set), id: sh.id })) }; }
 function renderPublicProfile(uid){
-  const P = S.search.pub;
-  const self = uid === ME.uid;
+  const self = uid === ME.uid, P = self ? (S.loaded ? myPublic() : null) : S.search.pub;
   const back = self ? `<button class="backlink" data-myprofile>‹ My profile</button>` : `<button class="backlink" data-sback>‹ Search</button>`;
   const seg = self ? `<div class="seg big" role="group" aria-label="Preview as"><button data-pubview="public" aria-pressed="${S.pubView !== "crew"}">Public</button><button data-pubview="crew" aria-pressed="${S.pubView === "crew"}">Crew</button></div>` : "";
   if (self && S.pubView === "crew") { renderCrewPreview(back, seg); return; }
@@ -2842,11 +2854,25 @@ function trackBtns(name, v){
   const fa = f ? `Stop following ${n}` : b ? `Move ${n} from your bucket list to Following` : `Follow ${n}`, ba = b ? `Take ${n} off your bucket list` : `Add ${n} to your bucket list`;
   if (v === "mini") return `<span class="track mini st-${st || "none"}" data-tband="${n}" data-tv="mini" role="group" aria-label="${n}">
     <button type="button" class="tkb${f ? " on" : ""}" data-trk="follow" aria-pressed="${f}" aria-label="${fa}"><i>${f ? "★" : "☆"}</i><span>${f ? "Following" : "Follow"}</span></button>
-    <button type="button" class="tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${ba}"><i>${b ? "✓" : "+"}</i><span>${b ? "Bucket list" : "Bucket"}</span></button></span>`;
+    <button type="button" class="tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${ba}"><i>${b ? "✓" : "+"}</i><span>Bucket</span></button></span>`;
   return `<span class="track st-${st || "none"}" data-tband="${n}" data-tv="${v || "full"}" role="group" aria-label="${n}">
     <button type="button" class="btn sm tkb${f ? " on" : ""}" data-trk="follow" aria-pressed="${f}" aria-label="${fa}">${f ? "★ Following" : "☆ Follow"}</button>
     <button type="button" class="btn sm tkb bk${b ? " on" : ""}" data-trk="bucket" aria-pressed="${b}" aria-label="${ba}">${b ? "✓ Bucket list" : "+ Bucket list"}</button></span>`;
 }
+/* Saving band lists: only what you added or removed is sent, so a change made on another phone in the meantime stays.
+   The whole list is written only when something goes back into the middle of it (Undo), from the list as it is now. */
+async function saveLists(next){
+  const uni = {}, rem = {}, whole = {};
+  for (const [f, list] of Object.entries(next)) { const cur = Array.isArray(PROFILE[f]) ? PROFILE[f] : [], add = list.filter(x => !cur.includes(x)), gone = cur.filter(x => !list.includes(x));
+    if (!add.length && !gone.length && cur.length === list.length) continue;
+    if (stable([...cur.filter(x => list.includes(x)), ...add]) !== stable(list)) { whole[f] = list; continue; }
+    if (gone.length) rem[f] = arrayRemove(...gone); if (add.length) uni[f] = arrayUnion(...add); }
+  Object.assign(PROFILE, next); cacheProfile();
+  const parts = [rem, { ...uni, ...whole }].filter(x => Object.keys(x).length); if (!parts.length) return;
+  const b = writeBatch(fdb); for (const x of parts) b.update(doc(fdb, "users", ME.uid), x); await b.commit();
+}
+// Puts one band back where it was, in the list as it is now.
+const putBack = (now, old, k, keyOf = normBand) => { const i = old.findIndex(b => keyOf(b) === k), l = now.filter(b => keyOf(b) !== k); if (i >= 0) l.splice(Math.min(i, l.length), 0, old[i]); return l; };
 const TRACK_HELP = "Following: new tour dates near you, once a week. Bucket list: a step up. You hear right away, and they go to the top of every list and the On sale now tracker.";
 async function setTrack(name, next, quiet){
   const k = normBand(name), old = { bucket: bucketOf(PROFILE).slice(), follow: (PROFILE.follow || []).slice(), followOff: (PROFILE.followOff || []).slice() };
@@ -2855,15 +2881,14 @@ async function setTrack(name, next, quiet){
   if (next === "bucket") { if (bucket.length >= 50) { toast("Bucket list is full (50 bands)"); return; } bucket.push(name); }
   else if (next === "follow") follow.push(name);
   const v = { bucket, follow: follow.slice(-300), followOff: off.slice(-300) };
-  const put = async val => { Object.assign(PROFILE, val); cacheProfile(); refreshTrack(name);
-    try { await updateDoc(doc(fdb, "users", ME.uid), val); } catch (e) { handleWriteErr(e); } };
+  const put = async val => { const p = saveLists(val); refreshTrack(name); try { await p; } catch (e) { handleWriteErr(e); } };
   await put(v);
   if (quiet) return;
   const where = dateWhere(next === "bucket" ? "bucket" : "follow");
   const msg = next === "bucket" ? (was === "follow" ? `${name} moved up to your bucket list` : `${name} is on your bucket list. ${where}.`)
     : next === "follow" ? (was === "bucket" ? `${name} moved from your bucket list to Following` : `Following ${name}. ${where}.`)
     : was === "bucket" ? `${name} is off your bucket list` : `Not following ${name}`;
-  toastUndo(msg, () => put(old));
+  toastUndo(msg, () => put({ bucket: putBack(bucketOf(PROFILE), old.bucket, k), follow: putBack(PROFILE.follow || [], old.follow, k), followOff: putBack(PROFILE.followOff || [], old.followOff, k, x => x) }));
 }
 // Redraw every control for that band in place (keeps scroll), then the screens whose lists depend on it.
 function refreshTrack(name){
@@ -4788,9 +4813,9 @@ async function drawFollowShows(){
 // A band added to the bucket list stops being "followed": the bucket list already covers its alerts.
 async function saveBucket(list){
   const fk = new Set(list.map(normBand)), fol = Array.isArray(PROFILE.follow) ? PROFILE.follow : [], nf = fol.filter(b => !fk.has(normBand(b))), patch = { bucket: list };
-  if (nf.length !== fol.length) { PROFILE.follow = nf; patch.follow = nf; }
-  PROFILE.bucket = list; cacheProfile(); if (S.tab === "me") renderMe();
-  try { await updateDoc(doc(fdb, "users", ME.uid), patch); } catch (e) { console.warn(e); toast("Couldn't save your bucket list. Check your connection."); }
+  if (nf.length !== fol.length) patch.follow = nf;
+  const p = saveLists(patch); if (S.tab === "me") renderMe();
+  try { await p; } catch (e) { console.warn(e); toast("Couldn't save your bucket list. Check your connection."); }
 }
 function addBucket(){
   const inp = $("#bk-in"); if (!inp) return;
@@ -4804,7 +4829,7 @@ document.addEventListener("click", e => {
   const a = e.target.closest && e.target.closest("[data-bkadd]"); if (a) { addBucket(); return; }
   const c = e.target.closest && e.target.closest("[data-bkcat]"); if (c) { const sh = BK.list[Number(c.dataset.bkcat)]; if (sh) openSheetFrom(sh); return; }
   const fc = e.target.closest && e.target.closest("[data-folcat]"); if (fc) { const sh = FS.list[Number(fc.dataset.folcat)]; if (sh) openSheetFrom(sh); return; }
-  const d = e.target.closest && e.target.closest("[data-bkdel]"); if (d) { const old = bucketOf(PROFILE).slice(), l = old.slice(), [gone] = l.splice(Number(d.dataset.bkdel), 1); saveBucket(l); toastUndo(`${gone} off your bucket list`, () => saveBucket(old)); }
+  const d = e.target.closest && e.target.closest("[data-bkdel]"); if (d) { const old = bucketOf(PROFILE).slice(), l = old.slice(), [gone] = l.splice(Number(d.dataset.bkdel), 1); saveBucket(l); toastUndo(`${gone} off your bucket list`, () => saveBucket(putBack(bucketOf(PROFILE), old, normBand(gone)))); }
 });
 document.addEventListener("keydown", e => { if (e.key !== "Enter") return; if (e.target.dataset && e.target.dataset.fin) { e.preventDefault(); postComment2(e.target.dataset.fin, e.target); } else if (e.target.id === "cin") { e.preventDefault(); postComment(); } });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "bk-in") { const box = e.target.parentElement.querySelector(".acbox"); if (box) box.hidden = true; e.preventDefault(); addBucket(); } });
@@ -5012,13 +5037,15 @@ async function renderTraffic(){
     <section><h2>By day</h2><div class="ttable"><div class="tr th"><span>Day</span><span>People</span><span>Signed in</span><span>Opens</span><span>Views</span><span>Sign-ups</span></div>${D.slice().reverse().filter(d => d.opens || d.signups || d.views).map(d => `<div class="tr"><span>${esc(shortDate(d.day))}</span><span>${d.people || d.uniques}</span><span>${d.uniquesIn}</span><span>${d.opens}</span><span>${d.views}</span><span>${d.signups}</span></div>`).join("") || `<div class="ro">No visits counted yet.</div>`}</div></section></div></section></div>`;
 }
 const rerenderSettingsish = () => { if (S.tab === "me") renderMe(); else if (S.tab === "settings") renderSettings(); else if (S.tab === "inbox") renderInbox(); };
+// Settings that change what's on your public profile.
+const PUBLIC_KEYS = new Set(["publicShows", "upcoming", "posterCredit", ...Object.keys(PUBLIC_FIELDS)]);
 async function saveSetting(key, val){
   PROFILE.settings = { ...(PROFILE.settings || {}), [key]: val }; cacheProfile();
   if (key === "textSize") applyTextSize(val);
   if (key === "defaultView") { S.showView = val; try { localStorage.setItem("pitlog.showView", val); } catch (_) {} }
   if (key === "defaultSort") { S.sort = val; try { localStorage.setItem("pitlog.sort", val); } catch (_) {} }
   if (key === "crewDefault") { S.crewOn = val === "on"; try { localStorage.setItem("pitlog.crewOn", S.crewOn ? "1" : "0"); } catch (_) {} }
-  try { await updateDoc(doc(fdb, "users", ME.uid), { ["settings." + key]: val }); toast("Saved"); schedulePublish(); }
+  try { await updateDoc(doc(fdb, "users", ME.uid), { ["settings." + key]: val }); toast("Saved"); PUBLIC_KEYS.has(key) ? schedulePublish(true, 0) : schedulePublish(); }
   catch (e) { handleWriteErr(e); }
 }
 async function importSetlistFm(){
@@ -5066,6 +5093,7 @@ function downloadBackup(){
 let PEDIT = null;
 function editProfile(){
   PEDIT = { tagShow: PROFILE.tagShow || "name", name: PROFILE.name || "", handle: PROFILE.handle || "", bio: PROFILE.bio || "", favBands: [...favList(PROFILE), "", "", "", "", ""].slice(0, 5), favVenue: PROFILE.favVenue || "", photoURL: PROFILE.photoURL || "", photoPath: PROFILE.photoPath || "", coverURL: PROFILE.coverURL || "", coverPath: PROFILE.coverPath || "", busy: false };
+  PEDIT.was = editPatch(PEDIT);
   drawEdit();
 }
 function drawEdit(){
@@ -5210,15 +5238,22 @@ function handleLock(){
   const next = ms + HANDLE_COOLDOWN_DAYS * 864e5;
   return Date.now() < next ? new Date(next).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
 }
+// The form as it would be saved. PEDIT.was is the same thing from when the form opened: only what's different gets written,
+// so an edit from another phone isn't undone by a field you didn't touch.
+function editPatch(e){
+  const favBands = ((seen) => e.favBands.map(b => String(b || "").trim().slice(0, 40)).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase())))(new Set()).slice(0, 5);
+  return { tagShow: e.tagShow === "handle" ? "handle" : "name", name: (e.name || "").trim(), bio: (e.bio || "").trim().slice(0, 140), favBands, favVenue: (e.favVenue || "").trim().slice(0, 60), photoURL: e.photoURL || "", photoPath: e.photoPath || "", coverURL: e.coverURL || "", coverPath: e.coverPath || "" };
+}
 async function saveProfileEdit(){
   const e = PEDIT, name = (e.name || "").trim();
   if (!name) { toast("Add your name"); return; }
-  const patch = { tagShow: e.tagShow === "handle" ? "handle" : "name", nameNote: Date.now(), name, bio: (e.bio || "").trim().slice(0, 140), favBands: ((seen) => e.favBands.map(b => String(b || "").trim().slice(0, 40)).filter(b => b && !seen.has(b.toLowerCase()) && seen.add(b.toLowerCase())))(new Set()).slice(0, 5), favVenue: (e.favVenue || "").trim().slice(0, 60), photoURL: e.photoURL || "", photoPath: e.photoPath || "", coverURL: e.coverURL || "", coverPath: e.coverPath || "" };
+  const now = editPatch(e), patch = { nameNote: Date.now() };
+  for (const k of Object.keys(now)) if (stable(now[k]) !== stable(e.was[k])) patch[k] = now[k];
   const h = String(e.handle || "").trim().replace(/^@/, "").toLowerCase(), oldH = PROFILE.handle;
   const changing = h && h !== oldH;
   if (changing && handleLock()) { toast(`You can change your username again on ${handleLock()}`, 4000); return; }
   if (changing && !HANDLE_RE.test(h)) { toast("Usernames are 3–20 lowercase letters, numbers or _", 4000); return; }
-  patch.favBand = patch.favBands[0] || ""; // older app versions read this one
+  if (patch.favBands) patch.favBand = patch.favBands[0] || ""; // older app versions read this one
   try {
     if (changing) {
       // The account is keyed by uid everywhere (friends, tags, family), so only the lookup changes.
@@ -5233,8 +5268,8 @@ async function saveProfileEdit(){
       Object.assign(patch, { handle: h, handleChangedAt: ts, prevHandles: [...new Set([...(PROFILE.prevHandles || []), oldH])] });
     } else await updateDoc(doc(fdb, "users", ME.uid), patch);
     const old = PROFILE.photoPath, oldCover = PROFILE.coverPath; Object.assign(PROFILE, patch);
-    if (old && old !== patch.photoPath) removeFile(old);
-    if (oldCover && oldCover !== patch.coverPath) removeFile(oldCover);
+    if (old && "photoPath" in patch && old !== patch.photoPath) removeFile(old);
+    if (oldCover && "coverPath" in patch && oldCover !== patch.coverPath) removeFile(oldCover);
     PEDIT = null; $("#modalRoot").innerHTML = "";
     $("#acct").innerHTML = avatar(PROFILE.photoURL, PROFILE.name);
     toast(changing ? `You're now @${patch.handle}` : "Profile saved"); renderTab(); syncSearchFields(); schedulePublish(true); cacheProfile();
@@ -5655,6 +5690,18 @@ $("#verifyResend")?.addEventListener("click", async () => {
 });
 $("#verifyOut")?.addEventListener("click", () => { clearInterval(verifyPoll); signOut(auth); });
 
+/* Your own profile, kept in step while the app is open: a setting, band or bio changed on another phone shows up here,
+   and nothing this phone saves later is based on an old copy. */
+function watchMe(){
+  const uid = ME.uid;
+  UNSUBS.push(onSnapshot(doc(fdb, "users", uid), d => {
+    if (!ME || ME.uid !== uid || !d.exists() || d.metadata.fromCache) return; const n = d.data(), was = PROFILE; if (!n.handle) return;
+    PROFILE = { ...n }; cacheProfile(); if (stable(JSON.parse(JSON.stringify(n))) === stable(JSON.parse(JSON.stringify(was || {})))) return;
+    const a = $("#acct"); if (a) a.innerHTML = avatar(PROFILE.photoURL, PROFILE.name);
+    const s = settingsOf(n), o = settingsOf(was); if (s.textSize !== o.textSize) applyTextSize(s.textSize);
+    schedulePublish([...PUBLIC_KEYS].some(k => s[k] !== o[k])); rerenderSoft();
+  }, () => {}));
+}
 function startApp(){
   db = fdb; assets = true; S.canWrite = true;
   // Account-level defaults from Settings (only the ones the person has actually set)
@@ -5670,7 +5717,7 @@ function startApp(){
   const back = placeToRestore(); if (back) S.tab = back.tab;
   // Remember this device's time zone so emails arrive at 6 PM / Sunday morning local time.
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz && (PROFILE.settings || {}).tz !== tz) { PROFILE.settings = { ...(PROFILE.settings || {}), tz }; updateDoc(doc(fdb, "users", ME.uid), { "settings.tz": tz }).catch(() => {}); } } catch (_) {}
-  render();
+  render(); watchMe();
   // Shows not loaded after 10 seconds while online: switch to safe mode (see 00-core) and reload once.
   const timer = setTimeout(() => {
     if (S.loaded) return;
@@ -5919,6 +5966,7 @@ function pushClick(t){
    than the feature it fixes (same-day polish is part of the feature). b = the build it shipped in.
    Every build, user-facing or not (including removals), also gets an entry in version-history.html. */
 const WHATS_NEW = [
+  { b: 181, date: "2026-12-29", icon: "🔒", t: "Private means private, right away", d: "If your upcoming shows are hidden, tonight's stays hidden too, until the day after. Changing who sees your shows takes effect at once, even if you close the app, and \"View public profile\" always shows what others see." },
   { b: 174, date: "2026-12-27", icon: "🤘", t: "First names in your crew", d: "Tags, chats and ratings now show first names instead of a mix of names and @usernames. Tap someone under \"Went with\" to open their profile. If you picked username, you still show that way outside your crew. Change it under Edit profile.", go: "crew" },
   { b: 173, date: "2026-12-27", icon: "💬", t: "Show chats stay open", d: "Chats no longer close or clear after the show. Keep talking about the night, or start a chat for a show you've already been to.", go: "shows" },
   { b: 172, date: "2026-12-27", icon: "🎟️", t: "Show pages, before and after", d: "Redone around when you open them. Before a show: your plan, tickets and crew chat up top. On the day: getting in, the lineup and quick ratings. After: ratings, photos and the setlist first, so it's easier to look back on what you logged.", go: "shows" },

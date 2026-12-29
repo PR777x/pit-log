@@ -227,6 +227,18 @@ $("#verifyResend")?.addEventListener("click", async () => {
 });
 $("#verifyOut")?.addEventListener("click", () => { clearInterval(verifyPoll); signOut(auth); });
 
+/* Your own profile, kept in step while the app is open: a setting, band or bio changed on another phone shows up here,
+   and nothing this phone saves later is based on an old copy. */
+function watchMe(){
+  const uid = ME.uid;
+  UNSUBS.push(onSnapshot(doc(fdb, "users", uid), d => {
+    if (!ME || ME.uid !== uid || !d.exists() || d.metadata.fromCache) return; const n = d.data(), was = PROFILE; if (!n.handle) return;
+    PROFILE = { ...n }; cacheProfile(); if (stable(JSON.parse(JSON.stringify(n))) === stable(JSON.parse(JSON.stringify(was || {})))) return;
+    const a = $("#acct"); if (a) a.innerHTML = avatar(PROFILE.photoURL, PROFILE.name);
+    const s = settingsOf(n), o = settingsOf(was); if (s.textSize !== o.textSize) applyTextSize(s.textSize);
+    schedulePublish([...PUBLIC_KEYS].some(k => s[k] !== o[k])); rerenderSoft();
+  }, () => {}));
+}
 function startApp(){
   db = fdb; assets = true; S.canWrite = true;
   // Account-level defaults from Settings (only the ones the person has actually set)
@@ -242,7 +254,7 @@ function startApp(){
   const back = placeToRestore(); if (back) S.tab = back.tab;
   // Remember this device's time zone so emails arrive at 6 PM / Sunday morning local time.
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz && (PROFILE.settings || {}).tz !== tz) { PROFILE.settings = { ...(PROFILE.settings || {}), tz }; updateDoc(doc(fdb, "users", ME.uid), { "settings.tz": tz }).catch(() => {}); } } catch (_) {}
-  render();
+  render(); watchMe();
   // Shows not loaded after 10 seconds while online: switch to safe mode (see 00-core) and reload once.
   const timer = setTimeout(() => {
     if (S.loaded) return;
