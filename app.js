@@ -5374,6 +5374,13 @@ async function saveTop(patch, was){
   try { await runTransaction(fdb, async t => { const d = await t.get(me); patch.favBands = mine; put(d.data()); t.update(me, patch); }); }
   catch (e) { if (e && e.code === "permission-denied") throw e; await updateDoc(me, patch); }
 }
+/* A picture you replaced or took off is deleted, but only when your account as it is now doesn't use it: another phone may have put it
+   back meanwhile. */
+async function dropOldPictures(paths){
+  const old = paths.filter(Boolean); if (!old.length) return; let now = PROFILE;
+  try { const d = await getDoc(doc(fdb, "users", ME.uid)); if (d.exists()) now = d.data(); } catch (_) {} // no answer: go by what this phone knows
+  for (const p of old) if (now && p !== now.photoPath && p !== now.coverPath) removeFile(p);
+}
 async function saveProfileEdit(){
   const e = PEDIT, name = (e.name || "").trim(); if (e.saving) return;
   if (!name) { toast("Add your name"); return; }
@@ -5384,6 +5391,8 @@ async function saveProfileEdit(){
   if (changing && handleLock()) { toast(`You can change your username again on ${handleLock()}`, 4000); return; }
   if (changing && !HANDLE_RE.test(h)) { toast("Usernames are 3–20 lowercase letters, numbers or _", 4000); return; }
   if (patch.favBands) { if (changing) patch.favBands = mergeTop(e.was.favBands, patch.favBands, favList(PROFILE)); patch.favBand = patch.favBands[0] || ""; } // older app versions read favBand
+  // Read before the save starts: once it does, watchMe swaps PROFILE for the new version and the old paths are gone.
+  const old = ["photoPath", "coverPath"].filter(k => k in patch && PROFILE[k] !== patch[k]).map(k => PROFILE[k]);
   const btn = $("#modalRoot [data-psave]"); e.saving = Date.now(); if (btn) btn.disabled = true;
   try {
     if (changing) {
@@ -5399,9 +5408,8 @@ async function saveProfileEdit(){
       Object.assign(patch, { handle: h, handleChangedAt: ts, prevHandles: [...new Set([...(PROFILE.prevHandles || []), oldH])] });
     } else if (patch.favBands) await saveTop(patch, e.was.favBands);
     else await updateDoc(doc(fdb, "users", ME.uid), patch);
-    const old = PROFILE.photoPath, oldCover = PROFILE.coverPath; Object.assign(PROFILE, patch);
-    if (old && "photoPath" in patch && old !== patch.photoPath) removeFile(old);
-    if (oldCover && "coverPath" in patch && oldCover !== patch.coverPath) removeFile(oldCover);
+    if (!(PROFILE.nameNote > patch.nameNote)) Object.assign(PROFILE, patch); // newer: another phone saved after this one, and that's already here
+    dropOldPictures(old);
     if (PEDIT === e) { PEDIT = null; $("#modalRoot").innerHTML = ""; }
     $("#acct").innerHTML = avatar(PROFILE.photoURL, PROFILE.name);
     toast(changing ? `You're now @${patch.handle}` : "Profile saved"); renderTab(); syncSearchFields(); schedulePublish(true); cacheProfile();

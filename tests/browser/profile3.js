@@ -48,6 +48,21 @@ require('./run.js')(async (p, shot0) => {
     await edit(); await p.fill('#pf-bio', 'Saved bio'); await p.evaluate(() => { window.__hold = new Promise(r => { window.__go = r; }); }); await p.click('[data-psave]'); await w(100); await back(); assert.ok(await form() && !(await ask()) && /Still saving/.test(await text('#toastRoot'))); await p.click('[data-psave]', { force: true }).catch(() => {});
     await p.evaluate(() => { window.__go(); window.__hold = null; }); await w(400); assert.ok(!(await form())); assert.strictEqual((await mine()).bio, 'Saved bio'); assert.strictEqual(await tab(), 'me'); await back(); assert.strictEqual(await tab(), 'home'); });
 
+  await step('a picture you replace or take off is deleted, never one that’s in use', async () => {
+    await p.evaluate(() => { window.__confirm = 120; window.__deleted = []; }); const newest = () => gone().then(l => l.splice(0)), wipe = () => p.evaluate(() => { window.__deleted = []; }), save = async () => { await p.click('[data-psave]'); await w(500); assert.ok(!(await form())); }, paths = async () => { const m = await mine(); return [m.photoPath || '', m.coverPath || '']; };
+    const pick = async sel => { await p.setInputFiles(sel, require('path').join(__dirname, '../../brand/emblem-256.webp')); await p.waitForSelector('.cropmodal [data-cok]'); await p.click('.cropmodal [data-cok]'); await w(500); };
+    await elsewhere("Object.assign(me, { photoURL: 'brand/emblem-256.webp', photoPath: 'old-photo', coverURL: 'brand/og.jpg', coverPath: 'old-cover' })"); await profile();
+    await edit(); await pick('#avatarFile'); await save(); assert.deepStrictEqual(await newest(), ['old-photo'], 'photo replaced'); await wipe(); const [a] = await paths(); assert.ok(/avatar-/.test(a));
+    await edit(); await pick('#coverFile'); await save(); assert.deepStrictEqual(await newest(), ['old-cover'], 'background replaced'); await wipe(); const [, c] = await paths(); assert.ok(c && c !== 'old-cover');
+    await edit(); await p.fill('#pf-bio', 'Only the bio'); await save(); assert.deepStrictEqual(await newest(), [], 'nothing else changed');
+    await edit(); await p.click('[data-avnone]'); await save(); assert.deepStrictEqual([await newest(), await paths()], [[a], ['', c]], 'photo removed'); await wipe(); await edit(); await p.click('[data-covernone]'); await save(); assert.deepStrictEqual([await newest(), await paths()], [[c], ['', '']], 'background removed'); await wipe();
+    // With a new username the save goes another way.
+    await elsewhere("Object.assign(me, { photoURL: 'brand/emblem-256.webp', photoPath: 'p5' })"); await edit(); await p.fill('#pf-handle', 'patpit2'); await p.click('[data-avnone]'); await save(); assert.deepStrictEqual(await newest(), ['p5']); await wipe(); await elsewhere("me.handle = 'patpit'; delete me.handleChangedAt");
+    // Another phone puts the old picture back, or picks its own, while this save is on its way: what the account uses stays.
+    for (const theirs of ['p6', 'p7']) { await elsewhere("Object.assign(me, { photoURL: 'brand/emblem-256.webp', photoPath: 'p6' })"); await edit(); await p.click('[data-avnone]'); await p.click('[data-psave]'); await w(40); await p.evaluate(t => { Object.assign(window.__STORE['users/me'], { photoURL: 'brand/og.jpg', photoPath: t, nameNote: Date.now() + 5 }); window.__fireAll(); }, theirs); await w(500);
+      assert.deepStrictEqual([await newest(), (await paths())[0]], [theirs === 'p6' ? [] : ['p6'], theirs]); assert.ok(/og\.jpg/.test(await p.getAttribute('.prof-top img', 'src')), 'and this phone shows it'); await wipe(); }
+    await p.evaluate(() => { window.__confirm = 0; }); await elsewhere("Object.assign(me, { photoURL: '', photoPath: '', coverURL: '', coverPath: '', bio: '' })"); });
+
   // 3. Names inside the crew: as typed, everywhere
   const L1 = /Bartholomewmaximilian Featherstonehaugh/, L2 = /Averyverylongnamewithoutanyspacesinitall/, open = id => p.evaluate(id => { const b = document.createElement('button'); b.setAttribute('data-open', id); document.body.appendChild(b); b.click(); b.remove(); }, id).then(() => w(700));
   const go = async sel => { await p.evaluate(s => document.querySelector(s).click(), sel); await w(350); };
