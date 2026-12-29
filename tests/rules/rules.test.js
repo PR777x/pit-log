@@ -3,13 +3,24 @@ const { initializeTestEnvironment, assertFails, assertSucceeds } = require("@fir
 const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, addDoc, serverTimestamp, writeBatch } = require("firebase/firestore");
 const fs = require("fs"), path = require("path");
 const rules = fs.readFileSync(path.join(__dirname, "../../firestore.rules"), "utf8");
+const { NOW, LATER } = require("./later.js"), OPEN = rules.includes(NOW); // the crew can still read each other's account record
 let n = 0; const bad = [];
 const yes = async (label, p) => { n++; try { await assertSucceeds(p); } catch (e) { bad.push("should be allowed: " + label + " (" + (e.code || e.message) + ")"); } };
 const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { bad.push("should be refused: " + label); } };
 
 (async () => {
-  const env = await initializeTestEnvironment({ projectId: "demo-pitlog", firestore: { rules, host: "127.0.0.1", port: 8080 } });
-  const as = uid => env.authenticatedContext(uid, { email_verified: true }).firestore(), guest = env.unauthenticatedContext().firestore();
+  const start = r => initializeTestEnvironment({ projectId: "demo-pitlog", firestore: { rules: r, host: "127.0.0.1", port: 8080 } });
+  let env = await start(rules), guest = env.unauthenticatedContext().firestore(); const as = uid => env.authenticatedContext(uid, { email_verified: true }).firestore();
+  /* Not live yet: the step that closes the account record to the crew (tools/later/close-account-record.md). Checked here against a
+     patched copy of the rules, so it's known to work before anyone switches it on. Once it's live, the copy is the same as the rules. */
+  const later = async (cardChecks, seed) => { const closed = rules.replace(NOW, LATER); if (!closed.includes(LATER) || closed.includes(NOW)) bad.push("should be possible: the later step fits today's rules");
+    env = await start(closed); guest = env.unauthenticatedContext().firestore(); await env.clearFirestore(); await seed(); const L = "later: ";
+    await yes(L + "owner reads their record", getDoc(doc(as("ann"), "users/ann"))); for (const who of ["bob", "fay", "pip", "sam", "zed"]) await no(L + who + " reads the account record", getDoc(doc(as(who), "users/ann"))); await no(L + "signed-out visitor reads the account record", getDoc(doc(guest, "users/ann"))); await no(L + "crew searches the records", getDocs(query(collection(as("bob"), "users"), where("handle", "==", "ann"))));
+    await cardChecks(L); await yes(L + "owner saves their profile", updateDoc(doc(as("ann"), "users/ann"), { bio: "hi" })); await no(L + "crew writes the record", updateDoc(doc(as("bob"), "users/ann"), { bio: "hi" }));
+    // What leans on the record inside the rules still works: ratings settings, public copies, family links
+    await yes(L + "crew reads the top 5", getDoc(doc(as("bob"), "users/ann/lists/top5"))); await yes(L + "owner publishes a show", setDoc(doc(as("ann"), "publicShows/ann_s2"), { ownerUid: "ann" })); await yes(L + "crew reads crew copies", getDocs(collection(as("bob"), "users/ann/crewShows"))); await yes(L + "family links a show", updateDoc(doc(as("fay"), "users/ann/shows/s1"), { linkId: "L9" }));
+    await seed(async put => { await put("users/ann", { name: "ann", handle: "ann", settings: { ratings: "family" } }); }); await no(L + "crew reads a family only top 5", getDoc(doc(as("bob"), "users/ann/lists/top5"))); await yes(L + "family reads it", getDoc(doc(as("fay"), "users/ann/lists/top5")));
+    await env.cleanup(); };
   // ann: the owner. bob: her crew. fay: her Crew Family. sam: a stranger. pip: asked to join her crew, not accepted. zed: blocked by ann.
   const seed = extra => env.withSecurityRulesDisabled(async c => { const d = c.firestore(), put = (p, v) => setDoc(doc(d, p), v);
     for (const u of ["ann", "bob", "fay", "sam", "pip", "zed"]) await put("users/" + u, { name: u, handle: u, settings: {} });
@@ -38,7 +49,7 @@ const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { 
   // The crew's card: crew and Crew Family only, nobody writes it
   const cardChecks = async label => { for (const [who, ok] of [["ann", 1], ["bob", 1], ["fay", 1], ["pip", 0], ["sam", 0], ["zed", 0]]) await (ok ? yes : no)(`${label}${who} reads the crew's card`, getDoc(doc(as(who), "users/ann/meta/crewCard")));
     await no(label + "signed-out visitor reads the crew's card", getDoc(doc(guest, "users/ann/meta/crewCard"))); for (const who of ["ann", "bob", "fay", "sam"]) { await no(`${label}${who} writes the crew's card`, setDoc(doc(as(who), "users/ann/meta/crewCard"), { name: "x" })); await no(`${label}${who} deletes the crew's card`, deleteDoc(doc(as(who), "users/ann/meta/crewCard"))); } };
-  await cardChecks(""); for (const [who, ok] of [["ann", 1], ["bob", 1], ["fay", 1], ["pip", 0], ["sam", 0], ["zed", 0]]) await (ok ? yes : no)(`${who} reads the account record`, getDoc(doc(as(who), "users/ann")));
+  await cardChecks(""); for (const [who, ok] of [["ann", 1], ["bob", OPEN], ["fay", OPEN], ["pip", 0], ["sam", 0], ["zed", 0]]) await (ok ? yes : no)(`${who} reads the account record`, getDoc(doc(as(who), "users/ann")));
   // Pinned shows and worn patches: the crew's copy for the crew, the family's for Crew Family, the owner's own picks for nobody else
   for (const [who, crew, fam] of [["ann", 1, 1], ["bob", 1, 0], ["fay", 1, 1], ["pip", 0, 0], ["sam", 0, 0], ["zed", 0, 0]]) { await (crew ? yes : no)(`${who} reads crewWear`, getDoc(doc(as(who), "users/ann/meta/crewWear"))); await (fam ? yes : no)(`${who} reads famWear`, getDoc(doc(as(who), "users/ann/meta/famWear"))); }
   for (const who of ["bob", "fay", "pip", "sam"]) { await no(`${who} reads the owner's picks`, getDoc(doc(as(who), "users/ann/private/wear"))); await no(`${who} writes the owner's picks`, setDoc(doc(as(who), "users/ann/private/wear"), { pins: [] })); await no(`${who} lists meta`, getDocs(collection(as(who), "users/ann/meta"))); }
@@ -115,6 +126,7 @@ const no = async (label, p) => { n++; try { await assertFails(p); } catch (e) { 
   await yes("signed-out visitor reports an app error", addDoc(collection(guest, "errors"), er())); await no("a huge field in an error report", addDoc(collection(guest, "errors"), er({ build: "x".repeat(500) }))); await no("a made-up time in one", addDoc(collection(guest, "errors"), er({ at: "x".repeat(500) })));
   await no("a huge name on a crew request", setDoc(doc(as("sam"), "friendRequests/sam_fay"), req("sam", "fay", { fromName: "x".repeat(400) })));
   await env.cleanup();
+  await later(cardChecks, seed);
   if (bad.length) { console.log(bad.join("\n")); console.log(`${bad.length} of ${n} rules checks failed`); process.exit(1); }
   console.log(`All ${n} rules checks passed.`);
 })().catch(e => { console.error(e); process.exit(1); });

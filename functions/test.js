@@ -1264,6 +1264,8 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     const want = { ...shown, nameNote: true, interested: [{ k: "mare|tour" }], settings: set }; assert.deepStrictEqual(PV.crewCard(rec), want); assert.ok(!JSON.stringify(PV.crewCard(rec)).includes(no));
     for (const k of Object.keys(rec)) if (!listed.includes(k)) assert.ok(!(k in PV.crewCard(rec)), k + " stays with its owner");
     assert.deepStrictEqual(PV.crewCard({}), { settings: {} }); assert.deepStrictEqual(PV.crewCard({ name: { a: no }, bio: 5, favBands: "x", tagNo: [1, null, { a: no }, "a|b"], interested: [null, no, { n: no }], settings: { photos: { a: no }, notes: "" } }), { settings: {}, tagNo: ["a|b"] }, "only words where words belong");
+    // The step that closes the record to the crew: its page, the rules tests and the rules agree on what it changes.
+    { const step = require("../tests/rules/later.js"), page = src("tools/later/close-account-record.md"), rules = src("firestore.rules"); assert.ok(page.includes(step.NOW) && page.includes(step.LATER)); assert.strictEqual(rules.split(step.NOW).length + rules.split(step.LATER).length, 3, "one or the other, once"); }
     // Follows every change. Only what's different is written, and always as the record is now.
     const save = async v => { const b = get("users/cc1"); store.set("users/cc1", clone(v)); await F.onUserWrite({ params: { uid: "cc1" }, data: { before: snap(!!b, b), after: snap(true, v) } }); };
     const quiet = { ...rec, blocked: undefined, suspended: undefined }; await save(quiet); assert.deepStrictEqual(get(at), want);
