@@ -289,7 +289,7 @@ async function lbRemove(){
     const label = e.kind === "poster" ? "Poster" : e.it.type === "video" ? "Video" : e.kind === "merch" ? "Merch photo" : "Photo";
     toastUndo(`${label} removed`, async () => {
       await updateDoc(myShow(s.id), before); if (e.kind === "poster" && before.poster) await pushPoster(s, before.poster);
-      if (draft && draft.id === s.id) { Object.assign(draft, before); if (S.open) renderSheet(); } toast(`${label} is back`);
+      if (draft && draft.id === s.id) { readForm(); Object.assign(draft, before); if (S.open) renderSheet(); } toast(`${label} is back`);
     }, async () => { await removeFile(e.it.path); if (e.it.thumbPath) await removeFile(e.it.thumbPath); });
   } catch(err){ handleWriteErr(err); }
 }

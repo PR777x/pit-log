@@ -280,7 +280,7 @@ function startApp(){
     }
     renderNext(); updateAcctBadge(); if (!WN_DONE) setTimeout(maybeWhatsNew, 1500); clearTimeout(checkNewPatches.t); checkNewPatches.t = setTimeout(checkNewPatches, 1600);
     schedulePublish();
-    if (!S.open) renderTab(); else if (redraw || busy()) renderSheet();
+    if (!S.open) renderTab(); else if (redraw || busy()) { readForm(); renderSheet(); }
   }, err => { clearTimeout(timer); S.loaded = true; S.error = err.code === "permission-denied" ? "Your log is blocked — the Firestore rules aren't published yet." : "The log couldn't load. Reload to try again."; render(); }));
   const reqs = (field, key) => onSnapshot(query(collection(fdb, "friendRequests"), where(field, "==", ME.uid)), snap => {
     REQ[key + "Ok"] = true; REQ[key] = snap.docs.map(d => ({ id: d.id, ...d.data(), saving: !!(d.metadata && d.metadata.hasPendingWrites) })); syncFriends(); updateCrewBadge();

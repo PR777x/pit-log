@@ -173,7 +173,7 @@ function readForm(){
 // What you can fill in on the form, as one string: read without touching the draft, empty the same as not there.
 const FORM_KEYS = ["date", "tour", "lineup", "venue", "city", "unsure", "coHead", "endDate", "fest", "festName", "wentWith", "taggedUids", "spot", "best", "highlight", "setlist", "notes", "ticketQty", "ticketTotal", "merchSpend", "miles", "ticketUrl", "rating", "pit", "bandRatings", "familySkip"];
 function formNow(keepAll){
-  const keep = draft, o = {}; draft = { ...keep }; try { readForm(); for (const k of FORM_KEYS) { const v = draft[k]; if (v && !(typeof v === "object" && !Object.keys(v).length)) o[k] = v; } if (keepAll) S.formDoc = JSON.parse(JSON.stringify(draft)); } finally { draft = keep; }
+  const keep = draft, o = {}; draft = { ...keep }; try { readForm(); for (const k of FORM_KEYS) { const v = draft[k]; if (v && !(typeof v === "object" && !Object.keys(v).length)) o[k] = v; } if (keepAll) { S.formDoc = JSON.parse(JSON.stringify(draft)); S.formRaw = JSON.parse(JSON.stringify(keep)); } } finally { draft = keep; }
   return stable(o);
 }
 // Crew Family on a new show: everyone ticked by default; untick someone to keep it out of their log.
@@ -184,26 +184,39 @@ function famShare(d){
 }
 
 /* Saving an edit writes only what you changed since the form opened, so a change you made on another phone meanwhile stays.
-   was: the show when the form opened. mine: the form now. now: the show as it is in the log. */
+   raw: the show as it was stored when the form opened. was: the same, as the form filled it in. mine: the form now. now: the show as it
+   is in the log. Fields that only make sense together are written together: an older festival has a last day but no fest, and an older
+   show one ticket price but no total, so the form's own reading of them has to go along. */
+const TOGETHER = [["date", "endDate", "fest", "festName"], ["ticketQty", "ticketTotal", "ticket"], ["wentWith", "tagged", "taggedUids"]];
 const mergeList = (was, mine, now, key = x => String(x).trim().toLowerCase()) => { const has = (l, x) => l.some(y => key(y) === key(x)); return [...mine.filter(x => has(now, x) || !has(was, x)), ...now.filter(x => !has(was, x) && !has(mine, x))]; };
-function showChanges(was, mine, now){
-  const out = {}, same = (a, b) => stable(a ?? null) === stable(b ?? null); let clash = false;
-  for (const k of new Set([...Object.keys(was), ...Object.keys(mine)])) { if (k === "id" || same(was[k], mine[k]) || same(mine[k], now[k])) continue;
-    const v = mine[k] === undefined ? null : mine[k];
-    if (same(was[k], now[k])) out[k] = v;
-    else if (["lineup", "wentWith", "taggedUids"].includes(k)) out[k] = mergeList(was[k] || [], v || [], now[k] || []);
+// Two bills go together when the headliner is the same and the other phone only added bands or only took some off (a new spelling is both).
+function mergeBill(was, mine, now){
+  const k = x => String(x).trim().toLowerCase(), less = (a, b) => a.some(x => !b.some(y => k(y) === k(x)));
+  if (!was.length || !mine.length || !now.length || k(mine[0]) !== k(was[0]) || k(now[0]) !== k(was[0]) || (less(was, now) && less(now, was)) || (less(was, mine) && less(mine, was))) return null;
+  return mergeList(was, mine, now);
+}
+function showChanges(raw, was, mine, now){
+  const out = {}, same = (a, b) => stable(a ?? null) === stable(b ?? null), val = k => mine[k] === undefined ? null : mine[k], todo = new Set(); let clash = false;
+  for (const k of new Set([...Object.keys(was), ...Object.keys(mine)])) if (k !== "id" && !same(was[k], mine[k])) todo.add(k);
+  for (const g of TOGETHER) if (g.some(k => todo.has(k))) for (const k of g) if (!todo.has(k) && same(raw[k], now[k]) && !(val(k) === null && now[k] === undefined)) out[k] = val(k);
+  for (const k of todo) { const v = val(k);
+    if (same(raw[k], now[k]) || same(v, now[k])) out[k] = v;
+    else if (k === "lineup") { const l = mergeBill(was[k] || [], v || [], now[k] || []); out[k] = l || v; if (!l) clash = true; }
+    else if (k === "wentWith" || k === "taggedUids") out[k] = mergeList(was[k] || [], v || [], now[k] || []);
     else if (k === "tagged") out[k] = mergeList(was[k] || [], v || [], now[k] || [], t => t.uid);
     else if (k === "bandRatings") { const r = out[k] = { ...(now[k] || {}) }; for (const b of new Set([...Object.keys(was[k] || {}), ...Object.keys(v || {})])) if (!same((was[k] || {})[b], (v || {})[b])) { if ((v || {})[b]) r[b] = v[b]; else delete r[b]; } }
-    else { out[k] = v; if (k !== "ticket" && now[k] !== undefined) clash = true; } }
+    else { out[k] = v; if (k !== "ticket") clash = true; } }
+  if ("ticket" in out) { const p = { ...now, ...out }; out.ticket = perTicket({ ticketQty: p.ticketQty, ticketTotal: p.ticketTotal }) ?? null; } // from what both phones have now
+  for (const k of Object.keys(out)) if (same(out[k], now[k])) delete out[k];
   return { out, clash };
 }
 async function save(){
   if (!db || busy()) return;
   readForm();
   if (!draft.date || !lineup(draft).length) { toast("Add a date and at least one band"); return; }
-  const mine = draft, was = S.formDoc; SAVES.add(mine); renderSheet(); // you may leave while it saves (offline that can take long)
+  const mine = draft, was = S.formDoc, raw = S.formRaw; SAVES.add(mine); renderSheet(); // you may leave while it saves (offline that can take long)
   let body = {...draft}; delete body.id; const posterFrom = body.posterFrom; delete body.posterFrom;
-  const prev = S.shows.find(x => x.id === mine.id), ch = prev && was && was.id === mine.id ? showChanges(was, mine, prev) : null, part = ch ? ch.out : body;
+  const prev = S.shows.find(x => x.id === mine.id), ch = prev && was && was.id === mine.id ? showChanges(raw, was, mine, prev) : null, part = ch ? ch.out : body;
   // When the rating changes, note it for your crew's feed ("rated").
   if (Number(part.rating) > 0 && (!prev || Number(prev.rating) !== Number(part.rating))) part.ratedAt = Date.now();
   if (prev && part.date && prev.date !== part.date) { part.cancelled = null; part.stillOn = null; } // moved to a new date: it's on again
