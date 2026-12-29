@@ -1934,3 +1934,11 @@ body:is([data-tab="me"],[data-tab="settings"]) #view .ro>.linkbtn{min-height:var
 .modal[aria-label="Edit profile"] .field .avbtns{flex-direction:row;flex-wrap:wrap}.modal[aria-label="Edit profile"] .field .avbtns .btn{flex:1 1 auto}
 #acct{width:max(40px,calc(48px/var(--z,1)));height:max(40px,calc(48px/var(--z,1)))}.brandbtn{min-height:var(--tap)}
 @media (max-width:759px){nav.tabs .tabscroll button,nav.tabs .navhome{min-height:var(--tap)}nav.tabs .add{min-width:var(--tap);min-height:var(--tap)}}
+/* Two answers to one question stay side by side: next to the name when there's room, else in a row of their own. */
+.prow .two{display:flex;gap:var(--tapgap);flex:1 0 auto}.prow .two .btn{flex:1 1 0}.prow:has(.two) .pt{flex:1 1 100px}
+/* Narrow phone, large text: the Pit Log name gets smaller before a button covers it, and the four profile tabs share the width. */
+h1.wm,.brandbtn{min-width:0;max-width:100%}.brandbtn img:not(.em-app){min-width:0;flex:0 1 auto;object-fit:contain;object-position:left center}.brandbtn .em-app{flex:none}
+.seg.cvseg{container-type:inline-size;width:100%}.seg.cvseg button{font-size:min(16px,5.4cqi);white-space:nowrap}
+.brand-r{gap:clamp(4px,calc(24px - 16px*var(--z,1)),8px)}@media (max-width:759px){.brandbtn{gap:clamp(3px,calc(26px - 16px*var(--z,1)),10px)}}
+/* A setting whose choice doesn't fit beside its text goes under it, instead of cutting the words off. */
+.setrow:has(>select){flex-wrap:wrap}.setrow:has(>select)>.st{flex:1 1 150px}.setrow>select{max-width:100%}
