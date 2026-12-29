@@ -212,11 +212,13 @@ document.addEventListener("click", e => {
   document.querySelectorAll(".iwrap.open").forEach(w => { if (!b || w !== b.parentElement) { if (inPop && w.contains(inPop)) return; w.classList.remove("open"); w.querySelector("[data-itip]").setAttribute("aria-expanded", "false"); } });
   if (b) { const w = b.parentElement, on = !w.classList.contains("open"); w.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); if (on) fitTip(w); }
 });
-// Keep the tip on screen: slide it left when the icon sits near the right edge.
+// Keep the tip on screen, 10px inside both edges. With another text size the page is zoomed, so a pixel in "left" isn't a pixel on the
+// screen: measure how far 100 of them move it (browsers don't all agree on this).
 function fitTip(w){
-  const pop = w.querySelector(".ipop"); if (!pop) return; pop.style.left = "";
-  const r = pop.getBoundingClientRect(), over = r.right - (document.documentElement.clientWidth - 10);
-  if (over > 0) pop.style.left = `${-8 - over}px`;
+  const pop = w.querySelector(".ipop"); if (!pop) return; pop.style.left = "0px";
+  const r = pop.getBoundingClientRect(); if (!r.width) { pop.style.left = ""; return; }
+  pop.style.left = "100px"; const k = (pop.getBoundingClientRect().left - r.left) / 100 || 1, max = document.documentElement.clientWidth - 10 - r.width;
+  pop.style.left = `${(Math.max(10, Math.min(r.left - 8 * k, max)) - r.left) / k}px`;
   // Near the bottom (or behind the phone's tab bar) it opens upwards instead.
   const nav = document.querySelector("nav.tabs"), nr = nav && getComputedStyle(nav).position === "fixed" ? nav.getBoundingClientRect().top : innerHeight, r2 = pop.getBoundingClientRect(); w.classList.remove("up");
   if (r2.bottom > nr - 6 && w.getBoundingClientRect().top - r2.height > 8) w.classList.add("up");

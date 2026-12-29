@@ -207,7 +207,7 @@ function renderCrew(){
   const fl = friendList();
   let html = `<div class="crew">
     <section class="me-slim">${avatar(PROFILE.photoURL, PROFILE.name)}<div class="pt"><div class="nm">${esc(PROFILE.name || "You")}</div><button type="button" class="hd linkbtn" data-copyhandle aria-label="Copy your username">@${esc(PROFILE.handle)}</button></div>
-      <button class="btn ghost sm" data-myprofile2>Profile</button><button class="btn red sm" data-crewadd>+ Add</button></section>
+      <span class="two"><button class="btn ghost sm" data-myprofile2>Profile</button><button class="btn red sm" data-crewadd>+ Add</button></span></section>
     <div id="pymk" data-async>${pymkBlock()}</div>`;
   if (inc.length) html += `<section class="sect"><h3>Requests <span class="lbl">${inc.length}</span></h3><div class="plist">${inc.map(r => { const q = person(r.from, r.fromName, r.fromHandle, r.fromPhoto); return `
       <div class="prow">${avatar(q.photo, q.name)}<div class="pt"><div class="nm">${esc(q.name || q.handle)}</div><div class="hd">@${esc(q.handle)}</div></div>
@@ -267,7 +267,8 @@ function openCrewAdd(){
     <div class="ro" style="margin-top:12px">Your username is <b>@${esc(PROFILE.handle)}</b> <button type="button" class="linkbtn" data-cacopy>Copy</button></div>
     <div class="mbtns"><button type="button" class="btn ghost" data-cax>Done</button></div></div></div>`;
   setTimeout(() => $("#crewAddHandle") && $("#crewAddHandle").focus(), 50);
-  root.onsubmit = async e => { if (e.target.id !== "crewAddForm") return; e.preventDefault(); const v = $("#crewAddHandle").value; S.crewAdd = v; await sendRequest(v); if (!S.crewAdd) close(); };
+  root.onsubmit = async e => { if (e.target.id !== "crewAddForm") return; e.preventDefault(); const v = $("#crewAddHandle").value; S.crewAdd = v; await sendRequest(v); if (!e.target.isConnected) return;
+    if (v.trim() && !S.crewAdd) close(); else $("#crewAddHandle").focus(); }; // not sent: stays open so it can be fixed
   root.onclick = e => { const b = e.target.closest("button"); if (!b) return;
     if (b.hasAttribute("data-cax")) close();
     else if (b.hasAttribute("data-cainv")) { root.onsubmit = null; openInvite(); }
@@ -307,7 +308,7 @@ const favList = x => (x ? (Array.isArray(x.favBands) && x.favBands.filter(Boolea
 function profileTop(p, isMe, f){
   return `${p.cover ? `<div class="pcover" style="background-image:url('${esc(src(p.cover))}')" role="img" aria-label="Profile background"></div>` : ""}<div class="prof-top${p.cover ? " hascover" : ""}">${avatar(p.photo, p.name, "xl")}
     <div class="prof-id"><div class="pname">${esc(p.name || p.handle || "")}</div>
-      <div class="hd">@${esc(p.handle || "")}${f && f.family ? ` <span class="chip fam">Crew Family</span>` : ""}</div>${wornRow(p.patches)}
+      <div class="hd">@${esc(p.handle || "")}${f && f.family ? ` <span class="chip fam">Crew Family</span>` : ""}</div>${wornRow(p.patches)}${isMe && (p.patches || []).length ? wornNote() : ""}
       ${p.bio ? `<p class="pbio">${esc(p.bio)}</p>` : isMe ? `<p class="pbio ro">Add a short bio so your crew knows what you're about.</p>` : ""}
       ${(p.favBands || []).length ? `<div class="pfav"><span class="lbl">${p.favBands.length > 1 ? `Top ${p.favBands.length} bands` : "Favorite band"}</span><ol class="top5">${p.favBands.map((b, i) => `<li><span class="num">${i + 1}</span>${esc(b)}</li>`).join("")}</ol></div>` : ""}
       ${p.favVenue ? `<div class="pfav"><span class="lbl">Favorite venue</span> <b>${esc(p.favVenue)}</b></div>` : ""}
@@ -825,7 +826,7 @@ function cropAvatar(img, opts){
   const aspect = opts.aspect || 1, round = aspect === 1 && !opts.logo; let back = "#0e0b0c";
   return new Promise(resolve => {
     const W = img.width || img.naturalWidth, H = img.height || img.naturalHeight;
-    const VW = Math.round(Math.min(round ? 300 : 360, window.innerWidth - 72)), VH = Math.round(VW / aspect);
+    const VW = Math.round(Math.min(round ? 300 : 360, window.innerWidth / (Number(settingsOf(PROFILE).textSize) || 1) - 72)), VH = Math.round(VW / aspect);
     const base = Math.max(VW / W, VH / H), MAXZ = 5, MINZ = opts.logo ? Math.min(VW / W, VH / H) * .86 / base : 1; // a logo can shrink until all of it fits
     let z = MINZ, ox = 0, oy = 0;
     const root = document.createElement("div"); root.className = "cropmodal";
@@ -932,6 +933,13 @@ async function saveTop(patch, was){
   try { await runTransaction(fdb, async t => { const d = await t.get(me); patch.favBands = mine; put(d.data()); t.update(me, patch); }); }
   catch (e) { if (e && e.code === "permission-denied") throw e; await updateDoc(me, patch); }
 }
+/* A picture you replaced or took off is deleted, but only when your account as it is now doesn't use it: another phone may have put it
+   back meanwhile. */
+async function dropOldPictures(paths){
+  const old = paths.filter(Boolean); if (!old.length) return; let now = PROFILE;
+  try { const d = await getDoc(doc(fdb, "users", ME.uid)); if (d.exists()) now = d.data(); } catch (_) {} // no answer: go by what this phone knows
+  for (const p of old) if (now && p !== now.photoPath && p !== now.coverPath) removeFile(p);
+}
 async function saveProfileEdit(){
   const e = PEDIT, name = (e.name || "").trim(); if (e.saving) return;
   if (!name) { toast("Add your name"); return; }
@@ -942,6 +950,8 @@ async function saveProfileEdit(){
   if (changing && handleLock()) { toast(`You can change your username again on ${handleLock()}`, 4000); return; }
   if (changing && !HANDLE_RE.test(h)) { toast("Usernames are 3–20 lowercase letters, numbers or _", 4000); return; }
   if (patch.favBands) { if (changing) patch.favBands = mergeTop(e.was.favBands, patch.favBands, favList(PROFILE)); patch.favBand = patch.favBands[0] || ""; } // older app versions read favBand
+  // Read before the save starts: once it does, watchMe swaps PROFILE for the new version and the old paths are gone.
+  const old = ["photoPath", "coverPath"].filter(k => k in patch && PROFILE[k] !== patch[k]).map(k => PROFILE[k]);
   const btn = $("#modalRoot [data-psave]"); e.saving = Date.now(); if (btn) btn.disabled = true;
   try {
     if (changing) {
@@ -957,9 +967,8 @@ async function saveProfileEdit(){
       Object.assign(patch, { handle: h, handleChangedAt: ts, prevHandles: [...new Set([...(PROFILE.prevHandles || []), oldH])] });
     } else if (patch.favBands) await saveTop(patch, e.was.favBands);
     else await updateDoc(doc(fdb, "users", ME.uid), patch);
-    const old = PROFILE.photoPath, oldCover = PROFILE.coverPath; Object.assign(PROFILE, patch);
-    if (old && "photoPath" in patch && old !== patch.photoPath) removeFile(old);
-    if (oldCover && "coverPath" in patch && oldCover !== patch.coverPath) removeFile(oldCover);
+    if (!(PROFILE.nameNote > patch.nameNote)) Object.assign(PROFILE, patch); // newer: another phone saved after this one, and that's already here
+    dropOldPictures(old);
     if (PEDIT === e) { PEDIT = null; $("#modalRoot").innerHTML = ""; }
     $("#acct").innerHTML = avatar(PROFILE.photoURL, PROFILE.name);
     toast(changing ? `You're now @${patch.handle}` : "Profile saved"); renderTab(); syncSearchFields(); schedulePublish(true); cacheProfile();

@@ -60,142 +60,142 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
 (async () => {
   const today = L.todayET(), soon = L.addDays(today, 7), tomorrow = L.addDays(today, 1);
   store.set("users/pat", { name: "Pat", handle: "pat" });
-  store.set("users/carly", { name: "Carly", handle: "carly_r" });
-  store.set("users/stacie", { name: "Stacie", handle: "stacie", settings: { emailTags: "off" } });
-  store.set("users/ken", { name: "Ken", handle: "kenny", settings: { upcoming: "private" } });
+  store.set("users/zelda", { name: "Zelda", handle: "zelda_r" });
+  store.set("users/roxanne", { name: "Roxanne", handle: "roxanne", settings: { emailTags: "off" } });
+  store.set("users/knox", { name: "Knox", handle: "knoxy", settings: { upcoming: "private" } });
 
   const inbox = uid => [...store.keys()].filter(k => k.startsWith(`users/${uid}/inbox/`)).map(k => store.get(k));
   const clearInbox = () => { for (const k of [...store.keys()]) if (/\/inbox\//.test(k)) store.delete(k); };
   // 1. Crew request -> nothing sent right away; it's queued for the person asked
-  const req = { from: "pat", to: "stacie", status: "pending" };
-  store.set("friendRequests/pat_stacie", req);
+  const req = { from: "pat", to: "roxanne", status: "pending" };
+  store.set("friendRequests/pat_roxanne", req);
   await F.onCrewRequest({ data: { data: () => req } });
   assert.strictEqual(emails.length, 0, "no instant emails");
-  assert.deepStrictEqual(inbox("stacie").map(i => [i.type, i.fromHandle]), [["request", "pat"]]);
+  assert.deepStrictEqual(inbox("roxanne").map(i => [i.type, i.fromHandle]), [["request", "pat"]]);
   // accepted -> queued for Pat; the 6 PM digest delivers both
-  const acc = { ...req, status: "accepted" }; store.set("friendRequests/pat_stacie", acc);
+  const acc = { ...req, status: "accepted" }; store.set("friendRequests/pat_roxanne", acc);
   await F.onCrewRequestChange({ data: { before: { data: () => req }, after: { data: () => acc } } });
   assert.strictEqual(emails.length, 0);
   await F.runDigest();
-  assert.match(sentTo("stacie")[0].subject, /@pat wants you in their crew/); assert.match(sentTo("stacie")[0].html, /1 crew request/);
-  assert.match(sentTo("pat")[0].subject, /@stacie accepted/);
+  assert.match(sentTo("roxanne")[0].subject, /@pat wants you in their crew/); assert.match(sentTo("roxanne")[0].html, /1 crew request/);
+  assert.match(sentTo("pat")[0].subject, /@roxanne accepted/);
   assert.strictEqual(emails.length, 2, "only the two people with news get an email");
   // Crew Family invite + approval, also through the digest
   emails.length = 0;
-  const f0 = { from: "pat", to: "stacie", status: "accepted" }, f1 = { ...f0, family: "pending", familyBy: "pat" };
+  const f0 = { from: "pat", to: "roxanne", status: "accepted" }, f1 = { ...f0, family: "pending", familyBy: "pat" };
   await F.onCrewRequestChange({ data: { before: { data: () => f0 }, after: { data: () => f1 } } });
   await F.onCrewRequestChange({ data: { before: { data: () => f1 }, after: { data: () => ({ ...f1, family: "active" }) } } });
   assert.strictEqual(emails.length, 0); await F.runDigest();
-  assert.match(sentTo("stacie")[0].subject, /invited you to Crew Family/); assert.match(sentTo("pat")[0].html, /approved Crew Family/);
+  assert.match(sentTo("roxanne")[0].subject, /invited you to Crew Family/); assert.match(sentTo("pat")[0].html, /approved Crew Family/);
   emails.length = 0; clearInbox();
-  store.set("friendRequests/pat_carly", { from: "pat", to: "carly", status: "accepted" });
-  store.set("friendRequests/ken_pat", { from: "ken", to: "pat", status: "accepted" });
+  store.set("friendRequests/pat_zelda", { from: "pat", to: "zelda", status: "accepted" });
+  store.set("friendRequests/knox_pat", { from: "knox", to: "pat", status: "accepted" });
 
-  // 2. Tags: queued for Carly (no instant email); Stacie turned tags off
-  await write("users/pat/shows/s1", null, { date: soon, lineup: ["Insomnium", "Amorphis"], venue: "Reverb", city: "Reading, PA", taggedUids: ["carly", "stacie"], notes: "secret", ticketTotal: 90 });
+  // 2. Tags: queued for Zelda (no instant email); Roxanne turned tags off
+  await write("users/pat/shows/s1", null, { date: soon, lineup: ["Insomnium", "Amorphis"], venue: "Reverb", city: "Reading, PA", taggedUids: ["zelda", "roxanne"], notes: "secret", ticketTotal: 90 });
   assert.strictEqual(emails.length, 0, "tags aren't emailed right away");
-  assert.ok(inbox("carly").some(i => i.type === "tagged")); assert.ok(!inbox("stacie").some(i => i.type === "tagged"));
+  assert.ok(inbox("zelda").some(i => i.type === "tagged")); assert.ok(!inbox("roxanne").some(i => i.type === "tagged"));
   // editing the show again doesn't re-queue tags or activity
   const before = store.get("users/pat/shows/s1");
   await write("users/pat/shows/s1", before, { ...before, rating: 4 });
-  assert.strictEqual(inbox("carly").filter(i => i.type === "tagged").length, 1);
+  assert.strictEqual(inbox("zelda").filter(i => i.type === "tagged").length, 1);
 
-  // 3. Activity queue: Carly and Stacie get "added", Ken (who has the same show) gets "together", and so does Pat
-  assert.deepStrictEqual(inbox("carly").map(i => i.type).sort(), ["added", "tagged"]);
-  assert.deepStrictEqual(inbox("stacie").map(i => i.type), ["added"]);
-  assert.strictEqual(inbox("carly").find(i => i.type === "added").show.notes, undefined, "queued show has no notes");
-  store.set("users/ken/shows/k1", { date: soon, lineup: ["Insomnium"], venue: "Reverb" });
+  // 3. Activity queue: Zelda and Roxanne get "added", Knox (who has the same show) gets "together", and so does Pat
+  assert.deepStrictEqual(inbox("zelda").map(i => i.type).sort(), ["added", "tagged"]);
+  assert.deepStrictEqual(inbox("roxanne").map(i => i.type), ["added"]);
+  assert.strictEqual(inbox("zelda").find(i => i.type === "added").show.notes, undefined, "queued show has no notes");
+  store.set("users/knox/shows/k1", { date: soon, lineup: ["Insomnium"], venue: "Reverb" });
   await write("users/pat/shows/s2", null, { date: soon, lineup: ["Amorphis"], venue: "Reverb" });
-  assert.ok(inbox("ken").some(i => i.type === "together" && i.fromHandle === "pat"));
-  // Ken keeps upcoming shows private, so Pat is NOT told Ken is going
+  assert.ok(inbox("knox").some(i => i.type === "together" && i.fromHandle === "pat"));
+  // Knox keeps upcoming shows private, so Pat is NOT told Knox is going
   assert.ok(!inbox("pat").some(i => i.type === "together"));
   // Family copies don't queue anything
-  const n0 = inbox("carly").length;
-  await write("users/pat/shows/fam1", null, { date: soon, lineup: ["X"], addedBy: "carly" });
-  assert.strictEqual(inbox("carly").length, n0);
+  const n0 = inbox("zelda").length;
+  await write("users/pat/shows/fam1", null, { date: soon, lineup: ["X"], addedBy: "zelda" });
+  assert.strictEqual(inbox("zelda").length, n0);
 
   // 4. A big import reads as one grouped line in the digest
   for (let i = 0; i < 12; i++) await write(`users/pat/shows/imp${i}`, null, { date: L.addDays(today, -100 - i), lineup: ["Band " + i], venue: "TLA" });
-  store.set("users/carly/shows/c1", { date: tomorrow, lineup: ["Die Spitz"], venue: "Union Transfer" });
+  store.set("users/zelda/shows/c1", { date: tomorrow, lineup: ["Die Spitz"], venue: "Union Transfer" });
   emails.length = 0;
   await F.runDigest();
-  const d = sentTo("carly")[0];
-  assert.ok(d, "Carly gets a digest");
+  const d = sentTo("zelda")[0];
+  assert.ok(d, "Zelda gets a digest");
   assert.match(d.html, /Coming up for you/); assert.match(d.html, /Tomorrow/);
   assert.match(d.html, /@pat<\/b> added 14 shows, 2 coming up/); assert.match(d.html, /and 11 more/);
-  assert.strictEqual(inbox("carly").length, 0, "digest clears the queue");
-  assert.ok(sentTo("ken")[0] && /going too/.test(sentTo("ken")[0].html));
+  assert.strictEqual(inbox("zelda").length, 0, "digest clears the queue");
+  assert.ok(sentTo("knox")[0] && /going too/.test(sentTo("knox")[0].html));
   assert.match(d.html, /You were tagged/); assert.ok(!d.html.includes("secret") && !/\b90\b/.test(d.html), "no private details in emails");
-  // running again sends nothing new to Carly except tomorrow's reminder
+  // running again sends nothing new to Zelda except tomorrow's reminder
   emails.length = 0; await F.runDigest();
-  assert.ok(!/added/.test((sentTo("carly")[0] || {}).html || ""));
+  assert.ok(!/added/.test((sentTo("zelda")[0] || {}).html || ""));
 
   // 5. Unsubscribe link turns emails off
-  const tok = store.get("mail/carly").token; let page = "";
+  const tok = store.get("mail/zelda").token; let page = "";
   const res = { status: () => ({ send: h => { page = h; } }) };
-  await F.unsubscribe({ query: { u: "carly", t: tok, k: "digest" } }, res);
-  assert.strictEqual(store.get("users/carly").settings.emailDigest, "off"); assert.match(page, /won't get those/);
-  await F.unsubscribe({ query: { u: "carly", t: "wrong", k: "all" } }, res); assert.match(page, /expired/);
+  await F.unsubscribe({ query: { u: "zelda", t: tok, k: "digest" } }, res);
+  assert.strictEqual(store.get("users/zelda").settings.emailDigest, "off"); assert.match(page, /won't get those/);
+  await F.unsubscribe({ query: { u: "zelda", t: "wrong", k: "all" } }, res); assert.match(page, /expired/);
 
   // 6. Anti-spam
   // a) a quiet day sends nothing at all
   for (const k of [...store.keys()]) if (/\/inbox\//.test(k)) store.delete(k);
-  store.delete("users/carly/shows/c1"); store.set("users/carly", { name: "Carly", handle: "carly_r" });
+  store.delete("users/zelda/shows/c1"); store.set("users/zelda", { name: "Zelda", handle: "zelda_r" });
   for (const k of [...store.keys()]) if (/\/shows\//.test(k) && [soon, tomorrow].includes(store.get(k).date)) store.delete(k); // no reminders due
   emails.length = 0; await F.runDigest();
   assert.strictEqual(emails.length, 0, "no news, no email");
   // b) re-sending a crew request the same day only counts once
   store.set("users/dana", { name: "Dana", handle: "dana" });
-  const r2 = { from: "dana", to: "carly", status: "pending" };
+  const r2 = { from: "dana", to: "zelda", status: "pending" };
   await F.onCrewRequest({ data: { data: () => r2 } }); await F.onCrewRequest({ data: { data: () => r2 } });
-  assert.strictEqual(inbox("carly").filter(i => i.type === "request").length, 1, "one request per person per day");
+  assert.strictEqual(inbox("zelda").filter(i => i.type === "request").length, 1, "one request per person per day");
   // c) bulk tagging (linking old tags) + the request: still ONE email that evening
-  for (let i = 0; i < 10; i++) await write(`users/pat/shows/old${i}`, { date: L.addDays(today, -300 - i), lineup: ["Old " + i] }, { date: L.addDays(today, -300 - i), lineup: ["Old " + i], taggedUids: ["carly"] });
+  for (let i = 0; i < 10; i++) await write(`users/pat/shows/old${i}`, { date: L.addDays(today, -300 - i), lineup: ["Old " + i] }, { date: L.addDays(today, -300 - i), lineup: ["Old " + i], taggedUids: ["zelda"] });
   assert.strictEqual(emails.length, 0);
   emails.length = 0; await F.runDigest();
-  assert.strictEqual(sentTo("carly").length, 1); assert.match(sentTo("carly")[0].html, /You were tagged/); assert.match(sentTo("carly")[0].html, /and 4 more/);
-  assert.match(sentTo("carly")[0].subject, /@dana wants you in their crew/);
+  assert.strictEqual(sentTo("zelda").length, 1); assert.match(sentTo("zelda")[0].html, /You were tagged/); assert.match(sentTo("zelda")[0].html, /and 4 more/);
+  assert.match(sentTo("zelda")[0].subject, /@dana wants you in their crew/);
   // d2) tags turned off: nothing queued
-  store.set("users/carly", { name: "Carly", handle: "carly_r", settings: { emailTags: "off" } });
-  await write("users/pat/shows/t9", { date: L.addDays(today, -5), lineup: ["T9"] }, { date: L.addDays(today, -5), lineup: ["T9"], taggedUids: ["carly"] });
-  assert.ok(!inbox("carly").some(i => i.type === "tagged"));
-  store.set("users/carly", { name: "Carly", handle: "carly_r" });
+  store.set("users/zelda", { name: "Zelda", handle: "zelda_r", settings: { emailTags: "off" } });
+  await write("users/pat/shows/t9", { date: L.addDays(today, -5), lineup: ["T9"] }, { date: L.addDays(today, -5), lineup: ["T9"], taggedUids: ["zelda"] });
+  assert.ok(!inbox("zelda").some(i => i.type === "tagged"));
+  store.set("users/zelda", { name: "Zelda", handle: "zelda_r" });
   // d) shows deleted before the digest aren't reported
   await write("users/pat/shows/gone", null, { date: soon, lineup: ["Deleted Band"], venue: "TLA" });
   await write("users/pat/shows/gone", store.get("users/pat/shows/gone"), null);
   emails.length = 0; await F.runDigest();
   assert.ok(!emails.some(e => /Deleted Band/.test(e.html)), "deleted shows are skipped");
-  assert.ok(!sentTo("carly").length, "and if that was the only news, no email");
+  assert.ok(!sentTo("zelda").length, "and if that was the only news, no email");
   // e) digest off: nothing queues, and nothing arrives later as a backlog
-  store.set("users/carly", { name: "Carly", handle: "carly_r", settings: { emailDigest: "off" } });
+  store.set("users/zelda", { name: "Zelda", handle: "zelda_r", settings: { emailDigest: "off" } });
   await write("users/pat/shows/x9", null, { date: soon, lineup: ["Queued Band"], venue: "TLA" });
-  assert.strictEqual(inbox("carly").length, 0);
-  store.set("users/carly", { name: "Carly", handle: "carly_r" }); emails.length = 0; await F.runDigest();
-  assert.ok(!sentTo("carly").some(e => /Queued Band/.test(e.html)));
+  assert.strictEqual(inbox("zelda").length, 0);
+  store.set("users/zelda", { name: "Zelda", handle: "zelda_r" }); emails.length = 0; await F.runDigest();
+  assert.ok(!sentTo("zelda").some(e => /Queued Band/.test(e.html)));
 
   // 7. Weekly recap
   for (const k of [...store.keys()]) if (/\/(inbox|shows)\//.test(k) || k.startsWith("friendRequests/") || k.startsWith("mail/")) store.delete(k);
-  store.set("users/carly", { name: "Carly", handle: "carly_r" });
-  store.set("friendRequests/pat_carly", { from: "pat", to: "carly", status: "accepted" });
-  store.set("friendRequests/ken_pat", { from: "ken", to: "pat", status: "accepted" });
+  store.set("users/zelda", { name: "Zelda", handle: "zelda_r" });
+  store.set("friendRequests/pat_zelda", { from: "pat", to: "zelda", status: "accepted" });
+  store.set("friendRequests/knox_pat", { from: "knox", to: "pat", status: "accepted" });
   store.set("friendRequests/dana_pat", { from: "dana", to: "pat", status: "pending" });
   store.set("users/pat/shows/w1", { date: L.addDays(today, 10), lineup: ["Gatecreeper"], venue: "Union Transfer", ticketTotal: 55, notes: "secret" });
   store.set("users/pat/shows/w0", { date: L.addDays(today, -5), lineup: ["Past Band"], venue: "TLA" });
-  store.set("users/carly/shows/cw1", { date: L.addDays(today, 10), lineup: ["Gatecreeper"], venue: "Union Transfer" });
-  store.set("users/carly/shows/cw2", { date: L.addDays(today, 20), lineup: ["Frozen Soul"], venue: "Reverb" });
-  store.set("users/ken/shows/kw1", { date: L.addDays(today, 10), lineup: ["Gatecreeper"], venue: "Union Transfer" }); // Ken hides upcoming shows
+  store.set("users/zelda/shows/cw1", { date: L.addDays(today, 10), lineup: ["Gatecreeper"], venue: "Union Transfer" });
+  store.set("users/zelda/shows/cw2", { date: L.addDays(today, 20), lineup: ["Frozen Soul"], venue: "Reverb" });
+  store.set("users/knox/shows/kw1", { date: L.addDays(today, 10), lineup: ["Gatecreeper"], venue: "Union Transfer" }); // Knox hides upcoming shows
   emails.length = 0; await F.runRecap();
   const w = sentTo("pat")[0];
   assert.ok(w, "Pat gets a weekly recap");
   assert.match(w.subject, /1 crew request waiting/);
   assert.match(w.html, /1 open crew request/); assert.match(w.html, /Gatecreeper/);
-  assert.match(w.html, /Crew going too: @carly_r/); assert.ok(!/@kenny/.test(w.html), "private upcoming stays private");
+  assert.match(w.html, /Crew going too: @zelda_r/); assert.ok(!/@knoxy/.test(w.html), "private upcoming stays private");
   assert.match(w.html, /Frozen Soul/); assert.ok(!/Past Band/.test(w.html)); assert.ok(!/secret/.test(w.html), "no notes in emails");
-  assert.ok(sentTo("carly")[0] && /Crew going too: @pat/.test(sentTo("carly")[0].html), "Carly sees Pat is going too");
+  assert.ok(sentTo("zelda")[0] && /Crew going too: @pat/.test(sentTo("zelda")[0].html), "Zelda sees Pat is going too");
   // nothing at all -> no recap; weekly off -> no recap
   store.set("users/zed", { name: "Zed", handle: "zed" });
-  store.set("users/ken", { name: "Ken", handle: "kenny", settings: { upcoming: "private", emailWeekly: "off" } });
-  emails.length = 0; await F.runRecap(); assert.ok(!sentTo("ken").length && !sentTo("zed").length);
+  store.set("users/knox", { name: "Knox", handle: "knoxy", settings: { upcoming: "private", emailWeekly: "off" } });
+  emails.length = 0; await F.runRecap(); assert.ok(!sentTo("knox").length && !sentTo("zed").length);
   // the Sunday evening digest doesn't repeat reminders the recap already covered
   store.set("users/pat/shows/w2", { date: tomorrow, lineup: ["Tomorrow Band"], venue: "TLA" });
   emails.length = 0; await F.runRecap(); await F.runDigest();
@@ -376,7 +376,7 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
   { const act = [...store.keys()].filter(k => k.startsWith("users/east/activity/")).map(k => store.get(k));
     assert.ok(act.some(x => x.type === "comment" && x.text === "That pit was unreal" && x.read === false && x.show.id === "c1"), "comment lands in the bell inbox");
     assert.ok(!act.some(x => x.text === "own comment"), "own comments don't"); }
-  assert.ok(store.has("users/stacie/activity/req_pat"), "crew request lands in the bell inbox");
+  assert.ok(store.has("users/roxanne/activity/req_pat"), "crew request lands in the bell inbox");
   assert.match(sentTo("east")[0].html, /New comments/); assert.match(sentTo("east")[0].html, /That pit was unreal/); assert.ok(!/own comment/.test(sentTo("east")[0].html));
   // 14. Reports go to support
   emails.length = 0;
@@ -470,10 +470,10 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
 
   // 21. 🤘 likes in the digest: grouped per show, never the headline
   const dl = L.buildDigest({ items: [
-    { type: "like", fromHandle: "carly", show: { id: "s1", date: "2026-11-20", lineup: ["Whitechapel"], venue: "Starland Ballroom", city: "Sayreville, NJ" } },
-    { type: "like", fromHandle: "ken", show: { id: "s1", date: "2026-11-20", lineup: ["Whitechapel"], venue: "Starland Ballroom", city: "Sayreville, NJ" } },
-    { type: "comment", fromHandle: "corey", text: "insane pit", show: { id: "s1", date: "2026-11-20", lineup: ["Whitechapel"], venue: "Starland Ballroom" } } ], reminders: [], today: "2026-11-22" });
-  assert.match(dl.body, /Horns up/); assert.match(dl.body, /@carly, @ken threw 🤘/); assert.match(dl.summary, /2 🤘/); assert.match(dl.subject, /corey/);
+    { type: "like", fromHandle: "zelda", show: { id: "s1", date: "2026-11-20", lineup: ["Whitechapel"], venue: "Starland Ballroom", city: "Sayreville, NJ" } },
+    { type: "like", fromHandle: "knox", show: { id: "s1", date: "2026-11-20", lineup: ["Whitechapel"], venue: "Starland Ballroom", city: "Sayreville, NJ" } },
+    { type: "comment", fromHandle: "melvin", text: "insane pit", show: { id: "s1", date: "2026-11-20", lineup: ["Whitechapel"], venue: "Starland Ballroom" } } ], reminders: [], today: "2026-11-22" });
+  assert.match(dl.body, /Horns up/); assert.match(dl.body, /@zelda, @knox threw 🤘/); assert.match(dl.summary, /2 🤘/); assert.match(dl.subject, /melvin/);
 
   // 22. Phone notifications: tags push right away, dead tokens are dropped, likes are off unless turned on, noon "tonight" reminder
   store.set("users/zoe", { name: "Zoe Q", handle: "zoe", pushOn: true, settings: { tz: "America/New_York" } });
@@ -562,11 +562,11 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.ok(!(await F.suggestPeople("pmA", { fresh: true })).list.some(x => x.handle === "pmd"), "pending requests skipped"); }
 
   // 26. Crew links keep a current copy of each person's name, username and photo
-  { store.set("users/cpA", { name: "Carly C", handle: "djentyghoul", photoURL: "https://img/c.jpg", seenBuild: 79 });
-    store.set("friendRequests/cpP_cpA", { from: "cpP", to: "cpA", status: "accepted", family: "active", toName: "", toHandle: "conlancarly", toPhoto: "" });
-    store.set("friendRequests/cpA_cpS", { from: "cpA", to: "cpS", status: "accepted", fromName: "Carly C", fromHandle: "djentyghoul", fromPhoto: "https://img/c.jpg" });
-    await F.onProfileChange({ params: { uid: "cpA" }, data: { before: { data: () => ({ name: "Carly C", handle: "djentyghoul", photoURL: "https://img/c.jpg", seenBuild: 78 }) }, after: { data: () => store.get("users/cpA") } } });
-    const r = store.get("friendRequests/cpP_cpA"); assert.deepStrictEqual([r.toName, r.toHandle, r.toPhoto, r.family], ["Carly C", "djentyghoul", "https://img/c.jpg", "active"]);
+  { store.set("users/cpA", { name: "Zelda C", handle: "djentyghoul", photoURL: "https://img/c.jpg", seenBuild: 79 });
+    store.set("friendRequests/cpP_cpA", { from: "cpP", to: "cpA", status: "accepted", family: "active", toName: "", toHandle: "quasarzelda", toPhoto: "" });
+    store.set("friendRequests/cpA_cpS", { from: "cpA", to: "cpS", status: "accepted", fromName: "Zelda C", fromHandle: "djentyghoul", fromPhoto: "https://img/c.jpg" });
+    await F.onProfileChange({ params: { uid: "cpA" }, data: { before: { data: () => ({ name: "Zelda C", handle: "djentyghoul", photoURL: "https://img/c.jpg", seenBuild: 78 }) }, after: { data: () => store.get("users/cpA") } } });
+    const r = store.get("friendRequests/cpP_cpA"); assert.deepStrictEqual([r.toName, r.toHandle, r.toPhoto, r.family], ["Zelda C", "djentyghoul", "https://img/c.jpg", "active"]);
     assert.strictEqual(await F.syncCrewCopies("cpA", store.get("users/cpA")), 0, "nothing rewritten when already current");
     // unrelated profile edits don't trigger it
     store.set("friendRequests/cpP_cpA", { ...r, toName: "stale" });
@@ -660,15 +660,15 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.strictEqual(await call({ showId: "a", before: null, after: base }), null, "not linked: nothing sent");
     store.set("mbLinks/mbu", { mbUser: "x" });
     assert.strictEqual(await call({ showId: "a", before: null, after: base }), "upsert");
-    assert.strictEqual(await call({ showId: "a", before: base, after: { ...base, notes: "great", wentWith: ["Carly"], photos: [1] } }), null, "notes/crew/photos don't sync");
-    assert.ok(!JSON.stringify(sent).includes("Carly"), "went-with never leaves Pit Log");
+    assert.strictEqual(await call({ showId: "a", before: base, after: { ...base, notes: "great", wentWith: ["Zelda"], photos: [1] } }), null, "notes/crew/photos don't sync");
+    assert.ok(!JSON.stringify(sent).includes("Zelda"), "went-with never leaves Pit Log");
     assert.strictEqual(await call({ showId: "b", before: null, after: { ...base, date: past } }), "upsert", "past shows sync too");
     assert.strictEqual(await call({ showId: "c", before: null, after: { ...base, unsure: true } }), null, "maybe shows don't sync");
     assert.strictEqual(await call({ showId: "a", before: base, after: { ...base, unsure: true } }), "remove", "turning into a maybe removes it");
     assert.strictEqual(await call({ showId: "d", before: null, after: { ...base, src: "merchbabes" } }), null, "no echo of MerchBabes' own adds");
-    assert.strictEqual(await call({ showId: "f", before: null, after: { ...base, addedBy: "carly" } }), null, "unconfirmed Crew Family copy doesn't sync");
-    assert.strictEqual(await call({ showId: "f", before: { ...base, addedBy: "carly" }, after: { ...base, addedBy: "carly", familyOk: true } }), "upsert", "confirming a Crew Family copy syncs it");
-    assert.strictEqual(await call({ showId: "f", before: { ...base, addedBy: "carly", familyOk: true }, after: null }), "remove");
+    assert.strictEqual(await call({ showId: "f", before: null, after: { ...base, addedBy: "zelda" } }), null, "unconfirmed Crew Family copy doesn't sync");
+    assert.strictEqual(await call({ showId: "f", before: { ...base, addedBy: "zelda" }, after: { ...base, addedBy: "zelda", familyOk: true } }), "upsert", "confirming a Crew Family copy syncs it");
+    assert.strictEqual(await call({ showId: "f", before: { ...base, addedBy: "zelda", familyOk: true }, after: null }), "remove");
     assert.strictEqual(await call({ showId: "a", before: base, after: null }), "remove", "deleting removes");
     assert.strictEqual(sent.length, 6);
     const res = () => { const r = { code: 200, body: null, status(c) { r.code = c; return r; }, json(b) { r.body = b; return r; } }; return r; };
@@ -680,16 +680,16 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     r = res(); await MBm.handle(fakeDb, auth, req({ op: "link", email: "FAN@example.com", mb_user: "u1" }), r, "s3cret", today);
     assert.strictEqual(r.body.pitlog_uid, "linkme"); assert.ok(store.has("mbLinks/linkme"));
     r = res(); await MBm.handle(fakeDb, auth, req({ op: "link", email: "ghost@example.com" }), r, "s3cret", today); assert.strictEqual(r.code, 404, "unknown email");
-    store.set("users/linkme/shows/mine", { ...base, wentWith: ["Carly"], notes: "secret" });
+    store.set("users/linkme/shows/mine", { ...base, wentWith: ["Zelda"], notes: "secret" });
     store.set("users/linkme/shows/old", { ...base, date: past });
-    store.set("users/linkme/shows/fam", { ...base, date: L.addDays(today, -30), addedBy: "carly", familyOk: true });
-    store.set("users/linkme/shows/famq", { ...base, date: L.addDays(today, -31), addedBy: "carly" });
+    store.set("users/linkme/shows/fam", { ...base, date: L.addDays(today, -30), addedBy: "zelda", familyOk: true });
+    store.set("users/linkme/shows/famq", { ...base, date: L.addDays(today, -31), addedBy: "zelda" });
     store.set("users/linkme/shows/selfadd", { ...base, date: L.addDays(today, -32), addedBy: "linkme" });
     store.set("users/linkme/shows/may", { ...base, unsure: true });
     r = res(); await MBm.handle(fakeDb, auth, req({ op: "list", pitlog_uid: "linkme" }), r, "s3cret", today);
     assert.deepStrictEqual(r.body.shows.map(x => x.id), ["mine", "old", "fam", "selfadd"], "upcoming and past, newest first; confirmed Crew Family copies included");
     assert.strictEqual(r.body.total, 6); assert.deepStrictEqual(r.body.skipped, { maybe: 1, family: 1, noBand: 0, noDate: 0 }, "says what it skipped and why");
-    for (const k of ["fam", "famq", "selfadd", "may"]) store.delete(`users/linkme/shows/${k}`); assert.ok(!JSON.stringify(r.body).includes("Carly") && !JSON.stringify(r.body).includes("secret"));
+    for (const k of ["fam", "famq", "selfadd", "may"]) store.delete(`users/linkme/shows/${k}`); assert.ok(!JSON.stringify(r.body).includes("Zelda") && !JSON.stringify(r.body).includes("secret"));
     r = res(); await MBm.handle(fakeDb, auth, req({ op: "upsert", pitlog_uid: "linkme", mb_show_id: "mb1", show: { ...base, venue: "wells fargo center" } }), r, "s3cret", today);
     assert.strictEqual(r.body.id, "mine", "matches the show already logged"); assert.strictEqual(store.get("users/linkme/shows/mine").mbShowId, "mb1");
     r = res(); await MBm.handle(fakeDb, auth, req({ op: "upsert", pitlog_uid: "linkme", mb_show_id: "mb2", show: { date: fut, lineup: ["Tool"], venue: "Arena", city: "Boston, MA" } }), r, "s3cret", today);
@@ -752,7 +752,7 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     const h = hits; await SLm.nightMatch(fakeDb, "k", "Dying Wish", "2025-11-22", { fetchImpl: f, opts: { sleep: async () => {} } }); assert.strictEqual(hits, h, "cached"); }
 
   // 38. Tour poster offers: crew who logged the same tour without a poster get it offered once; declines and privacy respected
-  { store.set("users/po", { name: "Pat", handle: "pat", settings: {} }); store.set("users/pb", { name: "Bacon", handle: "bacon", settings: {} }); store.set("users/pc", { name: "Cee", handle: "cee", settings: {} });
+  { store.set("users/po", { name: "Pat", handle: "pat", settings: {} }); store.set("users/pb", { name: "Waffles", handle: "waffles", settings: {} }); store.set("users/pc", { name: "Cee", handle: "cee", settings: {} });
     store.set("friendRequests/po_pb", { from: "po", to: "pb", status: "accepted" }); store.set("friendRequests/pc_po", { from: "pc", to: "po", status: "accepted" });
     store.set("users/pb/shows/b1", { date: "2026-05-23", lineup: ["Wage War", "Orthodox"], venue: "Archer", tour: "It Calls Me By Name" });
     store.set("users/pb/shows/b2", { date: "2026-03-01", lineup: ["Wage War"], venue: "Elsewhere" });
@@ -760,7 +760,7 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     for (const [u, id] of [["pb", "b1"], ["pb", "b2"], ["pc", "c1"]]) await F.updateShowIndex(u, id, store.get(`users/${u}/shows/${id}`));
     const mine = { date: "2026-05-23", lineup: ["Wage War"], venue: "Archer", tour: "It Calls Me By Name", poster: { url: "https://x/poster.jpg" } };
     let n = await F.posterOffers("po", "p1", mine, store.get("users/po"));
-    assert.strictEqual(n, 1, "only Bacon's matching show, Cee declined it");
+    assert.strictEqual(n, 1, "only Waffles's matching show, Cee declined it");
     assert.strictEqual(store.get("users/pb/shows/b1").posterOffers[0].url, "https://x/poster.jpg"); assert.ok(!store.get("users/pb/shows/b2").posterOffers, "other tour, 83 days apart, no tour name: not offered");
     assert.strictEqual(store.get("users/pb/activity/poster_po_p1_b1").type, "posterOffer");
     n = await F.posterOffers("po", "p1", mine, store.get("users/po")); assert.strictEqual(n, 0, "not offered twice");
@@ -770,22 +770,22 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
 
   // 39. Accepting a tag adds your copy tagged back to the tagger, but that copy doesn't send a new tag request
   //     to the tagger or to anyone their show already tagged. A fresh tag on the copy still goes out.
-  { const n0 = [...store.keys()].filter(k => /activity\/tag_carly_c1$/.test(k)).length;
-    await write("users/carly/shows/c1", null, { date: soon, lineup: ["Insomnium"], venue: "Reverb", taggedUids: ["pat", "stacie"], copiedFrom: { uid: "pat", id: "s1", full: false } });
-    assert.ok(!store.has("users/pat/activity/tag_carly_c1"), "tagger isn't asked to approve their own tag");
-    assert.strictEqual((store.get("users/pat/activity/tagok_carly_s1") || {}).type, "tagConfirmed", "tagger is told it's confirmed");
-    assert.ok(!store.has("users/stacie/activity/tag_carly_c1"), "people the original show tagged aren't asked twice");
-    assert.strictEqual([...store.keys()].filter(k => /activity\/tag_carly_c1$/.test(k)).length, n0); }
+  { const n0 = [...store.keys()].filter(k => /activity\/tag_zelda_c1$/.test(k)).length;
+    await write("users/zelda/shows/c1", null, { date: soon, lineup: ["Insomnium"], venue: "Reverb", taggedUids: ["pat", "roxanne"], copiedFrom: { uid: "pat", id: "s1", full: false } });
+    assert.ok(!store.has("users/pat/activity/tag_zelda_c1"), "tagger isn't asked to approve their own tag");
+    assert.strictEqual((store.get("users/pat/activity/tagok_zelda_s1") || {}).type, "tagConfirmed", "tagger is told it's confirmed");
+    assert.ok(!store.has("users/roxanne/activity/tag_zelda_c1"), "people the original show tagged aren't asked twice");
+    assert.strictEqual([...store.keys()].filter(k => /activity\/tag_zelda_c1$/.test(k)).length, n0); }
 
   // 40. Not me takes the tag off the tagger's show; a yes without adding the show still tells the tagger once.
-  { store.set("friendRequests/pat_stacie", { from: "pat", to: "stacie", status: "accepted" }); store.set("friendRequests/pat_carly", { from: "pat", to: "carly", status: "accepted" });
-    store.set("users/pat/shows/s40", { date: soon, lineup: ["Amorphis"], venue: "Reverb", tagged: [{ name: "Stacie", uid: "stacie" }, { name: "Carly", uid: "carly" }], taggedUids: ["stacie", "carly"], wentWith: ["Stacie", "Carly"] });
-    let r = await F._tagAnswer("stacie", { owner: "pat", id: "s40", yes: false });
+  { store.set("friendRequests/pat_roxanne", { from: "pat", to: "roxanne", status: "accepted" }); store.set("friendRequests/pat_zelda", { from: "pat", to: "zelda", status: "accepted" });
+    store.set("users/pat/shows/s40", { date: soon, lineup: ["Amorphis"], venue: "Reverb", tagged: [{ name: "Roxanne", uid: "roxanne" }, { name: "Zelda", uid: "zelda" }], taggedUids: ["roxanne", "zelda"], wentWith: ["Roxanne", "Zelda"] });
+    let r = await F._tagAnswer("roxanne", { owner: "pat", id: "s40", yes: false });
     assert.ok(r.removed); const x = store.get("users/pat/shows/s40");
-    assert.deepStrictEqual(x.taggedUids, ["carly"]); assert.deepStrictEqual(x.wentWith, ["Carly"]);
-    r = await F._tagAnswer("carly", { owner: "pat", id: "s40", yes: true }); assert.ok(r.ok);
-    assert.strictEqual(store.get("users/pat/activity/tagok_carly_s40").type, "tagConfirmed");
-    r = await F._tagAnswer("stacie", { owner: "pat", id: "s40", yes: true }); assert.ok(!r.ok, "can't answer a tag you're no longer on"); }
+    assert.deepStrictEqual(x.taggedUids, ["zelda"]); assert.deepStrictEqual(x.wentWith, ["Zelda"]);
+    r = await F._tagAnswer("zelda", { owner: "pat", id: "s40", yes: true }); assert.ok(r.ok);
+    assert.strictEqual(store.get("users/pat/activity/tagok_zelda_s40").type, "tagConfirmed");
+    r = await F._tagAnswer("roxanne", { owner: "pat", id: "s40", yes: true }); assert.ok(!r.ok, "can't answer a tag you're no longer on"); }
 
   // 41. Admin page: per-person totals, storage and cost, and the setlist queue; Get setlist fills every copy.
   { const past = L.addDays(L.todayET(), -40);
@@ -1049,10 +1049,10 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     let u = { name: "Cover", handle: "cover", settings: {}, interested: ["a"], blocked: ["bad1"] }; await uw("cv", null, u);
     assert.ok(store.get("users/cv/blocks/bad1") && !store.get("users/cv").blocked, "old block list moved off the profile doc");
     // Outside your crew: "First L.", or no name at all (and no finding you by it) when you picked username.
-    { const { card } = require("./privacy"), u = { name: "Carly Ann Rosen", handle: "carly" }; assert.deepStrictEqual([card(u).name, card(u).qName], ["Carly R.", "carly r"]); assert.deepStrictEqual([card({ ...u, tagShow: "handle" }).name, card({ ...u, tagShow: "handle" }).qName, card({ ...u, tagShow: "handle" }).qHandle], ["", "", "carly"]);
+    { const { card } = require("./privacy"), u = { name: "Zelda Ann Rosen", handle: "zelda" }; assert.deepStrictEqual([card(u).name, card(u).qName], ["Zelda R.", "zelda r"]); assert.deepStrictEqual([card({ ...u, tagShow: "handle" }).name, card({ ...u, tagShow: "handle" }).qName, card({ ...u, tagShow: "handle" }).qHandle], ["", "", "zelda"]);
       // Nothing on the card may give away more of a name than strangers see; the whole name only matches when it's typed in full.
       const PV = require("./privacy"), sha = t => require("crypto").createHash("sha256").update(t).digest("hex"), all = JSON.stringify(card(u)); assert.ok(!/rosen|ann/i.test(all), all);
-      assert.strictEqual(card(u).qFull, sha("carly ann rosen")); assert.strictEqual(card({ ...u, name: "  carly   ANN Rosen " }).qFull, card(u).qFull, "spaces and capitals don't matter");
+      assert.strictEqual(card(u).qFull, sha("zelda ann rosen")); assert.strictEqual(card({ ...u, name: "  zelda   ANN Rosen " }).qFull, card(u).qFull, "spaces and capitals don't matter");
       assert.deepStrictEqual([card({ ...u, name: "Bo" }).qName, "qFull" in card({ ...u, name: "Bo" })], ["bo", false], "one word is all there is"); assert.ok(!("qFull" in card({ ...u, tagShow: "handle" })) && !("qFull" in card({ ...u, settings: { searchable: "crew" } })) && !("qName" in card({ ...u, settings: { searchable: "crew" } })));
       assert.deepStrictEqual([PV.nameKey("Sam R."), PV.nameKey(" Sam  R "), PV.nameKey("Jose\u0301 X")], ["sam r", "sam r", "jos\u00e9 x"]);
       // The app makes the same key, or nobody would be found.
@@ -1113,7 +1113,27 @@ const sentTo = who => emails.filter(e => e.to[0] === who + "@example.com");
     assert.strictEqual((await F.crewCopiesBackfill()).publicRemoved, 0, "a second run finds nothing");
     // A festival's copy says when its last day is, so it comes down while the festival is on even without the show index. A one-day copy and a finished festival stay.
     user("cpG", { upcoming: "public" }); pub("cpG", "run", { date: day(-1), endDate: day(1), fest: true, festName: "Doom Fest", watched: [] }); pub("cpG", "past", { date: day(-5), endDate: day(-3), fest: true, festName: "Mud Fest", watched: ["Alcest"] }); pub("cpG", "one", { date: day(-1) });
-    await uw("cpG", { upcoming: "crew" }); assert.strictEqual(all("cpG"), "one,past"); assert.deepStrictEqual(store.get("publicShows/cpG_past").watched, ["Alcest"]); }
+    await uw("cpG", { upcoming: "crew" }); assert.strictEqual(all("cpG"), "one,past"); assert.deepStrictEqual(store.get("publicShows/cpG_past").watched, ["Alcest"]);
+    // One damaged account is logged and skipped: everyone after it is still looked after. "fail" says which reads or writes break.
+    const LG = fakes["firebase-functions/v2"].logger, was = LG.error, errs = [], real = fakeDb.doc; LG.error = (...a) => errs.push(String(a[0])); let fail = null, onDoc = null;
+    fakeDb.doc = k => { const r = real(k), wrap = op => async (...a) => { if (fail && fail.test(k)) throw new Error("broken"); if (onDoc) onDoc(k, op); return r[op](...a); }; return { ...r, get: wrap("get"), set: wrap("set"), update: wrap("update"), delete: wrap("delete") }; };
+    for (const [bad, where] of [["cpH", /^users\/cpH\/private\/wear$/], ["cpH", /^users\/cpH\/meta\/showIndex$/], ["cpH", /^profiles\/cpH$/]]) { for (const u of ["cpH", "cpI"]) { user(u, { upcoming: "crew" }); seed(u); store.delete(`users/${u}/meta/crewIndex`); store.delete("profiles/" + u); }
+      errs.length = 0; fail = where; await F.showIndexBackfill(); fail = null; assert.ok(errs.length && errs.every(e => e.endsWith(": " + bad)), errs.join()); assert.ok(store.has("users/cpI/meta/crewIndex") && store.has("profiles/cpI") && all("cpI") === "old", "the next person is done: " + where); }
+    store.get("users/cpH/meta/showIndex").v = store.get("users/cpI/meta/showIndex").v = 1; fail = /^users\/cpH\/meta\/showIndex$/; await F.runIndexBackfill(1e9); assert.deepStrictEqual(["cpH", "cpI"].map(u => store.get(`users/${u}/meta/showIndex`).v), [1, F.IDX_V], "short index too"); fail = /^users\/cpH\/meta\/crewIndex$/; assert.ok((await F.crewCopiesCheck()).wrong > 0, "the check counts them as wrong"); fail = null;
+    // What an app writes inside a copy can't break the clean-up: a copy goes by its own name.
+    user("cpJ", { publicShows: "private" }); pub("cpJ", "a", { showId: "x".repeat(1.2e6) }); await F.CC.cleanPublic("cpJ", store.get("users/cpJ")); assert.ok(!all("cpJ") && JSON.stringify(store.get("pubRemoved/cpJ")).length < 500 && store.get("pubRemoved/cpJ").log[0].gone.join() === "a");
+    user("cpJ", { publicShows: "private" }); pub("cpJ", "b"); fail = /^pubRemoved/; await F.CC.cleanPublic("cpJ", store.get("users/cpJ")); fail = null; assert.strictEqual(all("cpJ"), "", "the list is only a list");
+    // Crew, then straight back to Public while the server is about to delete: nothing comes down. To Private instead: it still does.
+    for (const [to, left] of [[{ publicShows: "public", upcoming: "public" }, "fest,old,soon,tonight"], [{ publicShows: "public" }, "old"], [{ publicShows: "private" }, ""]]) { const now = user("cpK", { publicShows: "crew", upcoming: "public" }); seed("cpK"); let once = true;
+      onDoc = (k, op) => { if (k === "pubRemoved/cpK" && op === "set" && once) { once = false; user("cpK", to); } }; await F.CC.cleanPublic("cpK", now); onDoc = null; assert.strictEqual(all("cpK"), left, JSON.stringify(to)); }
+    { const now = user("cpL", { ratings: "crew" }); pub("cpL", "a"); let once = true; onDoc = (k, op) => { if (k === "pubRemoved/cpL" && op === "set" && once) { once = false; user("cpL", {}); } }; await F.CC.cleanPublic("cpL", now); onDoc = null; assert.strictEqual(store.get("publicShows/cpL_a").rating, 4, "single details too"); }
+    // Taking public copies down comes before the big rebuild, and each works when the other fails.
+    const order = async bad => { user("cpM", { publicShows: "public" }); pub("cpM", "a"); store.set("users/cpM/shows/a", { date: day(-30), lineup: ["Alcest"], rating: 4 }); store.delete("users/cpM/meta/crewIndex"); const seen = []; onDoc = (k, op) => { if (op === "set") seen.push(k); }; fail = bad; errs.length = 0; await uw("cpM", { publicShows: "crew", ratings: "crew", notes: "private" }); fail = onDoc = null; return seen; };
+    const seen = await order(null); assert.ok(seen.indexOf("pubRemoved/cpM") >= 0 && seen.indexOf("pubRemoved/cpM") < seen.indexOf("users/cpM/meta/crewIndex"), seen.join()); assert.ok(!errs.length && !all("cpM") && store.has("users/cpM/meta/crewIndex"));
+    fail = null; const gone = F.CC.cleanPublic, build = F.CC.rebuild; F.CC.rebuild = async () => { throw new Error("too big"); }; await order(null); F.CC.rebuild = build; assert.ok(!all("cpM") && errs.length === 1, "rebuild failed, copies are down");
+    F.CC.cleanPublic = async () => { throw new Error("no"); }; await order(null); F.CC.cleanPublic = gone; assert.ok(store.has("users/cpM/meta/crewIndex") && errs.length === 1, "clean-up failed, the crew copies are done");
+    await order(/^profiles\/cpM$/); assert.ok(!all("cpM") && store.has("users/cpM/meta/crewIndex") && errs.length >= 1, "even the card can fail");
+    fakeDb.doc = real; LG.error = was; for (const k of [...store.keys()]) if (/^(users|profiles|publicShows|pubRemoved)\/cp[H-M]/.test(k)) store.delete(k); }
   // One band, once per night, however often it's on the bill (the app's counted does the same).
   assert.deepStrictEqual(L.counted({ lineup: ["Opeth", "Gojira", "opeth", "The Opeth"] }), ["Opeth", "Gojira"]); assert.deepStrictEqual(L.counted({ fest: true, lineup: ["Opeth", "Opeth", "Гражданская оборона", "Кино"], watched: ["Opeth", "Кино"] }), ["Opeth", "Кино"]);
 
